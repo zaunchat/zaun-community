@@ -104,7 +104,9 @@ cargo build --release -p zaun-host
 - **Done:** the protocol, the engine and the host. They are tested end to end against a real
   local SimpleX relay: an owner and two members, with a host restart in the middle.
 - **Not done yet:**
-  - the app side. A Rust client library, `zaun-client`, is in progress, and integration with
+  - the app side. The Rust client library,
+    [`zaun-client`](https://github.com/zaunchat/zaun-client/tree/main/zaun), has its first
+    version (join, post, moderate, a local cache and permission checks), and integration with
     the Zaun desktop app hasn't started;
   - moving a community to a new host;
   - voice;

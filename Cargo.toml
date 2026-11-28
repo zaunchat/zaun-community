@@ -6,7 +6,7 @@ members = ["crates/zaun-community-protocol", "crates/zaun-community-engine", "cr
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
-repository = "https://github.com/abdulrahman1s/zaun-community"
+repository = "https://github.com/zaunchat/zaun-community"
 publish = false
 license = "AGPL-3.0-only"
 
