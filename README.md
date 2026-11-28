@@ -71,8 +71,10 @@ What a community has today:
   host checks each one's size and SHA3-256 hash before keeping it. The host uploads each
   file once and reuses that upload for every member who downloads it.
 - **Voice channels:** join, mute, deafen, and moderators' server mute, move and disconnect.
-  Audio goes directly between the members of a call (up to 10), never through the host. It is
-  encrypted end to end with SFrame (RFC 9605) under keys exchanged with X-Wing, a
+  Audio never goes through the host. `zaun-client` sends it through the host's TURN relay by
+  default, so members don't learn each other's IP addresses. A direct peer-to-peer path is an
+  option apps can turn on, and a host with no TURN relay only gets voice from apps that do.
+  Calls hold up to 10 members, and audio is encrypted end to end with SFrame (RFC 9605) under keys exchanged with X-Wing, a
   post-quantum hybrid, and signed by each member's key. Relays, the network and a host that
   only passes keys along can't listen in. A host that hands out a fake key for someone could,
   so `zaun-client` pins each member's key the first time it sees it, refuses a changed one, and
@@ -143,10 +145,10 @@ cargo build --release -p zaun-host
 - **Not done yet:**
   - the app side. The Rust client library,
     [`zaun-client`](https://github.com/zaunchat/zaun-client/tree/main/zaun), has its first
-    version (join, post, attachments, moderate, a local cache and permission checks), and
+    version (join, post, attachments, moderate, voice, an audio player for bots, a local
+    cache and permission checks). There's no JavaScript/WebAssembly build of it yet, and
     integration with the Zaun desktop app hasn't started;
-  - voice through TURN relays (calls today connect directly, which shows members' IP
-    addresses to each other, so apps ask first);
+  - TURN over TLS or TCP (`turns:`): `zaun-client` speaks `turn:` over UDP only;
   - end-to-end encrypted channels.
 
 ## Licence
