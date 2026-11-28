@@ -39,7 +39,9 @@ pub enum AdoptError {
 impl From<ServiceError> for AdoptError {
     fn from(e: ServiceError) -> Self {
         match e {
-            ServiceError::Reply(body) => Self::Internal(format!("{:?}: {}", body.code, body.message)),
+            ServiceError::Reply(body) => {
+                Self::Internal(format!("{:?}: {}", body.code, body.message))
+            }
             ServiceError::Internal(text) => Self::Internal(text),
         }
     }
@@ -76,8 +78,8 @@ pub(crate) fn adopt(
     authority: Option<(&SignedJson, &SignedJson)>,
     now: u64,
 ) -> Result<Adopted, AdoptError> {
-    let rec = communities::get(tx, c)?
-        .ok_or(AdoptError::Mismatch("the bundle has no community row"))?;
+    let rec =
+        communities::get(tx, c)?.ok_or(AdoptError::Mismatch("the bundle has no community row"))?;
     let current = chain::decode(&rec.descriptor)?;
     let mut links = chain::stored(tx, c)?;
     let stored = (
@@ -103,8 +105,9 @@ pub(crate) fn adopt(
             validate_pair(&c, descriptor, delegation, &links, Some(&state), now)
                 .map_err(|e| invalid(&e))?
         }
-        None => validate_pair(&c, &stored.0, &stored.1, &links, None, now)
-            .map_err(|e| invalid(&e))?,
+        None => {
+            validate_pair(&c, &stored.0, &stored.1, &links, None, now).map_err(|e| invalid(&e))?
+        }
     };
     let g = pair.delegation().object();
     if !operates(host, g) {
@@ -116,7 +119,13 @@ pub(crate) fn adopt(
     let d = pair.descriptor().object();
     let owner = owner_of(tx, c, d).map_err(|_| AdoptError::Mismatch("owner_member_key"))?;
     icon(tx, c, d.icon, None).map_err(|_| AdoptError::Mismatch("icon"))?;
-    let new = record(&rec, pair.descriptor(), Some(pair.delegation()), owner, true);
+    let new = record(
+        &rec,
+        pair.descriptor(),
+        Some(pair.delegation()),
+        owner,
+        true,
+    );
     store::replace(tx, c, &new)?;
     if d.revision > rec.revision {
         communities::insert_history(tx, c, &new, now)?;

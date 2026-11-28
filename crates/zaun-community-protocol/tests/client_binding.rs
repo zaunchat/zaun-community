@@ -81,3 +81,27 @@ fn a_response_for_another_community_does_not_bind() {
     assert!(s.binding().is_none());
     assert_eq!(s.cursors().member(), 0);
 }
+
+#[test]
+fn a_reauthentication_binds_without_moving_the_cursors() {
+    use zaun_community_protocol::client::member::{ReauthTarget, reauth_body};
+    let mut host = FakeHost::new();
+    let (mut s, g) = targeting(&mut host);
+    let target = ReauthTarget {
+        community_id: g.community_id(),
+        host_id: crypto::host_id(&key(HOST).public_key()),
+        delegation_epoch: 1,
+        host_challenge: s.host_challenge().unwrap(),
+    };
+    let body = reauth_body(&key(MEMBER), target, NOW).unwrap();
+    let id = s.send(&body, Some(g.community_id()), None, NOW).unwrap();
+    host.take(&mut s);
+    // The host's copy of the member stream is at 2; the client resumes from its own cursor.
+    feed(&mut s, host.ok(id, &admitted(&g, g.community_id())), NOW);
+    let binding = s.binding().unwrap();
+    assert_eq!(
+        (binding.community_id, binding.member_id),
+        (g.community_id(), member_id())
+    );
+    assert_eq!(s.cursors().member(), 0);
+}

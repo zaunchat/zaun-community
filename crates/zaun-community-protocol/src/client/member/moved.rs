@@ -8,8 +8,8 @@ use crate::event::DescriptorUpdated;
 use crate::ids::{Challenge, CommunityId, HostId};
 use crate::keys::PublicKey;
 use crate::signed::{
-    AcceptedState, CommunityDescriptor, MemberReauth, SignedObject, SignedRootRotation,
-    ValidPair, ValidityError, validate_pair,
+    AcceptedState, CommunityDescriptor, MemberReauth, SignedObject, SignedRootRotation, ValidPair,
+    ValidityError, validate_pair,
 };
 
 use super::BuildError;

@@ -1619,7 +1619,10 @@ dependencies = [
 name = "zaun-host"
 version = "0.1.0"
 dependencies = [
+ "argon2",
+ "chacha20poly1305",
  "crossbeam-channel",
+ "getrandom 0.3.4",
  "rusqlite",
  "serde",
  "serde_json",

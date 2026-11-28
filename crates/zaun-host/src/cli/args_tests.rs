@@ -116,3 +116,51 @@ fn mistakes_are_refused() {
     );
     assert!(p(&["doctor", "--smp", "smp://a@h"]).is_err());
 }
+
+#[test]
+fn export_and_import_take_their_files() {
+    let c = p(&[
+        "export",
+        "--data-dir",
+        "/d",
+        "--community",
+        "abc",
+        "--out",
+        "/tmp/b",
+        "--passphrase-file",
+        "/k",
+    ])
+    .unwrap();
+    assert_eq!(
+        c,
+        Command::Export {
+            source: ConfigSource::DataDir(PathBuf::from("/d")),
+            community: "abc".into(),
+            out: PathBuf::from("/tmp/b"),
+            passphrase_file: PathBuf::from("/k"),
+        }
+    );
+    let c = p(&[
+        "import",
+        "--passphrase-file",
+        "/k",
+        "/tmp/b",
+        "--descriptor",
+        "/f",
+    ])
+    .unwrap();
+    assert_eq!(
+        c,
+        Command::Import {
+            source: ConfigSource::Default,
+            bundle: PathBuf::from("/tmp/b"),
+            passphrase_file: PathBuf::from("/k"),
+            descriptor: Some(PathBuf::from("/f")),
+        }
+    );
+    assert!(p(&["export", "--community", "abc", "--out", "/b"]).is_err());
+    assert!(p(&["import", "--passphrase-file", "/k"]).is_err());
+    assert!(p(&["import", "--passphrase-file", "/k", "/a", "/b"]).is_err());
+    assert!(p(&["run", "/b"]).is_err());
+    assert!(p(&["export", "--descriptor", "/f"]).is_err());
+}

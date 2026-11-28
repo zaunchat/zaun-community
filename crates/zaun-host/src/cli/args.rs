@@ -40,6 +40,29 @@ pub enum Command {
     Status(ConfigSource),
     /// `doctor`: offline, read-only checks reported as ok / warn / FAIL; never prints secrets.
     Doctor(ConfigSource),
+    /// `export --community ID --out FILE --passphrase-file P`: one community to a bundle.
+    Export {
+        /// The host's configuration.
+        source: ConfigSource,
+        /// The community id (base64url).
+        community: String,
+        /// The new bundle file.
+        out: PathBuf,
+        /// The file holding the bundle passphrase (mode 0600).
+        passphrase_file: PathBuf,
+    },
+    /// `import --passphrase-file P [--descriptor F] FILE`: a bundle into this host.
+    Import {
+        /// The host's configuration.
+        source: ConfigSource,
+        /// The bundle file.
+        bundle: PathBuf,
+        /// The file holding the bundle passphrase (mode 0600).
+        passphrase_file: PathBuf,
+        /// The owner's descriptor and delegation naming this host, when the bundle predates
+        /// them.
+        descriptor: Option<PathBuf>,
+    },
     /// `help`, `-h`, `--help`.
     Help,
     /// `version`, `-V`, `--version`.
@@ -75,7 +98,20 @@ pub fn parse(args: &[String]) -> Result<Command, ArgError> {
             "--data-dir" | "-d" => set_once(&mut opts.data_dir, value()?.into(), flag)?,
             "--smp" if command == "init" => opts.smp.push(value()?),
             "--xftp" if command == "init" => opts.xftp.push(value()?),
+            "--community" if command == "export" => {
+                set_once(&mut opts.community, value()?.into(), flag)?;
+            }
+            "--out" if command == "export" => set_once(&mut opts.out, value()?.into(), flag)?,
+            "--passphrase-file" if command == "export" || command == "import" => {
+                set_once(&mut opts.passphrase_file, value()?.into(), flag)?;
+            }
+            "--descriptor" if command == "import" => {
+                set_once(&mut opts.descriptor, value()?.into(), flag)?;
+            }
             "-h" | "--help" => return Ok(Command::Help),
+            other if command == "import" && !other.starts_with('-') => {
+                set_once(&mut opts.bundle, other.into(), "the bundle file")?;
+            }
             other => return err(format!("unknown option {other:?} for {command}")),
         }
     }
@@ -86,6 +122,8 @@ pub fn parse(args: &[String]) -> Result<Command, ArgError> {
         "id" => Ok(Command::Id(opts.source()?)),
         "status" => Ok(Command::Status(opts.source()?)),
         "doctor" => Ok(Command::Doctor(opts.source()?)),
+        "export" => opts.export(),
+        "import" => opts.import(),
         "help" | "-h" | "--help" => Ok(Command::Help),
         "version" | "-V" | "--version" => Ok(Command::Version),
         other => err(format!("unknown command {other:?}")),
@@ -105,6 +143,11 @@ struct Options {
     data_dir: Option<PathBuf>,
     smp: Vec<String>,
     xftp: Vec<String>,
+    community: Option<PathBuf>,
+    out: Option<PathBuf>,
+    passphrase_file: Option<PathBuf>,
+    descriptor: Option<PathBuf>,
+    bundle: Option<PathBuf>,
 }
 
 impl Options {
@@ -115,6 +158,40 @@ impl Options {
             (None, Some(d)) => Ok(ConfigSource::DataDir(d)),
             (None, None) => Ok(ConfigSource::Default),
         }
+    }
+
+    fn export(mut self) -> Result<Command, ArgError> {
+        let (Some(community), Some(out), Some(passphrase_file)) = (
+            self.community.take(),
+            self.out.take(),
+            self.passphrase_file.take(),
+        ) else {
+            return err("export needs --community, --out and --passphrase-file");
+        };
+        let Some(community) = community.to_str().map(str::to_owned) else {
+            return err("--community is not text");
+        };
+        Ok(Command::Export {
+            source: self.source()?,
+            community,
+            out,
+            passphrase_file,
+        })
+    }
+
+    fn import(mut self) -> Result<Command, ArgError> {
+        let (Some(bundle), Some(passphrase_file)) =
+            (self.bundle.take(), self.passphrase_file.take())
+        else {
+            return err("import needs --passphrase-file and the bundle file");
+        };
+        let descriptor = self.descriptor.take();
+        Ok(Command::Import {
+            source: self.source()?,
+            bundle,
+            passphrase_file,
+            descriptor,
+        })
     }
 
     fn init(self) -> Result<Command, ArgError> {
@@ -151,6 +228,15 @@ USAGE:
       Offline, read-only checks (config, data directory modes, keys, lock, host.db
       schema and integrity, SimpleX store, relays, memory), each ok / warn / FAIL; exits
       non-zero on any FAIL. Connects to nothing; safe while `run` is serving.
+  zaun-host export [--config F | --data-dir D] --community ID --out FILE --passphrase-file P
+      Write one community (its members, roles, channels, bans, admission policy, history,
+      audit log and stored attachment files) to a new bundle FILE, signed by this host and
+      encrypted with the passphrase in P (mode 0600, at least 16 bytes). Invitation secrets
+      never leave. Stop `run` first.
+  zaun-host import [--config F | --data-dir D] --passphrase-file P [--descriptor F] FILE
+      Load a bundle. The owner's descriptor in force must delegate the community to this
+      host: it is in the bundle when the owner published it on the old host before the
+      export, else give it as F (JSON with `descriptor` and `delegation`). Stop `run` first.
   zaun-host help | version
 
 The config defaults to $ZAUN_HOST_CONFIG, else /etc/zaun-host/zaun-host.toml.

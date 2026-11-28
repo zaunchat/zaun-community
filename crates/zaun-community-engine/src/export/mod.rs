@@ -591,8 +591,9 @@ fn load(
     loader.end_files()?;
     let authority = authority.map(|a| (&a.descriptor, &a.delegation));
     let adopted = crate::service::adopt(tx, host, c, &m.host_public_key, authority, now)?;
-    let broken: i64 =
-        tx.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0))?;
+    let broken: i64 = tx.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+        r.get(0)
+    })?;
     if broken > 0 {
         return Err(bad("rows refer to rows the bundle does not hold"));
     }

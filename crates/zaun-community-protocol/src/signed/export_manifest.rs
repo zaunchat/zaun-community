@@ -110,7 +110,10 @@ impl ExportManifest {
     ///
     /// # Errors
     /// [`SignedError`] when the bytes do not decode or the signature does not verify.
-    pub fn verify_self_signed(json: &SignedJson, min_suite: u8) -> Result<Signed<Self>, SignedError> {
+    pub fn verify_self_signed(
+        json: &SignedJson,
+        min_suite: u8,
+    ) -> Result<Signed<Self>, SignedError> {
         let claimed = Self::decode_unverified(&json.bytes)?;
         Signed::<Self>::from_json(json, &claimed.host_public_key, min_suite)
     }

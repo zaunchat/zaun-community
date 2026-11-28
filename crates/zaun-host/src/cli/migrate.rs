@@ -1,0 +1,147 @@
+//! `export` and `import`: moving a community to another host (ADR-0013, `hosting.md`
+//! "Moving a community"). Both take the store lock, so they refuse while `run` is serving,
+//! and the bundle file is encrypted with a passphrase read from a mode-0600 file.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use serde::Deserialize;
+use zaun_community_engine::clock::SystemClock;
+use zaun_community_engine::export::Authority;
+use zaun_community_engine::{Engine, EngineConfig};
+use zaun_community_protocol::ids::CommunityId;
+use zaun_community_protocol::json::SignedJson;
+use zeroize::Zeroizing;
+
+use crate::bundle::{DEFAULT_COSTS, Opener, Sealer};
+use crate::config::FileConfig;
+use crate::error::HostError;
+use crate::files::Store;
+use crate::keyfile;
+use crate::lock::StoreLock;
+use crate::private_file;
+
+/// Longest bundle passphrase file, in bytes.
+const PASSPHRASE_FILE_MAX: usize = 1024;
+/// Longest `--descriptor` file, in bytes (a descriptor and a delegation fit in `max_frame`).
+const DESCRIPTOR_FILE_MAX: usize = 1 << 20;
+
+/// The bundle passphrase: the file's bytes without one trailing newline.
+fn passphrase(path: &Path) -> Result<Zeroizing<Vec<u8>>, HostError> {
+    let mut bytes = private_file::read(path, PASSPHRASE_FILE_MAX)?;
+    if bytes.last() == Some(&b'\n') {
+        bytes.pop();
+        if bytes.last() == Some(&b'\r') {
+            bytes.pop();
+        }
+    }
+    Ok(bytes)
+}
+
+fn engine(config: &FileConfig) -> Result<(StoreLock, Engine), HostError> {
+    let layout = config.layout();
+    let lock = StoreLock::acquire(&layout.simplex_dir())?;
+    let key = keyfile::load(&layout.host_key())?;
+    let engine = Engine::open(
+        &layout.host_db(),
+        key,
+        EngineConfig::default(),
+        Arc::new(SystemClock),
+    )?;
+    Ok((lock, engine))
+}
+
+/// `zaun-host export`: writes community `community` to the new bundle file `out`.
+pub(super) fn export(
+    config: &FileConfig,
+    community: &str,
+    out: &Path,
+    passphrase_file: &Path,
+) -> Result<(), HostError> {
+    let c = CommunityId::from_b64(community)
+        .map_err(|_| HostError::Invalid("--community is not a community id"))?;
+    let pass = passphrase(passphrase_file)?;
+    let (_lock, mut engine) = engine(config)?;
+    let mut store = Store::new(&config.layout().simplex_dir());
+    let mut sealer = Sealer::create(out, &pass, DEFAULT_COSTS)?;
+    let result = engine.export_community(c, &mut store, &mut sealer);
+    drop(sealer);
+    let summary = match result {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = std::fs::remove_file(out);
+            return Err(e.into());
+        }
+    };
+    say!("exported community {}", c.to_b64());
+    say!(
+        "  {} members, {} messages, {} attachment files ({} missing on disk, left out)",
+        summary.members,
+        summary.messages,
+        summary.attachments,
+        summary.missing_files
+    );
+    say!(
+        "  {} chunks, {} bytes, to {}",
+        summary.chunks,
+        summary.bytes,
+        out.display()
+    );
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DescriptorFile {
+    descriptor: SignedJson,
+    delegation: SignedJson,
+}
+
+/// `zaun-host import`: loads the bundle `bundle`, with the owner's newer pair from
+/// `descriptor` when the bundle does not carry the one naming this host.
+pub(super) fn import(
+    config: &FileConfig,
+    bundle: &Path,
+    passphrase_file: &Path,
+    descriptor: Option<&Path>,
+) -> Result<(), HostError> {
+    let authority = match descriptor {
+        Some(path) => {
+            let io = |source| HostError::Io {
+                path: path.to_owned(),
+                source,
+            };
+            let text = std::fs::read(path).map_err(io)?;
+            if text.len() > DESCRIPTOR_FILE_MAX {
+                return Err(HostError::Invalid("--descriptor file is too large"));
+            }
+            let d: DescriptorFile = serde_json::from_slice(&text).map_err(|_| {
+                HostError::Invalid("--descriptor must be {\"descriptor\": …, \"delegation\": …}")
+            })?;
+            Some(Authority {
+                descriptor: d.descriptor,
+                delegation: d.delegation,
+            })
+        }
+        None => None,
+    };
+    let pass = passphrase(passphrase_file)?;
+    let mut opener = Opener::open(bundle, &pass)?;
+    let (_lock, mut engine) = engine(config)?;
+    let mut store = Store::new(&config.layout().simplex_dir());
+    let summary = engine.import_community(&mut opener, &mut store, authority.as_ref())?;
+    say!(
+        "imported community {} (descriptor revision {}, delegation epoch {})",
+        summary.community_id.to_b64(),
+        summary.revision,
+        summary.epoch
+    );
+    say!(
+        "  {} members, {} messages, {} attachment files",
+        summary.members,
+        summary.messages,
+        summary.attachments
+    );
+    say!("  members reconnect to this host's address by their member keys");
+    Ok(())
+}

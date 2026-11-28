@@ -51,6 +51,7 @@ pub const TABLES: &[(&str, Kind)] = &[
     ("admission_policy", Kind::Plain),
     ("membership_requests", Kind::Plain),
     ("lockdowns", Kind::Plain),
+    ("voice_moderation", Kind::Plain),
     ("reports", Kind::Plain),
     ("report_evidence", Kind::Plain),
     ("audit_log", Kind::Audit),
@@ -67,6 +68,8 @@ pub const HOST_LOCAL: &[&str] = &[
     "public_events",
     "attachment_trash",
     "attachment_sends",
+    // Stays in voice channels end with the connection (and on every restart).
+    "voice_participants",
 ];
 
 /// The position of `table` in [`TABLES`].
@@ -114,7 +117,10 @@ pub fn select(table: &str, kind: Kind, columns: &[String]) -> String {
 #[must_use]
 pub fn insert(table: &str, columns: &[String]) -> String {
     let marks = vec!["?"; columns.len()].join(", ");
-    format!("INSERT INTO {table} ({}) VALUES ({marks})", columns.join(", "))
+    format!(
+        "INSERT INTO {table} ({}) VALUES ({marks})",
+        columns.join(", ")
+    )
 }
 
 #[cfg(test)]
@@ -128,7 +134,9 @@ mod tests {
         let db = crate::db::Writer::open(&dir.path().join("host.db")).unwrap();
         let conn = db.conn();
         let mut stmt = conn
-            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+            )
             .unwrap();
         let all: BTreeSet<String> = stmt
             .query_map([], |r| r.get(0))
@@ -137,7 +145,10 @@ mod tests {
             .unwrap();
         let mut covered: BTreeSet<String> = TABLES.iter().map(|(t, _)| (*t).to_owned()).collect();
         covered.extend(HOST_LOCAL.iter().map(|t| (*t).to_owned()));
-        assert_eq!(all, covered, "a new table must be exported or listed as host-local");
+        assert_eq!(
+            all, covered,
+            "a new table must be exported or listed as host-local"
+        );
         for (t, kind) in TABLES {
             let cols = columns(conn, t, *kind).unwrap();
             assert!(cols.iter().any(|c| c == "community_id"), "{t}");

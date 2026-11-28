@@ -170,7 +170,9 @@ fn before() -> Before {
     let ch = f.general;
     let invite_secret = secret_bytes(&invite(&mut old, &mut f.owner));
     // A role for member 0, and a channel override for it.
-    let r = ok(&f.owner.call(&mut old, "role.create", None, json!({"name": "moderators"})));
+    let r = ok(&f
+        .owner
+        .call(&mut old, "role.create", None, json!({"name": "moderators"})));
     let moderator_role: RoleId = serde_json::from_value(r["role_id"].clone()).unwrap();
     let m0 = f.members[0].member.unwrap();
     ok(&f.owner.call(
@@ -183,7 +185,11 @@ fn before() -> Before {
         &mut old,
         "channel.permissions.update",
         Some(ch),
-        set(json!([role(moderator_role, P::MANAGE_MESSAGES, P::empty())])),
+        set(json!([role(
+            moderator_role,
+            P::MANAGE_MESSAGES,
+            P::empty()
+        )])),
     ));
     // A stricter admission policy.
     ok(&f.owner.call(
@@ -194,7 +200,9 @@ fn before() -> Before {
     ));
     // Messages, one with a photo.
     for text in ["first", "second"] {
-        ok(&f.owner.call(&mut old, "message.send", Some(ch), json!({"content": text})));
+        ok(&f
+            .owner
+            .call(&mut old, "message.send", Some(ch), json!({"content": text})));
     }
     let photo = upload_photo(&mut old, &mut f.owner, ch, &mut disk);
     ok(&f.owner.call(
@@ -233,8 +241,13 @@ fn hand_off(b: &Before, to: &Net) -> Authority {
         vec!["simplex:/contact#/?v=2&smp=new-host".to_owned()],
     );
     let g = delegate(&b.root.key, c, &info, 2, None, now).unwrap();
-    let (signed, _) =
-        publish_body(next_revision(&b.root.current, now), &b.root.key, Some(&g), None).unwrap();
+    let (signed, _) = publish_body(
+        next_revision(&b.root.current, now),
+        &b.root.key,
+        Some(&g),
+        None,
+    )
+    .unwrap();
     Authority {
         descriptor: signed.to_json(),
         delegation: g.to_json(),
@@ -267,12 +280,21 @@ fn export(b: &mut Before) -> Bundle {
 }
 
 /// A connection to `net` that proves `key` for `c` with `migration.reauth`.
-fn reauth(net: &mut Net, name: &str, key: &SecretKey, c: CommunityId, epoch: u64) -> (Client, Value) {
+fn reauth(
+    net: &mut Net,
+    name: &str,
+    key: &SecretKey,
+    c: CommunityId,
+    epoch: u64,
+) -> (Client, Value) {
     let mut client = Client::new(name);
     client.key = SecretKey::from_bytes(key.expose_secret());
     net.feed(Inbound::Opened(client.tref.clone()));
     let welcome = client.hello(net, Some(c));
-    assert!(welcome["descriptor"].is_object(), "the new host offers the community");
+    assert!(
+        welcome["descriptor"].is_object(),
+        "the new host offers the community"
+    );
     let target = ReauthTarget {
         community_id: c,
         host_id: client.host_id.unwrap(),
@@ -303,16 +325,27 @@ fn a_community_moves_with_its_bans_policy_roles_messages_and_files() {
     let authority = hand_off(&b, &new);
     publish(&mut b, &authority);
     // The old host no longer operates the community.
-    let refused = b.f.members[0].call(&mut b.old, "message.send", Some(b.f.general), json!({"content": "x"}));
+    let refused = b.f.members[0].call(
+        &mut b.old,
+        "message.send",
+        Some(b.f.general),
+        json!({"content": "x"}),
+    );
     assert_eq!(code(&refused), "HOST_NOT_AUTHORIZED");
     let bundle = export(&mut b);
     // Invitation secrets never leave the old host; only their hashes do.
     let all = bundle.bytes();
-    assert!(!all.windows(b.invite_secret.len()).any(|w| w == b.invite_secret));
+    assert!(
+        !all.windows(b.invite_secret.len())
+            .any(|w| w == b.invite_secret)
+    );
 
     let mut disk = Disk::default();
     let mut source = bundle.clone();
-    let summary = new.engine.import_community(&mut source, &mut disk, None).unwrap();
+    let summary = new
+        .engine
+        .import_community(&mut source, &mut disk, None)
+        .unwrap();
     assert_eq!((summary.revision, summary.epoch), (2, 2));
     assert_eq!(summary.members, 4);
     assert_eq!(summary.attachments, 1);
@@ -340,7 +373,12 @@ fn a_community_moves_with_its_bans_policy_roles_messages_and_files() {
     assert_eq!(code(&resp), "CONFLICT");
 
     // History, roles and the role's channel override came along.
-    let history = ok(&m0.call(&mut new, "message.history", Some(b.f.general), json!({"limit": 50})));
+    let history = ok(&m0.call(
+        &mut new,
+        "message.history",
+        Some(b.f.general),
+        json!({"limit": 50}),
+    ));
     let texts: Vec<&str> = history["messages"]
         .as_array()
         .unwrap()
@@ -351,7 +389,13 @@ fn a_community_moves_with_its_bans_policy_roles_messages_and_files() {
         assert!(texts.contains(&t), "{t} in {texts:?}");
     }
     let me = ok(&m0.call(&mut new, "member.get", None, json!({"member_id": m0_id})));
-    assert!(me["role_ids"].as_array().unwrap().contains(&json!(b.moderator_role)), "{me}");
+    assert!(
+        me["role_ids"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(b.moderator_role)),
+        "{me}"
+    );
     let overrides: i64 = raw(&new)
         .query_row(
             "SELECT count(*) FROM permission_overwrites WHERE community_id = ?1 AND target_id = ?2",
@@ -384,18 +428,41 @@ fn a_community_moves_with_its_bans_policy_roles_messages_and_files() {
         Some(b.f.general),
         json!({"attachment_id": b.photo}),
     ));
-    assert!(new.transport.controls.iter().any(|c| matches!(c, Control::SendFile { file, .. } if *file == photo)));
+    assert!(
+        new.transport
+            .controls
+            .iter()
+            .any(|c| matches!(c, Control::SendFile { file, .. } if *file == photo))
+    );
     // The community is operated: the owner posts again and is still the owner; member 0 is
     // still on probation, as it was on the old host.
-    ok(&owner.call(&mut new, "message.send", Some(b.f.general), json!({"content": "hello again"})));
-    ok(&owner.call(&mut new, "community.update", None, json!({"default_slowmode_s": 2})));
-    let held = m0.call(&mut new, "message.send", Some(b.f.general), json!({"content": "hi"}));
+    ok(&owner.call(
+        &mut new,
+        "message.send",
+        Some(b.f.general),
+        json!({"content": "hello again"}),
+    ));
+    ok(&owner.call(
+        &mut new,
+        "community.update",
+        None,
+        json!({"default_slowmode_s": 2}),
+    ));
+    let held = m0.call(
+        &mut new,
+        "message.send",
+        Some(b.f.general),
+        json!({"content": "hi"}),
+    );
     assert_eq!(code(&held), "FORBIDDEN");
     assert_eq!(held["error"]["reason"], "probation");
 
     // A second import of the same community is refused.
     let mut again = bundle;
-    let err = new.engine.import_community(&mut again, &mut Disk::default(), None).unwrap_err();
+    let err = new
+        .engine
+        .import_community(&mut again, &mut Disk::default(), None)
+        .unwrap_err();
     assert!(matches!(err, ImportError::Exists), "{err}");
 }
 
@@ -407,8 +474,14 @@ fn a_bundle_taken_before_the_hand_off_imports_with_the_owners_new_pair() {
     // Exported while the old host still operated the community: its own delegation names it.
     let bundle = export(&mut b);
     let mut source = bundle.clone();
-    let err = new.engine.import_community(&mut source, &mut Disk::default(), None).unwrap_err();
-    assert!(matches!(err, ImportError::Adopt(AdoptError::NotDelegatedHere)), "{err}");
+    let err = new
+        .engine
+        .import_community(&mut source, &mut Disk::default(), None)
+        .unwrap_err();
+    assert!(
+        matches!(err, ImportError::Adopt(AdoptError::NotDelegatedHere)),
+        "{err}"
+    );
     let authority = hand_off(&b, &new);
     let mut source = bundle;
     let summary = new
@@ -417,7 +490,10 @@ fn a_bundle_taken_before_the_hand_off_imports_with_the_owners_new_pair() {
         .unwrap();
     assert_eq!((summary.revision, summary.epoch), (2, 2));
     let (_, resp) = reauth(&mut new, "m1-new", &b.f.members[1].key, c, 2);
-    assert_eq!(ok(&resp)["member_id"], json!(b.f.members[1].member.unwrap()));
+    assert_eq!(
+        ok(&resp)["member_id"],
+        json!(b.f.members[1].member.unwrap())
+    );
     // A proof made for the old epoch is refused.
     let (_, resp) = reauth(&mut new, "m0-old-epoch", &b.f.members[0].key, c, 1);
     assert_eq!(code(&resp), "INVALID_SIGNATURE");
@@ -433,8 +509,14 @@ fn a_host_the_owner_did_not_name_cannot_import() {
     let mut third = host();
     let mut source = bundle;
     let mut disk = Disk::default();
-    let err = third.engine.import_community(&mut source, &mut disk, None).unwrap_err();
-    assert!(matches!(err, ImportError::Adopt(AdoptError::NotDelegatedHere)), "{err}");
+    let err = third
+        .engine
+        .import_community(&mut source, &mut disk, None)
+        .unwrap_err();
+    assert!(
+        matches!(err, ImportError::Adopt(AdoptError::NotDelegatedHere)),
+        "{err}"
+    );
     assert!(disk.discarded && disk.files.is_empty());
     // The owner's pair for the new host does not help a third host either.
     let mut source = export(&mut b);
@@ -557,7 +639,10 @@ fn a_descriptor_update_tells_a_member_where_the_community_went() {
     let old_host = genesis.delegation().object().host_id;
     publish(&mut b, &authority);
     b.f.members[0].pull(&mut b.old);
-    let event = b.f.members[0].events_of("community.descriptor_updated").pop().unwrap();
+    let event = b.f.members[0]
+        .events_of("community.descriptor_updated")
+        .pop()
+        .unwrap();
     let update: DescriptorUpdated = serde_json::from_value(event["body"].clone()).unwrap();
     let moved = zaun_community_protocol::client::member::moved(
         &c,
@@ -571,7 +656,10 @@ fn a_descriptor_update_tells_a_member_where_the_community_went() {
     .expect("a move");
     assert_eq!(moved.host_public_key, new.host_public_key());
     assert_eq!(moved.delegation_epoch, 2);
-    assert_eq!(moved.host_addresses, ["simplex:/contact#/?v=2&smp=new-host"]);
+    assert_eq!(
+        moved.host_addresses,
+        ["simplex:/contact#/?v=2&smp=new-host"]
+    );
     // Once the client stored the move, the genesis pair (epoch 1) is a rollback.
     let back = DescriptorUpdated {
         descriptor: b.f.genesis.descriptor.clone(),

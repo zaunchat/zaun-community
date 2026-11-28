@@ -16,6 +16,9 @@ use zaun_community_engine::transport::FileRef;
 use zaun_community_protocol::crypto::Sha3Hasher;
 use zaun_community_protocol::ids::AttachmentId;
 
+mod store;
+pub use store::Store;
+
 /// The folder name under the SimpleX store.
 pub const FOLDER: &str = "zaun-attachments";
 

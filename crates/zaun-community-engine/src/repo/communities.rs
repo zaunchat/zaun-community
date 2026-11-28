@@ -188,14 +188,17 @@ pub fn insert_delegation(
     Ok(())
 }
 
-/// Every delegation `community` was operated under, by epoch: `(epoch, bytes, sig)`.
+/// A stored delegation: its epoch, canonical bytes and signature.
+pub type StoredDelegation = (u64, Vec<u8>, Vec<u8>);
+
+/// Every delegation `community` was operated under, by epoch.
 ///
 /// # Errors
 /// SQLite errors.
 pub fn delegations(
     conn: &Connection,
     community: CommunityId,
-) -> rusqlite::Result<Vec<(u64, Vec<u8>, Vec<u8>)>> {
+) -> rusqlite::Result<Vec<StoredDelegation>> {
     let mut stmt = conn.prepare(
         "SELECT epoch, delegation, delegation_sig FROM community_delegation_history \
          WHERE community_id = ?1 ORDER BY epoch",

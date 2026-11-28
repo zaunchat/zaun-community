@@ -22,8 +22,8 @@ pub mod clock;
 pub mod conn;
 pub mod db;
 mod distrib;
-pub mod export;
 mod engine;
+pub mod export;
 pub use engine::{
     AttachmentLimits, CreationPolicy, Engine, EngineConfig, EngineError, VoiceConfig,
 };

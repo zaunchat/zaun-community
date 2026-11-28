@@ -1,6 +1,10 @@
 //! Why the host could not start or run.
 
 use zaun_community_engine::EngineError;
+use zaun_community_engine::export::{ExportError, ImportError};
+
+use crate::bundle::BundleError;
+use crate::private_file::PrivateFileError;
 
 use crate::config::ConfigError;
 use crate::keyfile::KeyFileError;
@@ -31,7 +35,7 @@ pub enum HostError {
     Transport(#[from] TransportError),
     /// The TURN credentials file is missing, too open or too large.
     #[error("voice.ice_credentials_file: {0}")]
-    IceCredentials(crate::private_file::PrivateFileError),
+    IceCredentials(PrivateFileError),
     /// The host configuration is unusable (for example, no SMP server).
     #[error("{0}")]
     Invalid(&'static str),
@@ -41,6 +45,18 @@ pub enum HostError {
     /// The engine thread stopped unexpectedly.
     #[error("the engine thread stopped")]
     EngineStopped,
+    /// A secret file (for example a bundle passphrase) is missing or unsafe.
+    #[error(transparent)]
+    SecretFile(#[from] PrivateFileError),
+    /// The bundle file could not be written or read.
+    #[error("bundle: {0}")]
+    Bundle(#[from] BundleError),
+    /// The export failed; the bundle file was removed.
+    #[error("export: {0}")]
+    Export(#[from] ExportError),
+    /// The import failed; nothing was written.
+    #[error("import: {0}")]
+    Import(#[from] ImportError),
     /// A file in the data directory could not be read or written.
     #[error("{path}: {source}")]
     Io {

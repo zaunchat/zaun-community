@@ -1,4 +1,5 @@
-//! The `zaun-host` command line: `init`, `run`, `address`, `id`, `status`, `doctor`, `help`.
+//! The `zaun-host` command line: `init`, `run`, `address`, `id`, `status`, `doctor`,
+//! `export`, `import`, `help`.
 //!
 //! Output never contains keys, passphrases or message content. `address` prints the SimpleX
 //! address on purpose (it is how owners and members connect); logs never do.
@@ -18,6 +19,7 @@ mod args_tests;
 mod doctor;
 mod info;
 mod init;
+mod migrate;
 mod run;
 
 use std::path::PathBuf;
@@ -82,6 +84,22 @@ pub fn main_with(args: &[String]) -> ExitCode {
             info::status(&path)
         }
         Command::Doctor(source) => doctor::doctor(&config_path(&source)),
+        Command::Export {
+            source,
+            community,
+            out,
+            passphrase_file,
+        } => {
+            load(&source).and_then(|(_, c)| migrate::export(&c, &community, &out, &passphrase_file))
+        }
+        Command::Import {
+            source,
+            bundle,
+            passphrase_file,
+            descriptor,
+        } => load(&source).and_then(|(_, c)| {
+            migrate::import(&c, &bundle, &passphrase_file, descriptor.as_deref())
+        }),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

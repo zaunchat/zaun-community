@@ -22,6 +22,7 @@
 //! limitations (ADR-0003): see [`transport`].
 
 pub mod budget;
+pub mod bundle;
 pub mod cli;
 pub mod config;
 mod error;

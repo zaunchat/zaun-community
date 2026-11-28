@@ -18,6 +18,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 zeroize.workspace = true
+getrandom.workspace = true
+argon2.workspace = true
+chacha20poly1305.workspace = true
 # Read-only checks of host.db and the SimpleX store for `zaun-host doctor` (same SQLite as the engine).
 rusqlite.workspace = true
 

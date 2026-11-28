@@ -56,7 +56,7 @@ fn every_section_8_command_is_known_and_vice_versa() {
     listed.extend(first_cell_names(voice));
     assert_eq!(
         listed.len(),
-        66,
+        67,
         "§8.1–§8.10 and §8.12 command rows changed: {listed:?}"
     );
     for name in &listed {
