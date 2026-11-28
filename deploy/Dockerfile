@@ -4,7 +4,7 @@
 #   podman build -f deploy/Dockerfile -t zaun-host .     # or: docker build ...
 # First run, then serve (no ports to publish; the volume holds keys and data):
 #   podman run --rm -it -v zaun-host:/var/lib/zaun-host zaun-host \
-#     init --data-dir /var/lib/zaun-host --smp 'smp://<fp>@<your relay>'
+#     init --data-dir /var/lib/zaun-host        # add --smp 'smp://<fp>@<relay>' for other servers
 #   podman run -d --restart unless-stopped --memory 512m -v zaun-host:/var/lib/zaun-host zaun-host
 # For arm64 (Raspberry Pi 4/5): add --platform linux/arm64 (buildx), or build on the Pi.
 

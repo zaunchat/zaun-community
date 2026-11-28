@@ -1,0 +1,115 @@
+# Zaun Community
+
+**Discord-style communities on top of [SimpleX](https://simplex.chat): channels, roles,
+moderation and history, with no accounts, no phone numbers and no central company.**
+
+SimpleX is a private messenger. It has no user IDs, and its servers can't tell who is
+talking to whom. But on its own it only does direct chats and small groups, where every
+member's phone sends each message to every other member. That breaks down for a community
+of thousands.
+
+Zaun Community adds the missing layer: a small program, **`zaun-host`**, that runs a
+community. Members talk to the host over normal SimpleX connections, and the host does the
+community work: who may post where, who is a moderator, who is banned, and what a member
+missed while offline.
+
+## How it works
+
+```
+   member's app ─┐
+   member's app ─┼──  encrypted SimpleX connections  ──▶  zaun-host
+   owner's app  ─┘    (through SimpleX relay servers)     │  one program, one folder:
+                                                          │  members, roles, channels,
+                                                          └─ messages, audit log (SQLite)
+```
+
+1. **The owner runs `zaun-host`** on a home PC, a cheap VPS or a Raspberry Pi. It needs no
+   domain, no open port and no public IP: it only connects *out* to SimpleX relay servers.
+2. **Members connect to the host** with an invite link (`zaun://join/…`). It holds the
+   host's SimpleX address and the invite's secret.
+3. **Every connection is post-quantum.** SimpleX encrypts each connection with a double
+   ratchet that includes a post-quantum key exchange, and the host refuses any connection
+   without it.
+4. **Members send commands** such as "post this in #general", "show me the history" or
+   "ban this person". Each one is a small JSON message signed with the member's own key.
+   The key combines **Ed25519 and ML-DSA-65** (RFC 10073), so signatures stay safe even
+   against a future quantum computer.
+5. **The host checks, stores and delivers.** It verifies the signature and checks the
+   member's roles, channel permissions, rate limits, slowmode and lockdown. It then saves the
+   message and sends it to everyone allowed to see it.
+6. **Nobody misses anything.** Every channel's messages are numbered. An app that was offline
+   reconnects and asks for "everything after number 41".
+
+The relay servers only carry encrypted packets. They never see communities, names or
+messages.
+
+### The one trade-off to know
+
+**Connections are encrypted, but the host can read the channels.** Channel messages are not
+end-to-end encrypted between members. Whoever runs the host is trusted, much like a
+Discord server owner trusts Discord, except that here you can run it yourself.
+
+That trade-off is what makes large communities work. One host sends each post to thousands
+of members, instead of every phone sending to everyone. Search, moderation and catch-up also
+become simple.
+
+## What's inside
+
+| Crate | What it does |
+|---|---|
+| `zaun-community-protocol` | The language apps and hosts speak: message formats, signatures, ids, permission rules and a ready-made client session. No networking, so it runs anywhere. |
+| `zaun-community-engine` | The host's brain: members, roles, channels, invites, bans, timeouts, lockdown, rate limits, history and sync, stored in SQLite. Also no networking. |
+| `zaun-host` | The program you run. It connects the engine to SimpleX through [`simplex-client`](https://github.com/abdulrahman1s/simplex-client), a SimpleX client written in pure Rust. |
+| `zaun-bench` | Load tests, from 10 to 10 000 members, on local infrastructure only. |
+
+What a community has today:
+
+- **Channels and categories:** text and announcement channels, edits, deletes, reactions
+  and history.
+- **Roles and permissions:** like Discord, with per-channel overrides and a management
+  hierarchy, so nobody can act above their own rank.
+- **Invites:** limited uses, expiry and optional approval.
+- **Moderation:** probation for newcomers, kicks, bans, timeouts, suspensions, reports and an
+  audit log.
+- **Lockdown:** an emergency switch that restricts everyone except the owner during a raid.
+- **Rate limits:** layered limits with no IP addresses involved.
+
+## Run a host
+
+You need Rust (the exact version is pinned in `rust-toolchain.toml`) on Linux, x86_64 or
+aarch64.
+
+```sh
+cargo build --release -p zaun-host
+./target/release/zaun-host init --data-dir ./zaun-data   # keys, database, config
+./target/release/zaun-host doctor --data-dir ./zaun-data # offline health check
+./target/release/zaun-host run --data-dir ./zaun-data    # serve until stopped
+./target/release/zaun-host address --data-dir ./zaun-data # (another terminal) the host's address
+```
+
+- **Servers:** by default the host uses the official SimpleX servers. To use your own
+  `smp-server`, or anyone else's, pass `--smp smp://…` to `init` or list them in
+  `smp_servers`.
+- **Who can create communities:** `zaun-data/zaun-host.toml` controls this with
+  `community_creation`. It is `"closed"` by default; the other values are `"allow_list"` and
+  `"open"`.
+- **Secrets stay out of the config:** the config file holds no secrets and refuses any you
+  paste into it. The host key and the store passphrase are separate files with mode `0600`.
+- **Running as a service:** `deploy/zaun-host.service` is a hardened systemd unit, and
+  `deploy/Dockerfile` builds a small container image. Both are optional; the single binary
+  is enough.
+
+## Status
+
+- **Done:** the protocol, the engine and the host. They are tested end to end against a real
+  local SimpleX relay: an owner and two members, with a host restart in the middle.
+- **Not done yet:**
+  - the app side. A Rust client library, `zaun-client`, is in progress, and integration with
+    the Zaun desktop app hasn't started;
+  - moving a community to a new host;
+  - voice;
+  - end-to-end encrypted channels.
+
+## Licence
+
+AGPL-3.0-only. See `LICENSE`.
