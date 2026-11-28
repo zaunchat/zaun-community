@@ -144,14 +144,21 @@ pub trait Port: Send + Sync + 'static {
     /// [`ReceiveError`] when the client refuses.
     fn receive_file(&self, friend: i64, item: i64) -> Result<(), ReceiveError>;
 
-    /// Sends the file at `path` to `friend` with `caption`.
+    /// Sends the file at `path` to `friend` with `caption`, from the upload named `upload`:
+    /// the bytes go up to the file servers once, and later sends of the same upload reuse
+    /// them (the client adds a recipient for each).
     ///
     /// # Errors
     /// [`TransportError`] when the client refuses.
     fn send_file(
         &self,
         friend: i64,
+        upload: &str,
         path: &std::path::Path,
         caption: &str,
     ) -> Result<(), TransportError>;
+
+    /// Takes the upload named `upload` off the file servers and forgets it; one never made is
+    /// fine.
+    fn drop_upload(&self, upload: &str);
 }

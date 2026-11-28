@@ -18,8 +18,10 @@ pub const STORE_KEY: &str = "live-e2e-test-only";
 /// A participant and everything it saw, stamped with arrival time (ms).
 pub struct Peer {
     pub name: &'static str,
-    dir: PathBuf,
+    pub dir: PathBuf,
     smp: String,
+    /// The file server, when attachments are tested.
+    xftp: Option<String>,
     pub client: Client,
     rx: Receiver<(u64, TransportEvent)>,
     reader: Option<JoinHandle<()>>,
@@ -32,26 +34,31 @@ pub struct Peer {
     pub raw_in: Vec<(u64, String)>,
     /// Every transport text sent to the host.
     pub raw_out: Vec<(u64, String)>,
+    /// File offers, arrivals and ended sends on the host connection.
+    pub files: Vec<(u64, TransportEvent)>,
 }
 
 fn open(
     name: &str,
     dir: &PathBuf,
     smp: &str,
+    xftp: Option<&str>,
 ) -> (Client, Receiver<(u64, TransportEvent)>, JoinHandle<()>) {
     let log = OpenOptions::new()
         .create(true)
         .append(true)
         .open(dir.with_extension("simplex.log"))
         .unwrap();
-    let client = Client::builder(dir)
+    let mut builder = Client::builder(dir)
         .name(name)
         .key(STORE_KEY)
         .data_tag(wire::DATA_TAG)
         .relay(smp)
-        .log(log)
-        .start()
-        .unwrap();
+        .log(log);
+    if let Some(x) = xftp {
+        builder = builder.relay(x);
+    }
+    let client = builder.start().unwrap();
     let (tx, rx) = unbounded();
     let events = client.events();
     let reader = std::thread::spawn(move || {
@@ -67,11 +74,23 @@ fn open(
 impl Peer {
     /// Starts the client in `dir` (only `smp` as relay) with `session` not yet used.
     pub fn start(name: &'static str, dir: PathBuf, smp: &str, session: Session) -> Self {
-        let (client, rx, reader) = open(name, &dir, smp);
+        Self::start_with(name, dir, smp, None, session)
+    }
+
+    /// [`Peer::start`], with `xftp` as the file server too when given.
+    pub fn start_with(
+        name: &'static str,
+        dir: PathBuf,
+        smp: &str,
+        xftp: Option<&str>,
+        session: Session,
+    ) -> Self {
+        let (client, rx, reader) = open(name, &dir, smp, xftp);
         Self {
             name,
             dir,
             smp: smp.to_owned(),
+            xftp: xftp.map(str::to_owned),
             client,
             rx,
             reader: Some(reader),
@@ -80,6 +99,7 @@ impl Peer {
             inbox: Vec::new(),
             raw_in: Vec::new(),
             raw_out: Vec::new(),
+            files: Vec::new(),
         }
     }
 
@@ -108,7 +128,7 @@ impl Peer {
     /// Reopens the same store. The client announces no `FriendAdd` for an existing friend:
     /// the host friend is found in its chat list.
     pub fn come_back(&mut self) {
-        let (client, rx, reader) = open(self.name, &self.dir, &self.smp);
+        let (client, rx, reader) = open(self.name, &self.dir, &self.smp, self.xftp.as_deref());
         let friends = client.friends();
         let host = friends.iter().find(|f| f.id() == self.friend);
         assert!(
@@ -138,13 +158,22 @@ impl Peer {
     /// Feeds arrived texts to the session, drives its timers and sends what it queued.
     pub fn pump(&mut self) {
         while let Ok((at, event)) = self.rx.try_recv() {
-            if let TransportEvent::Frame(id, text) = event
-                && id == self.friend
-            {
-                for e in self.session.receive(&text, at) {
-                    self.inbox.push((at, e));
+            match event {
+                TransportEvent::Frame(id, text) if id == self.friend => {
+                    for e in self.session.receive(&text, at) {
+                        self.inbox.push((at, e));
+                    }
+                    self.raw_in.push((at, text));
                 }
-                self.raw_in.push((at, text));
+                TransportEvent::FileOffered { friend, .. }
+                | TransportEvent::FileArrived { friend, .. }
+                | TransportEvent::FileFailed { friend, .. }
+                | TransportEvent::FileSendEnded { friend, .. }
+                    if friend == self.friend =>
+                {
+                    self.files.push((at, event));
+                }
+                _ => {}
             }
         }
         let now = now_ms();

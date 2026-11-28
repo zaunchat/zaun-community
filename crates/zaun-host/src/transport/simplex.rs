@@ -126,6 +126,11 @@ pub fn classify(event: Event) -> TransportEvent {
             TransportEvent::Failed(format!("{request:?}: {code}"))
         }
         Event::Raw(types::Event::Exited { .. }) => TransportEvent::Exited,
+        // The downloads waiting for it fail on their own, which ends their sends.
+        Event::Raw(types::Event::Upload {
+            state: types::model::UploadState::Failed { detail },
+            ..
+        }) => TransportEvent::Failed(format!("an attachment upload failed: {detail}")),
         _ => TransportEvent::Ignored,
     }
 }
@@ -213,17 +218,38 @@ impl Port for SimplexTransport {
             .map_err(|e| receive_error(&e))
     }
 
-    fn send_file(&self, friend: i64, path: &Path, caption: &str) -> Result<(), TransportError> {
+    /// `UploadFile` keeps an upload still usable and makes one that is missing, failed or
+    /// about to expire; `SendUploaded` then waits for it if it is still going up.
+    fn send_file(
+        &self,
+        friend: i64,
+        upload: &str,
+        path: &Path,
+        caption: &str,
+    ) -> Result<(), TransportError> {
         self.client
-            .request(Request::SendFile {
-                chat: ChatRef::Direct(friend),
+            .request(Request::UploadFile {
+                name: upload.to_owned(),
                 path: path.to_owned(),
+            })
+            .map_err(|e| describe(&e))?;
+        self.client
+            .request(Request::SendUploaded {
+                chat: ChatRef::Direct(friend),
+                name: upload.to_owned(),
                 kind: types::FileKind::File,
                 preview: None,
                 duration: None,
                 text: caption.to_owned(),
             })
             .map_err(|e| describe(&e))
+    }
+
+    fn drop_upload(&self, upload: &str) {
+        // A file nobody downloaded has no upload; the refusal says only that.
+        let _ = self.client.request(Request::DeleteUpload {
+            name: upload.to_owned(),
+        });
     }
 
     fn ready_friends(&self) -> Vec<(i64, bool)> {

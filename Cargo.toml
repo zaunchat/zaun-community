@@ -41,9 +41,11 @@ tempfile = "3"
 zaun-community-protocol = { path = "crates/zaun-community-protocol" }
 zaun-community-engine = { path = "crates/zaun-community-engine" }
 # The SimpleX client (AGPL-3.0-only); only zaun-host depends on it (ADR-0001, ADR-0012).
-# Pinned to a pushed revision so the owner's in-progress simplex-client edits never break the host build.
-# For local co-development, override with `[patch."https://github.com/abdulrahman1s/simplex-client"]`.
-simplex-client = { git = "https://github.com/abdulrahman1s/simplex-client", rev = "67deeacbeba6933bc26f4f67e596e917d950d907", default-features = false, features = ["native"] }
+# Zaun's fork, zaun-client, whose root package is simplex-client 0.6.0 plus what the host needs
+# (a file put up once for many members). Pinned to a pushed revision so in-progress edits never
+# break the host build. For local co-development, override with
+# `[patch."https://github.com/zaunchat/zaun-client"]`.
+simplex-client = { git = "https://github.com/zaunchat/zaun-client", rev = "bb8e9d626993ed010d67c097d55bf8c032283994", default-features = false, features = ["native"] }
 toml = "0.9"
 # Bundle encryption at rest (ADR-0013): the versions and features simplex-client already
 # builds, so no crate is compiled twice.

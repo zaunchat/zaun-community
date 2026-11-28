@@ -8,7 +8,7 @@ use zaun_community_engine::transport::{Control, Effects, FileRef, Inbound, Trans
 use zaun_community_protocol::command::attachment::parse_caption;
 use zaun_community_protocol::command::object::UploadFailure;
 
-use crate::files::Files;
+use crate::files::{Files, upload_name};
 use crate::log::Logger;
 use crate::transport::{Port, ReceiveError, TransportEvent};
 
@@ -279,13 +279,17 @@ fn file_control(
                 return;
             };
             files.sending(friend, file);
-            if let Err(e) = port.send_file(friend, &files.path(file), &caption) {
+            let upload = upload_name(file);
+            if let Err(e) = port.send_file(friend, &upload, &files.path(file), &caption) {
                 log.warn(format_args!("connection {friend}: file send failed: {e}"));
                 files.sent(friend, file.attachment);
                 report(inbound, Inbound::FileSent { to, file }, log);
             }
         }
-        Control::RemoveFile(file) => remove(files, file, log),
+        Control::RemoveFile(file) => {
+            port.drop_upload(&upload_name(file));
+            remove(files, file, log);
+        }
         Control::Close(_) => {}
     }
 }
@@ -389,6 +393,43 @@ mod tests {
                 file,
                 reason: UploadFailure::Transfer,
             }]
+        );
+    }
+
+    #[test]
+    fn every_download_of_an_attachment_names_one_upload_and_removing_it_drops_the_upload() {
+        let (calls_tx, calls) = unbounded();
+        let (inbound_tx, _inbound) = unbounded();
+        let port = FakePort {
+            calls: calls_tx,
+            connections: 0,
+            friends: Vec::new(),
+            refuse_files: None,
+        };
+        let dir = std::path::Path::new("/simplex");
+        let files = Files::new(dir);
+        let file = FileRef {
+            community: CommunityId::from_bytes([1; 32]),
+            attachment: AttachmentId::from_bytes([2; 16]),
+        };
+        let log = Logger::new(Level::Off);
+        for to in [4, 5] {
+            let caption = "zaun-attachment:x".to_owned();
+            let to = transport_ref(to);
+            let control = Control::SendFile { to, file, caption };
+            file_control(control, &port, &files, &inbound_tx, log);
+        }
+        file_control(Control::RemoveFile(file), &port, &files, &inbound_tx, log);
+        let name = format!("zaun/{}", file.relative_path());
+        let path = files.path(file);
+        let caption = "zaun-attachment:x".to_owned();
+        assert_eq!(
+            calls.try_iter().collect::<Vec<_>>(),
+            [
+                Call::SendFile(4, name.clone(), path.clone(), caption.clone()),
+                Call::SendFile(5, name.clone(), path, caption),
+                Call::DropUpload(name),
+            ]
         );
     }
 }

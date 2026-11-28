@@ -38,9 +38,18 @@ fn cli(bin: &Path, args: &[&str]) -> String {
 impl HostProc {
     /// `zaun-host init` on `smp` only; creation allow-listed to `allow`; debug logging.
     pub fn init(dir: &Path, smp: &str, allow: CommunityId) -> Self {
+        Self::init_with(dir, smp, None, allow)
+    }
+
+    /// [`HostProc::init`], with `xftp` as the file server when given (attachments on).
+    pub fn init_with(dir: &Path, smp: &str, xftp: Option<&str>, allow: CommunityId) -> Self {
         let bin = PathBuf::from(env!("CARGO_BIN_EXE_zaun-host"));
         let d = dir.to_str().unwrap();
-        cli(&bin, &["init", "--data-dir", d, "--smp", smp]);
+        let mut args = vec!["init", "--data-dir", d, "--smp", smp];
+        if let Some(x) = xftp {
+            args.extend(["--xftp", x]);
+        }
+        cli(&bin, &args);
         let config = dir.join("zaun-host.toml");
         let text = std::fs::read_to_string(&config).unwrap();
         let edited = text

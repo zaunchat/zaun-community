@@ -96,6 +96,14 @@ impl Files {
     }
 }
 
+/// The name `file`'s upload goes under in `simplex-client`, which puts it on the file servers
+/// once and sends that one upload to every member who downloads it. Derived from ids only, so
+/// a restarted host finds the same upload.
+#[must_use]
+pub fn upload_name(file: FileRef) -> String {
+    format!("zaun/{}", file.relative_path())
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }

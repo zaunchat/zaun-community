@@ -1215,7 +1215,7 @@ dependencies = [
 [[package]]
 name = "simplex-client"
 version = "0.6.0"
-source = "git+https://github.com/abdulrahman1s/simplex-client?rev=67deeacbeba6933bc26f4f67e596e917d950d907#67deeacbeba6933bc26f4f67e596e917d950d907"
+source = "git+https://github.com/zaunchat/zaun-client?rev=bb8e9d626993ed010d67c097d55bf8c032283994#bb8e9d626993ed010d67c097d55bf8c032283994"
 dependencies = [
  "aes",
  "aes-gcm",
