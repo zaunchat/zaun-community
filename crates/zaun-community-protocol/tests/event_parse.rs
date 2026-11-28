@@ -99,6 +99,32 @@ fn samples() -> Vec<(&'static str, Value)> {
             json!({"attachment_id": A, "name": "a.png", "size": 3, "mime": "image/png",
                 "sha3_256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "availability": "stored"}),
         ),
+        (
+            "voice.joined",
+            json!({"channel_id": A, "participant": {"member_id": A, "voice_session": A,
+                "key_package": "AQID", "self_mute": false, "self_deaf": false,
+                "server_mute": false, "server_deaf": false, "can_speak": true}}),
+        ),
+        (
+            "voice.updated",
+            json!({"channel_id": A, "participant": {"member_id": A, "voice_session": A,
+                "self_mute": true, "self_deaf": false, "server_mute": false,
+                "server_deaf": false, "can_speak": false}}),
+        ),
+        (
+            "voice.left",
+            json!({"channel_id": A, "member_id": A, "voice_session": A, "reason": "moved",
+                "moved_to": A}),
+        ),
+        (
+            "voice.signal",
+            json!({"from": A, "voice_session": A, "data": "AQID"}),
+        ),
+        (
+            "voice.keys",
+            json!({"from": A, "voice_session": A, "epoch": 3, "sender_keys": "BAUG",
+                "wrapped": "AQID"}),
+        ),
         ("signal.typing", json!({"channel_id": A, "member_ids": [A]})),
         (
             "signal.presence",
@@ -125,7 +151,7 @@ fn every_catalogue_event_decodes_with_unknown_fields() {
 fn unknown_and_reserved_types_are_ignorable() {
     for name in [
         "message.pinned",
-        "voice.joined",
+        "voice.muted",
         "thread.created",
         "events",
         "",

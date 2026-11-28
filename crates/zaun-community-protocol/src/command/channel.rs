@@ -14,7 +14,9 @@ use super::object::{ChannelPosition, Override, OverrideTarget, Retention};
 use super::{BodyError, Validate, check};
 use crate::ids::ChannelId;
 use crate::json::Patch;
-use crate::limits::{CHANNEL_NAME, CHANNEL_TOPIC_MAX, OVERRIDES_PER_CHANNEL, SLOWMODE_MAX_S};
+use crate::limits::{
+    CHANNEL_NAME, CHANNEL_TOPIC_MAX, OVERRIDES_PER_CHANNEL, SLOWMODE_MAX_S, VOICE_USER_LIMIT,
+};
 use crate::model::{ChannelKind, HistoryAccess};
 
 /// `channel.create` (§8.2).
@@ -23,7 +25,7 @@ use crate::model::{ChannelKind, HistoryAccess};
 /// and change through `channel.update`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Create {
-    /// v1: `category`, `text`, `announcement`; others are `UNSUPPORTED_FEATURE`.
+    /// v1: `category`, `text`, `announcement`, `voice`; others are `UNSUPPORTED_FEATURE`.
     pub kind: ChannelKind,
     /// 1–100 scalars.
     pub name: String,
@@ -45,6 +47,10 @@ pub struct Create {
     /// Retention.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retention: Option<Retention>,
+    /// Voice channels only: the most participants, 1–99 (also capped by the host's
+    /// `mesh_max`); absent = the host's cap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_limit: Option<u32>,
 }
 
 /// `channel.update` (§8.2): any of the fields; `null` clears only `topic` and `parent_id`.
@@ -80,6 +86,9 @@ pub struct Update {
     /// Experimental (Appendix A); owner only.
     #[serde(default, skip_serializing_if = "Patch::is_keep")]
     pub public_distribution: Patch<bool>,
+    /// Voice channels only: new `user_limit` (1–99); `null` removes it.
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub user_limit: Patch<u32>,
 }
 
 /// `channel.delete` (§8.2).
@@ -111,11 +120,17 @@ pub struct PermissionsUpdate {
 
 pub(crate) fn check_kind(kind: ChannelKind) -> Result<(), BodyError> {
     match kind {
-        ChannelKind::Category | ChannelKind::Text | ChannelKind::Announcement => Ok(()),
-        ChannelKind::Voice => Err(BodyError::unsupported("kind.voice")),
+        ChannelKind::Category
+        | ChannelKind::Text
+        | ChannelKind::Announcement
+        | ChannelKind::Voice => Ok(()),
         ChannelKind::Forum => Err(BodyError::unsupported("kind.forum")),
         ChannelKind::Stage => Err(BodyError::unsupported("kind.stage")),
     }
+}
+
+pub(crate) fn check_user_limit(n: u32) -> Result<(), BodyError> {
+    check::range("user_limit", n, VOICE_USER_LIMIT.0, VOICE_USER_LIMIT.1)
 }
 
 fn check_overrides(field: &str, overrides: &[Override]) -> Result<(), BodyError> {
@@ -142,6 +157,12 @@ impl Validate for Create {
         }
         if let Some(s) = self.slowmode_s {
             check::range("slowmode_s", s, 0, SLOWMODE_MAX_S)?;
+        }
+        if let Some(n) = self.user_limit {
+            if self.kind != ChannelKind::Voice {
+                return Err(BodyError::bad("user_limit", "voice channels only"));
+            }
+            check_user_limit(n)?;
         }
         check_overrides("overrides", self.overrides.as_deref().unwrap_or_default())?;
         self.retention.map_or(Ok(()), |r| r.check("retention"))

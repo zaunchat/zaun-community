@@ -137,6 +137,24 @@ fn samples() -> Vec<(&'static str, Value)> {
             json!({"name": "cat.png", "size": 1024, "mime": "image/png", "sha3_256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}),
         ),
         ("attachment.download", json!({"attachment_id": A})),
+        (
+            "voice.join",
+            json!({"channel_id": A, "key_package": "AQID", "self_mute": true}),
+        ),
+        ("voice.leave", json!({})),
+        ("voice.update", json!({"self_deaf": true})),
+        (
+            "voice.signal",
+            json!({"to": A, "voice_session": A, "data": "AQID"}),
+        ),
+        (
+            "voice.keys",
+            json!({"epoch": 1, "sender_keys": "BAUG", "keys": [{"to": A, "wrapped": "AQID"}]}),
+        ),
+        (
+            "voice.moderate",
+            json!({"member_id": A, "server_mute": true}),
+        ),
         ("signal.typing", json!({"channel_id": A})),
         ("signal.presence", json!({"status": {"t": "idle"}})),
     ]
@@ -229,7 +247,13 @@ fn reserialize(command: &Command) -> Value {
         SignalTyping,
         SignalPresence,
         AttachmentUpload,
-        AttachmentDownload
+        AttachmentDownload,
+        VoiceJoin,
+        VoiceLeave,
+        VoiceUpdate,
+        VoiceSignal,
+        VoiceKeys,
+        VoiceModerate
     )
 }
 

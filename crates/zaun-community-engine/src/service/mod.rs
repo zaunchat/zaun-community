@@ -42,6 +42,7 @@ mod sync_read;
 mod sync_resume;
 mod types;
 mod views;
+mod voice;
 
 pub use actor::{Actor, CommunityScope};
 pub use attachment::{UploadOutcome, notify_uploader};
@@ -53,6 +54,7 @@ pub use error::{ServiceError, body_error, denial, refusal};
 pub use event_json::{envelope as event_envelope, render as render_event};
 pub(crate) use moderation::lock_expire::moderation_tick;
 pub use types::{EnvelopeInfo, HostInfo, LiveEvent, SessionChanges, SessionInfo};
+pub use voice::{reconcile as voice_reconcile, roster as voice_roster};
 
 use serde::Serialize;
 use zaun_community_protocol::command::Command;
@@ -157,6 +159,13 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         | C::ReportGet(_)
         | C::ReportReview(_)
         | C::ReportResolve(_) => moderation::route(ctx, command),
+        // voice
+        C::VoiceJoin(b) => voice::join(ctx, b),
+        C::VoiceLeave(_) => voice::leave(ctx),
+        C::VoiceUpdate(b) => voice::update(ctx, b),
+        C::VoiceSignal(b) => voice::signal(ctx, b),
+        C::VoiceKeys(b) => voice::keys(ctx, b),
+        C::VoiceModerate(b) => voice::moderate(ctx, b),
         // signals never get a response (§10.5); the pipeline drops them before dispatch.
         C::SignalTyping(_) | C::SignalPresence(_) => signal::route(ctx, command),
     }

@@ -11,7 +11,9 @@ use crate::ids::{CommunityId, MemberId, RequestId};
 
 /// Whether a command `type` is mutating, hence idempotent and recorded (§7.3): every command
 /// except `session.hello`, `*.get`, `*.list`, `message.history`, `audit.list`, `member.bans`,
-/// `membership.pending`, `invite.uses`, `community.rotations`, `sync.*` and `signal.*`.
+/// `membership.pending`, `invite.uses`, `community.rotations`, `attachment.download`,
+/// `voice.signal`, `voice.keys`, `sync.*` and `signal.*`. `voice.signal` and `voice.keys`
+/// change nothing at the host: they are relayed live, and a retry is relayed again.
 #[must_use]
 pub fn is_mutating(kind: &str) -> bool {
     let read_only = matches!(
@@ -24,6 +26,8 @@ pub fn is_mutating(kind: &str) -> bool {
             | "invite.uses"
             | "community.rotations"
             | "attachment.download"
+            | "voice.signal"
+            | "voice.keys"
     ) || kind.ends_with(".get")
         || kind.ends_with(".list")
         || kind.starts_with("sync.")

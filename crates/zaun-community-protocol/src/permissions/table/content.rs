@@ -116,6 +116,34 @@ pub(super) const ROWS: &[(&str, R)] = &[
     ),
     ("sync.resume", MEMBER),
     ("sync.ack", R::access(Access::Bound)),
+    // Voice (specification §8.12). The engine also enforces `user_limit`, `mesh_max` and the
+    // one-channel-per-member rule.
+    (
+        "voice.join",
+        R {
+            not_timed_out: true,
+            not_waiting: true,
+            ..ch(VIEW.union(P::CONNECT))
+        },
+    ),
+    // Leaving and one's own mute never need a bit.
+    ("voice.leave", MEMBER),
+    ("voice.update", MEMBER),
+    // Relayed only between participants of the same channel (checked by the engine).
+    ("voice.signal", MEMBER),
+    ("voice.keys", MEMBER),
+    // Evaluated in the target's voice channel (and `move_to`); the engine passes the bits the
+    // body needs: MUTE_MEMBERS, DEAFEN_MEMBERS, MOVE_MEMBERS (move and disconnect). H1, H2.
+    (
+        "voice.moderate",
+        R {
+            scope: Scope::ChannelIfGiven,
+            conditional: P::MUTE_MEMBERS
+                .union(P::DEAFEN_MEMBERS)
+                .union(P::MOVE_MEMBERS),
+            ..ch(VIEW)
+        },
+    ),
     ("signal.typing", ch(VIEW.union(P::SEND_MESSAGES))),
     ("signal.presence", MEMBER),
 ];

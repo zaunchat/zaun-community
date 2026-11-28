@@ -171,6 +171,10 @@ random_id!(
     RequestId, 16
 );
 random_id!(
+    /// One stay of a member in a voice channel, host-assigned at `voice.join`.
+    VoiceSessionId, 16
+);
+random_id!(
     /// A single-use value in signed objects.
     Nonce, 32
 );

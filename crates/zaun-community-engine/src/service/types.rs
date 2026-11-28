@@ -28,6 +28,8 @@ pub struct HostInfo {
     pub attachments: Option<crate::AttachmentLimits>,
     /// The XFTP servers the transport downloads uploads from.
     pub file_servers: Vec<String>,
+    /// Voice; `None` when turned off.
+    pub voice: Option<crate::VoiceConfig>,
 }
 
 /// The envelope fields a handler may need.

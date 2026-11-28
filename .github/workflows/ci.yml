@@ -70,7 +70,7 @@ jobs:
           export XFTP_SERVER_BIN="$RUNNER_TEMP/simplex-bin/xftp-server"
           echo "ZAUN_LIVE_SMP=$(scripts/local-smp/smp-server.sh start | tail -n 1)" >> "$GITHUB_ENV"
           echo "ZAUN_LIVE_XFTP=$(scripts/local-smp/xftp-server.sh start | tail -n 1)" >> "$GITHUB_ENV"
-      - run: cargo test -p zaun-host --locked --test live_local --test live_e2e -- --ignored --test-threads 1
+      - run: cargo test -p zaun-host --locked --test live_local --test live_e2e --test live_voice -- --ignored --test-threads 1
       - name: Stop the relays
         if: always()
         run: |

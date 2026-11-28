@@ -1,6 +1,8 @@
 //! State-free checks of the channel update commands.
 
-use super::{Delete, PermissionsUpdate, Reorder, Update, check_history, check_overrides};
+use super::{
+    Delete, PermissionsUpdate, Reorder, Update, check_history, check_overrides, check_user_limit,
+};
 use crate::command::{BodyError, Validate, check};
 use crate::limits::{
     CHANNEL_NAME, CHANNEL_TOPIC_MAX, CHANNELS_PER_COMMUNITY, OVERRIDES_PER_CHANNEL, SLOWMODE_MAX_S,
@@ -18,7 +20,8 @@ impl Validate for Update {
             && self.retention.is_keep()
             && self.sync_with_parent.is_keep()
             && self.history.is_keep()
-            && self.public_distribution.is_keep();
+            && self.public_distribution.is_keep()
+            && self.user_limit.is_keep();
         if untouched {
             return Err(BodyError::bad("body", "no field to update"));
         }
@@ -43,6 +46,9 @@ impl Validate for Update {
         }
         if let Some(h) = check::set(&self.history) {
             check_history(h)?;
+        }
+        if let Some(n) = check::set(&self.user_limit) {
+            check_user_limit(*n)?;
         }
         if check::set(&self.public_distribution) == Some(&true) {
             return Err(BodyError::unsupported("public_distribution"));

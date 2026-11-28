@@ -29,6 +29,9 @@ pub enum HostError {
     /// The SimpleX client failed.
     #[error("SimpleX: {0}")]
     Transport(#[from] TransportError),
+    /// The TURN credentials file is missing, too open or too large.
+    #[error("voice.ice_credentials_file: {0}")]
+    IceCredentials(crate::private_file::PrivateFileError),
     /// The host configuration is unusable (for example, no SMP server).
     #[error("{0}")]
     Invalid(&'static str),

@@ -37,10 +37,25 @@ pub struct ChannelRecord {
     pub history_rev: u64,
     /// Creation time.
     pub created_at: u64,
+    /// Voice channels: the most participants (`config.user_limit`).
+    pub user_limit: Option<u32>,
 }
 
 const COLUMNS: &str = "channel_id, kind, name, topic, parent_id, position, sync_with_parent, \
     slowmode_s, locked, retention_s, history_access, history_last_n, history_policy_rev, created_at";
+/// [`COLUMNS`] plus the kind-specific settings kept in `config`.
+const SELECT: &str = "channel_id, kind, name, topic, parent_id, position, sync_with_parent, \
+    slowmode_s, locked, retention_s, history_access, history_last_n, history_policy_rev, \
+    created_at, json_extract(config, '$.user_limit')";
+
+/// The `config` JSON of `rec`: its kind-specific settings.
+#[must_use]
+pub fn config_json(rec: &ChannelRecord) -> String {
+    match rec.user_limit {
+        Some(n) => serde_json::json!({ "user_limit": n }).to_string(),
+        None => "{}".to_owned(),
+    }
+}
 
 /// Inserts `rec` and its history policy revision.
 ///
@@ -54,8 +69,8 @@ pub fn insert(
     let (access, last_n) = history_text(rec.history);
     conn.execute(
         &format!(
-            "INSERT INTO channels (community_id, {COLUMNS}) VALUES \
-             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"
+            "INSERT INTO channels (community_id, {COLUMNS}, config) VALUES \
+             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"
         ),
         params![
             community.as_bytes(),
@@ -73,6 +88,7 @@ pub fn insert(
             last_n,
             sql::int(rec.history_rev)?,
             sql::int(rec.created_at)?,
+            config_json(rec),
         ],
     )?;
     conn.execute(
@@ -100,7 +116,7 @@ pub fn get(
     channel: ChannelId,
 ) -> rusqlite::Result<Option<ChannelRecord>> {
     conn.query_row(
-        &format!("SELECT {COLUMNS} FROM channels WHERE community_id = ?1 AND channel_id = ?2"),
+        &format!("SELECT {SELECT} FROM channels WHERE community_id = ?1 AND channel_id = ?2"),
         params![community.as_bytes(), channel.as_bytes()],
         decode,
     )
@@ -113,7 +129,7 @@ pub fn get(
 /// SQLite errors, or a stored value that does not decode.
 pub fn list(conn: &Connection, community: CommunityId) -> rusqlite::Result<Vec<ChannelRecord>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {COLUMNS} FROM channels WHERE community_id = ?1 ORDER BY channel_id"
+        "SELECT {SELECT} FROM channels WHERE community_id = ?1 ORDER BY channel_id"
     ))?;
     stmt.query_map([community.as_bytes()], decode)?.collect()
 }
@@ -158,5 +174,6 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<ChannelRecord> {
             .ok_or_else(|| sql::decode_error(10, rusqlite::types::Type::Text, "history"))?,
         history_rev: sql::uint(row, 12)?,
         created_at: sql::uint(row, 13)?,
+        user_limit: row.get(14)?,
     })
 }

@@ -86,6 +86,7 @@ fn channel(
         history: HistoryAccess::Full,
         history_rev: 1,
         created_at: T0,
+        user_limit: None,
     };
     channels::insert(conn, c, &rec).unwrap();
     id

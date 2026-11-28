@@ -67,6 +67,8 @@ pub fn channel(view: &ChannelView, head: Option<u64>) -> Channel {
         overrides: view.overrides.iter().map(wire_override).collect(),
         config: serde_json::Map::new(),
         head_seq: head,
+        user_limit: r.user_limit,
+        voice_participants: None,
     }
 }
 

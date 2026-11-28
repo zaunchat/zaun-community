@@ -54,6 +54,9 @@ pub const DEFAULTS: &[(&str, K, u32, u64)] = &[
     ("member", K::Reactions, 60, MINUTE),
     ("channel", K::Reactions, 100, SECOND),
     ("community", K::Reactions, 300, SECOND),
+    ("member", K::Voice, 300, MINUTE),
+    ("community", K::Voice, 3_000, MINUTE),
+    ("host", K::Voice, 2_000, SECOND),
     ("member", K::History, 30, MINUTE),
     ("member", K::Sync, 60, MINUTE),
 ];

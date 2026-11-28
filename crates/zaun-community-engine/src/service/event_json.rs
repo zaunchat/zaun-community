@@ -37,6 +37,11 @@ pub fn body(event: &Event) -> serde_json::Result<Value> {
         E::LockdownUpdated(b) => v(b),
         E::ReportCreated(b) | E::ReportUpdated(b) => v(b),
         E::AttachmentUpdated(b) => v(b),
+        E::VoiceJoined(b) => v(b),
+        E::VoiceLeft(b) => v(b),
+        E::VoiceUpdated(b) => v(b),
+        E::VoiceSignal(b) => v(b),
+        E::VoiceKeys(b) => v(b),
         E::SignalTyping(b) => v(b),
         E::SignalPresence(b) => v(b),
     }
@@ -49,6 +54,9 @@ pub fn related_channel(event: &Event) -> Option<ChannelId> {
         Event::ChannelCreated(b) => Some(b.channel.channel_id),
         Event::ChannelUpdated(b) => Some(b.channel_id),
         Event::ChannelDeleted(b) => Some(b.channel_id),
+        Event::VoiceJoined(b) => Some(b.channel_id),
+        Event::VoiceLeft(b) => Some(b.channel_id),
+        Event::VoiceUpdated(b) => Some(b.channel_id),
         _ => None,
     }
 }

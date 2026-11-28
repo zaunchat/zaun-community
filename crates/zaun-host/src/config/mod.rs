@@ -8,6 +8,7 @@ mod error;
 mod servers;
 #[cfg(test)]
 mod tests;
+mod voice;
 
 use std::path::{Path, PathBuf};
 
@@ -18,6 +19,8 @@ use zaun_community_protocol::limits::{IN_FLIGHT_DEFAULT, IN_FLIGHT_MAX, IN_FLIGH
 use creation::CreationMode;
 pub use error::ConfigError;
 pub use servers::render;
+pub use voice::VoiceFile;
+pub(crate) use voice::{IceCredentials, is_turn};
 
 use crate::layout::Layout;
 use crate::log::Level;
@@ -47,6 +50,8 @@ struct RawConfig {
     passphrase_file: Option<PathBuf>,
     #[serde(default)]
     attachments: RawAttachments,
+    #[serde(default)]
+    voice: voice::RawVoice,
 }
 
 /// `[attachments]`: what members may upload (`hosting.md`, "Attachments").
@@ -105,6 +110,8 @@ pub struct FileConfig {
     pub passphrase_file: PathBuf,
     /// Attachment limits (`[attachments]`); `None` when `enabled = false`.
     pub attachments: Option<AttachmentLimits>,
+    /// Voice channels (`[voice]`); `None` when `enabled = false`.
+    pub voice: Option<VoiceFile>,
 }
 
 impl FileConfig {
@@ -143,6 +150,7 @@ impl FileConfig {
             transfers: a.transfers,
             ..AttachmentLimits::default()
         });
+        let voice = raw.voice.check()?;
         let layout = Layout::new(raw.data_dir.clone());
         Ok(Self {
             passphrase_file: raw
@@ -156,6 +164,7 @@ impl FileConfig {
             creation,
             log_level: raw.log_level,
             attachments,
+            voice,
         })
     }
 

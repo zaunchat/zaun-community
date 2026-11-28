@@ -8,6 +8,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use zaun_community_protocol::command::object::{IcePolicy, IceServer};
 use zaun_community_protocol::crypto::SecretKey;
 use zaun_community_protocol::ids::HostId;
 use zaun_community_protocol::keys::PublicKey;
@@ -38,6 +39,54 @@ pub struct EngineConfig {
     /// The XFTP servers the transport downloads uploads from, as `xftp://` addresses. They
     /// go to members in `session.welcome.attachments` so their clients upload there.
     pub file_servers: Vec<String>,
+    /// Voice channels, or `None` when the operator turned them off: then `voice.join`
+    /// answers `UNSUPPORTED_FEATURE`.
+    pub voice: Option<VoiceConfig>,
+}
+
+/// What voice channels use (`hosting.md`, "Voice"). The host relays signalling and keys;
+/// media goes between the participants, through the ICE servers listed here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VoiceConfig {
+    /// Most participants in one voice channel (2 to `VOICE_MESH_MAX`): every participant
+    /// sends its audio to every other one.
+    pub mesh_max: u32,
+    /// STUN and TURN servers handed to clients in `voice.join`.
+    pub ice_servers: Vec<IceServer>,
+    /// `relay` or `all` when a TURN server is listed; [`VoiceConfig::policy`] answers
+    /// `direct` whenever none is.
+    pub ice_policy: IcePolicy,
+}
+
+impl Default for VoiceConfig {
+    fn default() -> Self {
+        Self {
+            mesh_max: 8,
+            ice_servers: Vec::new(),
+            ice_policy: IcePolicy::Relay,
+        }
+    }
+}
+
+impl VoiceConfig {
+    /// Whether any listed server is a TURN relay.
+    #[must_use]
+    pub fn has_turn(&self) -> bool {
+        self.ice_servers
+            .iter()
+            .flat_map(|s| &s.urls)
+            .any(|u| u.starts_with("turn:") || u.starts_with("turns:"))
+    }
+
+    /// The policy clients are told: `direct` without a TURN server, whatever was asked.
+    #[must_use]
+    pub fn policy(&self) -> IcePolicy {
+        if self.has_turn() {
+            self.ice_policy
+        } else {
+            IcePolicy::Direct
+        }
+    }
 }
 
 /// What attachments may cost the host (`hosting.md`, "Attachments").
@@ -91,6 +140,7 @@ impl Default for EngineConfig {
             creation: CreationPolicy::Closed,
             attachments: None,
             file_servers: Vec::new(),
+            voice: None,
         }
     }
 }
@@ -158,8 +208,15 @@ impl Engine {
                 a
             }),
             file_servers: config.file_servers.clone(),
+            voice: config.voice.clone().map(|mut v| {
+                v.mesh_max = v.mesh_max.clamp(2, limits::VOICE_MESH_MAX);
+                v.ice_servers.truncate(limits::ICE_SERVERS_MAX);
+                v
+            }),
         };
         crate::repo::attachments::reset_sends(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
+        // Every voice stay ended with the previous process (specification §8.12).
+        crate::repo::voice::clear(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
         let rows = connections::all(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
         let conns = ConnTable::restore(rows, window);
         let next_sweep_ms = clock.now_ms();
@@ -194,7 +251,7 @@ impl Engine {
         match input {
             Inbound::Opened(tref) => self.on_opened(&tref, now, &mut out),
             Inbound::Text(tref, text) => self.on_text(&tref, &text, now, &mut out),
-            Inbound::Closed(tref) => self.on_closed(&tref),
+            Inbound::Closed(tref) => self.on_closed(&tref, now),
             Inbound::FileOffered {
                 from,
                 offer,

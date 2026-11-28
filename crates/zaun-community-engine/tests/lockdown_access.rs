@@ -108,7 +108,20 @@ fn only_bits_held_before_the_lockdown_step_count() {
     let mut net = Net::new();
     let mut f = community(&mut net, "Bits", 1);
     grant(&net, &f.members[0], P::MANAGE_SAFETY, 1);
-    // @everyone has no CONNECT, so the moderator cannot restrict voice (H3).
+    // Without CONNECT on @everyone, the moderator cannot restrict voice (H3).
+    let everyone = zaun_community_protocol::ids::RoleId::EVERYONE;
+    let bits = (P::VIEW_CHANNEL
+        | P::READ_MESSAGE_HISTORY
+        | P::SEND_MESSAGES
+        | P::EMBED_LINKS
+        | P::CREATE_INVITE)
+        .bits();
+    ok(&f.owner.call(
+        &mut net,
+        "role.update",
+        None,
+        json!({ "role_id": everyone, "permissions": bits.to_string() }),
+    ));
     let resp = enable(&mut net, &mut f.members[0], &["restrict_voice"]);
     assert_eq!(code(&resp), "FORBIDDEN");
     assert_eq!(

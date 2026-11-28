@@ -7,6 +7,7 @@ use zaun_community_protocol::command::sync::{
 };
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::limits::SNAPSHOT_PAGE;
+use zaun_community_protocol::model::ChannelKind;
 
 use super::{ChannelView, Ctx, Handled, ok, views};
 use crate::repo::{communities, counters, delivery, roles};
@@ -49,10 +50,12 @@ pub fn snapshot(ctx: &mut Ctx<'_>, body: &Snapshot) -> Handled {
                 let id = *view.id().as_bytes();
                 if (id > after || body.after.is_none()) && view.visible_to(&actor, ctx.now_ms) {
                     let head = counters::channel(ctx.tx, c, view.id())?.head;
-                    items.push((
-                        id,
-                        SnapshotItem::Channel(Box::new(views::channel(&view, Some(head)))),
-                    ));
+                    let mut object = views::channel(&view, Some(head));
+                    if view.rec.kind == ChannelKind::Voice {
+                        object.voice_participants =
+                            Some(super::voice_roster(ctx.tx, c, view.id())?);
+                    }
+                    items.push((id, SnapshotItem::Channel(Box::new(object))));
                 }
             }
         }

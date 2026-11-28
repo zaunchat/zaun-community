@@ -40,6 +40,20 @@ pub enum ConfigError {
         /// Position in the list.
         index: usize,
     },
+    /// An ICE server URL is not `stun:`/`stuns:`/`turn:`/`turns:` `host[:port]`.
+    #[error("voice.ice_servers[{index}] is not a valid ICE server URL ({why})")]
+    BadIceServer {
+        /// Position in the list.
+        index: usize,
+        /// What is wrong, without the value.
+        why: &'static str,
+    },
+    /// An ICE server URL carries a username: credentials go in `ice_credentials_file`.
+    #[error("voice.ice_servers[{0}] carries credentials; put them in ice_credentials_file")]
+    IceCredentialInUrl(usize),
+    /// `ice_policy = "relay"` with no TURN server listed.
+    #[error("voice.ice_policy is relay but voice.ice_servers lists no turn: or turns: server")]
+    RelayWithoutTurn,
     /// A number is out of range.
     #[error("{0} must be in {1}")]
     Range(&'static str, &'static str),

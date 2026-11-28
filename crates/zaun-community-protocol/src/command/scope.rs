@@ -18,6 +18,7 @@ const CHANNEL_SCOPED: &[&str] = &[
     "reaction.remove",
     "attachment.upload",
     "attachment.download",
+    "voice.join",
     "signal.typing",
 ];
 
@@ -39,6 +40,7 @@ impl Command {
             Self::ChannelDelete(b) => b.channel_id,
             Self::ChannelPermissionsUpdate(b) => b.channel_id,
             Self::SignalTyping(b) => b.channel_id,
+            Self::VoiceJoin(b) => b.channel_id,
             Self::InviteCreate(b) => b.channel_id,
             Self::SyncEvents(b) => b.channel_id,
             _ => None,

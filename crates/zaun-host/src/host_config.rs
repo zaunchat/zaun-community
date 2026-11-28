@@ -3,11 +3,12 @@
 use std::path::PathBuf;
 
 use simplex_client::xftp::{XftpServer, preset_servers};
-use zaun_community_engine::{AttachmentLimits, CreationPolicy, EngineConfig};
+use zaun_community_engine::{AttachmentLimits, CreationPolicy, EngineConfig, VoiceConfig};
+use zaun_community_protocol::command::object::IceServer;
 use zaun_community_protocol::crypto::SecretKey;
 
 use crate::budget::TEXT_BUDGET;
-use crate::config::{DEFAULT_MAX_CONNECTIONS, FileConfig};
+use crate::config::{DEFAULT_MAX_CONNECTIONS, FileConfig, IceCredentials, VoiceFile, is_turn};
 use crate::error::HostError;
 use crate::keyfile;
 use crate::log::Level;
@@ -46,7 +47,50 @@ pub struct HostConfig {
     /// Attachment limits; `None` turns attachments off. They are on only when the SimpleX
     /// client has file servers too ([`HostConfig::file_servers`]).
     pub attachments: Option<AttachmentLimits>,
+    /// Voice channels; `None` turns them off. `Debug` redacts TURN credentials.
+    pub voice: Option<VoiceConfig>,
 }
+
+/// Largest TURN credentials file.
+const ICE_CREDENTIALS_MAX: usize = 4_096;
+
+/// The engine's voice configuration from `[voice]`, with the TURN credentials (if a file is
+/// named) on every TURN URL.
+///
+/// # Errors
+/// [`HostError`] when the credentials file is unsafe or malformed.
+pub fn voice_config(file: &VoiceFile) -> Result<VoiceConfig, HostError> {
+    let credentials = match &file.ice_credentials_file {
+        Some(path) => {
+            let bytes = crate::private_file::read(path, ICE_CREDENTIALS_MAX)
+                .map_err(HostError::IceCredentials)?;
+            let text = std::str::from_utf8(&bytes).map_err(|_| BAD_CREDENTIALS)?;
+            Some(IceCredentials::parse(text).ok_or(BAD_CREDENTIALS)?)
+        }
+        None => None,
+    };
+    let ice_servers = file
+        .ice_servers
+        .iter()
+        .map(|url| {
+            let creds = credentials.as_ref().filter(|_| is_turn(url));
+            IceServer {
+                urls: vec![url.clone()],
+                username: creds.map(|c| c.username.clone()),
+                credential: creds.map(|c| c.credential.clone()),
+            }
+        })
+        .collect();
+    Ok(VoiceConfig {
+        mesh_max: file.mesh_max,
+        ice_servers,
+        ice_policy: file.ice_policy,
+    })
+}
+
+const BAD_CREDENTIALS: HostError = HostError::Invalid(
+    "voice.ice_credentials_file must hold username = \"...\" and credential = \"...\"",
+);
 
 impl HostConfig {
     /// A configuration with defaults: the store in `<data_dir>/simplex`, closed creation.
@@ -71,6 +115,7 @@ impl HostConfig {
             display_name: DEFAULT_DISPLAY_NAME.to_owned(),
             log_level: Level::Info,
             attachments: Some(AttachmentLimits::default()),
+            voice: Some(VoiceConfig::default()),
         }
     }
 
@@ -96,6 +141,7 @@ impl HostConfig {
         config.creation = file.creation.clone();
         config.log_level = file.log_level;
         config.attachments = file.attachments;
+        config.voice = file.voice.as_ref().map(voice_config).transpose()?;
         Ok(config)
     }
 
@@ -112,6 +158,7 @@ impl HostConfig {
                 None => Vec::new(),
             },
             attachments,
+            voice: self.voice.clone(),
             ..EngineConfig::default()
         }
     }
@@ -230,5 +277,49 @@ mod tests {
         let mut off = config(Vec::new());
         off.attachments = None;
         assert!(off.engine_config().file_servers.is_empty());
+    }
+
+    #[test]
+    fn voice_hands_turn_servers_their_credentials_from_a_private_file() {
+        use std::os::unix::fs::PermissionsExt;
+        use zaun_community_protocol::command::object::IcePolicy;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("turn.toml");
+        crate::private_file::create(&path, b"username = \"zaun\"\ncredential = \"s3cret\"\n")
+            .unwrap();
+        let file = VoiceFile {
+            mesh_max: 6,
+            ice_servers: vec![
+                "stun:stun.example.net:3478".to_owned(),
+                "turn:turn.example.net:3478".to_owned(),
+            ],
+            ice_policy: IcePolicy::Relay,
+            ice_credentials_file: Some(path.clone()),
+        };
+        let v = voice_config(&file).unwrap();
+        assert_eq!(v.mesh_max, 6);
+        assert_eq!(v.ice_servers[0].username, None, "STUN gets no credentials");
+        assert_eq!(v.ice_servers[1].username.as_deref(), Some("zaun"));
+        assert_eq!(v.ice_servers[1].credential.as_deref(), Some("s3cret"));
+        assert_eq!(v.policy(), IcePolicy::Relay);
+        assert!(!format!("{v:?}").contains("s3cret"), "Debug redacts");
+        let mut c = config(Vec::new());
+        c.voice = Some(v);
+        assert_eq!(c.engine_config().voice.unwrap().mesh_max, 6);
+
+        // Readable by others: refused. Malformed: refused without echoing it.
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(matches!(
+            voice_config(&file),
+            Err(HostError::IceCredentials(_))
+        ));
+        let bad = dir.path().join("bad.toml");
+        crate::private_file::create(&bad, b"password = \"s3cret\"\n").unwrap();
+        let file = VoiceFile {
+            ice_credentials_file: Some(bad),
+            ..file
+        };
+        let e = voice_config(&file).unwrap_err().to_string();
+        assert!(!e.contains("s3cret"), "{e}");
     }
 }

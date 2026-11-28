@@ -132,6 +132,29 @@ pub const ATTACHMENTS_PER_MESSAGE: usize = 10;
 /// One day in milliseconds.
 pub const DAY_MS: u64 = 86_400_000;
 
+/// Largest `key_package` of `voice.join`, decoded bytes (opaque to the host; the media
+/// layer's packages are 4 680 bytes).
+pub const VOICE_KEY_PACKAGE_MAX: usize = 6_144;
+/// Largest `data` of `voice.signal` (WebRTC SDP or ICE), decoded bytes.
+pub const VOICE_SIGNAL_MAX: usize = 8_192;
+/// Largest `sender_keys` of `voice.keys`, decoded bytes: the sender's signed message for one
+/// epoch, the same for every recipient (the media layer's are at most 5 468 bytes).
+pub const VOICE_SENDER_KEYS_MAX: usize = 6_144;
+/// Largest `wrapped` key of one `voice.keys` entry, decoded bytes (the media layer's are
+/// 1 168 bytes).
+pub const VOICE_WRAPPED_KEY_MAX: usize = 1_536;
+/// The most participants a voice channel can have on any host (`mesh_max` ≤ this). Every
+/// participant's key package is in the `voice.join` response, which must fit in
+/// [`MAX_FRAME`] (9 base64 packages of [`VOICE_KEY_PACKAGE_MAX`] bytes are about 74 KiB),
+/// and one `voice.keys` for the whole mesh must fit in [`MAX_COMMAND`].
+pub const VOICE_MESH_MAX: u32 = 10;
+/// `user_limit` of a voice channel.
+pub const VOICE_USER_LIMIT: (u32, u32) = (1, 99);
+/// Most ICE servers a host lists in `voice.join`.
+pub const ICE_SERVERS_MAX: usize = 8;
+/// Longest ICE server URL, username or credential, in bytes.
+pub const ICE_FIELD_MAX: usize = 256;
+
 /// Whether `text` has between `min` and `max` Unicode scalar values and at most 4× `max` bytes.
 #[must_use]
 pub fn text_within(text: &str, (min, max): (usize, usize)) -> bool {
@@ -158,5 +181,21 @@ mod tests {
     // The window must hold the largest frame and leave half the 128-message queue free.
     const _: () = assert!(IN_FLIGHT_MIN as usize >= MAX_FRAGMENTS);
     const _: () = assert!(IN_FLIGHT_MAX <= 64);
+
+    // The largest `voice.join` response fits in one frame: the other participants' base64
+    // key packages (plus about 400 bytes of fields each) and the ICE servers.
+    const B64_PACKAGE: usize = VOICE_KEY_PACKAGE_MAX.div_ceil(3) * 4;
+    const ICE_SERVER: usize = 3 * ICE_FIELD_MAX.div_ceil(3) * 4 + 64;
+    const _: () = assert!(
+        (VOICE_MESH_MAX as usize - 1) * (B64_PACKAGE + 400) + ICE_SERVERS_MAX * ICE_SERVER + 1_024
+            < MAX_FRAME
+    );
+    // A whole-mesh `voice.keys` (one sender-keys message, a wrapped key per other
+    // participant) fits in one command envelope, so it never needs splitting.
+    const B64_SENDER: usize = VOICE_SENDER_KEYS_MAX.div_ceil(3) * 4;
+    const B64_WRAPPED: usize = VOICE_WRAPPED_KEY_MAX.div_ceil(3) * 4;
+    const _: () = assert!(
+        B64_SENDER + (VOICE_MESH_MAX as usize - 1) * (B64_WRAPPED + 64) + 1_024 < MAX_COMMAND
+    );
     const _: () = assert!(IN_FLIGHT_MIN <= IN_FLIGHT_DEFAULT && IN_FLIGHT_DEFAULT <= IN_FLIGHT_MAX);
 }

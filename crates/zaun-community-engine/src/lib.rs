@@ -22,7 +22,9 @@ pub mod conn;
 pub mod db;
 mod distrib;
 mod engine;
-pub use engine::{AttachmentLimits, CreationPolicy, Engine, EngineConfig, EngineError};
+pub use engine::{
+    AttachmentLimits, CreationPolicy, Engine, EngineConfig, EngineError, VoiceConfig,
+};
 mod files;
 mod pipeline;
 pub mod repo;

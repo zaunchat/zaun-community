@@ -155,3 +155,48 @@ fn attachments_default_on_can_be_turned_off_and_are_bounded() {
         assert!(FileConfig::parse(&text).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn voice_defaults_on_and_checks_its_servers_and_policy() {
+    use zaun_community_protocol::command::object::IcePolicy;
+    let base = "data_dir = \"/d\"\n";
+    let on = FileConfig::parse(base).unwrap().voice.unwrap();
+    assert_eq!(on.mesh_max, 8);
+    assert!(on.ice_servers.is_empty());
+    let off = FileConfig::parse(&format!("{base}[voice]\nenabled = false\n")).unwrap();
+    assert_eq!(off.voice, None);
+    let text = format!(
+        "{base}[voice]\nmesh_max = 4\nice_servers = [\"stun:stun.example.net:3478\", \
+         \"turns:turn.example.net:5349?transport=tcp\"]\nice_policy = \"all\"\n\
+         ice_credentials_file = \"/run/secrets/turn.toml\"\n"
+    );
+    let v = FileConfig::parse(&text).unwrap().voice.unwrap();
+    assert_eq!(v.mesh_max, 4);
+    assert_eq!(v.ice_servers.len(), 2);
+    assert_eq!(v.ice_policy, IcePolicy::All);
+    assert_eq!(
+        v.ice_credentials_file,
+        Some(PathBuf::from("/run/secrets/turn.toml"))
+    );
+    for bad in [
+        "mesh_max = 1",
+        "mesh_max = 11",
+        "ice_servers = [\"http://turn.example.net\"]",
+        "ice_servers = [\"turn://turn.example.net\"]",
+        "ice_servers = [\"turn:\"]",
+        "ice_servers = [\"turn:turn example\"]",
+        "ice_policy = \"relay\"",
+        "ice_policy = \"direct\"",
+        "credential = \"x\"",
+    ] {
+        let text = format!("{base}[voice]\n{bad}\n");
+        assert!(FileConfig::parse(&text).is_err(), "{bad}");
+    }
+    // A URL with a username never reaches the config, and the error does not repeat it.
+    let text = format!("{base}[voice]\nice_servers = [\"turn:alice:hunter2@turn.example.net\"]\n");
+    let e = FileConfig::parse(&text).unwrap_err().to_string();
+    assert!(
+        e.contains("ice_credentials_file") && !e.contains("hunter2"),
+        "{e}"
+    );
+}

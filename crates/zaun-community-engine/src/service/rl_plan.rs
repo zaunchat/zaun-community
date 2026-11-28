@@ -107,6 +107,17 @@ pub fn charges(
             bill.add(me, K::Attachments, 1);
             bill.aggregate(community, K::Attachments);
         }
+        // Joins, signalling and keys of a mesh: about 2 × (participants − 1) signals per
+        // joiner plus trickled ICE candidates.
+        C::VoiceJoin(_)
+        | C::VoiceLeave(_)
+        | C::VoiceUpdate(_)
+        | C::VoiceSignal(_)
+        | C::VoiceKeys(_)
+        | C::VoiceModerate(_) => {
+            bill.add(me, K::Voice, 1);
+            bill.aggregate(community, K::Voice);
+        }
         C::MessageHistory(_) => bill.add(me, K::History, 1),
         C::SyncEvents(_) | C::SyncSnapshot(_) | C::SyncResume(_) => bill.add(me, K::Sync, 1),
         C::InviteRedeem(b) => {

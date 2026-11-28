@@ -41,3 +41,18 @@ enabled = true
 max_file_mb = 25           # largest file, 1..=1024
 community_quota_mb = 2048  # bytes one community may hold, 1..=1048576
 transfers = 8              # uploads plus downloads at once, host-wide, 1..=12
+
+# Voice channels. Media never passes through the host: participants send audio to each other
+# (a mesh, so keep mesh_max small) and the host only relays signalling and encrypted keys.
+# Peer-to-peer media shows each participant's IP address to the others. List a TURN server
+# and keep ice_policy = "relay" to hide addresses; without one, clients are told "direct"
+# and must ask the user first.
+[voice]
+enabled = true
+mesh_max = 8              # participants per voice channel, 2..=10
+ice_servers = []          # e.g. ["stun:stun.example.net:3478", "turn:turn.example.net:3478"]
+# ice_policy = "relay"    # "relay" (TURN only; needs a turn: server) or "all"
+# TURN username and credential live in their own file (mode 0600), never here:
+#   username = "..."
+#   credential = "..."
+# ice_credentials_file = "/run/credentials/zaun-host.service/turn.toml"

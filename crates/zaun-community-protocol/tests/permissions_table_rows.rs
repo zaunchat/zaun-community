@@ -62,6 +62,8 @@ fn rows() -> Vec<(&'static str, Scope, P, Option<P>)> {
             None,
         ),
         ("attachment.download", Ch, VR, None),
+        ("voice.join", Ch, V | P::CONNECT, None),
+        ("voice.moderate", Cg, V, None),
     ];
     for verb in ["create", "update", "delete", "reorder"] {
         let name: &'static str = Box::leak(format!("role.{verb}").into_boxed_str());
@@ -106,6 +108,7 @@ fn flags_and_conditional_bits() {
         "message.delete",
         "reaction.add",
         "attachment.upload",
+        "voice.join",
     ]);
     assert_eq!(flagged(|r| r.not_timed_out), timed);
     let waiting = BTreeSet::from([
@@ -113,6 +116,7 @@ fn flags_and_conditional_bits() {
         "reaction.add",
         "invite.create",
         "attachment.upload",
+        "voice.join",
     ]);
     assert_eq!(flagged(|r| r.not_waiting), waiting);
     let cond = |n: &str| required(n).unwrap().conditional;
@@ -122,4 +126,8 @@ fn flags_and_conditional_bits() {
     assert_eq!(cond("sync.events"), VR);
     assert_eq!(cond("admission.policy.get"), P::MANAGE_SAFETY);
     assert_eq!(cond("moderation.lockdown.get"), P::MANAGE_SAFETY);
+    assert_eq!(
+        cond("voice.moderate"),
+        P::MUTE_MEMBERS | P::DEAFEN_MEMBERS | P::MOVE_MEMBERS
+    );
 }

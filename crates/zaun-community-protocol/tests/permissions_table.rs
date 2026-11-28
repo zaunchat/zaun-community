@@ -137,7 +137,8 @@ fn permissions_md_only_names_are_not_commands() {
 fn reserved_rows_are_exactly_section_8_11() {
     let Some(text) = spec() else { return };
     let mut reserved = BTreeSet::new();
-    for line in section(&text, "### 8.11", "## 9.").lines() {
+    // §8.12 (voice) follows the reserved section.
+    for line in section(&text, "### 8.11", "### 8.12").lines() {
         if line.starts_with("| `") {
             reserved.extend(names(first_cell(line)));
         }

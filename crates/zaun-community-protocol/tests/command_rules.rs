@@ -142,11 +142,31 @@ fn everyone_role_rules() {
 
 #[test]
 fn channel_rules() {
-    unsupported(
+    parse(
         "channel.create",
-        json!({"kind": {"t": "voice"}, "name": "v"}),
-        "kind.voice",
+        &json!({"kind": {"t": "voice"}, "name": "v", "user_limit": 5}),
+    )
+    .unwrap();
+    bad(
+        "channel.create",
+        json!({"kind": {"t": "text"}, "name": "t", "user_limit": 5}),
+        "user_limit",
     );
+    bad(
+        "channel.create",
+        json!({"kind": {"t": "voice"}, "name": "v", "user_limit": 100}),
+        "user_limit",
+    );
+    bad(
+        "channel.update",
+        json!({"channel_id": A, "user_limit": 0}),
+        "user_limit",
+    );
+    parse(
+        "channel.update",
+        &json!({"channel_id": A, "user_limit": null}),
+    )
+    .unwrap();
     unsupported(
         "channel.create",
         json!({"kind": {"t": "forum"}, "name": "f"}),
@@ -192,4 +212,55 @@ fn channel_rules() {
         json!({"positions": [{"channel_id": A, "position": 1, "parent_id": null}, {"channel_id": A, "position": 2, "parent_id": null}]}),
         "positions",
     );
+}
+
+fn too_large(name: &str, body: Value, field: &str) {
+    match parse(name, &body) {
+        Err(BodyError::PayloadTooLarge { field: f, .. }) if f == field => {}
+        other => panic!("{name} {body}: expected PAYLOAD_TOO_LARGE({field}), got {other:?}"),
+    }
+}
+
+#[test]
+fn voice_rules() {
+    let blob = |n: usize| zaun_community_protocol::b64::encode(&vec![7u8; n]);
+    parse(
+        "voice.join",
+        &json!({"channel_id": A, "key_package": blob(6_144)}),
+    )
+    .unwrap();
+    too_large(
+        "voice.join",
+        json!({"key_package": blob(6_145)}),
+        "key_package",
+    );
+    bad("voice.join", json!({"key_package": ""}), "key_package");
+    bad("voice.update", json!({}), "body");
+    let signal = |n: usize| json!({"to": A, "voice_session": B, "data": blob(n)});
+    parse("voice.signal", &signal(8_192)).unwrap();
+    too_large("voice.signal", signal(8_193), "data");
+    let entry = |to: &str| json!({"to": to, "wrapped": blob(1_168)});
+    let keys = |sender: usize, list: Vec<Value>| json!({"epoch": 1, "sender_keys": blob(sender), "keys": list});
+    parse("voice.keys", &keys(5_468, vec![entry(A), entry(B)])).unwrap();
+    too_large("voice.keys", keys(6_145, vec![entry(A)]), "sender_keys");
+    bad("voice.keys", keys(10, vec![entry(A), entry(A)]), "keys");
+    bad("voice.keys", keys(10, vec![]), "keys");
+    let many: Vec<Value> = (0..10u8)
+        .map(|i| entry(&zaun_community_protocol::b64::encode(&[i; 16])))
+        .collect();
+    too_large("voice.keys", keys(10, many), "keys");
+    let wrapped =
+        json!({"epoch": 1, "sender_keys": blob(10), "keys": [{"to": A, "wrapped": blob(1_537)}]});
+    too_large("voice.keys", wrapped, "keys");
+    bad(
+        "voice.moderate",
+        json!({"member_id": A, "move_to": B, "disconnect": true}),
+        "move_to",
+    );
+    bad("voice.moderate", json!({"member_id": A}), "body");
+    parse(
+        "voice.moderate",
+        &json!({"member_id": A, "server_deaf": false}),
+    )
+    .unwrap();
 }

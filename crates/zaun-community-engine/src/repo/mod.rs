@@ -32,3 +32,4 @@ pub mod retention;
 pub mod roles;
 mod sql;
 mod streams;
+pub mod voice;

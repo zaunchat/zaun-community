@@ -10,8 +10,8 @@ use crate::repo::admission::PolicyRecord;
 
 /// `@everyone`'s permissions in a new community.
 // SPEC: the specification fixes no default for `@everyone`. Conservative choice: see and read
-// channels, post, react, embed links, attach files, invite and change one's own nickname;
-// nothing administrative, no mass mentions.
+// channels, post, react, embed links, attach files, invite, change one's own nickname, and
+// connect and speak in voice channels; nothing administrative, no mass mentions.
 pub const EVERYONE: P = P::VIEW_CHANNEL
     .union(P::READ_MESSAGE_HISTORY)
     .union(P::SEND_MESSAGES)
@@ -19,12 +19,14 @@ pub const EVERYONE: P = P::VIEW_CHANNEL
     .union(P::EMBED_LINKS)
     .union(P::ATTACH_FILES)
     .union(P::CREATE_INVITE)
-    .union(P::CHANGE_NICKNAME);
+    .union(P::CHANGE_NICKNAME)
+    .union(P::CONNECT)
+    .union(P::SPEAK);
 
 /// The name of the text channel every new community starts with.
 pub const GENERAL: &str = "general";
 
-/// Capabilities this host supports (§6.2).
+/// Capabilities this host supports (§6.2); `voice` too when voice is on.
 pub const CAPABILITIES: &[&str] = &["frag", "kind.announcement"];
 
 /// The admission policy of a new community: the governance.md preset named by the owner's

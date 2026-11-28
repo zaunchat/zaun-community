@@ -72,6 +72,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
         history: HistoryAccess::Full,
         history_rev: 1,
         created_at: ctx.now_ms,
+        user_limit: body.user_limit,
     };
     channels::insert(ctx.tx, c, &rec)?;
     counters::create_channel(ctx.tx, c, id)?;

@@ -31,6 +31,7 @@ pub mod role;
 pub mod session;
 pub mod signal;
 pub mod sync;
+pub mod voice;
 
 pub use error::BodyError;
 pub use reserved::{RESERVED_COMMANDS, RESERVED_NAMESPACES, TypeClass, classify, max_envelope};
@@ -115,6 +116,12 @@ macros::commands! {
     "report.get" => ReportGet(report::Get) -> Report;
     "report.review" => ReportReview(report::Review) -> Report;
     "report.resolve" => ReportResolve(report::Resolve) -> Report;
+    "voice.join" => VoiceJoin(voice::Join) -> voice::Joined;
+    "voice.leave" => VoiceLeave(voice::Leave) -> Empty;
+    "voice.update" => VoiceUpdate(voice::Update) -> Empty;
+    "voice.signal" => VoiceSignal(voice::Signal) -> Empty;
+    "voice.keys" => VoiceKeys(voice::Keys) -> Empty;
+    "voice.moderate" => VoiceModerate(voice::Moderate) -> Empty;
     "signal.typing" => SignalTyping(signal::Typing) -> signal::NoResponse;
     "signal.presence" => SignalPresence(signal::Presence) -> signal::NoResponse;
 }

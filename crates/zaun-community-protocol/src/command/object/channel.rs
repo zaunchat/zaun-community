@@ -45,6 +45,12 @@ pub struct Channel {
     /// `sync.snapshot` only: the latest `channel_seq` (§10.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head_seq: Option<u64>,
+    /// Voice channels: the most participants, when limited (§8.12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_limit: Option<u32>,
+    /// `sync.snapshot` of a voice channel: who is in it now, without key packages (§8.12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_participants: Option<Vec<super::VoiceParticipant>>,
 }
 
 /// Message retention of a channel (§8.2).

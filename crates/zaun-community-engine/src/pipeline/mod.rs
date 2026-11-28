@@ -10,6 +10,7 @@ mod send;
 mod signal_push;
 mod signals;
 mod step;
+mod voice;
 
 pub(crate) use apply::frame;
 pub(crate) use guard::{Guard, rl_quota};
@@ -56,15 +57,17 @@ impl Engine {
     }
 
     /// The transport removed the connection: its state and row go; the member stays.
-    pub(crate) fn on_closed(&mut self, tref: &TransportRef) {
+    pub(crate) fn on_closed(&mut self, tref: &TransportRef, now: u64) {
         let Some(state) = self.conns.remove(tref) else {
             return;
         };
-        if let Some((c, m)) = state.binding {
-            self.guard.signals.forget(c, m);
-        }
         if let Err(e) = connections::delete(self.db.conn(), state.conn_id) {
             self.note(format!("close connection: {e}"));
+        }
+        if let Some((c, m)) = state.binding {
+            self.guard.signals.forget(c, m);
+            // A voice stay ends with its connection.
+            self.voice_reconcile(c, now);
         }
     }
 
@@ -139,5 +142,7 @@ impl Engine {
         }
         let reply = self.execute(tref, &env, request_id, now);
         self.finish(tref, reply, now, out);
+        let community = self.conns.get(tref).and_then(|s| s.binding).map(|b| b.0);
+        self.voice_after(&env.kind, community, now);
     }
 }

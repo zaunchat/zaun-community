@@ -58,6 +58,7 @@ impl Engine {
             self.membership_timers(now, out);
             self.guard.limiter.sweep(now);
             self.guard.signals.sweep(now);
+            self.voice_sweep(now);
         }
         self.flush_typing(now, out);
     }

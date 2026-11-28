@@ -50,12 +50,14 @@ fn first_cell_names(text: &str) -> Vec<String> {
 fn every_section_8_command_is_known_and_vice_versa() {
     let Some(spec) = spec() else { return };
     let commands = section(&spec, "\n## 8. ", "\n### 8.11 ");
-    let reserved = section(&spec, "\n### 8.11 ", "\n## 9. ");
-    let listed: BTreeSet<String> = first_cell_names(commands).into_iter().collect();
+    let reserved = section(&spec, "\n### 8.11 ", "\n### 8.12 ");
+    let voice = section(&spec, "\n### 8.12 ", "\n## 9. ");
+    let mut listed: BTreeSet<String> = first_cell_names(commands).into_iter().collect();
+    listed.extend(first_cell_names(voice));
     assert_eq!(
         listed.len(),
-        60,
-        "§8.1–§8.10 command rows changed: {listed:?}"
+        66,
+        "§8.1–§8.10 and §8.12 command rows changed: {listed:?}"
     );
     for name in &listed {
         assert_eq!(classify(name), TypeClass::Known, "{name}");
@@ -93,7 +95,7 @@ fn every_section_9_2_event_is_known_and_vice_versa() {
     assert_eq!(set.len(), listed.len());
     let known: BTreeSet<&str> = Event::NAMES.iter().copied().collect();
     assert_eq!(set, known);
-    assert_eq!(known.len(), 31);
+    assert_eq!(known.len(), 36);
     // The stream column agrees with the crate's primary stream.
     for line in catalogue.lines().filter(|l| l.starts_with("| `")) {
         let column = line.split('|').nth(2).unwrap().trim();
@@ -123,7 +125,7 @@ fn names_round_trip_through_parse() {
 #[test]
 fn reserved_namespaces_and_unknown_types() {
     for name in [
-        "voice.join",
+        "voice.mute",
         "thread.create",
         "signal.voice_activity",
         "e2ee.welcome",

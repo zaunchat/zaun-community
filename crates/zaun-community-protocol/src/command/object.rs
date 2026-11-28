@@ -18,6 +18,7 @@ mod message;
 mod report;
 mod role;
 mod sync;
+mod voice;
 
 pub(crate) use admission::check_newcomer_mask as admission_mask;
 pub use admission::{
@@ -35,3 +36,4 @@ pub use report::{
 };
 pub use role::{COLOR_MAX, Role, RolePosition};
 pub use sync::{ChannelAfter, ChannelCursor, ChannelFloor, ChannelHead, Cursors, Resync, Stream};
+pub use voice::{IcePolicy, IceServer, Opaque, VoiceParticipant};

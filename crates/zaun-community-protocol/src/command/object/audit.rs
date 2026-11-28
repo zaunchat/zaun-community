@@ -41,6 +41,7 @@ pub const AUDIT_ACTIONS: &[&str] = &[
     "report.review",
     "report.resolve",
     "channel.public_distribution",
+    "voice.moderate",
 ];
 
 /// An audit entry (§8.8).

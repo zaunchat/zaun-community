@@ -136,13 +136,21 @@ impl Host {
             }
         };
         log.info(format_args!(
-            "host {} serving on {}, max {} connections, attachments {}",
+            "host {} serving on {}, max {} connections, attachments {}, voice {}",
             host_id.to_b64(),
             smp_summary(&config.smp_servers),
             config.max_connections,
             match config.engine_config().attachments {
                 Some(a) => format!("on (up to {} MiB each)", a.max_bytes >> 20),
                 None if config.attachments.is_some() => "off (no file server)".to_owned(),
+                None => "off".to_owned(),
+            },
+            match &config.voice {
+                Some(v) => format!(
+                    "on (mesh of {}, ice {})",
+                    v.mesh_max,
+                    format!("{:?}", v.policy()).to_lowercase()
+                ),
                 None => "off".to_owned(),
             },
         ));

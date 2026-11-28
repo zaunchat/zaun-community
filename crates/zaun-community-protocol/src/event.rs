@@ -6,6 +6,7 @@
 
 mod body;
 mod macros;
+mod voice;
 
 pub use body::{
     ChannelCreated, ChannelDeleted, ChannelsReordered, DescriptorUpdated, MemberLeft,
@@ -19,6 +20,7 @@ use crate::command::object::{
     Attachment, Channel, CommunityProfile, LockdownView, Member, PolicyView, Report, Role, Stream,
 };
 pub use crate::limits::BULK_DELETE_MAX;
+pub use voice::{VoiceJoined, VoiceKeys, VoiceLeft, VoiceLeftReason, VoiceSignal, VoiceUpdated};
 
 macros::events! {
     "message.created" => MessageCreated(MessageCreated) [Channel];
@@ -52,6 +54,12 @@ macros::events! {
     "attachment.updated" => AttachmentUpdated(Attachment) [Member];
     "report.created" => ReportCreated(Box<Report>) [Member];
     "report.updated" => ReportUpdated(Box<Report>) [Member];
+    // Voice (§8.12): live only; participants exist while connected.
+    "voice.joined" => VoiceJoined(VoiceJoined) [Live];
+    "voice.left" => VoiceLeft(VoiceLeft) [Live];
+    "voice.updated" => VoiceUpdated(VoiceUpdated) [Live];
+    "voice.signal" => VoiceSignal(VoiceSignal) [Live];
+    "voice.keys" => VoiceKeys(VoiceKeys) [Live];
     "signal.typing" => SignalTyping(TypingSignal) [Live];
     "signal.presence" => SignalPresence(PresenceSignal) [Live];
 }

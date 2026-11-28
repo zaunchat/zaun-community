@@ -62,5 +62,6 @@ pub(super) fn general_channel(id: ChannelId, now: u64) -> ChannelRecord {
         history: HistoryAccess::Full,
         history_rev: 1,
         created_at: now,
+        user_limit: None,
     }
 }

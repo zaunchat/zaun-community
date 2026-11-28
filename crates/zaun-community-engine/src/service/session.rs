@@ -44,7 +44,10 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
     let capabilities = body
         .capabilities
         .iter()
-        .filter(|c| defaults::CAPABILITIES.contains(&c.as_str()))
+        .filter(|c| {
+            defaults::CAPABILITIES.contains(&c.as_str())
+                || (c.as_str() == "voice" && ctx.host.voice.is_some())
+        })
         .cloned()
         .collect();
     let welcome = Welcome {

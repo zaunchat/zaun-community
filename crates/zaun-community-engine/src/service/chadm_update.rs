@@ -45,6 +45,14 @@ pub(super) fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
     if let Patch::Set(locked) = body.locked {
         rec.locked = locked;
     }
+    if !body.user_limit.is_keep() && rec.kind != ChannelKind::Voice {
+        return Err(ErrorBody::bad_request(Some("user_limit")).into());
+    }
+    match body.user_limit {
+        Patch::Keep => {}
+        Patch::Clear => rec.user_limit = None,
+        Patch::Set(n) => rec.user_limit = Some(n),
+    }
     // SPEC: `retention.max_count` has no column; as in `channel.create`, only `max_age_s`
     // is kept and the returned object shows `max_count: null`.
     if let Patch::Set(r) = body.retention {
