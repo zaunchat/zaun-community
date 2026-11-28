@@ -146,8 +146,9 @@ cargo build --release -p zaun-host
   - the app side. The Rust client library,
     [`zaun-client`](https://github.com/zaunchat/zaun-client/tree/main/zaun), has its first
     version (join, post, attachments, moderate, voice, an audio player for bots, a local
-    cache and permission checks). There's no JavaScript/WebAssembly build of it yet, and
-    integration with the Zaun desktop app hasn't started;
+    cache and permission checks). Its JavaScript/WebAssembly build, for browsers, Node.js
+    and Bun, does all of that except voice and attachments so far. Integration with the
+    Zaun desktop app hasn't started;
   - TURN over TLS or TCP (`turns:`): `zaun-client` speaks `turn:` over UDP only;
   - end-to-end encrypted channels.
 
