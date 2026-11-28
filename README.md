@@ -59,7 +59,7 @@ become simple.
 |---|---|
 | `zaun-community-protocol` | The language apps and hosts speak: message formats, signatures, ids, permission rules and a ready-made client session. No networking, so it runs anywhere. |
 | `zaun-community-engine` | The host's brain: members, roles, channels, invites, bans, timeouts, lockdown, rate limits, history and sync, stored in SQLite. Also no networking. |
-| `zaun-host` | The program you run. It connects the engine to SimpleX through [`simplex-client`](https://github.com/abdulrahman1s/simplex-client), a SimpleX client written in pure Rust. |
+| `zaun-host` | The program you run. It connects the engine to SimpleX through `simplex-client`, a SimpleX client written in pure Rust, built from the [zaun-client](https://github.com/zaunchat/zaun-client) fork. |
 | `zaun-bench` | Load tests, from 10 to 10 000 members, on local infrastructure only. |
 
 What a community has today:
@@ -68,7 +68,12 @@ What a community has today:
   and history.
 - **Attachments:** images and files up to 25 MB by default. They travel as SimpleX files
   over the same post-quantum connections, encrypted with a fresh key for each file, and the
-  host checks each one's size and SHA3-256 hash before keeping it.
+  host checks each one's size and SHA3-256 hash before keeping it. The host uploads each
+  file once and reuses that upload for every member who downloads it.
+- **Voice channels:** join, mute, deafen, and moderators' server mute, move and disconnect.
+  Audio goes directly between the members of a call (up to 10), never through the host. It is
+  encrypted end to end with SFrame (RFC 9605) under keys exchanged with X-Wing, a
+  post-quantum hybrid, and signed by each member's key.
 - **Roles and permissions:** like Discord, with per-channel overrides and a management
   hierarchy, so nobody can act above their own rank.
 - **Invites:** limited uses, expiry and optional approval.
@@ -78,8 +83,15 @@ What a community has today:
 - **Rate limits:** layered limits with no IP addresses involved.
 
 Attachment bytes go through XFTP file servers, the official SimpleX ones by default. The host
-keeps every file and uploads it again for each download, so `[attachments]` in the config
-caps the file size, each community's storage and the transfers at once.
+keeps every file, and `[attachments]` in the config caps the file size, each community's
+storage and the transfers at once.
+
+### Moving to a new host
+
+A community isn't tied to its host. The owner hands it to a new host, the old host's operator
+runs `zaun-host export` (one encrypted, signed file with everything but invite secrets), and
+the new host runs `zaun-host import`, which checks every signature and hash first. Members'
+apps follow on their own and keep their identity, roles and history; bans stay in force.
 
 ## Run a host
 
@@ -130,8 +142,8 @@ cargo build --release -p zaun-host
     [`zaun-client`](https://github.com/zaunchat/zaun-client/tree/main/zaun), has its first
     version (join, post, attachments, moderate, a local cache and permission checks), and
     integration with the Zaun desktop app hasn't started;
-  - moving a community to a new host;
-  - voice;
+  - voice through TURN relays (calls today connect directly, which shows members' IP
+    addresses to each other, so apps ask first);
   - end-to-end encrypted channels.
 
 ## Licence
