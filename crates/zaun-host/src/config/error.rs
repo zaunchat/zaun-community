@@ -1,0 +1,76 @@
+//! Configuration errors. None of them carries a value from the file, so a secret pasted into
+//! the wrong place never reaches a log.
+
+use std::path::PathBuf;
+
+/// The configuration is unreadable or invalid.
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    /// The file could not be read.
+    #[error("cannot read {path}: {source}")]
+    Read {
+        /// The file.
+        path: PathBuf,
+        /// The cause.
+        source: std::io::Error,
+    },
+    /// TOML syntax, a missing key, a wrong type or an unknown key (secrets are unknown keys).
+    #[error("configuration line {line}: {message}")]
+    Syntax {
+        /// 1-based line of the problem (0 when unknown).
+        line: usize,
+        /// The parser's message, without the source snippet.
+        message: String,
+    },
+    /// `smp_servers` is empty: the host has no default servers (ADR-0015).
+    #[error("smp_servers is empty: choose at least one SMP server; zaun-host has no defaults")]
+    NoSmpServers,
+    /// A server address does not parse.
+    #[error("{field}[{index}] is not a valid server address ({why})")]
+    BadServer {
+        /// `smp_servers` or `xftp_servers`.
+        field: &'static str,
+        /// Position in the list.
+        index: usize,
+        /// What is wrong, without the value.
+        why: &'static str,
+    },
+    /// A server address carries a password: a credential, which the file must not hold.
+    #[error("{field}[{index}] carries a server password; credentials do not belong in the config")]
+    ServerPassword {
+        /// `smp_servers` or `xftp_servers`.
+        field: &'static str,
+        /// Position in the list.
+        index: usize,
+    },
+    /// A number is out of range.
+    #[error("{0} must be in {1}")]
+    Range(&'static str, &'static str),
+    /// `community_creation = "allow_list"` with no ids.
+    #[error("community_creation is allow_list but creation_allow_list is empty")]
+    AllowListEmpty,
+    /// Ids listed while the policy is not `allow_list`.
+    #[error("creation_allow_list is set but community_creation is not allow_list")]
+    AllowListUnused,
+    /// A community id is not 32 bytes of base64url.
+    #[error("creation_allow_list[{0}] is not a community id (base64url, 32 bytes)")]
+    BadCommunityId(usize),
+}
+
+impl ConfigError {
+    /// A TOML error, keeping the message and line but dropping the quoted source line.
+    pub(super) fn syntax(text: &str, e: &toml::de::Error) -> Self {
+        let line = e.span().map_or(0, |span| {
+            let end = span.start.min(text.len());
+            text.as_bytes()[..end]
+                .iter()
+                .filter(|&&b| b == b'\n')
+                .count()
+                + 1
+        });
+        Self::Syntax {
+            line,
+            message: e.message().to_owned(),
+        }
+    }
+}

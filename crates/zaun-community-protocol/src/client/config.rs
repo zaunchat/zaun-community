@@ -1,0 +1,82 @@
+//! Session configuration: who the host must be, which community it must prove, and the
+//! caller's persisted verifier state.
+
+use super::{CLIENT_CAPABILITIES, DEFAULT_TEXT_BUDGET, RetryPolicy};
+use crate::command::object::Binding;
+use crate::crypto;
+use crate::envelope::VersionRange;
+use crate::ids::{CommunityId, HostId};
+use crate::keys::PublicKey;
+use crate::signed::{AcceptedState, SignedRootRotation};
+
+/// The host the client expects to reach. The welcome's host key must match (§4.5, §8.6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExpectedHost {
+    /// A known host key (from a delegation the owner signed, or a stored session).
+    Key(PublicKey),
+    /// A host id (from an invitation link or the host's advertised info).
+    Id(HostId),
+}
+
+impl ExpectedHost {
+    /// Whether `key` is this host.
+    #[must_use]
+    pub fn matches(&self, key: &PublicKey) -> bool {
+        match self {
+            Self::Key(expected) => expected == key,
+            Self::Id(id) => crypto::host_id(key) == *id,
+        }
+    }
+}
+
+/// Everything a [`super::Session`] needs besides the transport.
+#[derive(Debug, Clone)]
+pub struct SessionConfig {
+    /// The host the welcome must come from.
+    pub host: ExpectedHost,
+    /// The community the host must prove (invitation target, or the bound community).
+    /// `None` only for an unbound connection with no target (before `community.create`).
+    pub community_id: Option<CommunityId>,
+    /// The connection's binding from an earlier session, if any (restart persistence).
+    pub binding: Option<Binding>,
+    /// The caller's stored anti-rollback state for the community (§4.3 rule 5).
+    pub accepted: Option<AcceptedState>,
+    /// The full rotation chain from the genesis key, if the caller has it (§4.6).
+    pub rotations: Vec<SignedRootRotation>,
+    /// The versions offered in `session.hello`.
+    pub versions: VersionRange,
+    /// The capabilities offered in `session.hello`.
+    pub capabilities: Vec<String>,
+    /// Per-message text budget for framing (§5.1), from the transport adapter.
+    pub text_budget: usize,
+    /// Retry schedule (§7.3).
+    pub retry: RetryPolicy,
+    /// Ack after this many received frames (§10.5: at most 8).
+    pub ack_every_frames: u32,
+    /// Ack after this long while frames arrive (§10.5: at most 30 s).
+    pub ack_every_ms: u64,
+}
+
+impl SessionConfig {
+    /// Defaults for `host` and `community_id`: version 1, `frag`, the §7.3 schedule and the
+    /// §10.5 ack cadence (8 frames / 30 s).
+    #[must_use]
+    pub fn new(host: ExpectedHost, community_id: Option<CommunityId>) -> Self {
+        Self {
+            host,
+            community_id,
+            binding: None,
+            accepted: None,
+            rotations: Vec::new(),
+            versions: VersionRange::CURRENT,
+            capabilities: CLIENT_CAPABILITIES
+                .iter()
+                .map(|c| (*c).to_owned())
+                .collect(),
+            text_budget: DEFAULT_TEXT_BUDGET,
+            retry: RetryPolicy::SPEC,
+            ack_every_frames: 8,
+            ack_every_ms: 30_000,
+        }
+    }
+}

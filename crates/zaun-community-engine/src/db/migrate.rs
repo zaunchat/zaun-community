@@ -1,0 +1,64 @@
+//! Numbered migrations recorded in `PRAGMA user_version` (ADR-0008, `schema.md`).
+
+use rusqlite::{Connection, TransactionBehavior};
+
+use super::DbError;
+
+/// One schema migration. `version` is the `user_version` after it is applied.
+#[derive(Debug, Clone, Copy)]
+pub struct Migration {
+    /// The `user_version` this migration produces; versions are 1, 2, 3, … in order.
+    pub version: u32,
+    /// The file name, without extension.
+    pub name: &'static str,
+    /// The SQL, embedded at build time.
+    pub sql: &'static str,
+}
+
+/// Every migration this binary knows, in order.
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    name: "0001_initial",
+    sql: include_str!("../../migrations/0001_initial.sql"),
+}];
+
+/// The newest schema version this binary knows.
+pub const SCHEMA_VERSION: u32 = MIGRATIONS[MIGRATIONS.len() - 1].version;
+
+/// Reads `PRAGMA user_version`.
+pub(super) fn user_version(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.pragma_query_value(None, "user_version", |row| row.get(0))
+}
+
+/// Refuses a version above `supported` (or a negative one, which no binary writes).
+pub(super) fn check_supported(found: i64, supported: u32) -> Result<(), DbError> {
+    if (0..=i64::from(supported)).contains(&found) {
+        Ok(())
+    } else {
+        Err(DbError::SchemaTooNew { found, supported })
+    }
+}
+
+/// Applies every migration above the current `user_version` in one `BEGIN IMMEDIATE`
+/// transaction, so either all of them apply or none does. Returns the resulting version.
+pub(super) fn apply(conn: &mut Connection, migrations: &[Migration]) -> Result<u32, DbError> {
+    let supported = migrations.last().map_or(0, |m| m.version);
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // Re-read inside the write lock: another process may have migrated meanwhile.
+    let current = user_version(&tx)?;
+    check_supported(current, supported)?;
+    for m in migrations.iter().filter(|m| i64::from(m.version) > current) {
+        tx.execute_batch(m.sql)
+            .map_err(|source| DbError::Migration {
+                version: m.version,
+                source,
+            })?;
+        tx.pragma_update(None, "user_version", m.version)?;
+    }
+    tx.commit()?;
+    Ok(supported)
+}
+
+#[cfg(test)]
+#[path = "migrate_tests.rs"]
+mod tests;

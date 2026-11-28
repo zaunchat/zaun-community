@@ -1,0 +1,6 @@
+# Build-context exclusions for deploy/Dockerfile (Docker BuildKit and Podman read
+# <Dockerfile>.dockerignore next to the Dockerfile).
+.git
+target
+**/*.db
+**/*.key

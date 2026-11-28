@@ -1,0 +1,113 @@
+//! Requests awaiting a response, with their exact envelope text for byte-identical retries
+//! (§7.3).
+
+use std::fmt;
+
+use zeroize::Zeroizing;
+
+use super::RetryPolicy;
+use crate::ids::{CommunityId, Nonce, RequestId};
+
+/// Why the session sent a request, which decides how its response is handled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Origin {
+    /// A caller's command: its response is reported.
+    User,
+    /// `session.hello` with its fresh nonce.
+    Hello(Nonce),
+    /// A `sync.resume` the session sent itself after a gap.
+    Resume,
+}
+
+/// One unanswered request. The envelope text may hold secrets (`invite.redeem`), so it is
+/// zeroized on drop and never shown by `Debug`.
+pub(super) struct Pending {
+    pub(super) kind: &'static str,
+    pub(super) community: Option<CommunityId>,
+    pub(super) text: Zeroizing<String>,
+    pub(super) origin: Origin,
+    pub(super) first_ms: u64,
+    pub(super) attempt: u32,
+    pub(super) next_ms: u64,
+}
+
+impl fmt::Debug for Pending {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Pending")
+            .field("kind", &self.kind)
+            .field("text_len", &self.text.len())
+            .field("origin", &self.origin)
+            .field("attempt", &self.attempt)
+            .field("next_ms", &self.next_ms)
+            .finish()
+    }
+}
+
+/// What [`PendingTable::due`] found.
+#[derive(Debug, Default)]
+pub(super) struct Due {
+    /// Requests to send again now.
+    pub(super) resend: Vec<RequestId>,
+    /// Requests abandoned after the give-up time.
+    pub(super) expired: Vec<(RequestId, Pending)>,
+}
+
+/// Unanswered requests in sending order.
+#[derive(Debug, Default)]
+pub(super) struct PendingTable {
+    entries: Vec<(RequestId, Pending)>,
+}
+
+impl PendingTable {
+    pub(super) fn insert(&mut self, id: RequestId, pending: Pending) {
+        self.entries.push((id, pending));
+    }
+
+    pub(super) fn remove(&mut self, id: &RequestId) -> Option<Pending> {
+        let i = self.entries.iter().position(|(k, _)| k == id)?;
+        Some(self.entries.remove(i).1)
+    }
+
+    pub(super) fn get_mut(&mut self, id: &RequestId) -> Option<&mut Pending> {
+        self.entries
+            .iter_mut()
+            .find_map(|(k, p)| (k == id).then_some(p))
+    }
+
+    /// Removes every request whose origin matches `pred`.
+    pub(super) fn remove_where(&mut self, pred: impl Fn(&Origin) -> bool) {
+        self.entries.retain(|(_, p)| !pred(&p.origin));
+    }
+
+    /// Number of unanswered requests.
+    pub(super) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Expired requests, and those due at `now_ms`. When `ready` is false only the hello may
+    /// be resent: commands wait for a verified welcome (§6.2, §6.3).
+    pub(super) fn due(&mut self, now_ms: u64, policy: &RetryPolicy, ready: bool) -> Due {
+        let mut due = Due::default();
+        let (expired, kept) = std::mem::take(&mut self.entries)
+            .into_iter()
+            .partition(|(_, p)| policy.expired(p.first_ms, now_ms));
+        due.expired = expired;
+        self.entries = kept;
+        for (id, p) in &self.entries {
+            let allowed = ready || matches!(p.origin, Origin::Hello(_));
+            if allowed && p.next_ms <= now_ms {
+                due.resend.push(*id);
+            }
+        }
+        due
+    }
+
+    /// Ids of every request except hellos, oldest first (for the resend after a welcome).
+    pub(super) fn commands(&self) -> Vec<RequestId> {
+        self.entries
+            .iter()
+            .filter(|(_, p)| !matches!(p.origin, Origin::Hello(_)))
+            .map(|(id, _)| *id)
+            .collect()
+    }
+}

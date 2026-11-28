@@ -1,0 +1,134 @@
+use super::*;
+
+const SMP: &str = "smp://hpq7_4gGJiilmz5Rf-CswuU5kZGkm_zOIooSw6yALRg=@127.0.0.1:5223";
+const XFTP: &str = "xftp://hpq7_4gGJiilmz5Rf-CswuU5kZGkm_zOIooSw6yALRg=@127.0.0.1:5443";
+
+fn minimal() -> String {
+    format!("data_dir = \"/var/lib/zaun-host\"\nsmp_servers = [\"{SMP}\"]\n")
+}
+
+#[test]
+fn a_minimal_file_takes_the_defaults() {
+    let c = FileConfig::parse(&minimal()).unwrap();
+    assert_eq!(c.data_dir, PathBuf::from("/var/lib/zaun-host"));
+    assert_eq!(c.smp_servers, vec![SMP.to_owned()]);
+    assert!(c.xftp_servers.is_empty());
+    assert_eq!(c.max_connections, DEFAULT_MAX_CONNECTIONS);
+    assert_eq!(c.in_flight_window, IN_FLIGHT_DEFAULT);
+    assert_eq!(c.creation, CreationPolicy::Closed);
+    assert_eq!(c.log_level, Level::Info);
+    assert_eq!(
+        c.passphrase_file,
+        PathBuf::from("/var/lib/zaun-host/simplex.key")
+    );
+}
+
+#[test]
+fn every_key_parses() {
+    let id = "A".repeat(43);
+    let text = format!(
+        "{}xftp_servers = [\"{XFTP}\"]\nmax_connections = 50\nin_flight_window = 32\n\
+         community_creation = \"allow_list\"\ncreation_allow_list = [\"{id}\"]\n\
+         log_level = \"debug\"\npassphrase_file = \"/run/secrets/zaun\"\n",
+        minimal()
+    );
+    let c = FileConfig::parse(&text).unwrap();
+    assert_eq!(c.xftp_servers, vec![XFTP.to_owned()]);
+    assert_eq!(c.max_connections, 50);
+    assert_eq!(c.in_flight_window, 32);
+    assert!(matches!(c.creation, CreationPolicy::AllowList(ref ids) if ids.len() == 1));
+    assert_eq!(c.log_level, Level::Debug);
+    assert_eq!(c.passphrase_file, PathBuf::from("/run/secrets/zaun"));
+    let open = format!("{}community_creation = \"open\"\n", minimal());
+    assert_eq!(
+        FileConfig::parse(&open).unwrap().creation,
+        CreationPolicy::Open
+    );
+}
+
+#[test]
+fn smp_servers_are_required_and_never_defaulted() {
+    let missing = "data_dir = \"/d\"\n";
+    assert!(matches!(
+        FileConfig::parse(missing),
+        Err(ConfigError::Syntax { .. })
+    ));
+    let empty = "data_dir = \"/d\"\nsmp_servers = []\n";
+    assert!(matches!(
+        FileConfig::parse(empty),
+        Err(ConfigError::NoSmpServers)
+    ));
+}
+
+#[test]
+fn secrets_are_refused_and_never_echoed() {
+    for key in ["passphrase", "key", "host_key", "store_key", "password"] {
+        let text = format!("{}{key} = \"hunter2-secret\"\n", minimal());
+        let err = FileConfig::parse(&text).unwrap_err();
+        assert!(matches!(err, ConfigError::Syntax { line: 3, .. }), "{key}");
+        assert!(!err.to_string().contains("hunter2"), "{err}");
+    }
+    let with_password = SMP.replace("=@", "=:hunter2-secret@");
+    let text = format!("data_dir = \"/d\"\nsmp_servers = [\"{with_password}\"]\n");
+    let err = FileConfig::parse(&text).unwrap_err();
+    assert!(matches!(err, ConfigError::ServerPassword { index: 0, .. }));
+    assert!(!err.to_string().contains("hunter2"));
+    let xftp_password = XFTP.replace("=@", "=:hunter2-secret@");
+    let text = format!("{}xftp_servers = [\"{xftp_password}\"]\n", minimal());
+    assert!(matches!(
+        FileConfig::parse(&text),
+        Err(ConfigError::ServerPassword { .. })
+    ));
+}
+
+#[test]
+fn bad_values_are_refused() {
+    let cases = [
+        "smp_servers = [\"xftp://x@h\"]".to_owned(),
+        "smp_servers = [\"smp://not-base64@h\"]".to_owned(),
+        format!("smp_servers = [\"{SMP}\"]\nmax_connections = 0"),
+        format!("smp_servers = [\"{SMP}\"]\nin_flight_window = 65"),
+        format!("smp_servers = [\"{SMP}\"]\nin_flight_window = 31"),
+        format!("smp_servers = [\"{SMP}\"]\ncommunity_creation = \"allow_list\""),
+        format!(
+            "smp_servers = [\"{SMP}\"]\ncreation_allow_list = [\"{}\"]",
+            "A".repeat(43)
+        ),
+        format!(
+            "smp_servers = [\"{SMP}\"]\ncommunity_creation = \"allow_list\"\n\
+             creation_allow_list = [\"short\"]"
+        ),
+        format!("smp_servers = [\"{SMP}\"]\ncommunity_creation = \"sometimes\""),
+        format!("smp_servers = [\"{SMP}\"]\nlog_level = \"loud\""),
+        format!("smp_servers = [\"{SMP}\"]\nxftp_servers = [\"{SMP}\"]"),
+    ];
+    for case in cases {
+        let text = format!("data_dir = \"/d\"\n{case}\n");
+        assert!(FileConfig::parse(&text).is_err(), "{case}");
+    }
+}
+
+#[test]
+fn a_rendered_file_parses_back_and_holds_no_secret() {
+    let text = render(
+        Path::new("/srv/zaun \"host\""),
+        &[SMP.to_owned()],
+        &[XFTP.to_owned()],
+    );
+    let c = FileConfig::parse(&text).unwrap();
+    assert_eq!(c.data_dir, PathBuf::from("/srv/zaun \"host\""));
+    assert_eq!(c.smp_servers, vec![SMP.to_owned()]);
+    assert_eq!(c.xftp_servers, vec![XFTP.to_owned()]);
+    assert!(FileConfig::parse(&render(Path::new("/d"), &[], &[])).is_err());
+}
+
+#[test]
+fn the_shipped_example_config_parses() {
+    let text = include_str!("../../../../deploy/zaun-host.example.toml");
+    let with_server = text.replace("smp_servers = []", &format!("smp_servers = [\"{SMP}\"]"));
+    let c = FileConfig::parse(&with_server).unwrap();
+    assert_eq!(c.data_dir, PathBuf::from("/var/lib/zaun-host"));
+    for word in ["passphrase =", "key =", "password"] {
+        assert!(!text.contains(word), "{word}");
+    }
+}

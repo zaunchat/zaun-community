@@ -1,0 +1,63 @@
+[workspace]
+resolver = "3"
+members = ["crates/zaun-community-protocol", "crates/zaun-community-engine", "crates/zaun-host", "crates/zaun-bench"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+repository = "https://github.com/abdulrahman1s/zaun-community"
+publish = false
+license = "AGPL-3.0-only"
+
+[workspace.dependencies]
+# Versions match simplex-client's Cargo.lock so a host build compiles each crate once (ADR-0008).
+base64 = "0.23"
+bitflags = "2.13"
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
+getrandom = "0.3"
+# Hedged signing draws its 32 random bytes from `getrandom` 0.3 and calls `sign_internal`
+# (FIPS 204 Algorithm 2 with the context prefix built by us), so the `rand_core` feature and
+# a second `getrandom` are not needed.
+ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc", "zeroize"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["raw_value"] }
+sha2 = "0.11"
+sha3 = "0.12.0"
+thiserror = "2.0"
+zeroize = { version = "1.9", features = ["derive"] }
+proptest = "1"
+# The engine's SQLite: `bundled` links libsqlite3-sys 0.40 (SQLite 3.54.1), the same as simplex-client (ADR-0008).
+rusqlite = { version = "0.43", features = ["bundled"] }
+crossbeam-channel = "0.5.17"
+tempfile = "3"
+zaun-community-protocol = { path = "crates/zaun-community-protocol" }
+zaun-community-engine = { path = "crates/zaun-community-engine" }
+# The SimpleX client (AGPL-3.0-only); only zaun-host depends on it (ADR-0001, ADR-0012).
+# Pinned to a pushed revision so the owner's in-progress simplex-client edits never break the host build.
+# For local co-development, override with `[patch."https://github.com/abdulrahman1s/simplex-client"]`.
+simplex-client = { git = "https://github.com/abdulrahman1s/simplex-client", rev = "67deeacbeba6933bc26f4f67e596e917d950d907", default-features = false, features = ["native"] }
+toml = "0.9"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unused_qualifications = "warn"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+disallowed_methods = "deny"
+disallowed_types = "deny"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 3

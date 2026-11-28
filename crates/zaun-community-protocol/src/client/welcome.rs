@@ -1,0 +1,133 @@
+//! Verification of `session.welcome` (§4.3, §4.5, §6.2).
+
+mod chain;
+
+use serde_json::{Map, Value};
+
+use super::{ExpectedHost, WelcomeError};
+use crate::command::object::Binding;
+use crate::command::session::Welcome;
+use crate::crypto;
+use crate::envelope::VersionRange;
+use crate::ids::{Challenge, CommunityId, HostId, Nonce};
+use crate::keys::PublicKey;
+use crate::signed::{
+    AcceptedState, HostSessionProof, Scopes, SignedRootRotation, ValidPair, validate_pair,
+};
+
+/// A welcome that passed every check. Everything in it comes from verified signed objects
+/// or was compared with them.
+#[derive(Debug, Clone)]
+pub struct VerifiedWelcome {
+    /// The negotiated version.
+    pub version: u16,
+    /// The host's id (derives from `host_public_key`).
+    pub host_id: HostId,
+    /// The host's key, as pinned by the configuration.
+    pub host_public_key: PublicKey,
+    /// The challenge to sign into a `MemberKeyRegistration` (§4.4), from the decoded proof.
+    pub host_challenge: Challenge,
+    /// Capabilities both sides support.
+    pub capabilities: Vec<String>,
+    /// Effective limits (§12); the keys are not defined by the specification.
+    pub limits: Map<String, Value>,
+    /// The connection's binding, if bound.
+    pub binding: Option<Binding>,
+    /// The verified descriptor and delegation, when a community was named. Persist
+    /// [`ValidPair::state`] for anti-rollback (§4.3 rule 5).
+    pub community: Option<ValidPair>,
+}
+
+/// What the welcome is checked against.
+#[derive(Debug)]
+pub(super) struct Expectation<'a> {
+    pub(super) nonce: &'a Nonce,
+    pub(super) offered: VersionRange,
+    pub(super) host: &'a ExpectedHost,
+    pub(super) community: Option<CommunityId>,
+    pub(super) accepted: Option<&'a AcceptedState>,
+    pub(super) rotations: &'a [SignedRootRotation],
+    pub(super) now_ms: u64,
+}
+
+/// Checks, in order: version, host identity (pinned by the caller, since the proof only
+/// shows possession of the key in the welcome), the binding, the descriptor/delegation pair
+/// (§4.3) and its authorisation of this host (§4.2), then the session proof (§4.5).
+///
+/// # Errors
+/// The first failing check.
+pub(super) fn verify(
+    welcome: Welcome,
+    exp: &Expectation<'_>,
+) -> Result<VerifiedWelcome, WelcomeError> {
+    if !exp.offered.contains(welcome.version) {
+        return Err(WelcomeError::Version {
+            version: welcome.version,
+            offered: exp.offered,
+        });
+    }
+    let key = &welcome.host_public_key;
+    if crypto::host_id(key) != welcome.host_id {
+        return Err(WelcomeError::HostId);
+    }
+    if !exp.host.matches(key) {
+        return Err(WelcomeError::Host);
+    }
+    let bound = welcome.binding.map(|b| b.community_id);
+    if let (Some(expected), Some(bound)) = (exp.community, bound)
+        && expected != bound
+    {
+        return Err(WelcomeError::Binding);
+    }
+    let target = exp.community.or(bound);
+    let pair = match target {
+        Some(community) => Some(verify_pair(&welcome, community, exp)?),
+        None => None,
+    };
+    let proof = HostSessionProof::verify_for_client(&welcome.proof, key, exp.nonce, pair.as_ref())?;
+    let proof = proof.object();
+    if target.is_some() && proof.community_id != target {
+        return Err(WelcomeError::MissingCommunity);
+    }
+    if proof.host_challenge != welcome.host_challenge {
+        return Err(WelcomeError::Challenge);
+    }
+    Ok(VerifiedWelcome {
+        version: welcome.version,
+        host_id: welcome.host_id,
+        host_challenge: proof.host_challenge,
+        host_public_key: welcome.host_public_key,
+        capabilities: welcome.capabilities,
+        limits: welcome.limits,
+        binding: welcome.binding,
+        community: pair,
+    })
+}
+
+fn verify_pair(
+    welcome: &Welcome,
+    community: CommunityId,
+    exp: &Expectation<'_>,
+) -> Result<ValidPair, WelcomeError> {
+    let (Some(descriptor), Some(delegation)) = (&welcome.descriptor, &welcome.delegation) else {
+        return Err(WelcomeError::MissingCommunity);
+    };
+    let rotations = chain::complete(&descriptor.bytes, exp.rotations)?;
+    let pair = validate_pair(
+        &community,
+        descriptor,
+        delegation,
+        &rotations,
+        exp.accepted,
+        exp.now_ms,
+    )?;
+    let d = pair.delegation().object();
+    let authorised = d.host_id == welcome.host_id
+        && d.host_public_key == welcome.host_public_key
+        && d.grants(Scopes::OPERATE);
+    if authorised {
+        Ok(pair)
+    } else {
+        Err(WelcomeError::Delegation)
+    }
+}

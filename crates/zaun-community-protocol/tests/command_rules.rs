@@ -1,0 +1,195 @@
+//! State-free spec rules beyond plain limits: permission bits, `@everyone`, duplicates,
+//! conflicts and v1-unsupported features.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use serde_json::{Value, json};
+use zaun_community_protocol::bits::Permissions;
+use zaun_community_protocol::command::{BodyError, Command};
+
+const A: &str = "Kc9vQ1uN2mR8sT0pW4yZ6A";
+const B: &str = "q8c2mD3nXyQe7pLs1aB0vw";
+const EVERYONE: &str = "AAAAAAAAAAAAAAAAAAAAAA";
+
+fn parse(name: &str, body: &Value) -> Result<Command, BodyError> {
+    Command::parse(name, &body.to_string())
+}
+
+fn bad(name: &str, body: Value, field: &str) {
+    match parse(name, &body) {
+        Err(BodyError::BadRequest { field: Some(f), .. }) if f == field => {}
+        other => panic!("{name} {body}: expected BAD_REQUEST({field}), got {other:?}"),
+    }
+}
+
+fn unsupported(name: &str, body: Value, feature: &str) {
+    let want = BodyError::UnsupportedFeature {
+        feature: feature.into(),
+    };
+    assert_eq!(parse(name, &body).err(), Some(want), "{name} {body}");
+}
+
+fn bits(p: Permissions) -> String {
+    p.bits().to_string()
+}
+
+#[test]
+fn override_bits() {
+    let set = |allow: String, deny: String| json!({"set": [{"target": {"t": "role", "c": EVERYONE}, "allow": allow, "deny": deny}], "remove": []});
+    let send = bits(Permissions::SEND_MESSAGES);
+    parse(
+        "channel.permissions.update",
+        &set(send.clone(), bits(Permissions::VIEW_CHANNEL)),
+    )
+    .unwrap();
+    parse("channel.permissions.update", &set("0".into(), "0".into())).unwrap();
+    bad("channel.permissions.update", set(send.clone(), send), "set");
+    bad(
+        "channel.permissions.update",
+        set(bits(Permissions::ADMINISTRATOR), "0".into()),
+        "set",
+    );
+    bad(
+        "channel.permissions.update",
+        set("0".into(), (1u64 << 60).to_string()),
+        "set",
+    );
+    let twice = json!({"set": [{"target": {"t": "member", "c": A}, "allow": "1", "deny": "0"}], "remove": [{"t": "member", "c": A}]});
+    bad("channel.permissions.update", twice, "remove");
+    bad(
+        "channel.permissions.update",
+        json!({"set": [], "remove": []}),
+        "body",
+    );
+    let create = json!({"kind": {"t": "text"}, "name": "n", "overrides": [{"target": {"t": "member", "c": A}, "allow": "0", "deny": bits(Permissions::BAN_MEMBERS)}]});
+    bad("channel.create", create, "overrides");
+}
+
+#[test]
+fn role_permission_bits() {
+    parse(
+        "role.create",
+        &json!({"name": "r", "permissions": bits(Permissions::KNOWN)}),
+    )
+    .unwrap();
+    bad(
+        "role.create",
+        json!({"name": "r", "permissions": (1u64 << 63).to_string()}),
+        "permissions",
+    );
+    // Unknown bits may pass through an update unchanged (permissions §1.2): not refused here.
+    parse(
+        "role.update",
+        &json!({"role_id": A, "permissions": (1u64 << 63).to_string()}),
+    )
+    .unwrap();
+    parse(
+        "role.update",
+        &json!({"role_id": EVERYONE, "permissions": "1"}),
+    )
+    .unwrap();
+    bad(
+        "role.update",
+        json!({"role_id": EVERYONE, "name": "all"}),
+        "role_id",
+    );
+}
+
+#[test]
+fn everyone_role_rules() {
+    bad("role.delete", json!({"role_id": EVERYONE}), "role_id");
+    bad(
+        "role.reorder",
+        json!({"positions": [{"role_id": EVERYONE, "position": 1}]}),
+        "positions",
+    );
+    bad(
+        "role.reorder",
+        json!({"positions": [{"role_id": A, "position": 0}]}),
+        "positions",
+    );
+    bad(
+        "role.reorder",
+        json!({"positions": [{"role_id": A, "position": 2}, {"role_id": B, "position": 2}]}),
+        "positions",
+    );
+    bad(
+        "role.reorder",
+        json!({"positions": [{"role_id": A, "position": 2}, {"role_id": A, "position": 3}]}),
+        "positions",
+    );
+    bad("role.reorder", json!({"positions": []}), "positions");
+    bad(
+        "member.roles.update",
+        json!({"member_id": A, "add": [EVERYONE], "remove": []}),
+        "add",
+    );
+    bad(
+        "member.roles.update",
+        json!({"member_id": A, "add": [], "remove": [EVERYONE]}),
+        "remove",
+    );
+    bad(
+        "member.roles.update",
+        json!({"member_id": A, "add": [B], "remove": [B]}),
+        "remove",
+    );
+    bad(
+        "invite.create",
+        json!({"max_uses": 1, "expires_in_s": null, "default_role_ids": [EVERYONE]}),
+        "default_role_ids",
+    );
+}
+
+#[test]
+fn channel_rules() {
+    unsupported(
+        "channel.create",
+        json!({"kind": {"t": "voice"}, "name": "v"}),
+        "kind.voice",
+    );
+    unsupported(
+        "channel.create",
+        json!({"kind": {"t": "forum"}, "name": "f"}),
+        "kind.forum",
+    );
+    unsupported(
+        "channel.create",
+        json!({"kind": {"t": "stage"}, "name": "s"}),
+        "kind.stage",
+    );
+    parse(
+        "channel.create",
+        &json!({"kind": {"t": "announcement"}, "name": "news", "parent_id": A}),
+    )
+    .unwrap();
+    bad(
+        "channel.create",
+        json!({"kind": {"t": "category"}, "name": "c", "parent_id": A}),
+        "parent_id",
+    );
+    bad(
+        "channel.create",
+        json!({"kind": {"t": "text"}, "name": "c", "retention": {"max_age_s": 0, "max_count": null}}),
+        "retention",
+    );
+    unsupported(
+        "channel.update",
+        json!({"channel_id": A, "public_distribution": true}),
+        "public_distribution",
+    );
+    parse(
+        "channel.update",
+        &json!({"channel_id": A, "public_distribution": false}),
+    )
+    .unwrap();
+    bad(
+        "channel.reorder",
+        json!({"positions": [{"channel_id": A, "position": 1, "parent_id": A}]}),
+        "positions",
+    );
+    bad(
+        "channel.reorder",
+        json!({"positions": [{"channel_id": A, "position": 1, "parent_id": null}, {"channel_id": A, "position": 2, "parent_id": null}]}),
+        "positions",
+    );
+}

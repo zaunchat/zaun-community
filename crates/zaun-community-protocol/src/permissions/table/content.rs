@@ -1,0 +1,111 @@
+//! Rows for channel, message, reaction, invitation, audit, sync and signal commands.
+
+use crate::bits::Permissions as P;
+
+use super::super::requirement::{Access, Requirement as R, Scope};
+
+const VIEW: P = P::VIEW_CHANNEL;
+const READ: P = P::VIEW_CHANNEL.union(P::READ_MESSAGE_HISTORY);
+const MEMBER: R = R::access(Access::Member);
+
+const fn co(p: P) -> R {
+    R::bits(Scope::Community, p)
+}
+
+const fn ch(p: P) -> R {
+    R::bits(Scope::Channel, p)
+}
+
+/// Specification §8.2, §8.5, §8.6, §8.8 and §10.5.
+pub(super) const ROWS: &[(&str, R)] = &[
+    // permissions §4.4: with a parent, also MANAGE_CHANNELS in the parent.
+    ("channel.create", co(P::MANAGE_CHANNELS)),
+    // The specification adds VIEW_CHANNEL explicitly; step 6 implies it anyway.
+    ("channel.update", ch(VIEW.union(P::MANAGE_CHANNELS))),
+    ("channel.delete", ch(VIEW.union(P::MANAGE_CHANNELS))),
+    // Checked in every channel whose position or parent changes; the engine also requires
+    // VIEW_CHANNEL in every listed channel (specification §8.2).
+    ("channel.reorder", ch(VIEW.union(P::MANAGE_CHANNELS))),
+    (
+        "channel.permissions.update",
+        ch(VIEW.union(P::MANAGE_ROLES)),
+    ),
+    (
+        "message.send",
+        R {
+            conditional: P::ATTACH_FILES.union(P::EMBED_LINKS),
+            not_timed_out: true,
+            not_waiting: true,
+            ..ch(VIEW.union(P::SEND_MESSAGES))
+        },
+    ),
+    (
+        "message.edit",
+        R {
+            not_timed_out: true,
+            ..ch(VIEW)
+        },
+    ),
+    // SPEC: permissions.md §4.5 also forbids deleting one's own message while timed out;
+    // the specification is silent, so the check stays.
+    (
+        "message.delete",
+        R {
+            others: Some(VIEW.union(P::MANAGE_MESSAGES)),
+            not_timed_out: true,
+            ..ch(VIEW)
+        },
+    ),
+    ("message.history", ch(READ)),
+    (
+        "reaction.add",
+        R {
+            conditional: P::ADD_REACTIONS,
+            not_timed_out: true,
+            not_waiting: true,
+            ..ch(READ)
+        },
+    ),
+    (
+        "reaction.remove",
+        R {
+            others: Some(VIEW.union(P::MANAGE_MESSAGES)),
+            ..ch(VIEW)
+        },
+    ),
+    (
+        "invite.create",
+        R {
+            scope: Scope::ChannelIfGiven,
+            conditional: P::APPROVE_MEMBERS,
+            not_waiting: true,
+            ..co(P::CREATE_INVITE)
+        },
+    ),
+    ("invite.redeem", R::access(Access::Unbound)),
+    // One's own invitation: its creator, no bit (specification §8.6).
+    (
+        "invite.revoke",
+        R {
+            others: Some(P::MANAGE_INVITES),
+            ..MEMBER
+        },
+    ),
+    ("invite.list", MEMBER),
+    ("invite.uses", co(P::MANAGE_INVITES)),
+    ("audit.list", co(P::VIEW_AUDIT_LOG)),
+    ("sync.snapshot", MEMBER),
+    // A channel stream needs the conditional bits in that channel; the member stream none.
+    (
+        "sync.events",
+        R {
+            scope: Scope::ChannelIfGiven,
+            conditional: READ,
+            ..MEMBER
+        },
+    ),
+    ("sync.resume", MEMBER),
+    ("sync.ack", R::access(Access::Bound)),
+    ("signal.typing", ch(VIEW.union(P::SEND_MESSAGES))),
+    ("signal.presence", MEMBER),
+];

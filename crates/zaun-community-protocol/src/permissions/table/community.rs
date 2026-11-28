@@ -1,0 +1,102 @@
+//! Rows for session, community, member, role and governance commands.
+
+use crate::bits::Permissions as P;
+
+use super::super::requirement::{Access, Requirement as R, Scope};
+
+const fn co(p: P) -> R {
+    R::bits(Scope::Community, p)
+}
+
+const MEMBER: R = R::access(Access::Member);
+const BOUND: R = R::access(Access::Bound);
+const RESERVED_SAFETY: R = R {
+    reserved: true,
+    ..co(P::MANAGE_SAFETY)
+};
+
+/// Specification §8.1, §8.3, §8.4, §8.9–8.11.
+pub(super) const ROWS: &[(&str, R)] = &[
+    ("session.hello", R::access(Access::Any)),
+    ("community.create", R::access(Access::Unbound)),
+    ("community.get", BOUND),
+    ("community.icon.get", BOUND),
+    ("community.rotations", R::access(Access::Any)),
+    ("community.update", co(P::MANAGE_COMMUNITY)),
+    ("community.descriptor.publish", R::access(Access::Owner)),
+    ("community.leave", BOUND),
+    ("member.list", MEMBER),
+    ("member.get", MEMBER),
+    (
+        "member.update",
+        R {
+            others: Some(P::MANAGE_NICKNAMES),
+            ..co(P::CHANGE_NICKNAME)
+        },
+    ),
+    ("member.roles.update", co(P::MANAGE_ROLES)),
+    ("member.kick", co(P::KICK_MEMBERS)),
+    ("member.ban", co(P::BAN_MEMBERS)),
+    ("member.unban", co(P::BAN_MEMBERS)),
+    ("member.bans", co(P::BAN_MEMBERS)),
+    ("member.timeout", co(P::TIMEOUT_MEMBERS)),
+    ("role.create", co(P::MANAGE_ROLES)),
+    ("role.update", co(P::MANAGE_ROLES)),
+    ("role.delete", co(P::MANAGE_ROLES)),
+    ("role.reorder", co(P::MANAGE_ROLES)),
+    ("membership.request", R::access(Access::Unbound)),
+    ("membership.approve", co(P::APPROVE_MEMBERS)),
+    ("membership.reject", co(P::APPROVE_MEMBERS)),
+    ("membership.suspend", co(P::KICK_MEMBERS)),
+    ("membership.restore", co(P::KICK_MEMBERS)),
+    ("membership.pending", co(P::APPROVE_MEMBERS)),
+    // The full policy needs MANAGE_SAFETY; the public summary is open to any bound member.
+    (
+        "admission.policy.get",
+        R {
+            conditional: P::MANAGE_SAFETY,
+            ..BOUND
+        },
+    ),
+    ("admission.policy.update", co(P::MANAGE_SAFETY)),
+    // The full record only for MANAGE_SAFETY.
+    (
+        "moderation.lockdown.get",
+        R {
+            conditional: P::MANAGE_SAFETY,
+            ..MEMBER
+        },
+    ),
+    ("moderation.lockdown.enable", co(P::MANAGE_SAFETY)),
+    ("moderation.lockdown.disable", co(P::MANAGE_SAFETY)),
+    ("report.create", MEMBER),
+    ("report.list", co(P::MANAGE_REPORTS)),
+    // The reporter may read their own report (specification §8.10).
+    (
+        "report.get",
+        R {
+            others: Some(P::MANAGE_REPORTS),
+            ..MEMBER
+        },
+    ),
+    ("report.review", co(P::MANAGE_REPORTS)),
+    ("report.resolve", co(P::MANAGE_REPORTS)),
+    ("automod.rule.create", RESERVED_SAFETY),
+    ("automod.rule.update", RESERVED_SAFETY),
+    ("automod.rule.delete", RESERVED_SAFETY),
+    ("automod.rule.list", RESERVED_SAFETY),
+    (
+        "verification.request",
+        R {
+            reserved: true,
+            ..BOUND
+        },
+    ),
+    (
+        "verification.complete",
+        R {
+            reserved: true,
+            ..BOUND
+        },
+    ),
+];

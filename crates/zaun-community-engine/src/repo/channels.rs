@@ -1,0 +1,162 @@
+//! The `channels` and `channel_history_policies` tables (specification §8.2, ADR-0014).
+
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use zaun_community_protocol::ids::{ChannelId, CommunityId};
+use zaun_community_protocol::model::{ChannelKind, HistoryAccess};
+
+use super::channel_text::parse_kind;
+pub use super::channel_text::{history_text, kind_text, parse_history};
+use super::sql;
+
+/// A `channels` row, without its community.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelRecord {
+    /// The channel.
+    pub channel_id: ChannelId,
+    /// Its kind.
+    pub kind: ChannelKind,
+    /// Display name.
+    pub name: String,
+    /// Topic.
+    pub topic: Option<String>,
+    /// Parent category.
+    pub parent_id: Option<ChannelId>,
+    /// Position among siblings.
+    pub position: u32,
+    /// Follows the parent's overrides (permissions §2.4).
+    pub sync_with_parent: bool,
+    /// Slowmode in seconds.
+    pub slowmode_s: u32,
+    /// The `locked` flag (permissions §3.3, 7d).
+    pub locked: bool,
+    /// Retention in seconds; `None` keeps messages.
+    pub retention_s: Option<u64>,
+    /// The current history policy.
+    pub history: HistoryAccess,
+    /// The current `channel_history_policies.rev`.
+    pub history_rev: u64,
+    /// Creation time.
+    pub created_at: u64,
+}
+
+const COLUMNS: &str = "channel_id, kind, name, topic, parent_id, position, sync_with_parent, \
+    slowmode_s, locked, retention_s, history_access, history_last_n, history_policy_rev, created_at";
+
+/// Inserts `rec` and its history policy revision.
+///
+/// # Errors
+/// SQLite errors (foreign keys, `CHECK`s).
+pub fn insert(
+    conn: &Connection,
+    community: CommunityId,
+    rec: &ChannelRecord,
+) -> rusqlite::Result<()> {
+    let (access, last_n) = history_text(rec.history);
+    conn.execute(
+        &format!(
+            "INSERT INTO channels (community_id, {COLUMNS}) VALUES \
+             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"
+        ),
+        params![
+            community.as_bytes(),
+            rec.channel_id.as_bytes(),
+            kind_text(rec.kind),
+            rec.name,
+            rec.topic,
+            rec.parent_id.as_ref().map(ChannelId::as_bytes),
+            rec.position,
+            rec.sync_with_parent,
+            rec.slowmode_s,
+            rec.locked,
+            sql::opt_int(rec.retention_s)?,
+            access,
+            last_n,
+            sql::int(rec.history_rev)?,
+            sql::int(rec.created_at)?,
+        ],
+    )?;
+    conn.execute(
+        "INSERT INTO channel_history_policies (community_id, channel_id, rev, access, last_n, \
+         created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            community.as_bytes(),
+            rec.channel_id.as_bytes(),
+            sql::int(rec.history_rev)?,
+            access,
+            last_n,
+            sql::int(rec.created_at)?,
+        ],
+    )?;
+    Ok(())
+}
+
+/// Channel `channel` of `community`.
+///
+/// # Errors
+/// SQLite errors, or a stored value that does not decode.
+pub fn get(
+    conn: &Connection,
+    community: CommunityId,
+    channel: ChannelId,
+) -> rusqlite::Result<Option<ChannelRecord>> {
+    conn.query_row(
+        &format!("SELECT {COLUMNS} FROM channels WHERE community_id = ?1 AND channel_id = ?2"),
+        params![community.as_bytes(), channel.as_bytes()],
+        decode,
+    )
+    .optional()
+}
+
+/// Every channel of `community`, ordered by id (the snapshot page order).
+///
+/// # Errors
+/// SQLite errors, or a stored value that does not decode.
+pub fn list(conn: &Connection, community: CommunityId) -> rusqlite::Result<Vec<ChannelRecord>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {COLUMNS} FROM channels WHERE community_id = ?1 ORDER BY channel_id"
+    ))?;
+    stmt.query_map([community.as_bytes()], decode)?.collect()
+}
+
+/// The history policy of revision `rev` of a channel.
+///
+/// # Errors
+/// SQLite errors, or a stored value that does not decode.
+pub fn policy(
+    conn: &Connection,
+    community: CommunityId,
+    channel: ChannelId,
+    rev: u64,
+) -> rusqlite::Result<Option<HistoryAccess>> {
+    conn.query_row(
+        "SELECT access, last_n FROM channel_history_policies \
+         WHERE community_id = ?1 AND channel_id = ?2 AND rev = ?3",
+        params![community.as_bytes(), channel.as_bytes(), sql::int(rev)?],
+        |row| {
+            let access: String = row.get(0)?;
+            parse_history(&access, row.get(1)?)
+                .ok_or_else(|| sql::decode_error(0, rusqlite::types::Type::Text, "history"))
+        },
+    )
+    .optional()
+}
+
+fn decode(row: &Row<'_>) -> rusqlite::Result<ChannelRecord> {
+    let access: String = row.get(10)?;
+    Ok(ChannelRecord {
+        channel_id: sql::id(row, 0)?,
+        kind: sql::text(row, 1, parse_kind)?,
+        name: row.get(2)?,
+        topic: row.get(3)?,
+        parent_id: sql::opt_id(row, 4)?,
+        position: row.get(5)?,
+        sync_with_parent: row.get(6)?,
+        slowmode_s: row.get(7)?,
+        locked: row.get(8)?,
+        retention_s: sql::opt_uint(row, 9)?,
+        history: parse_history(&access, row.get(11)?)
+            .ok_or_else(|| sql::decode_error(10, rusqlite::types::Type::Text, "history"))?,
+        history_rev: sql::uint(row, 12)?,
+        created_at: sql::uint(row, 13)?,
+    })
+}

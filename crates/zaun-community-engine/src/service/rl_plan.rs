@@ -1,0 +1,129 @@
+//! What a command costs (specification §11 categories, §12 layering): the member or
+//! connection scope plus the invitation, channel, community and host aggregates.
+
+use zaun_community_protocol::command::Command as C;
+use zaun_community_protocol::command::{Body, sync};
+use zaun_community_protocol::crypto::content_hash;
+use zaun_community_protocol::envelope::RateCategory as K;
+use zaun_community_protocol::ids::InviteSecret;
+use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
+
+use super::rl_limiter::{Charge, Who};
+
+/// Who sent a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sender {
+    /// The connection.
+    pub conn: i64,
+    /// The binding, if any.
+    pub member: Option<(CommunityId, MemberId)>,
+}
+
+impl Sender {
+    /// The member scope when bound, else the connection scope.
+    #[must_use]
+    pub fn who(self) -> Who {
+        self.member
+            .map_or(Who::Connection(self.conn), |(c, m)| Who::Member(c, m))
+    }
+}
+
+/// The stored hash of an invitation secret (§8.6), the key of its `invite` scope.
+#[must_use]
+pub fn invite_hash(secret: &InviteSecret) -> [u8; 32] {
+    let mut input = b"zaun/invite/v1\0".to_vec();
+    input.extend_from_slice(secret.expose());
+    content_hash(&input)
+}
+
+/// The `commands` charge of an envelope of type `kind` (signals included).
+///
+/// A bound member's `sync.ack` is charged to its member scope only, not to the host
+/// aggregate (§10.5, §12): acks are self-limiting (about one per 8 frames the host itself
+/// sent to that member), and refusing one only stalls that member's delivery. An unbound
+/// connection's `sync.ack` is charged like any other command.
+#[must_use]
+pub fn commands(s: Sender, kind: &str) -> Vec<Charge> {
+    let mut bill = Bill(Vec::new());
+    bill.add(s.who(), K::Commands, 1);
+    if !(kind == sync::Ack::NAME && s.member.is_some()) {
+        bill.add(Who::Host, K::Commands, 1);
+    }
+    bill.0
+}
+
+struct Bill(Vec<Charge>);
+
+impl Bill {
+    fn add(&mut self, who: Who, category: K, n: usize) {
+        if n > 0 {
+            let n = u32::try_from(n).unwrap_or(u32::MAX);
+            self.0.push(Charge { who, category, n });
+        }
+    }
+
+    /// The community (if known) and host aggregates.
+    fn aggregate(&mut self, community: Option<CommunityId>, category: K) {
+        if let Some(c) = community {
+            self.add(Who::Community(c), category, 1);
+        }
+        self.add(Who::Host, category, 1);
+    }
+
+    fn channel(&mut self, target: (Option<CommunityId>, Option<ChannelId>), category: K) {
+        if let (Some(c), Some(ch)) = target {
+            self.add(Who::Channel(c, ch), category, 1);
+        }
+    }
+}
+
+/// The category charges of a parsed command. `community` and `channel` are the target
+/// (binding or envelope) and the channel (envelope or body).
+#[must_use]
+pub fn charges(
+    cmd: &C,
+    s: Sender,
+    community: Option<CommunityId>,
+    channel: Option<ChannelId>,
+) -> Vec<Charge> {
+    let mut bill = Bill(Vec::new());
+    let me = s.who();
+    match cmd {
+        C::MessageSend(b) => {
+            bill.add(me, K::Messages, 1);
+            bill.channel((community, channel), K::Messages);
+            bill.aggregate(community, K::Messages);
+            bill.add(me, K::Attachments, b.attachments.len());
+            let mentions = b.mentions.as_ref().map_or(0, |m| {
+                m.members.len() + m.roles.len() + usize::from(m.everyone)
+            });
+            bill.add(me, K::Mentions, mentions);
+        }
+        C::ReactionAdd(_) | C::ReactionRemove(_) => {
+            bill.add(me, K::Reactions, 1);
+            bill.channel((community, channel), K::Reactions);
+            bill.aggregate(community, K::Reactions);
+        }
+        C::MessageHistory(_) => bill.add(me, K::History, 1),
+        C::SyncEvents(_) | C::SyncSnapshot(_) | C::SyncResume(_) => bill.add(me, K::Sync, 1),
+        C::InviteRedeem(b) => {
+            bill.add(me, K::InviteRedeem, 1);
+            bill.add(
+                Who::Invite(invite_hash(&b.invite_secret)),
+                K::InviteRedeem,
+                1,
+            );
+            bill.aggregate(community, K::InviteRedeem);
+        }
+        C::MembershipRequest(_) => {
+            bill.add(me, K::MembershipRequest, 1);
+            bill.aggregate(community, K::MembershipRequest);
+        }
+        C::CommunityCreate(_) => {
+            bill.add(me, K::CommunityCreate, 1);
+            bill.add(Who::Host, K::CommunityCreate, 1);
+        }
+        _ => {}
+    }
+    bill.0
+}

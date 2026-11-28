@@ -1,0 +1,91 @@
+//! The host's side of the transport seam: what the SimpleX client reports, reduced to the few
+//! events the engine cares about, and the few actions the host takes on the client.
+//!
+//! [`SimplexTransport`] implements both over `simplex_client::Client`. Tests drive the same
+//! runtime with a fake [`Port`] and a plain iterator of [`TransportEvent`]s, because
+//! `simplex_client::Event` values cannot be built outside that crate.
+//!
+//! # What the transport guarantees (ADR-0003, ADR-0017)
+//!
+//! - Frames travel as application data ([`wire`]): neither side keeps a chat item for them.
+//!   A text from an ordinary SimpleX user is still kept by the client as a chat item, but it
+//!   never reaches the engine.
+//! - Every connection the engine hears of has the post-quantum ratchet on in both directions
+//!   (`Friend.pq`, as negotiated). The reader closes any other and drops its frames.
+//! - Delivery to the engine is at-least-once from the relay but not guaranteed end to end:
+//!   the client's event queue holds 1024 events and drops the oldest when full. The protocol's
+//!   request ids and cursors repair both.
+//! - Address requests are answered by the host (the connection cap), not by the client's
+//!   auto-accept; the client keeps at most 50 pending requests and rejects the oldest.
+
+mod simplex;
+pub mod wire;
+
+pub use simplex::{SimplexTransport, classify};
+
+/// A `simplex-client` event as the host sees it. Ids are `simplex-client` friend or request
+/// ids; a friend id is the [`TransportRef`](zaun_community_engine::transport::TransportRef).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TransportEvent {
+    /// Someone asked to connect through the host's address (a request id).
+    Request(i64),
+    /// A friend finished connecting; `true` when its ratchet has the post-quantum KEM on in
+    /// both directions.
+    Opened(i64, bool),
+    /// A connected friend changed; its post-quantum state now.
+    Changed(i64, bool),
+    /// A frame message from a friend ([`wire`]).
+    Frame(i64, String),
+    /// A friend was removed by either side.
+    Closed(i64),
+    /// No relay is reachable (`true`), or one is again (`false`).
+    Offline(bool),
+    /// The client refused a request after accepting it, or a send was refused or not
+    /// delivered (kind and code only, no free text).
+    Failed(String),
+    /// The client's engine stopped.
+    Exited,
+    /// Anything else (texts, groups, files, receipts, the user's own messages and sends).
+    Ignored,
+}
+
+/// A transport action failed (no message content, keys or links in it).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct TransportError(pub String);
+
+/// What the host does to the transport.
+pub trait Port: Send + Sync + 'static {
+    /// Accepts the address request `request`.
+    ///
+    /// # Errors
+    /// [`TransportError`] when the client refuses.
+    fn accept(&self, request: i64) -> Result<(), TransportError>;
+
+    /// Rejects the address request `request`.
+    ///
+    /// # Errors
+    /// [`TransportError`] when the client refuses.
+    fn reject(&self, request: i64) -> Result<(), TransportError>;
+
+    /// Sends the frame message `frame` to `friend`, in order with earlier sends. Returns the
+    /// client's handle for the send, which later [`TransportEvent::Failed`] entries name.
+    ///
+    /// # Errors
+    /// [`TransportError`] when the client refuses at once (closed, too long).
+    fn send(&self, friend: i64, frame: &str) -> Result<u64, TransportError>;
+
+    /// Removes the connection to `friend`, after the sends queued before it.
+    ///
+    /// # Errors
+    /// [`TransportError`] when the client refuses.
+    fn remove(&self, friend: i64) -> Result<(), TransportError>;
+
+    /// Connections the transport holds now, connecting ones included.
+    fn connections(&self) -> usize;
+
+    /// Friends already connected when the client started, each with its post-quantum state.
+    /// `simplex-client` announces only friends new since the start, so the host re-announces
+    /// these itself.
+    fn ready_friends(&self) -> Vec<(i64, bool)>;
+}

@@ -1,0 +1,163 @@
+//! Member lookups and state transitions beyond plain insert/get (specification §6.4).
+
+use rusqlite::{Connection, OptionalExtension, params};
+use zaun_community_protocol::ids::{CommunityId, MemberId};
+use zaun_community_protocol::model::MembershipState;
+
+use super::members::MemberRecord;
+use super::sql;
+
+/// The member of `c` registered with member-key hash `hash`, if any.
+///
+/// # Errors
+/// SQLite errors.
+pub fn by_key_hash(
+    conn: &Connection,
+    c: CommunityId,
+    hash: &[u8; 32],
+) -> rusqlite::Result<Option<MemberId>> {
+    conn.query_row(
+        "SELECT member_id FROM members WHERE community_id = ?1 AND member_key_hash = ?2",
+        params![c.as_bytes(), hash],
+        |row| sql::id(row, 0),
+    )
+    .optional()
+}
+
+/// Whether member-key hash `hash` is banned in `c`.
+///
+/// # Errors
+/// SQLite errors.
+pub fn is_banned(
+    conn: &Connection,
+    c: CommunityId,
+    hash: &[u8; 32],
+    now: u64,
+) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT count(*) FROM bans WHERE community_id = ?1 AND member_key_hash = ?2 \
+         AND (expires_at IS NULL OR expires_at > ?3)",
+        params![c.as_bytes(), hash, sql::int(now)?],
+        |row| row.get::<_, i64>(0),
+    )
+    .map(|n| n > 0)
+}
+
+/// The members of `c` in any of `states`, by id.
+///
+/// # Errors
+/// SQLite errors.
+pub fn ids_in(
+    conn: &Connection,
+    c: CommunityId,
+    states: &[MembershipState],
+) -> rusqlite::Result<Vec<MemberId>> {
+    let mut stmt = conn.prepare(
+        "SELECT member_id, state FROM members WHERE community_id = ?1 ORDER BY member_id",
+    )?;
+    let rows = stmt.query_map([c.as_bytes()], |row| {
+        Ok((
+            sql::id(row, 0)?,
+            sql::text(row, 1, sql::parse_membership_state)?,
+        ))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (id, state) = row?;
+        if states.contains(&state) {
+            out.push(id);
+        }
+    }
+    Ok(out)
+}
+
+/// The membership state of member `m` of `c`, if it exists: one indexed row (the statement
+/// is cached, for `message.send`'s mention filter).
+///
+/// # Errors
+/// SQLite errors, or a stored state that does not decode.
+pub fn state_of(
+    conn: &Connection,
+    c: CommunityId,
+    m: MemberId,
+) -> rusqlite::Result<Option<MembershipState>> {
+    conn.prepare_cached("SELECT state FROM members WHERE community_id = ?1 AND member_id = ?2")?
+        .query_row(params![c.as_bytes(), m.as_bytes()], |row| {
+            sql::text(row, 0, sql::parse_membership_state)
+        })
+        .optional()
+}
+
+/// Re-admits a member that left: its row takes `rec`'s admission fields (ADR-0016: nothing of
+/// the old state is restored; the caller already removed roles and floors).
+///
+/// # Errors
+/// SQLite errors.
+pub fn readmit(conn: &Connection, c: CommunityId, rec: &MemberRecord) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE members SET nickname = ?3, state = ?4, state_before_suspension = NULL, \
+         exit_reason = NULL, requested_at = ?5, joined_at = ?6, approved_at = NULL, \
+         approved_by = NULL, probation_until = ?7, suspended_until = NULL, left_at = NULL, \
+         timeout_until = NULL, invited_by_invite = ?8, sponsor_member_id = ?9 \
+         WHERE community_id = ?1 AND member_id = ?2",
+        params![
+            c.as_bytes(),
+            rec.member_id.as_bytes(),
+            rec.nickname,
+            sql::membership_state(rec.state),
+            sql::int(rec.requested_at)?,
+            sql::opt_int(rec.joined_at)?,
+            sql::opt_int(rec.probation_until)?,
+            rec.invited_by_invite.as_ref().map(|i| *i.as_bytes()),
+            rec.sponsor_member_id.as_ref().map(MemberId::as_bytes),
+        ],
+    )?;
+    Ok(())
+}
+
+/// Moves a member to `left` (`community.leave`) and drops what membership granted: role
+/// assignments, read floors and slowmode rows.
+///
+/// # Errors
+/// SQLite errors.
+pub fn leave(conn: &Connection, c: CommunityId, m: MemberId, now: u64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE members SET state = 'left', exit_reason = 'left', left_at = ?3, \
+         state_before_suspension = NULL, probation_until = NULL \
+         WHERE community_id = ?1 AND member_id = ?2",
+        params![c.as_bytes(), m.as_bytes(), sql::int(now)?],
+    )?;
+    for table in ["member_roles", "member_channel_floor", "slowmode_state"] {
+        conn.execute(
+            &format!("DELETE FROM {table} WHERE community_id = ?1 AND member_id = ?2"),
+            params![c.as_bytes(), m.as_bytes()],
+        )?;
+    }
+    Ok(())
+}
+
+/// Queues member `m` for approval (`membership_requests`).
+///
+/// # Errors
+/// SQLite errors.
+pub fn request(
+    conn: &Connection,
+    c: CommunityId,
+    m: MemberId,
+    via: Option<zaun_community_protocol::ids::InviteId>,
+    now: u64,
+    expires: u64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO membership_requests (community_id, member_id, via_invite, \
+         created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            c.as_bytes(),
+            m.as_bytes(),
+            via.map(|i| *i.as_bytes()),
+            sql::int(now)?,
+            sql::int(expires)?
+        ],
+    )?;
+    Ok(())
+}

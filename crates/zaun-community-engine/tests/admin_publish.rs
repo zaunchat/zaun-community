@@ -1,0 +1,101 @@
+//! `community.descriptor.publish`: owner only, newer revisions, signatures (§8.1, §4.3).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod admin_common;
+mod support;
+
+use admin_common::*;
+use serde_json::json;
+use support::*;
+use zaun_community_protocol::bits::Permissions;
+
+#[test]
+fn publish_is_owner_only_and_needs_a_newer_revision() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Publish", 2);
+    let c = f.genesis.community_id;
+    let mut root = Root::of(&f.genesis);
+    let (signed, b) = root.revise(net.clock_now(), |d| d.name = "Renamed".into());
+
+    // A member, even one holding MANAGE_COMMUNITY, cannot publish.
+    seed_role(
+        &net,
+        c,
+        Some(member_of(&f.members[0])),
+        Permissions::MANAGE_COMMUNITY,
+        1,
+    );
+    let denied = f.members[0].call(&mut net, "community.descriptor.publish", None, body(&b));
+    assert_eq!(code(&denied), "FORBIDDEN");
+
+    let resp = ok(&f
+        .owner
+        .call(&mut net, "community.descriptor.publish", None, body(&b)));
+    assert_eq!(resp["revision"], 2);
+    root.accept(&signed);
+    let got = ok(&f.owner.call(&mut net, "community.get", None, json!({})));
+    assert_eq!(got["descriptor"], json!(b.descriptor));
+    f.members[1].pull(&mut net);
+    let updated = f.members[1].events_of("community.descriptor_updated");
+    assert_eq!(updated.len(), 1);
+    assert_eq!(updated[0]["body"]["descriptor"], json!(b.descriptor));
+    assert!(audit_actions(&net, c).contains(&"community.descriptor_publish".to_owned()));
+
+    // The same revision again, or another one with the same number, is stale.
+    let again = f
+        .owner
+        .call(&mut net, "community.descriptor.publish", None, body(&b));
+    assert_eq!(code(&again), "CONFLICT");
+    assert_eq!(again["error"]["reason"], "stale_revision");
+    let (_, same_rev) = Root {
+        current: f_descriptor_rev1(&f),
+        ..Root::of(&f.genesis)
+    }
+    .revise(net.clock_now(), |d| d.name = "Other".into());
+    let stale = f.owner.call(
+        &mut net,
+        "community.descriptor.publish",
+        None,
+        body(&same_rev),
+    );
+    assert_eq!(code(&stale), "CONFLICT");
+    assert_eq!(stale["error"]["reason"], "stale_revision");
+}
+
+/// The genesis descriptor (revision 1) of a fixture.
+fn f_descriptor_rev1(f: &Fixture) -> zaun_community_protocol::signed::CommunityDescriptor {
+    Root::of(&f.genesis).current
+}
+
+#[test]
+fn a_bad_signature_is_invalid_signature() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Forged", 0);
+    let root = Root::of(&f.genesis);
+    let (_, mut b) = root.revise(net.clock_now(), |d| d.name = "Forged".into());
+    let last = b.descriptor.sig.len() - 1;
+    b.descriptor.sig[last] ^= 0x01;
+    let resp = f
+        .owner
+        .call(&mut net, "community.descriptor.publish", None, body(&b));
+    assert_eq!(code(&resp), "INVALID_SIGNATURE");
+    assert_eq!(resp["error"]["object"], "descriptor");
+
+    // Signed by a key that is not the community's root.
+    let other = Root {
+        key: zaun_community_protocol::crypto::SecretKey::generate().unwrap(),
+        ..Root::of(&f.genesis)
+    };
+    let mut d = other.current.clone();
+    d.revision = 2;
+    d.root_public_key = other.key.public_key();
+    let (_, foreign) =
+        zaun_community_protocol::client::owner::publish_body(d, &other.key, None, None).unwrap();
+    let resp = f.owner.call(
+        &mut net,
+        "community.descriptor.publish",
+        None,
+        body(&foreign),
+    );
+    assert_eq!(code(&resp), "INVALID_SIGNATURE");
+}

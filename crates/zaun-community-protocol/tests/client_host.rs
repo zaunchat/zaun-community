@@ -1,0 +1,155 @@
+//! The fake host of the `client_*` tests: parses what the session sends with the host-side
+//! parsers and answers with framed envelopes. Re-exports `client_fixture.rs`.
+#![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
+
+#[path = "client_fixture.rs"]
+mod base;
+
+pub use base::*;
+use serde::Serialize;
+use serde_json::Map;
+use zaun_community_protocol::client::owner::Genesis;
+use zaun_community_protocol::client::{ClientEvent, Session};
+use zaun_community_protocol::command::Command;
+use zaun_community_protocol::command::object::Binding;
+use zaun_community_protocol::command::session::{Hello, Welcome};
+use zaun_community_protocol::crypto::{self, SecretKey};
+use zaun_community_protocol::envelope::{
+    CommandEnvelope, ErrorBody, ResponseEnvelope, parse_command,
+};
+use zaun_community_protocol::framing::{Inbound, Pushed, Reassembler, classify};
+use zaun_community_protocol::ids::{Challenge, CommunityId, Nonce, RequestId};
+use zaun_community_protocol::signed::{HostSessionProof, SignedObject};
+
+#[derive(Debug)]
+pub struct FakeHost {
+    pub key: SecretKey,
+    pub challenge: Challenge,
+    pub budget: usize,
+    /// Signs the session proof instead of `key` (an impostor without the host key).
+    pub proof_key: Option<SecretKey>,
+    reassembler: Reassembler,
+}
+
+impl Default for FakeHost {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FakeHost {
+    pub fn new() -> Self {
+        Self {
+            key: key(HOST),
+            challenge: Challenge::from_bytes([0xc3; 32]),
+            budget: BUDGET,
+            proof_key: None,
+            reassembler: Reassembler::new(),
+        }
+    }
+
+    /// Reassembles one message; `Some(json)` when a frame completes.
+    pub fn reassemble(&mut self, text: &str) -> Option<String> {
+        match classify(text) {
+            Inbound::Whole(json) => Some(json.to_owned()),
+            Inbound::Fragment(f) => match self.reassembler.push(f, NOW) {
+                Pushed::Complete(json) => Some(json),
+                _ => None,
+            },
+            other => panic!("unexpected client text {other:?}"),
+        }
+    }
+
+    /// Drains the session's transport and parses every command with the host parsers.
+    pub fn take(&mut self, session: &mut Session) -> Vec<CommandEnvelope> {
+        session
+            .drain_transmit()
+            .iter()
+            .filter_map(|t| self.reassemble(t))
+            .map(|json| parse_command(&json, None).unwrap())
+            .collect()
+    }
+
+    /// A welcome for `hello`, proving `pair` when given; `nonce` overrides the echoed nonce.
+    pub fn welcome(
+        &self,
+        hello: &CommandEnvelope,
+        pair: Option<&Genesis>,
+        binding: Option<Binding>,
+        nonce: Option<Nonce>,
+    ) -> Vec<String> {
+        let body = hello_body(hello);
+        let host_public_key = self.key.public_key();
+        let host_id = crypto::host_id(&host_public_key);
+        let proof = HostSessionProof {
+            host_id,
+            client_nonce: nonce.unwrap_or(body.client_nonce),
+            host_challenge: self.challenge,
+            community_id: pair.map(Genesis::community_id),
+            delegation_epoch: pair.map(|g| g.delegation.object().epoch),
+            issued_at: NOW,
+        };
+        let welcome = Welcome {
+            version: 1,
+            host_public_key,
+            host_id,
+            host_challenge: self.challenge,
+            proof: proof
+                .sign(self.proof_key.as_ref().unwrap_or(&self.key))
+                .unwrap()
+                .to_json(),
+            capabilities: vec!["frag".into()],
+            limits: Map::new(),
+            binding,
+            descriptor: pair.map(|g| g.descriptor.to_json()),
+            delegation: pair.map(|g| g.delegation.to_json()),
+        };
+        self.ok(hello.request_id.unwrap(), &welcome)
+    }
+
+    pub fn ok(&self, id: RequestId, body: &impl Serialize) -> Vec<String> {
+        let response = ResponseEnvelope::ok_json(id, body).unwrap();
+        frame(&serde_json::to_string(&response).unwrap(), self.budget)
+    }
+
+    pub fn err(&self, id: RequestId, error: ErrorBody) -> Vec<String> {
+        let response = ResponseEnvelope::error(Some(id), error);
+        frame(&serde_json::to_string(&response).unwrap(), self.budget)
+    }
+}
+
+pub fn hello_body(env: &CommandEnvelope) -> Hello {
+    match Command::parse(&env.kind, env.body.get()).unwrap() {
+        Command::SessionHello(h) => h,
+        other => panic!("not a hello: {other:?}"),
+    }
+}
+
+/// A session whose welcome verified for the genesis community, bound as `member_id()`.
+pub fn bound_session(host: &mut FakeHost, genesis: &Genesis) -> Session {
+    let mut s = session(Some(genesis.community_id()));
+    s.hello(NOW).unwrap();
+    let hello = host.take(&mut s).remove(0);
+    let binding = Binding {
+        community_id: genesis.community_id(),
+        member_id: member_id(),
+    };
+    let events = feed(
+        &mut s,
+        host.welcome(&hello, Some(genesis), Some(binding), None),
+        NOW,
+    );
+    assert!(
+        matches!(events[..], [ClientEvent::Welcome(_)]),
+        "{events:?}"
+    );
+    s
+}
+
+/// A fake host and a bound, verified session for the genesis community.
+pub fn bound_setup() -> (FakeHost, Session, CommunityId) {
+    let g = make_genesis();
+    let mut host = FakeHost::new();
+    let s = bound_session(&mut host, &g);
+    (host, s, g.community_id())
+}

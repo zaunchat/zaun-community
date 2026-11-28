@@ -1,0 +1,70 @@
+//! `session.hello` / `session.welcome` (specification §6.2).
+
+use zaun_community_protocol::command::object::Binding;
+use zaun_community_protocol::command::session::{Hello, Welcome};
+use zaun_community_protocol::envelope::{VersionRange, negotiate};
+use zaun_community_protocol::ids::Challenge;
+use zaun_community_protocol::signed::{HostSessionProof, SignedObject};
+
+use super::{Ctx, Handled, defaults, ok, views};
+use crate::repo::communities::{self, CommunityState};
+
+/// Negotiates the version, issues a fresh challenge and proves the host key over the client's
+/// nonce. A bound connection keeps its binding: the welcome names it and its community's
+/// descriptor and delegation (binding resumption, §6.3).
+///
+/// # Errors
+/// `UNSUPPORTED_VERSION` (the connection stays unnegotiated), `INTERNAL`.
+pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
+    let client = VersionRange {
+        min: body.versions.min,
+        max: body.versions.max,
+    };
+    let version = negotiate(client, VersionRange::CURRENT)?;
+    let challenge = ctx.new_id(Challenge::random)?;
+    // SPEC: a bound connection's hello may name another community; the binding wins, since
+    // a later hello "does not change the binding" (§6.2).
+    let target = ctx.session.binding.map(|(c, _)| c).or(body.community_id);
+    let hosted = match target {
+        Some(c) => communities::get(ctx.tx, c)?
+            .filter(|r| r.state == CommunityState::Active)
+            .map(|r| (c, r)),
+        None => None,
+    };
+    let proof = HostSessionProof {
+        host_id: ctx.host.id,
+        client_nonce: body.client_nonce,
+        host_challenge: challenge,
+        community_id: hosted.as_ref().map(|(c, _)| *c),
+        delegation_epoch: hosted.as_ref().map(|(_, r)| r.delegation_epoch),
+        issued_at: ctx.now_ms,
+    }
+    .sign(&ctx.host.key)?;
+    let pair = hosted.as_ref().map(|(_, r)| views::signed_pair(r));
+    let capabilities = body
+        .capabilities
+        .iter()
+        .filter(|c| defaults::CAPABILITIES.contains(&c.as_str()))
+        .cloned()
+        .collect();
+    let welcome = Welcome {
+        version,
+        host_public_key: ctx.host.public.clone(),
+        host_id: ctx.host.id,
+        host_challenge: challenge,
+        proof: proof.to_json(),
+        capabilities,
+        limits: defaults::limits(ctx.host.window),
+        binding: ctx
+            .session
+            .binding
+            .map(|(community_id, member_id)| Binding {
+                community_id,
+                member_id,
+            }),
+        descriptor: pair.as_ref().map(|(d, _)| d.clone()),
+        delegation: pair.map(|(_, g)| g),
+    };
+    ctx.changes.hello = Some((version, challenge));
+    ok(&welcome)
+}

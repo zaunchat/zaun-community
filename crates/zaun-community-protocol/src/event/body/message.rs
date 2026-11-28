@@ -1,0 +1,68 @@
+//! Channel-stream event bodies (§9.2). The channel, sequence and time are envelope fields.
+
+use serde::{Deserialize, Serialize};
+
+use crate::command::object::{Attachment, Mentions};
+use crate::ids::{MemberId, MessageId};
+
+/// `message.created` (§7.4, §9.2).
+///
+/// SPEC: §9.2 says "message object", but the §7.4 example body has only `message_id`,
+/// `author_id`, `content`, `reply_to`, `mentions` and `attachments`; `channel_id`,
+/// `sequence` and `created_at` are on the envelope, and a new message has no reactions. This
+/// type follows §7.4; a host sending the full §8.5 object still parses (extra fields are
+/// ignored).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageCreated {
+    /// Host-assigned id.
+    pub message_id: MessageId,
+    /// The author.
+    pub author_id: MemberId,
+    /// 1–4 000 scalars.
+    pub content: String,
+    /// The message replied to.
+    #[serde(default)]
+    pub reply_to: Option<MessageId>,
+    /// Who is mentioned (as honoured by the host).
+    #[serde(default)]
+    pub mentions: Mentions,
+    /// Attachments (empty in v1).
+    #[serde(default)]
+    pub attachments: Vec<Attachment>,
+}
+
+/// `message.updated`: `{message_id, content, edited_at}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageUpdated {
+    /// The message.
+    pub message_id: MessageId,
+    /// New content.
+    pub content: String,
+    /// Edit time, ms.
+    pub edited_at: u64,
+}
+
+/// `message.deleted`: `{message_id}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageDeleted {
+    /// The message.
+    pub message_id: MessageId,
+}
+
+/// `messages.bulk_deleted`: `{message_ids}` (≤ 1 000).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessagesBulkDeleted {
+    /// The deleted messages.
+    pub message_ids: Vec<MessageId>,
+}
+
+/// `reaction.added` and `reaction.removed`: `{message_id, emoji, member_id}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReactionChanged {
+    /// The message.
+    pub message_id: MessageId,
+    /// The emoji.
+    pub emoji: String,
+    /// Whose reaction.
+    pub member_id: MemberId,
+}

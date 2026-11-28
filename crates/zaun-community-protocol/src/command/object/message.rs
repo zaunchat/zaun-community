@@ -1,0 +1,101 @@
+//! Messages, mentions, attachments and reaction counts (specification §8.5).
+
+use serde::{Deserialize, Serialize};
+
+use crate::command::{BodyError, check};
+use crate::ids::{AttachmentId, ChannelId, MemberId, MessageId, RoleId};
+use crate::limits::{MENTION_MEMBERS, MENTION_ROLES};
+
+/// A stored message as returned by `message.history` (§8.5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Message {
+    /// Host-assigned id.
+    pub message_id: MessageId,
+    /// The channel.
+    pub channel_id: ChannelId,
+    /// Its `channel_seq`.
+    pub sequence: u64,
+    /// The author, from the connection binding.
+    pub author_id: MemberId,
+    /// Acceptance time, ms.
+    pub created_at: u64,
+    /// Last edit time, ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited_at: Option<u64>,
+    /// 1–4 000 scalars.
+    pub content: String,
+    /// The message replied to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<MessageId>,
+    /// Who is mentioned.
+    pub mentions: Mentions,
+    /// Attachments (always empty in v1).
+    pub attachments: Vec<Attachment>,
+    /// Reaction counts.
+    pub reactions: Vec<ReactionCount>,
+}
+
+/// `mentions: {everyone, members, roles}` (§8.5).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Mentions {
+    /// `@everyone` was mentioned.
+    pub everyone: bool,
+    /// Mentioned members, ≤ 50.
+    pub members: Vec<MemberId>,
+    /// Mentioned roles, ≤ 20.
+    pub roles: Vec<RoleId>,
+}
+
+impl Mentions {
+    /// ≤ 50 members, ≤ 20 roles (§12), no repeats.
+    ///
+    /// SPEC: the spec does not say whether repeats are allowed; they are rejected so the
+    /// counts mean distinct mentions.
+    pub(crate) fn check(&self) -> Result<(), BodyError> {
+        check::count("mentions.members", self.members.len(), MENTION_MEMBERS)?;
+        check::count("mentions.roles", self.roles.len(), MENTION_ROLES)?;
+        check::unique("mentions.members", &self.members)?;
+        check::unique("mentions.roles", &self.roles)
+    }
+}
+
+/// An attachment record (§8.5). Reserved in v1: the shape is fixed, uploads are not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attachment {
+    /// Host-assigned id.
+    pub attachment_id: AttachmentId,
+    /// File name.
+    pub name: String,
+    /// Size in bytes.
+    pub size: u64,
+    /// MIME type.
+    pub mime: String,
+    /// `SHA3-256` of the bytes, base64url.
+    #[serde(with = "crate::b64::bytes")]
+    pub sha3_256: Vec<u8>,
+    /// Whether the host still holds the bytes.
+    pub availability: Availability,
+}
+
+/// `availability` (§8.5). SPEC: a plain string, as written in the spec.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Availability {
+    /// The host holds the bytes.
+    Stored,
+    /// Retention expired.
+    Expired,
+    /// Removed by moderation or the author.
+    Removed,
+}
+
+/// `reactions: [{emoji, count, me}]` (§8.5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReactionCount {
+    /// The emoji.
+    pub emoji: String,
+    /// How many members reacted with it.
+    pub count: u32,
+    /// Whether the viewer is one of them.
+    pub me: bool,
+}

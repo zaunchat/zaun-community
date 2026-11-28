@@ -1,0 +1,45 @@
+//! `zaun-host run`: serve until killed.
+//!
+//! Signals: without a signal-handling dependency (and with `unsafe_code` denied), SIGINT and
+//! SIGTERM keep their default action and end the process at once. That is crash-safe: the
+//! engine's `host.db` and the `simplex-client` store are SQLite in WAL mode, so a kill loses
+//! at most transactions that never committed. Committed outbox rows are delivered again on
+//! restart, and messages that arrive while the host is down wait on the SMP relays. The
+//! library's [`Host::shutdown`](crate::Host::shutdown) is the clean path for embedders.
+
+use crate::config::FileConfig;
+use crate::error::HostError;
+use crate::host::Host;
+use crate::host_config::HostConfig;
+use crate::log::Logger;
+use crate::private_file;
+
+/// Writes the address for `zaun-host address`, replacing the previous one.
+fn write_address(config: &FileConfig, address: &str) -> Result<(), HostError> {
+    let path = config.layout().address_file();
+    match std::fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(source) => return Err(HostError::Io { path, source }),
+    }
+    let mut line = address.to_owned();
+    line.push('\n');
+    private_file::create(&path, line.as_bytes()).map_err(|e| HostError::Io {
+        path,
+        source: std::io::Error::other(e.to_string()),
+    })
+}
+
+/// Runs `run`: starts the host and blocks until the SimpleX client stops.
+pub(super) fn run(config: &FileConfig) -> Result<(), HostError> {
+    let log = Logger::new(config.log_level);
+    let host_config = HostConfig::from_file(config)?;
+    let mut host = Host::start(host_config)?;
+    write_address(config, host.address())?;
+    log.info(format_args!(
+        "address written to {} (zaun-host address)",
+        config.layout().address_file().display()
+    ));
+    host.wait();
+    Err(HostError::Invalid("the SimpleX client stopped"))
+}

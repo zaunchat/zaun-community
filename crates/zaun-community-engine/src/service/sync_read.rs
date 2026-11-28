@@ -1,0 +1,115 @@
+//! `sync.events` and `sync.resume` (specification §10.2, §10.3, §10.6). Visibility is
+//! re-checked on every request (§10.4).
+
+use serde_json::value::RawValue;
+use zaun_community_protocol::bits::Permissions;
+use zaun_community_protocol::command::object::Stream;
+use zaun_community_protocol::command::sync::{Events, EventsPage};
+use zaun_community_protocol::envelope::ErrorBody;
+
+use super::chan::floor_of;
+use super::message_history::policy_low;
+use super::moderation::lock_query::expensive_cut;
+use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok, render_event};
+use crate::repo::events::StreamEvent;
+use crate::repo::{counters, events};
+
+/// A page, or `None` when the cursor is older than the retained range (`RESYNC_REQUIRED`).
+type Page = Option<(Vec<Box<RawValue>>, bool)>;
+
+fn rendered(
+    rows: Vec<StreamEvent>,
+    limit: usize,
+) -> Result<(Vec<Box<RawValue>>, bool), ServiceError> {
+    let more = rows.len() > limit;
+    let mut out = Vec::with_capacity(rows.len().min(limit));
+    for row in rows.into_iter().take(limit) {
+        out.push(RawValue::from_string(render_event(
+            &row.payload,
+            Some(row.seq),
+        )?)?);
+    }
+    Ok((out, more))
+}
+
+pub(super) fn member_page(
+    ctx: &Ctx<'_>,
+    actor: &Actor,
+    after: u64,
+    limit: usize,
+) -> Result<Page, ServiceError> {
+    let counter = counters::member(ctx.tx, actor.community, actor.id())?;
+    if after.saturating_add(1) < counter.low {
+        return Ok(None);
+    }
+    let rows = events::member_range(ctx.tx, actor.community, actor.id(), after, limit as u32 + 1)?;
+    rendered(rows, limit).map(Some)
+}
+
+/// The channel page above `max(after, floor)` and the floor reported with it; `None` also
+/// when a lockdown's `restrict_expensive` hides the cursor's range from `actor`.
+pub(super) fn channel_page(
+    ctx: &Ctx<'_>,
+    actor: &Actor,
+    view: &ChannelView,
+    after: u64,
+    limit: usize,
+) -> Result<(Page, u64), ServiceError> {
+    let counter = counters::channel(ctx.tx, actor.community, view.id())?;
+    let floor = floor_of(ctx.tx, actor, view.id())?.max(policy_low(view.rec.history, counter.head));
+    let start = after.max(floor);
+    if start.saturating_add(1) < counter.low {
+        return Ok((None, floor));
+    }
+    // `restrict_expensive` (§8.10): the newest `EXPENSIVE_HISTORY_DEPTH` sequences are the
+    // whole retained range for a restricted member; an older cursor resyncs, and the client
+    // then pages `message.history`, which applies the same line.
+    if expensive_cut(actor, counter.head, ctx.now_ms).is_some_and(|cut| start < cut) {
+        return Ok((None, floor));
+    }
+    let rows = events::channel_range(ctx.tx, actor.community, view.id(), start, limit as u32 + 1)?;
+    Ok((Some(rendered(rows, limit)?), floor))
+}
+
+/// `sync.events` for the member stream or one channel stream.
+///
+/// # Errors
+/// `BAD_REQUEST`, `NOT_FOUND`, `FORBIDDEN` (no `VIEW_CHANNEL` + `READ_MESSAGE_HISTORY` now),
+/// `RESYNC_REQUIRED`, `INTERNAL`.
+pub fn events(ctx: &mut Ctx<'_>, body: &Events) -> Handled {
+    let actor = ctx.actor()?.clone();
+    let limit = body.limit as usize;
+    let page = match body.stream {
+        Stream::Member => {
+            let (events, has_more) = member_page(ctx, &actor, body.after, limit)?
+                .ok_or_else(ErrorBody::resync_required_member)?;
+            EventsPage {
+                events,
+                has_more,
+                floor: None,
+            }
+        }
+        Stream::Channel => {
+            let ch = body
+                .channel_id
+                .or(ctx.envelope.channel_id)
+                .ok_or_else(|| ErrorBody::bad_request(Some("channel_id")))?;
+            let view =
+                ChannelView::load(ctx.tx, actor.community, ch)?.ok_or_else(ErrorBody::not_found)?;
+            ctx.require(
+                Some(&view),
+                false,
+                Permissions::VIEW_CHANNEL | Permissions::READ_MESSAGE_HISTORY,
+            )?;
+            let (page, floor) = channel_page(ctx, &actor, &view, body.after, limit)?;
+            let (events, has_more) = page.ok_or_else(|| ErrorBody::resync_required_channel(ch))?;
+            EventsPage {
+                events,
+                has_more,
+                floor: Some(floor),
+            }
+        }
+        Stream::Live => return Err(ErrorBody::bad_request(Some("stream")).into()),
+    };
+    ok(&page)
+}

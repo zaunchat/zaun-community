@@ -1,0 +1,82 @@
+//! After the transaction: framing, connection changes, the response and live events.
+
+use zaun_community_protocol::envelope::{ErrorBody, ResponseEnvelope};
+use zaun_community_protocol::framing::{FragId, encode};
+
+use super::reply::Reply;
+use crate::Engine;
+use crate::transport::{Effects, TransportRef};
+
+/// Frames an envelope JSON text into transport messages (§5.1). A frame that cannot be
+/// encoded (larger than `max_frame`) is replaced by `INTERNAL`.
+pub(crate) fn frame(json: &str, budget: usize) -> Vec<String> {
+    let id = FragId::random().unwrap_or(FragId::from_bytes([0x5a; 8]));
+    match encode(json, budget, id) {
+        Ok(frame) => frame.into_messages(),
+        Err(_) => {
+            let fallback =
+                serde_json::to_string(&ResponseEnvelope::error(None, ErrorBody::internal()))
+                    .unwrap_or_default();
+            encode(&fallback, budget, id)
+                .map(|f| f.into_messages())
+                .unwrap_or_default()
+        }
+    }
+}
+
+impl Engine {
+    /// Applies connection changes, sends the response, then queues live events.
+    pub(super) fn finish(
+        &mut self,
+        tref: &TransportRef,
+        mut reply: Reply,
+        now: u64,
+        out: &mut Effects,
+    ) {
+        let removed = std::mem::take(&mut reply.changes.removed);
+        if let Some(binding) = reply.changes.bind {
+            self.conns.bind(tref, binding);
+        }
+        if let Some(conn) = self.conns.get_mut(tref) {
+            let ch = reply.changes;
+            if let Some((version, challenge)) = ch.hello {
+                conn.version = Some(version);
+                conn.challenge = Some((challenge, now));
+                conn.flow.start_session(now);
+            }
+            if ch.consume_challenge {
+                conn.challenge = None;
+            }
+            if ch.bind.is_some() {
+                conn.deadline = None;
+                conn.flow.start_session(now);
+            }
+            if ch.end_binding {
+                conn.closing = true;
+                conn.deadline = Some(now.saturating_add(crate::service::END_GRACE_MS));
+            }
+            if let Some((member, channels)) = ch.ack {
+                conn.flow.ack(member, &channels, now);
+            }
+            if ch.resynced {
+                conn.flow.resync(now);
+            }
+        }
+        self.send_json(tref, &reply.json, out);
+        for live in reply.live {
+            self.push_live(&live, now);
+        }
+        for (c, m, texts) in removed {
+            let Some(other) = self.conns.of_member(c, m).map(|s| s.tref.clone()) else {
+                continue;
+            };
+            for json in &texts {
+                self.send_json(&other, json, out);
+            }
+            if let Some(conn) = self.conns.get_mut(&other) {
+                conn.closing = true;
+                conn.deadline = Some(now.saturating_add(crate::service::END_GRACE_MS));
+            }
+        }
+    }
+}

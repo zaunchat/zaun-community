@@ -1,0 +1,137 @@
+//! Running a step, recording failures, applying connection changes and answering.
+
+use zaun_community_protocol::envelope::{
+    CommandEnvelope, ErrorBody, ResponseEnvelope, is_mutating,
+};
+use zaun_community_protocol::ids::RequestId;
+
+use super::step::{self, Input, Step, TxErr};
+use crate::Engine;
+use crate::conn::UnboundRecord;
+use crate::service::{EnvelopeInfo, LiveEvent, SessionChanges, SessionInfo};
+use crate::transport::TransportRef;
+
+/// The response JSON of one command plus what to apply after commit.
+pub(super) struct Reply {
+    pub(super) json: String,
+    pub(super) changes: SessionChanges,
+    pub(super) live: Vec<LiveEvent>,
+}
+
+impl Engine {
+    /// Runs one command's transaction and records failures (§7.3).
+    pub(super) fn execute(
+        &mut self,
+        tref: &TransportRef,
+        env: &CommandEnvelope,
+        request_id: RequestId,
+        now: u64,
+    ) -> Reply {
+        let mutating = is_mutating(&env.kind);
+        let Some(conn) = self.conns.get(tref) else {
+            return error_reply(request_id, ErrorBody::internal());
+        };
+        let session = SessionInfo {
+            conn_id: conn.conn_id,
+            challenge: conn.valid_challenge(now),
+            binding: conn.binding,
+        };
+        if session.binding.is_none() && mutating {
+            let hash = *env.body_hash().as_bytes();
+            if let Some(rec) = conn
+                .unbound_records
+                .iter()
+                .find(|r| r.request_id == request_id)
+            {
+                if rec.command == env.kind && rec.body_hash == hash {
+                    return Reply {
+                        json: rec.response.clone(),
+                        changes: SessionChanges::default(),
+                        live: Vec::new(),
+                    };
+                }
+                return error_reply(
+                    request_id,
+                    ErrorBody::conflict(zaun_community_protocol::envelope::Reason::RequestIdReused),
+                );
+            }
+        }
+        let info = EnvelopeInfo {
+            kind: env.kind.clone(),
+            request_id: Some(request_id),
+            community_id: env.community_id,
+            channel_id: env.channel_id,
+        };
+        let input = Input {
+            host: &self.host,
+            env,
+            info: &info,
+            session: &session,
+            request_id,
+            mutating,
+            now,
+        };
+        let limiter = &mut self.guard.limiter;
+        let result = self.db.transaction(|tx| step::run(tx, &input, limiter));
+        let failure = match result {
+            Ok(Step::Replay(json)) => {
+                return Reply {
+                    json,
+                    changes: SessionChanges::default(),
+                    live: Vec::new(),
+                };
+            }
+            Ok(Step::Done {
+                json,
+                changes,
+                live,
+            }) => {
+                return Reply {
+                    json,
+                    changes,
+                    live,
+                };
+            }
+            Err(TxErr::Early(e)) => return error_reply(request_id, e),
+            Err(TxErr::Internal(note)) => {
+                self.note(format!("{}: {note}", env.kind));
+                return error_reply(request_id, ErrorBody::internal());
+            }
+            Err(TxErr::Handler(e)) => e,
+        };
+        let reply = error_reply(request_id, failure.clone());
+        if mutating && failure.is_recorded() {
+            match session.binding {
+                Some(key) => {
+                    let saved = self
+                        .db
+                        .transaction(|tx| super::idem::record(tx, &input, key, &reply.json));
+                    if let Err(TxErr::Internal(e)) = saved {
+                        self.note(format!("record failure: {e}"));
+                    }
+                }
+                None => {
+                    if let Some(conn) = self.conns.get_mut(tref) {
+                        conn.remember(UnboundRecord {
+                            request_id,
+                            command: env.kind.clone(),
+                            body_hash: *env.body_hash().as_bytes(),
+                            response: reply.json.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        reply
+    }
+}
+
+pub(super) fn error_reply(request_id: RequestId, e: ErrorBody) -> Reply {
+    let json =
+        serde_json::to_string(&ResponseEnvelope::error(Some(request_id), e)).unwrap_or_default();
+    Reply {
+        json,
+        changes: SessionChanges::default(),
+        live: Vec::new(),
+    }
+}

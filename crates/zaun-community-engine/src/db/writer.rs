@@ -1,0 +1,97 @@
+//! The single writer (ADR-0002): one connection, one `BEGIN IMMEDIATE` transaction per unit of
+//! work (`schema.md`, "Transaction boundaries").
+
+use std::path::Path;
+use std::time::Duration;
+
+use rusqlite::{Connection, Transaction, TransactionBehavior};
+
+use super::{BUSY_TIMEOUT_MS, DbError, MIGRATIONS, SCHEMA_VERSION, file, migrate};
+
+/// Owns the write connection to `host.db`. `Send` but not `Sync`: it lives on the writer
+/// thread, and only it mutates community state.
+#[derive(Debug)]
+pub struct Writer {
+    conn: Connection,
+}
+
+impl Writer {
+    /// Opens or creates the database at `path`, then migrates it to [`SCHEMA_VERSION`].
+    ///
+    /// Re-opening an up-to-date database changes nothing.
+    ///
+    /// # Errors
+    /// - [`DbError::Io`] or [`DbError::InsecureFileMode`] for the file itself;
+    /// - [`DbError::SchemaTooNew`] when a newer binary wrote it (checked before any write);
+    /// - [`DbError::Setting`] when SQLite refuses WAL or foreign keys;
+    /// - [`DbError::Migration`] when a migration fails (nothing is applied).
+    pub fn open(path: &Path) -> Result<Self, DbError> {
+        file::prepare(path)?;
+        let mut conn = Connection::open(path)?;
+        conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
+        migrate::check_supported(migrate::user_version(&conn)?, SCHEMA_VERSION)?;
+        configure(&conn)?;
+        migrate::apply(&mut conn, MIGRATIONS)?;
+        Ok(Self { conn })
+    }
+
+    /// Runs `f` in one `BEGIN IMMEDIATE` transaction. Commits when `f` returns `Ok`; rolls
+    /// back when it returns `Err` (or panics).
+    ///
+    /// # Errors
+    /// `f`'s error, or the SQLite error from `BEGIN` or `COMMIT` (for example a deferred
+    /// foreign key violated at commit).
+    pub fn transaction<T, E>(
+        &mut self,
+        f: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<rusqlite::Error>,
+    {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let value = f(&tx)?;
+        tx.commit()?;
+        Ok(value)
+    }
+
+    /// The connection, for reads outside a transaction (and for inspection in tests).
+    #[must_use]
+    pub const fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
+    /// The schema version recorded in the database.
+    ///
+    /// # Errors
+    /// An SQLite error.
+    pub fn schema_version(&self) -> Result<i64, DbError> {
+        Ok(migrate::user_version(&self.conn)?)
+    }
+}
+
+/// Applies `schema.md`'s connection settings. Must run outside a transaction.
+fn configure(conn: &Connection) -> Result<(), DbError> {
+    let mode: String =
+        conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
+    if !mode.eq_ignore_ascii_case("wal") {
+        return Err(DbError::Setting {
+            pragma: "journal_mode",
+            actual: mode,
+            expected: "wal",
+        });
+    }
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
+    conn.pragma_update(None, "secure_delete", "ON")?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    let fk: i64 = conn.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
+    if fk != 1 {
+        return Err(DbError::Setting {
+            pragma: "foreign_keys",
+            actual: fk.to_string(),
+            expected: "1",
+        });
+    }
+    Ok(())
+}

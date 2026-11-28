@@ -1,0 +1,33 @@
+# Example zaun-host configuration. It holds no secrets and must never hold any:
+# - the host signing key is <data_dir>/host.key (mode 0600, made by `zaun-host init`);
+# - the SimpleX store passphrase is <data_dir>/simplex.key (mode 0600), or the
+#   ZAUN_HOST_PASSPHRASE environment variable, or the file named by passphrase_file.
+# Unknown keys are refused, so a secret pasted here stops the host instead of being used.
+
+data_dir = "/var/lib/zaun-host"
+
+# SMP relays for the host's queues. Required: zaun-host has no default servers (ADR-0015).
+# Choose them deliberately, or run your own smp-server. Addresses look like
+#   "smp://<server fingerprint>@smp.example.org"
+# Server addresses with an embedded queue-creation secret are refused here.
+smp_servers = []
+
+# XFTP servers for files (optional; empty means no file transfer).
+xftp_servers = []
+
+# Most connections (connected or connecting) before new address requests are rejected.
+max_connections = 1000
+
+# Per-member in-flight window, 32..=64 transport messages (specification §10.5).
+in_flight_window = 48
+
+# Who may create communities on this host: "closed", "allow_list" or "open".
+community_creation = "closed"
+# With "allow_list": the community ids (base64url) whose owners may create.
+creation_allow_list = []
+
+# off | error | warn | info | debug. Never logs message content, keys, passphrases or links.
+log_level = "info"
+
+# Optional: read the store passphrase from another file (mode 0600), e.g. a systemd credential.
+# passphrase_file = "/run/credentials/zaun-host.service/simplex.key"

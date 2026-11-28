@@ -1,0 +1,115 @@
+//! Message and reaction commands (specification §8.5). All are channel-scoped: the
+//! channel is the envelope's `channel_id`.
+
+mod validate;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::object::{Mentions, Message};
+use crate::ids::{MemberId, MessageId};
+
+/// `message.send` (§8.5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Send {
+    /// 1–4 000 scalars.
+    pub content: String,
+    /// A message in the same channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<MessageId>,
+    /// Who to notify.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<Mentions>,
+    /// MUST be empty in v1 (`UNSUPPORTED_FEATURE` otherwise). Kept raw so a non-empty list
+    /// is reported as unsupported, not as a shape error.
+    ///
+    /// SPEC: written without `?` in §8.5 but absent from the §7.1 example body; it defaults
+    /// to empty.
+    #[serde(default)]
+    pub attachments: Vec<Value>,
+}
+
+/// `message.send` response (§7.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sent {
+    /// Host-assigned id.
+    pub message_id: MessageId,
+    /// Its `channel_seq`.
+    pub sequence: u64,
+    /// Acceptance time, ms.
+    pub timestamp: u64,
+}
+
+/// `message.edit` (§8.5). Author only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Edit {
+    /// The message.
+    pub message_id: MessageId,
+    /// 1–4 000 scalars.
+    pub content: String,
+}
+
+/// `message.edit` and `message.delete` response: the event's `channel_seq`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sequenced {
+    /// The `channel_seq` of the resulting event.
+    pub sequence: u64,
+}
+
+/// `message.delete` (§8.5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Delete {
+    /// The message.
+    pub message_id: MessageId,
+    /// ≤ 512 scalars (audited when a moderator deletes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// `message.history` (§8.5).
+///
+/// SPEC: the spec does not say how `before` and `after` combine; when both are given this
+/// crate requires `after < before`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct History {
+    /// Only messages with a lower `channel_seq`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<u64>,
+    /// Only messages with a higher `channel_seq`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<u64>,
+    /// 1–100.
+    pub limit: u32,
+}
+
+/// `message.history` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryPage {
+    /// Visible, undeleted messages.
+    pub messages: Vec<Message>,
+    /// More exist in the requested direction.
+    pub has_more: bool,
+    /// The member's floor in this channel (§10.6).
+    pub floor: u64,
+}
+
+/// `reaction.add` (§8.5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReactionAdd {
+    /// The message.
+    pub message_id: MessageId,
+    /// ≤ 64 bytes, a Unicode emoji sequence.
+    pub emoji: String,
+}
+
+/// `reaction.remove` (§8.5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReactionRemove {
+    /// The message.
+    pub message_id: MessageId,
+    /// The emoji.
+    pub emoji: String,
+    /// Someone else's reaction (needs `MANAGE_MESSAGES`); absent = own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_id: Option<MemberId>,
+}

@@ -1,0 +1,82 @@
+//! Plain data shared by the pipeline and handlers: the host, the envelope, the connection
+//! and the changes a handler requests.
+
+use zaun_community_protocol::crypto::SecretKey;
+use zaun_community_protocol::ids::{
+    Challenge, ChannelId, CommunityId, HostId, MemberId, RequestId,
+};
+use zaun_community_protocol::keys::PublicKey;
+
+use super::Audience;
+
+/// The host's identity and limits.
+#[derive(Debug)]
+pub struct HostInfo {
+    /// The host signing key.
+    pub key: SecretKey,
+    /// Its public key.
+    pub public: PublicKey,
+    /// Its id.
+    pub id: HostId,
+    /// Per-message text budget.
+    pub text_budget: usize,
+    /// In-flight window.
+    pub window: u32,
+    /// Who may create communities.
+    pub creation: crate::CreationPolicy,
+}
+
+/// The envelope fields a handler may need.
+#[derive(Debug, Clone)]
+pub struct EnvelopeInfo {
+    /// The command `type`.
+    pub kind: String,
+    /// The `request_id`.
+    pub request_id: Option<RequestId>,
+    /// The envelope's `community_id`.
+    pub community_id: Option<CommunityId>,
+    /// The envelope's `channel_id`.
+    pub channel_id: Option<ChannelId>,
+}
+
+/// The connection as the handler sees it (read-only).
+#[derive(Debug, Clone)]
+pub struct SessionInfo {
+    /// The `connections.conn_id`.
+    pub conn_id: i64,
+    /// The current, unexpired, unconsumed challenge.
+    pub challenge: Option<Challenge>,
+    /// The binding.
+    pub binding: Option<(CommunityId, MemberId)>,
+}
+
+/// Connection changes a handler requests; applied after the transaction commits.
+#[derive(Debug, Clone, Default)]
+pub struct SessionChanges {
+    /// `session.hello`: the negotiated version and the new challenge.
+    pub hello: Option<(u16, Challenge)>,
+    /// The challenge was consumed (`community.create`, `invite.redeem`, §4.4).
+    pub consume_challenge: bool,
+    /// The connection is now bound (the `connections` row is already updated).
+    pub bind: Option<(CommunityId, MemberId)>,
+    /// The binding ended (leave, kick, ban); the connection closes after a grace period.
+    pub end_binding: bool,
+    /// `sync.ack` cursors for flow control.
+    pub ack: Option<(u64, Vec<(ChannelId, u64)>)>,
+    /// `sync.resume`: the member caught up, lift a stall.
+    pub resynced: bool,
+    /// Other members whose binding ended (kick, ban): their live connection gets these
+    /// envelope texts (`member.removed`, `BANNED`), then closes like an ended binding.
+    pub removed: Vec<(CommunityId, MemberId, Vec<String>)>,
+}
+
+/// A live event to push after commit (never stored).
+#[derive(Debug, Clone)]
+pub struct LiveEvent {
+    /// The community.
+    pub community: CommunityId,
+    /// Who receives it (resolved after commit).
+    pub audience: Audience,
+    /// The event envelope JSON (no `sequence`).
+    pub json: String,
+}

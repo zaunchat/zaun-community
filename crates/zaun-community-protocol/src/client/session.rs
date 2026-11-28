@@ -1,0 +1,160 @@
+//! One connection to one host (§6): state, outbound queue and accessors.
+
+mod outbound;
+mod receive;
+mod respond;
+mod sync;
+mod timers;
+mod welcome;
+
+use std::collections::VecDeque;
+use std::fmt;
+
+use super::ack::AckClock;
+use super::pending::PendingTable;
+use super::{CursorTable, SessionConfig, VerifiedWelcome, WelcomeError};
+use crate::command::object::Binding;
+use crate::framing::Reassembler;
+use crate::ids::{Challenge, ChannelId, CommunityId, RequestId};
+use crate::signed::ValidPair;
+
+/// Where the session is in its lifecycle (§6.1, §6.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionState {
+    /// No `session.hello` sent yet.
+    Idle,
+    /// `session.hello` sent; commands wait for the welcome.
+    AwaitingWelcome,
+    /// The welcome verified; commands flow.
+    Ready,
+    /// The welcome failed verification; nothing more may be sent on this session.
+    Failed(WelcomeError),
+}
+
+/// A sans-IO client session. See the [module documentation](super).
+pub struct Session {
+    config: SessionConfig,
+    state: SessionState,
+    welcome: Option<VerifiedWelcome>,
+    binding: Option<Binding>,
+    pending: PendingTable,
+    reassembler: Reassembler,
+    cursors: CursorTable,
+    ack: AckClock,
+    /// Recent `sync.ack` request ids and the channels each carried. Their responses are not
+    /// counted as frames; a transient refusal schedules `ack_retry_ms`.
+    ack_ids: VecDeque<(RequestId, Vec<ChannelId>)>,
+    /// When a new `sync.ack` replaces one the host refused (§10.5); at most one at a time.
+    ack_retry_ms: Option<u64>,
+    /// `sync.resume` requests awaiting their response.
+    resumes_in_flight: usize,
+    gap_pending: bool,
+    transmit: VecDeque<String>,
+}
+
+impl fmt::Debug for Session {
+    /// Shows no envelope text: pending bodies and queued texts may hold an invitation secret.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Session")
+            .field("state", &self.state)
+            .field("version", &self.negotiated_version())
+            .field("binding", &self.binding)
+            .field("pending", &self.pending.len())
+            .field("transmit", &self.transmit.len())
+            .field("member_cursor", &self.cursors.member())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Session {
+    /// A session that has sent nothing yet; call [`Session::hello`] first.
+    #[must_use]
+    pub fn new(config: SessionConfig) -> Self {
+        let ack = AckClock::new(config.ack_every_frames, config.ack_every_ms);
+        Self {
+            binding: config.binding,
+            config,
+            state: SessionState::Idle,
+            welcome: None,
+            pending: PendingTable::default(),
+            reassembler: Reassembler::new(),
+            cursors: CursorTable::default(),
+            ack,
+            ack_ids: VecDeque::new(),
+            ack_retry_ms: None,
+            resumes_in_flight: 0,
+            gap_pending: false,
+            transmit: VecDeque::new(),
+        }
+    }
+
+    /// The lifecycle state.
+    #[must_use]
+    pub const fn state(&self) -> &SessionState {
+        &self.state
+    }
+
+    /// The verified welcome of the current hello.
+    #[must_use]
+    pub const fn welcome(&self) -> Option<&VerifiedWelcome> {
+        self.welcome.as_ref()
+    }
+
+    /// The verified descriptor and delegation; persist its `state()` (§4.3 rule 5).
+    #[must_use]
+    pub fn community(&self) -> Option<&ValidPair> {
+        self.welcome.as_ref().and_then(|w| w.community.as_ref())
+    }
+
+    /// The connection's binding, from the welcome or a successful create/redeem/request.
+    #[must_use]
+    pub const fn binding(&self) -> Option<Binding> {
+        self.binding
+    }
+
+    /// The negotiated protocol version.
+    #[must_use]
+    pub fn negotiated_version(&self) -> Option<u16> {
+        self.welcome.as_ref().map(|w| w.version)
+    }
+
+    /// The challenge to sign into a `MemberKeyRegistration` (§4.4).
+    #[must_use]
+    pub fn host_challenge(&self) -> Option<Challenge> {
+        self.welcome.as_ref().map(|w| w.host_challenge)
+    }
+
+    /// The stream cursors (§10).
+    #[must_use]
+    pub const fn cursors(&self) -> &CursorTable {
+        &self.cursors
+    }
+
+    /// The stream cursors, for seeding after a snapshot or history paging.
+    pub const fn cursors_mut(&mut self) -> &mut CursorTable {
+        &mut self.cursors
+    }
+
+    /// Unanswered requests (hello and commands).
+    #[must_use]
+    pub fn pending_count(&self) -> usize {
+        self.pending.len()
+    }
+
+    /// The next transport text to send, in order.
+    pub fn poll_transmit(&mut self) -> Option<String> {
+        self.transmit.pop_front()
+    }
+
+    /// Every queued transport text, in order.
+    pub fn drain_transmit(&mut self) -> Vec<String> {
+        self.transmit.drain(..).collect()
+    }
+
+    /// The bound community, else the configured target.
+    fn community_id(&self) -> Option<CommunityId> {
+        self.binding
+            .map(|b| b.community_id)
+            .or(self.config.community_id)
+    }
+}

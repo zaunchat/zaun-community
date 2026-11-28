@@ -1,0 +1,17 @@
+//! Typed event bodies that are not plain shared objects (§9.2).
+
+mod member;
+mod message;
+mod structure;
+
+pub use member::{
+    MemberLeft, MemberRemoved, MemberRolesUpdated, MemberTimedOut, MembershipUpdated,
+    PresenceSignal, RemovalReason, TypingSignal,
+};
+pub use message::{
+    MessageCreated, MessageDeleted, MessageUpdated, MessagesBulkDeleted, ReactionChanged,
+};
+pub use structure::{
+    ChannelCreated, ChannelDeleted, ChannelsReordered, DescriptorUpdated, RoleDeleted,
+    RolesReordered, VisibilityReason,
+};

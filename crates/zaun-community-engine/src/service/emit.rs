@@ -1,0 +1,136 @@
+//! Event emission and audit inside the command's transaction (ADR-0007, `schema.md`
+//! "Transaction boundaries" steps 5–6).
+
+use serde_json::Value;
+use zaun_community_protocol::envelope::ErrorBody;
+use zaun_community_protocol::event::Event;
+use zaun_community_protocol::ids::{AuditId, ChannelId, CommunityId, MemberId};
+
+use super::event_json::{envelope, related_channel};
+use super::{Audience, Ctx, LiveEvent, ServiceError, resolve_audience};
+use crate::repo::audit::{self, AuditRecord};
+use crate::repo::{counters, events};
+
+impl Ctx<'_> {
+    /// The community events are emitted in: the actor's, or the one just bound.
+    fn event_community(&self) -> Result<CommunityId, ServiceError> {
+        self.actor
+            .as_ref()
+            .map(|a| a.community)
+            .or(self.changes.bind.map(|(c, _)| c))
+            .ok_or_else(|| ErrorBody::not_bound().into())
+    }
+
+    /// The event's `actor_id`: the bound member, or the one just bound.
+    fn event_actor(&self) -> Option<MemberId> {
+        self.actor
+            .as_ref()
+            .map(super::Actor::id)
+            .or(self.changes.bind.map(|(_, m)| m))
+    }
+
+    /// Appends `event` to channel `ch`'s stream: assigns the next `channel_seq`, inserts the
+    /// `events` and `outbox` rows. Returns the sequence.
+    ///
+    /// # Errors
+    /// SQLite or serialisation errors (`INTERNAL`).
+    pub fn emit_channel(&mut self, ch: ChannelId, event: &Event) -> Result<u64, ServiceError> {
+        let c = self.event_community()?;
+        let seq = counters::next_channel(self.tx, c, ch)?;
+        let json = envelope(
+            event,
+            c,
+            Some(ch),
+            "channel",
+            self.now_ms,
+            self.event_actor(),
+        )?;
+        events::insert(
+            self.tx,
+            c,
+            Some((ch, seq)),
+            event.name(),
+            &json,
+            self.now_ms,
+        )?;
+        Ok(seq)
+    }
+
+    /// Appends `event` to the member stream of every member in `audience` (resolved now):
+    /// one `events` row, one `member_stream` row per recipient with its next `member_seq`,
+    /// one `outbox` row.
+    ///
+    /// # Errors
+    /// SQLite or serialisation errors (`INTERNAL`).
+    pub fn emit_member(&mut self, audience: &Audience, event: &Event) -> Result<(), ServiceError> {
+        let c = self.event_community()?;
+        let recipients = resolve_audience(self.tx, c, audience, self.now_ms)?;
+        if recipients.is_empty() {
+            return Ok(());
+        }
+        let ch = related_channel(event);
+        let json = envelope(event, c, ch, "member", self.now_ms, self.event_actor())?;
+        let id = events::insert(self.tx, c, None, event.name(), &json, self.now_ms)?;
+        for m in recipients {
+            let seq = counters::next_member(self.tx, c, m)?;
+            events::journal(self.tx, c, m, seq, id)?;
+        }
+        Ok(())
+    }
+
+    /// Queues a live event, pushed after commit to the active members of `audience`; never
+    /// stored (§9.1).
+    ///
+    /// # Errors
+    /// Serialisation errors (`INTERNAL`).
+    pub fn emit_live(&mut self, audience: Audience, event: &Event) -> Result<(), ServiceError> {
+        let community = self.event_community()?;
+        let ch = related_channel(event);
+        let json = envelope(
+            event,
+            community,
+            ch,
+            "live",
+            self.now_ms,
+            self.event_actor(),
+        )?;
+        self.live.push(LiveEvent {
+            community,
+            audience,
+            json,
+        });
+        Ok(())
+    }
+
+    /// Writes an audit entry by the actor (§8.8). `target` is `(kind, id bytes)`; `changes`
+    /// is `{"field": [old, new]}` and never holds message content or secrets.
+    ///
+    /// # Errors
+    /// SQLite errors (`INTERNAL`), `NOT_BOUND`.
+    pub fn audit(
+        &mut self,
+        action: &'static str,
+        target: (&'static str, Option<Vec<u8>>),
+        channel: Option<ChannelId>,
+        reason: Option<String>,
+        changes: &Value,
+    ) -> Result<AuditId, ServiceError> {
+        let c = self.event_community()?;
+        let actor = self
+            .event_actor()
+            .ok_or_else(|| ServiceError::from(ErrorBody::not_bound()))?;
+        let audit_id = self.new_id(AuditId::random)?;
+        let rec = AuditRecord {
+            audit_id,
+            actor: Some(actor),
+            action,
+            target_kind: target.0,
+            target_id: target.1,
+            channel_id: channel,
+            reason,
+            changes: changes.to_string(),
+        };
+        audit::insert(self.tx, c, &rec, self.now_ms)?;
+        Ok(audit_id)
+    }
+}

@@ -1,0 +1,121 @@
+//! Rules 2–5 for a (descriptor, delegation) pair (specification §4.3).
+
+use super::{AcceptedState, CLOCK_SKEW_MS, ValidDescriptor, validate_descriptor};
+use crate::crypto::content_hash;
+use crate::ids::CommunityId;
+use crate::json::SignedJson;
+use crate::signed::delegation::HostDelegation;
+use crate::signed::descriptor::{CommunityDescriptor, DelegationRef};
+use crate::signed::error::ValidityError;
+use crate::signed::object::Signed;
+use crate::signed::rotation::{ChainHead, SignedRootRotation};
+
+/// A (descriptor, delegation) pair valid at the time it was checked, with the state to store.
+/// Only [`validate_pair`] creates one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidPair {
+    descriptor: Signed<CommunityDescriptor>,
+    delegation: Signed<HostDelegation>,
+    chain: ChainHead,
+    state: AcceptedState,
+}
+
+impl ValidPair {
+    /// The verified descriptor.
+    #[must_use]
+    pub const fn descriptor(&self) -> &Signed<CommunityDescriptor> {
+        &self.descriptor
+    }
+
+    /// The verified delegation.
+    #[must_use]
+    pub const fn delegation(&self) -> &Signed<HostDelegation> {
+        &self.delegation
+    }
+
+    /// The verified rotation chain.
+    #[must_use]
+    pub const fn chain(&self) -> &ChainHead {
+        &self.chain
+    }
+
+    /// The anti-rollback state to store for the community after accepting this pair.
+    #[must_use]
+    pub const fn state(&self) -> &AcceptedState {
+        &self.state
+    }
+}
+
+/// Rule 4 with the subtraction and addition rearranged so nothing over- or underflows:
+/// `not_before − skew ≤ now` and (`expires_at` none or `now ≤ expires_at + skew`).
+fn check_window(delegation: &HostDelegation, now_ms: u64) -> Result<(), ValidityError> {
+    if delegation.not_before > now_ms.saturating_add(CLOCK_SKEW_MS) {
+        return Err(ValidityError::NotYetValid);
+    }
+    match delegation.expires_at {
+        Some(expires) if now_ms > expires.saturating_add(CLOCK_SKEW_MS) => {
+            Err(ValidityError::Expired)
+        }
+        _ => Ok(()),
+    }
+}
+
+fn check_epoch(
+    current: DelegationRef,
+    accepted: Option<&AcceptedState>,
+) -> Result<(), ValidityError> {
+    match accepted.and_then(|a| a.delegation) {
+        Some(prev) if current.epoch < prev.epoch => Err(ValidityError::EpochRollback),
+        Some(prev)
+            if current.epoch == prev.epoch && current.delegation_hash != prev.delegation_hash =>
+        {
+            Err(ValidityError::EpochConflict)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Whether a (descriptor, delegation) pair is valid at `now_ms` (§4.3 rules 1–5). `chain` is
+/// the full rotation chain from the genesis key; `accepted` is the verifier's stored state
+/// for the community, if any. On success the returned pair carries the state to store.
+///
+/// # Errors
+/// [`ValidityError`] naming the first rule that fails.
+pub fn validate_pair(
+    community_id: &CommunityId,
+    descriptor: &SignedJson,
+    delegation: &SignedJson,
+    chain: &[SignedRootRotation],
+    accepted: Option<&AcceptedState>,
+    now_ms: u64,
+) -> Result<ValidPair, ValidityError> {
+    let valid = validate_descriptor(community_id, descriptor, chain, accepted)?;
+    let mut state = valid.accepted_state(accepted);
+    let ValidDescriptor {
+        descriptor,
+        chain: chain_head,
+    } = valid;
+    let d = descriptor.object();
+    let reference = d.delegation.ok_or(ValidityError::NoDelegation)?;
+    if content_hash(&delegation.bytes) != reference.delegation_hash {
+        return Err(ValidityError::DelegationHash);
+    }
+    let delegation = Signed::<HostDelegation>::from_json(delegation, chain_head.key(), d.min_suite)
+        .map_err(ValidityError::Delegation)?;
+    let g = delegation.object();
+    if g.epoch != reference.epoch {
+        return Err(ValidityError::DelegationEpoch);
+    }
+    if g.community_id != d.community_id {
+        return Err(ValidityError::DelegationCommunity);
+    }
+    check_window(g, now_ms)?;
+    check_epoch(reference, accepted)?;
+    state.delegation = Some(reference);
+    Ok(ValidPair {
+        descriptor,
+        delegation,
+        chain: chain_head,
+        state,
+    })
+}

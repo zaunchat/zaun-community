@@ -1,0 +1,160 @@
+//! The handler context: the transaction, the clock, the actor and its permission checks.
+//! Event, audit and id helpers are in `emit.rs`.
+
+use rusqlite::Connection;
+use zaun_community_protocol::bits::Permissions;
+use zaun_community_protocol::envelope::ErrorBody;
+use zaun_community_protocol::ids::{ChannelId, CommunityId, RngError};
+use zaun_community_protocol::permissions::{Denial, Party, Refusal, Resolved, required};
+
+use super::{Actor, ChannelView, ServiceError, denial, refusal};
+use super::{EnvelopeInfo, HostInfo, LiveEvent, SessionChanges, SessionInfo};
+
+/// Everything a handler gets. See `HANDLERS.md`.
+#[derive(Debug)]
+pub struct Ctx<'a> {
+    /// The command's transaction: every write goes through it.
+    pub tx: &'a Connection,
+    /// The host clock, read once per command.
+    pub now_ms: u64,
+    /// The host.
+    pub host: &'a HostInfo,
+    /// The envelope.
+    pub envelope: &'a EnvelopeInfo,
+    /// The connection.
+    pub session: &'a SessionInfo,
+    /// Connection changes to apply after commit.
+    pub changes: SessionChanges,
+    pub(super) actor: Option<Actor>,
+    pub(super) live: Vec<LiveEvent>,
+}
+
+impl<'a> Ctx<'a> {
+    /// A context for one command; `actor` is the bound member, if any.
+    #[must_use]
+    pub fn new(
+        tx: &'a Connection,
+        now_ms: u64,
+        host: &'a HostInfo,
+        envelope: &'a EnvelopeInfo,
+        session: &'a SessionInfo,
+        actor: Option<Actor>,
+    ) -> Self {
+        Self {
+            tx,
+            now_ms,
+            host,
+            envelope,
+            session,
+            changes: SessionChanges::default(),
+            actor,
+            live: Vec::new(),
+        }
+    }
+
+    /// Live events collected by [`Ctx::emit_live`].
+    #[must_use]
+    pub fn into_live(self) -> (SessionChanges, Vec<LiveEvent>) {
+        (self.changes, self.live)
+    }
+
+    /// The bound member.
+    ///
+    /// # Errors
+    /// `NOT_BOUND` on an unbound connection.
+    pub fn actor(&self) -> Result<&Actor, ServiceError> {
+        self.actor
+            .as_ref()
+            .ok_or_else(|| ErrorBody::not_bound().into())
+    }
+
+    /// The bound community.
+    ///
+    /// # Errors
+    /// `NOT_BOUND`.
+    pub fn community(&self) -> Result<CommunityId, ServiceError> {
+        Ok(self.actor()?.community)
+    }
+
+    /// The actor as the hierarchy sees it.
+    ///
+    /// # Errors
+    /// `NOT_BOUND`.
+    pub fn party(&self) -> Result<Party, ServiceError> {
+        Ok(self.actor()?.party(self.now_ms))
+    }
+
+    /// `cp(A)`.
+    ///
+    /// # Errors
+    /// `NOT_BOUND`.
+    pub fn cp(&self) -> Result<Resolved, ServiceError> {
+        Ok(self.actor()?.resolver(self.now_ms).community())
+    }
+
+    /// Loads channel `ch` of the bound community; `NOT_FOUND` when it does not exist **or**
+    /// the actor cannot view it (indistinguishable, §11).
+    ///
+    /// # Errors
+    /// `NOT_FOUND`, `NOT_BOUND`, SQLite errors.
+    pub fn visible_channel(&self, ch: ChannelId) -> Result<ChannelView, ServiceError> {
+        let actor = self.actor()?;
+        match ChannelView::load(self.tx, actor.community, ch)? {
+            Some(view) if view.visible_to(actor, self.now_ms) => Ok(view),
+            _ => Err(ErrorBody::not_found().into()),
+        }
+    }
+
+    /// `chp(A, ch)`.
+    ///
+    /// # Errors
+    /// `NOT_BOUND`.
+    pub fn chp(&self, view: &ChannelView) -> Result<Resolved, ServiceError> {
+        Ok(self.actor()?.resolver(self.now_ms).channel(&view.input()))
+    }
+
+    /// Checks the command's row of the permission table (permissions §6) in `channel`'s
+    /// scope (or community-wide). `other`: the actor acts on another member's object;
+    /// `conditional`: the conditional bits this body needs. Returns the resolved set.
+    ///
+    /// # Errors
+    /// `FORBIDDEN` / `TIMED_OUT`, `NOT_BOUND`.
+    pub fn require(
+        &self,
+        channel: Option<&ChannelView>,
+        other: bool,
+        conditional: Permissions,
+    ) -> Result<Resolved, ServiceError> {
+        let resolved = match channel {
+            Some(view) => self.chp(view)?,
+            None => self.cp()?,
+        };
+        if let Some(req) = required(&self.envelope.kind) {
+            req.check(&resolved, other, conditional)
+                .map_err(|d| self.deny(&d))?;
+        }
+        Ok(resolved)
+    }
+
+    /// The error for a permission denial of the actor.
+    #[must_use]
+    pub fn deny(&self, d: &Denial) -> ServiceError {
+        let until = self.actor.as_ref().and_then(|a| a.member.timeout_until);
+        ServiceError::Reply(denial(d, until))
+    }
+
+    /// The error for a refused management check of the actor.
+    #[must_use]
+    pub fn refuse(&self, r: &Refusal) -> ServiceError {
+        let until = self.actor.as_ref().and_then(|a| a.member.timeout_until);
+        ServiceError::Reply(refusal(r, until))
+    }
+
+    /// A fresh random id: `ctx.new_id(MessageId::random)?`.
+    ///
+    /// # Errors
+    /// `INTERNAL` when the CSPRNG fails.
+    pub fn new_id<T>(&self, random: fn() -> Result<T, RngError>) -> Result<T, ServiceError> {
+        Ok(random()?)
+    }
+}

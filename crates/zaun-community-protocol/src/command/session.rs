@@ -1,0 +1,79 @@
+//! `session.hello` and its `session.welcome` response (specification §6.2).
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use super::object::Binding;
+use super::{BodyError, Validate, check};
+use crate::ids::{Challenge, CommunityId, HostId, Nonce};
+use crate::json::SignedJson;
+use crate::keys::PublicKey;
+use crate::limits::CAPABILITIES;
+
+/// `session.hello` (§6.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hello {
+    /// The client's supported protocol range.
+    pub versions: Versions,
+    /// Fresh per hello; echoed in the host's proof.
+    pub client_nonce: Nonce,
+    /// ≤ 32 entries, each ≤ 64 bytes; unknown ones are ignored by the host.
+    pub capabilities: Vec<String>,
+    /// Unbound only: the community the client intends to join. Required, may be `null`.
+    #[serde(deserialize_with = "check::nullable::deserialize")]
+    pub community_id: Option<CommunityId>,
+}
+
+/// `{min, max}` protocol versions (§1.1, §6.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Versions {
+    /// Lowest supported version (≥ 1).
+    pub min: u16,
+    /// Highest supported version (≥ `min`).
+    pub max: u16,
+}
+
+impl Validate for Hello {
+    fn validate(&self) -> Result<(), BodyError> {
+        check::range("versions.min", self.versions.min, 1, u16::MAX)?;
+        check::range(
+            "versions.max",
+            self.versions.max,
+            self.versions.min,
+            u16::MAX,
+        )?;
+        let (count, bytes) = CAPABILITIES;
+        check::count("capabilities", self.capabilities.len(), count)?;
+        match self.capabilities.iter().any(|c| c.len() > bytes) {
+            true => Err(BodyError::too_large("capabilities", bytes)),
+            false => Ok(()),
+        }
+    }
+}
+
+/// `session.welcome` (§6.2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Welcome {
+    /// The negotiated version.
+    pub version: u16,
+    /// The host key; `host_id` derives from it.
+    pub host_public_key: PublicKey,
+    /// The host id.
+    pub host_id: HostId,
+    /// Fresh; valid until the next hello or 10 minutes.
+    pub host_challenge: Challenge,
+    /// Signed `HostSessionProof` (§4.5).
+    pub proof: SignedJson,
+    /// Intersection of both sides' capabilities.
+    pub capabilities: Vec<String>,
+    /// Effective limits (§12) the client MUST respect.
+    ///
+    /// SPEC: the key names are never defined; kept as an opaque object.
+    pub limits: Map<String, Value>,
+    /// The connection's binding, if bound.
+    pub binding: Option<Binding>,
+    /// The bound or requested community's signed descriptor.
+    pub descriptor: Option<SignedJson>,
+    /// Its signed delegation.
+    pub delegation: Option<SignedJson>,
+}

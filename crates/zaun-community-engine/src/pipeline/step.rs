@@ -1,0 +1,143 @@
+//! One command inside its transaction: session gating, body parsing, idempotency lookup,
+//! dispatch and the idempotency record (specification §6.1, §7.3; `schema.md` "Transaction
+//! boundaries").
+
+use rusqlite::Connection;
+use zaun_community_protocol::command::Command;
+use zaun_community_protocol::envelope::{CommandEnvelope, ErrorBody, ResponseEnvelope};
+use zaun_community_protocol::ids::RequestId;
+use zaun_community_protocol::permissions::{UNBOUND_ONLY, gate, gate_unbound};
+
+use super::guard::rl_limiter::Limiter;
+use super::idem::{gate_error, lookup, record};
+use super::limits;
+use crate::service::{
+    Actor, Ctx, EnvelopeInfo, HostInfo, LiveEvent, ServiceError, SessionChanges, SessionInfo,
+    body_error, dispatch,
+};
+
+/// The result of a committed step.
+#[derive(Debug)]
+pub(crate) enum Step {
+    /// Send this stored response again; nothing ran (§7.3).
+    Replay(String),
+    /// The handler succeeded.
+    Done {
+        /// The response envelope JSON.
+        json: String,
+        /// Connection changes to apply.
+        changes: SessionChanges,
+        /// Live events to push.
+        live: Vec<LiveEvent>,
+    },
+}
+
+/// Why the transaction rolled back.
+#[derive(Debug)]
+pub(crate) enum TxErr {
+    /// Refused before the handler ran: never recorded.
+    Early(ErrorBody),
+    /// The handler refused: recorded when its code is recorded and the command mutating.
+    Handler(ErrorBody),
+    /// Unexpected failure: `INTERNAL`.
+    Internal(String),
+}
+
+impl From<rusqlite::Error> for TxErr {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Internal(e.to_string())
+    }
+}
+
+impl From<serde_json::Error> for TxErr {
+    fn from(e: serde_json::Error) -> Self {
+        Self::Internal(e.to_string())
+    }
+}
+
+impl From<ServiceError> for TxErr {
+    fn from(e: ServiceError) -> Self {
+        match e {
+            ServiceError::Reply(b) => Self::Handler(b),
+            ServiceError::Internal(s) => Self::Internal(s),
+        }
+    }
+}
+
+/// The inputs of one step.
+pub(crate) struct Input<'a> {
+    pub host: &'a HostInfo,
+    pub env: &'a CommandEnvelope,
+    pub info: &'a EnvelopeInfo,
+    pub session: &'a SessionInfo,
+    pub request_id: RequestId,
+    pub mutating: bool,
+    pub now: u64,
+}
+
+/// Runs gating → parse → idempotency → rate limits → handler → pending cap and quota
+/// counts → record, all in `tx`.
+pub(crate) fn run(tx: &Connection, inp: &Input<'_>, limiter: &mut Limiter) -> Result<Step, TxErr> {
+    let kind = inp.env.kind.as_str();
+    // A binding whose member row is gone (an expired pending request, §8.9) is not bound.
+    let actor = match inp.session.binding {
+        Some((c, m)) => Some(
+            Actor::load(tx, c, m, inp.now)?.ok_or_else(|| TxErr::Early(ErrorBody::not_bound()))?,
+        ),
+        None => None,
+    };
+    match (inp.session.binding, &actor) {
+        (Some(key), Some(a)) => {
+            let hello_without_id = kind == "session.hello" && inp.env.community_id.is_none();
+            if !hello_without_id && inp.env.community_id != Some(key.0) {
+                return Err(TxErr::Early(ErrorBody::wrong_community()));
+            }
+            // After a hand-off or suspension (`community.descriptor.publish` naming another host,
+            // or no delegation) this host no longer operates the community. The owner may still
+            // hello and publish a descriptor that re-delegates here.
+            let recovery = matches!(kind, "session.hello" | "community.descriptor.publish");
+            if !recovery
+                && !crate::repo::communities::get(tx, key.0)?
+                    .is_some_and(|r| r.state == crate::repo::communities::CommunityState::Active)
+            {
+                return Err(TxErr::Early(ErrorBody::host_not_authorized()));
+            }
+            // SPEC: `schema.md` stores community.create / invite.redeem records under the new
+            // binding "so a retry on the now-bound connection finds it": such a retry is looked
+            // up before the unbound-only `CONFLICT` of §6.1.
+            if UNBOUND_ONLY.contains(&kind)
+                && inp.mutating
+                && let Some(step) = lookup(tx, inp, key)?
+            {
+                return Ok(step);
+            }
+            gate(a.state(), kind).map_err(|d| TxErr::Early(gate_error(d, a)))?;
+        }
+        _ => gate_unbound(kind).map_err(|_| TxErr::Early(ErrorBody::not_bound()))?,
+    }
+    let command = Command::parse(kind, inp.env.body.get())
+        .and_then(|c| c.validate_at(inp.now).map(|()| c))
+        .map_err(|e| TxErr::Early(body_error(&e)))?;
+    if inp.mutating
+        && let Some(key) = inp.session.binding
+        && let Some(step) = lookup(tx, inp, key)?
+    {
+        return Ok(step);
+    }
+    let quotas = limits::before(tx, limiter, inp, &command)?;
+    let mut ctx = Ctx::new(tx, inp.now, inp.host, inp.info, inp.session, actor);
+    let body = dispatch(&command, &mut ctx)?;
+    limits::after(tx, limiter, inp, &command, &body, &quotas)?;
+    let (changes, live) = ctx.into_live();
+    let json = serde_json::to_string(&ResponseEnvelope::ok_json(inp.request_id, &body)?)?;
+    if inp.mutating
+        && let Some((c, m)) = inp.session.binding.or(changes.bind)
+    {
+        record(tx, inp, (c, m), &json)?;
+    }
+    Ok(Step::Done {
+        json,
+        changes,
+        live,
+    })
+}

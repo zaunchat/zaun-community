@@ -1,0 +1,172 @@
+//! Flow control for `direct_simplex` delivery (specification §10.5, ADR-0009).
+//!
+//! The window counts transport (SMP) messages: every response, event and fragment sent to a
+//! bound member. A message stays in flight until an ack covers every event in it; responses
+//! and live events carry no sequence and are covered by the next ack.
+
+use std::collections::{BTreeMap, VecDeque};
+
+use zaun_community_protocol::ids::ChannelId;
+
+/// A member is active while it sent a command or ack within this many ms (§10.5).
+pub const ACTIVE_MS: u64 = 5 * 60_000;
+/// A member with frames in flight and no ack for this long is stalled (§10.5).
+pub const STALL_MS: u64 = 2 * 60_000;
+/// Events queued for one member beyond this stall it (bounded memory).
+pub const QUEUE_MAX: usize = 1_000;
+
+/// One event waiting to be framed for a member.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Queued {
+    /// The complete event envelope JSON.
+    pub json: String,
+    /// Its `member_seq`, for a member-stream event.
+    pub member_seq: Option<u64>,
+    /// Its channel and `channel_seq`, for a channel-stream event.
+    pub channel: Option<(ChannelId, u64)>,
+}
+
+#[derive(Debug, Clone)]
+struct InFlight {
+    msgs: u32,
+    member_seq: Option<u64>,
+    channels: Vec<(ChannelId, u64)>,
+}
+
+/// Per-connection flow-control state. Not persisted: after a restart every member is
+/// stalled until its next `session.hello` (`schema.md`, `delivery_state`).
+#[derive(Debug, Clone)]
+pub struct Flow {
+    window: u32,
+    used: u32,
+    entries: VecDeque<InFlight>,
+    acked_member: u64,
+    acked_channels: BTreeMap<ChannelId, u64>,
+    /// No pushes while set (§10.5).
+    pub stalled: bool,
+    /// Last command or ack.
+    pub last_active_ms: u64,
+    /// Last ack (or session start).
+    pub last_ack_ms: u64,
+    /// Events waiting for window space.
+    pub queue: VecDeque<Queued>,
+}
+
+impl Flow {
+    /// A stalled flow with `window` messages (clamped by the caller to 32–64).
+    #[must_use]
+    pub fn new(window: u32) -> Self {
+        Self {
+            window,
+            used: 0,
+            entries: VecDeque::new(),
+            acked_member: 0,
+            acked_channels: BTreeMap::new(),
+            stalled: true,
+            last_active_ms: 0,
+            last_ack_ms: 0,
+            queue: VecDeque::new(),
+        }
+    }
+
+    /// A new session (`session.hello`): nothing in flight, not stalled, active.
+    pub fn start_session(&mut self, now: u64) {
+        let window = self.window;
+        *self = Self::new(window);
+        self.stalled = false;
+        self.last_active_ms = now;
+        self.last_ack_ms = now;
+    }
+
+    /// Whether the member sent a command or ack within [`ACTIVE_MS`].
+    #[must_use]
+    pub const fn active(&self, now: u64) -> bool {
+        now.saturating_sub(self.last_active_ms) <= ACTIVE_MS
+    }
+
+    /// Messages in flight.
+    #[must_use]
+    pub const fn used(&self) -> u32 {
+        self.used
+    }
+
+    /// Whether a frame of `cost` messages fits in the remaining window.
+    #[must_use]
+    pub const fn fits(&self, cost: u32) -> bool {
+        self.used.saturating_add(cost) <= self.window
+    }
+
+    /// Records a sent frame; a full window stalls the member.
+    pub fn record(&mut self, msgs: u32, member_seq: Option<u64>, channels: Vec<(ChannelId, u64)>) {
+        self.used = self.used.saturating_add(msgs);
+        self.entries.push_back(InFlight {
+            msgs,
+            member_seq,
+            channels,
+        });
+        if self.used >= self.window {
+            self.stall();
+        }
+    }
+
+    /// Stops pushing and drops queued events; the member resyncs from its cursors.
+    pub fn stall(&mut self) {
+        self.stalled = true;
+        self.queue.clear();
+    }
+
+    /// Applies `sync.ack` cursors (only forward) and frees covered messages. An ack that
+    /// leaves room in the window lifts a stall.
+    // SPEC: §10.5 lifts a stall only at the next `session.hello`; the task brief lets an ack
+    // or a resync lift it too. Events dropped meanwhile show up as a gap the client repairs.
+    pub fn ack(&mut self, member: u64, channels: &[(ChannelId, u64)], now: u64) {
+        self.acked_member = self.acked_member.max(member);
+        for (ch, seq) in channels {
+            let e = self.acked_channels.entry(*ch).or_insert(0);
+            *e = (*e).max(*seq);
+        }
+        let (am, ac) = (self.acked_member, &self.acked_channels);
+        let covered = |f: &InFlight| {
+            f.member_seq.is_none_or(|s| s <= am)
+                && f.channels
+                    .iter()
+                    .all(|(ch, s)| ac.get(ch).is_some_and(|a| s <= a))
+        };
+        let mut freed = 0;
+        self.entries.retain(|f| {
+            let done = covered(f);
+            if done {
+                freed += f.msgs;
+            }
+            !done
+        });
+        self.used = self.used.saturating_sub(freed);
+        self.last_ack_ms = now;
+        self.last_active_ms = now;
+        if self.used < self.window {
+            self.stalled = false;
+        }
+    }
+
+    /// `sync.resume`: the member re-read its streams from its cursors, so nothing sent before
+    /// is outstanding; the window is emptied and a stall lifted.
+    pub fn resync(&mut self, now: u64) {
+        self.entries.clear();
+        self.used = 0;
+        self.stalled = false;
+        self.last_ack_ms = now;
+        self.last_active_ms = now;
+    }
+
+    /// Whether frames have been in flight without an ack for [`STALL_MS`].
+    #[must_use]
+    pub fn stall_due(&self, now: u64) -> bool {
+        !self.stalled && self.used > 0 && now.saturating_sub(self.last_ack_ms) >= STALL_MS
+    }
+
+    /// When [`Flow::stall_due`] becomes true, if frames are in flight.
+    #[must_use]
+    pub fn stall_deadline(&self) -> Option<u64> {
+        (!self.stalled && self.used > 0).then(|| self.last_ack_ms.saturating_add(STALL_MS))
+    }
+}

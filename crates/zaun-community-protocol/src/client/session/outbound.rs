@@ -1,0 +1,143 @@
+//! Sending: hello, commands, signals, resume, acks and retries.
+
+use super::{Session, SessionState};
+use crate::client::ClientError;
+use crate::client::outbound::{envelope_text, frame};
+use crate::client::pending::{Origin, Pending};
+use crate::command::Body;
+use crate::command::session::{Hello, Versions};
+use crate::ids::{ChannelId, CommunityId, Nonce, RequestId};
+
+/// `type` prefix of ephemeral signals (§10.5).
+const SIGNAL_PREFIX: &str = "signal.";
+
+impl Session {
+    /// Sends `session.hello` with a fresh nonce (§6.2). Call it first, and again after every
+    /// reconnect; commands then wait for the new welcome and are resent after it (§6.3).
+    ///
+    /// SPEC: `community_id` is "unbound only"; it is sent when the session has no binding
+    /// and is `null` otherwise.
+    ///
+    /// # Errors
+    /// [`ClientError::Failed`] after a failed welcome (§6.2: use a new [`Session`]),
+    /// [`ClientError::Rng`] or a framing error.
+    pub fn hello(&mut self, now_ms: u64) -> Result<RequestId, ClientError> {
+        if let SessionState::Failed(e) = &self.state {
+            return Err(ClientError::Failed(e.clone()));
+        }
+        let nonce = Nonce::random()?;
+        let body = Hello {
+            versions: Versions {
+                min: self.config.versions.min,
+                max: self.config.versions.max,
+            },
+            client_nonce: nonce,
+            capabilities: self.config.capabilities.clone(),
+            community_id: self.config.community_id.filter(|_| self.binding.is_none()),
+        };
+        self.pending.remove_where(|o| matches!(o, Origin::Hello(_)));
+        // A new session resumes from the cursors; a refused ack's retry is not held over
+        // (its channels stay marked for the next ack).
+        self.ack_retry_ms = None;
+        let id = self.submit(&body, None, None, Origin::Hello(nonce), now_ms)?;
+        self.state = SessionState::AwaitingWelcome;
+        self.welcome = None;
+        Ok(id)
+    }
+
+    /// Sends a command (§7.1) and tracks it for retries with the same `request_id` and
+    /// byte-identical body (§7.3). The body is validated first (§12).
+    ///
+    /// # Errors
+    /// [`ClientError::NotReady`] before a verified welcome, [`ClientError::Failed`] after a
+    /// failed one, [`ClientError::WrongCommunity`], [`ClientError::WrongKind`] for a signal,
+    /// or a body, size, framing or RNG error.
+    pub fn send<B: Body>(
+        &mut self,
+        body: &B,
+        community: Option<CommunityId>,
+        channel: Option<ChannelId>,
+        now_ms: u64,
+    ) -> Result<RequestId, ClientError> {
+        self.check_ready(community)?;
+        if B::NAME.starts_with(SIGNAL_PREFIX) {
+            return Err(ClientError::WrongKind(B::NAME));
+        }
+        self.submit(body, community, channel, Origin::User, now_ms)
+    }
+
+    /// Sends an ephemeral signal (`signal.*`): `request_id: null`, no response, no retry
+    /// (§10.5).
+    ///
+    /// # Errors
+    /// As [`Session::send`]; [`ClientError::WrongKind`] for a non-signal body.
+    pub fn send_signal<B: Body>(
+        &mut self,
+        body: &B,
+        community: Option<CommunityId>,
+        channel: Option<ChannelId>,
+    ) -> Result<(), ClientError> {
+        self.check_ready(community)?;
+        if !B::NAME.starts_with(SIGNAL_PREFIX) {
+            return Err(ClientError::WrongKind(B::NAME));
+        }
+        let text = envelope_text(body, None, community, channel)?;
+        self.transmit.extend(frame(&text, self.config.text_budget)?);
+        Ok(())
+    }
+
+    /// Sends `sync.resume` for every tracked stream (§10.3), in chunks of 100 channels. Call
+    /// it after the welcome of a reconnect (§6.3).
+    ///
+    /// # Errors
+    /// As [`Session::send`].
+    pub fn resume_request(&mut self, now_ms: u64) -> Result<Vec<RequestId>, ClientError> {
+        let community = self.community_id();
+        self.check_ready(community)?;
+        let mut ids = Vec::new();
+        for body in self.cursors.resume_bodies() {
+            ids.push(self.submit(&body, community, None, Origin::Resume, now_ms)?);
+            self.resumes_in_flight += 1;
+        }
+        Ok(ids)
+    }
+
+    fn check_ready(&self, community: Option<CommunityId>) -> Result<(), ClientError> {
+        match &self.state {
+            SessionState::Ready => {}
+            SessionState::Failed(e) => return Err(ClientError::Failed(e.clone())),
+            SessionState::Idle | SessionState::AwaitingWelcome => {
+                return Err(ClientError::NotReady);
+            }
+        }
+        match (self.binding, community) {
+            (Some(b), Some(c)) if b.community_id != c => Err(ClientError::WrongCommunity),
+            _ => Ok(()),
+        }
+    }
+
+    /// Serialises once, frames, queues and records a tracked request.
+    fn submit<B: Body>(
+        &mut self,
+        body: &B,
+        community: Option<CommunityId>,
+        channel: Option<ChannelId>,
+        origin: Origin,
+        now_ms: u64,
+    ) -> Result<RequestId, ClientError> {
+        let id = RequestId::random()?;
+        let text = envelope_text(body, Some(id), community, channel)?;
+        self.transmit.extend(frame(&text, self.config.text_budget)?);
+        let pending = Pending {
+            kind: B::NAME,
+            community,
+            text,
+            origin,
+            first_ms: now_ms,
+            attempt: 1,
+            next_ms: self.config.retry.next_at(now_ms, 1, None),
+        };
+        self.pending.insert(id, pending);
+        Ok(id)
+    }
+}

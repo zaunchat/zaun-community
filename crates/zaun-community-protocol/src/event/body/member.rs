@@ -1,0 +1,97 @@
+//! Member, membership and signal events (§9.2, §10.5).
+
+use serde::{Deserialize, Serialize};
+
+use crate::command::signal::PresenceStatus;
+use crate::ids::{ChannelId, MemberId, RoleId};
+use crate::model::MembershipState;
+
+/// `member.roles_updated`: `{member_id, role_ids}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberRolesUpdated {
+    /// The member.
+    pub member_id: MemberId,
+    /// The member's roles now.
+    pub role_ids: Vec<RoleId>,
+}
+
+/// `member.timed_out`: `{member_id, until}`.
+///
+/// SPEC: `until` is nullable here because `member.timeout` with `null` clears a timeout and
+/// emits the same event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberTimedOut {
+    /// The member.
+    pub member_id: MemberId,
+    /// End of the timeout, ms; `null` = cleared.
+    pub until: Option<u64>,
+}
+
+/// `member.left`: `{member_id}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberLeft {
+    /// The member.
+    pub member_id: MemberId,
+}
+
+/// `member.removed`: `{reason}`, to the subject only; then the session ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberRemoved {
+    /// Why.
+    pub reason: RemovalReason,
+}
+
+/// `reason: {t: "kicked" | "banned" | "left" | "rejected" | "expired"}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "t", content = "c", rename_all = "snake_case")]
+pub enum RemovalReason {
+    /// `member.kick`.
+    Kicked,
+    /// `member.ban`.
+    Banned,
+    /// `community.leave`.
+    Left,
+    /// `membership.reject`.
+    Rejected,
+    /// Pending request expired.
+    Expired,
+}
+
+/// `membership.updated`: `{member_id, state, until?}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MembershipUpdated {
+    /// The member.
+    pub member_id: MemberId,
+    /// The new state.
+    pub state: MembershipState,
+    /// End of a suspension, ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<u64>,
+}
+
+/// `signal.typing` live event (§10.5).
+///
+/// SPEC: the body is never defined ("ephemeral signals"); since the host coalesces a
+/// channel's typing signals, this crate uses `{channel_id, member_ids}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypingSignal {
+    /// The channel.
+    pub channel_id: ChannelId,
+    /// Members typing in it.
+    pub member_ids: Vec<MemberId>,
+}
+
+/// `signal.presence` live event (§10.5).
+///
+/// SPEC: never defined; this crate uses `{member_id, status, activity?}` and never forwards
+/// the sender's `viewing`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PresenceSignal {
+    /// The member.
+    pub member_id: MemberId,
+    /// Presence status.
+    pub status: PresenceStatus,
+    /// Free text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<String>,
+}

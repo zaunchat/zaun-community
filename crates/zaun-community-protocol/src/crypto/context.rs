@@ -1,0 +1,83 @@
+//! Signature contexts (specification §3.5).
+
+/// Whether a context is part of v1 conformance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ContextStatus {
+    /// Defined and used by protocol version 1.
+    V1,
+    /// Experimental (Appendix A); not part of v1 conformance.
+    Experimental,
+    /// Reserved for a later milestone; v1 implementations do not produce it.
+    Reserved,
+}
+
+/// An RFC 10073 `ctx` value of this protocol (specification §3.5). The verifier always
+/// supplies the context of the object type it expects; it is never read from the input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Context {
+    /// `CommunityDescriptor`, signed by the root key.
+    Descriptor,
+    /// `HostDelegation`, signed by the root key.
+    Delegation,
+    /// `RootRotation`, signed by the old and the new root key.
+    RootRotation,
+    /// `MemberKeyRegistration`, signed by the member key.
+    MemberKey,
+    /// `HostSessionProof`, signed by the host key.
+    HostSession,
+    /// `PublicCheckpoint`, signed by the host key. Experimental.
+    Checkpoint,
+    /// `MemberReauth`, signed by the member key. Reserved (migration).
+    MemberReauth,
+    /// `ExportManifest`, signed by the host key (and the root key on owner export). Reserved.
+    ExportManifest,
+    /// `VerificationAssertion`, signed by a verifier key. Reserved.
+    Verification,
+}
+
+impl Context {
+    /// Every context, in the order of the §3.5 table.
+    pub const ALL: [Self; 9] = [
+        Self::Descriptor,
+        Self::Delegation,
+        Self::RootRotation,
+        Self::MemberKey,
+        Self::HostSession,
+        Self::Checkpoint,
+        Self::MemberReauth,
+        Self::ExportManifest,
+        Self::Verification,
+    ];
+
+    /// The ASCII `ctx` bytes.
+    #[must_use]
+    pub const fn as_bytes(self) -> &'static [u8] {
+        match self {
+            Self::Descriptor => b"zaun/v1/descriptor",
+            Self::Delegation => b"zaun/v1/delegation",
+            Self::RootRotation => b"zaun/v1/root-rotation",
+            Self::MemberKey => b"zaun/v1/member-key",
+            Self::HostSession => b"zaun/v1/host-session",
+            Self::Checkpoint => b"zaun/v1/checkpoint",
+            Self::MemberReauth => b"zaun/v1/member-reauth",
+            Self::ExportManifest => b"zaun/v1/export-manifest",
+            Self::Verification => b"zaun/v1/verification",
+        }
+    }
+
+    /// The status column of the §3.5 table.
+    #[must_use]
+    pub const fn status(self) -> ContextStatus {
+        match self {
+            Self::Descriptor
+            | Self::Delegation
+            | Self::RootRotation
+            | Self::MemberKey
+            | Self::HostSession => ContextStatus::V1,
+            Self::Checkpoint => ContextStatus::Experimental,
+            Self::MemberReauth | Self::ExportManifest | Self::Verification => {
+                ContextStatus::Reserved
+            }
+        }
+    }
+}

@@ -1,0 +1,132 @@
+//! `Event` serialises its body only (specification §7.4, §9.2): every catalogue event
+//! round-trips through `Event::parse`.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::BTreeSet;
+
+use serde_json::{Value, json};
+use zaun_community_protocol::event::{Event, Parsed};
+
+const A: &str = "Kc9vQ1uN2mR8sT0pW4yZ6A";
+
+fn channel() -> Value {
+    json!({"channel_id": A, "kind": {"t": "text"}, "name": "general", "topic": null,
+        "parent_id": null, "position": 0, "slowmode_s": 0, "locked": false,
+        "retention": {"max_age_s": null, "max_count": null}, "sync_with_parent": true,
+        "history": {"t": "full"}, "history_rev": 1, "distribution": {"t": "direct_simplex"},
+        "overrides": [], "config": {}})
+}
+
+fn samples() -> Vec<(&'static str, Value)> {
+    let member = json!({"member_id": A, "display_name": "Ada", "role_ids": [], "joined_at": 1});
+    let role = json!({"role_id": A, "name": "r", "color": 255, "hoist": true,
+        "mentionable": false, "position": 2, "permissions": "1"});
+    let report = json!({"report_id": A, "category": {"t": "spam"},
+        "target": {"t": "member", "c": A}, "evidence": [], "reporter_id": A,
+        "status": "open", "created_at": 1});
+    let signed = json!({"bytes": "AA", "sig": "AA"});
+    let reaction = json!({"message_id": A, "emoji": "👍", "member_id": A});
+    let mut created = channel();
+    created["reason"] = json!("access_gained");
+    vec![
+        (
+            "message.created",
+            json!({"message_id": A, "author_id": A, "content": "hi"}),
+        ),
+        (
+            "message.updated",
+            json!({"message_id": A, "content": "hi", "edited_at": 2}),
+        ),
+        ("message.deleted", json!({"message_id": A})),
+        ("messages.bulk_deleted", json!({"message_ids": [A]})),
+        ("reaction.added", reaction.clone()),
+        ("reaction.removed", reaction),
+        (
+            "community.updated",
+            json!({"system_channel_id": null, "default_slowmode_s": 0}),
+        ),
+        (
+            "community.descriptor_updated",
+            json!({"descriptor": signed, "delegation": signed}),
+        ),
+        ("channel.created", created),
+        ("channel.updated", channel()),
+        (
+            "channel.deleted",
+            json!({"channel_id": A, "reason": "access_lost"}),
+        ),
+        (
+            "channel.reordered",
+            json!({"positions": [{"channel_id": A, "position": 0, "parent_id": null}]}),
+        ),
+        ("role.created", role.clone()),
+        ("role.updated", role),
+        ("role.deleted", json!({"role_id": A})),
+        (
+            "role.reordered",
+            json!({"positions": [{"role_id": A, "position": 1}]}),
+        ),
+        (
+            "member.roles_updated",
+            json!({"member_id": A, "role_ids": [A]}),
+        ),
+        ("member.timed_out", json!({"member_id": A, "until": null})),
+        ("member.joined", member.clone()),
+        ("member.left", json!({"member_id": A})),
+        ("member.updated", member.clone()),
+        ("member.removed", json!({"reason": {"t": "banned"}})),
+        ("membership.requested", member),
+        (
+            "membership.updated",
+            json!({"member_id": A, "state": {"t": "suspended"}, "until": 9}),
+        ),
+        (
+            "admission.policy.updated",
+            json!({"level": {"t": "none"}, "requires_approval": false,
+            "invite_creation": {"t": "active"}, "open": true}),
+        ),
+        (
+            "moderation.lockdown.updated",
+            json!({"active": false,
+            "restrictions_affecting_you": [], "expires_at": null}),
+        ),
+        ("report.created", report.clone()),
+        ("report.updated", report),
+        ("signal.typing", json!({"channel_id": A, "member_ids": [A]})),
+        (
+            "signal.presence",
+            json!({"member_id": A, "status": {"t": "dnd"}}),
+        ),
+    ]
+}
+
+fn known(name: &str, body: &str) -> Event {
+    match Event::parse(name, body).unwrap() {
+        Parsed::Known(e) => e,
+        Parsed::Unknown => panic!("{name} unknown"),
+    }
+}
+
+#[test]
+fn every_catalogue_event_round_trips_through_its_body() {
+    let samples = samples();
+    let names: BTreeSet<&str> = samples.iter().map(|(n, _)| *n).collect();
+    assert_eq!(names, Event::NAMES.iter().copied().collect());
+    for (name, body) in samples {
+        let event = known(name, &body.to_string());
+        let text = serde_json::to_string(&event).unwrap();
+        assert!(text.starts_with('{'), "{name}: body is an object");
+        assert_eq!(known(name, &text), event, "{name}");
+    }
+}
+
+#[test]
+fn the_body_carries_no_variant_tag() {
+    let event = known("message.deleted", &json!({"message_id": A}).to_string());
+    assert_eq!(
+        serde_json::to_value(&event).unwrap(),
+        json!({"message_id": A})
+    );
+    let event = known("channel.updated", &channel().to_string());
+    assert_eq!(serde_json::to_value(&event).unwrap()["name"], "general");
+}

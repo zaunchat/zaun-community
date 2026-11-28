@@ -1,0 +1,134 @@
+//! Visibility changes (specification §9.3, §10.6, ADR-0014).
+//!
+//! Usage, inside the command's transaction: [`Viewers::capture`] the channels a change may
+//! affect **before** writing, write, then [`settle`]. Members who gained `VIEW_CHANNEL` get
+//! their floor and `channel.created{reason: "access_gained"}`; members who lost it get
+//! `channel.deleted{reason: "access_lost"}`; channel-stream delivery already re-checks
+//! visibility per recipient from the commit on. Role and role-assignment changes can use the
+//! same pair, capturing every channel (`ChannelView::all`).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rusqlite::Connection;
+use zaun_community_protocol::event::{ChannelCreated, ChannelDeleted, Event, VisibilityReason};
+use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
+use zaun_community_protocol::model::MembershipState;
+
+use crate::repo::{counters, delivery, member_state};
+use crate::service::chan::initial_floor_seq;
+use crate::service::{Actor, Audience, ChannelView, Ctx, ServiceError, views};
+
+/// Who among the admitted members can view each captured channel.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Viewers {
+    map: BTreeMap<ChannelId, BTreeSet<MemberId>>,
+}
+
+/// One channel's difference between a capture and now.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Change {
+    /// Could view it before and can now.
+    pub(crate) kept: Vec<MemberId>,
+    /// Can view it now only.
+    pub(crate) gained: Vec<MemberId>,
+    /// Could view it before only.
+    pub(crate) lost: Vec<MemberId>,
+}
+
+impl Change {
+    /// Everyone who can view the channel now.
+    #[must_use]
+    pub(crate) fn viewers(&self) -> BTreeSet<MemberId> {
+        self.kept.iter().chain(&self.gained).copied().collect()
+    }
+}
+
+impl Viewers {
+    /// The viewers of `channels` (missing channels are skipped) at `now`.
+    ///
+    /// # Errors
+    /// SQLite errors.
+    pub(crate) fn capture(
+        conn: &Connection,
+        c: CommunityId,
+        channels: &[ChannelId],
+        now: u64,
+    ) -> rusqlite::Result<Self> {
+        let admitted = [MembershipState::Probation, MembershipState::Active];
+        let mut actors = Vec::new();
+        for m in member_state::ids_in(conn, c, &admitted)? {
+            actors.extend(Actor::load(conn, c, m, now)?);
+        }
+        let mut map = BTreeMap::new();
+        for ch in channels {
+            let Some(view) = ChannelView::load(conn, c, *ch)? else {
+                continue;
+            };
+            let seen = actors
+                .iter()
+                .filter(|a| view.visible_to(a, now))
+                .map(Actor::id)
+                .collect();
+            map.insert(*ch, seen);
+        }
+        Ok(Self { map })
+    }
+}
+
+/// Compares the captured viewers with the current ones and, for every captured channel that
+/// still exists, gives new viewers their floor (§10.6) and appends the §9.3 events. Returns
+/// each channel's difference.
+///
+/// # Errors
+/// SQLite or serialisation errors (`INTERNAL`).
+pub(crate) fn settle(
+    ctx: &mut Ctx<'_>,
+    before: &Viewers,
+) -> Result<BTreeMap<ChannelId, Change>, ServiceError> {
+    let c = ctx.community()?;
+    let ids: Vec<ChannelId> = before.map.keys().copied().collect();
+    let after = Viewers::capture(ctx.tx, c, &ids, ctx.now_ms)?;
+    let mut out = BTreeMap::new();
+    for (ch, now_seen) in &after.map {
+        let was = before.map.get(ch).cloned().unwrap_or_default();
+        let change = Change {
+            kept: now_seen.intersection(&was).copied().collect(),
+            gained: now_seen.difference(&was).copied().collect(),
+            lost: was.difference(now_seen).copied().collect(),
+        };
+        if !change.gained.is_empty() {
+            gain(ctx, c, *ch, &change.gained)?;
+        }
+        if !change.lost.is_empty() {
+            let event = Event::ChannelDeleted(ChannelDeleted {
+                channel_id: *ch,
+                reason: Some(VisibilityReason::AccessLost),
+            });
+            ctx.emit_member(&Audience::Members(change.lost.clone()), &event)?;
+        }
+        out.insert(*ch, change);
+    }
+    Ok(out)
+}
+
+/// Floors for the members who can now view `ch` (only them: the floors of members who kept
+/// access never move) and `channel.created{access_gained}`.
+fn gain(
+    ctx: &mut Ctx<'_>,
+    c: CommunityId,
+    ch: ChannelId,
+    members: &[MemberId],
+) -> Result<(), ServiceError> {
+    let view = ChannelView::load(ctx.tx, c, ch)?
+        .ok_or_else(|| ServiceError::Internal("channel vanished".into()))?;
+    let head = counters::channel(ctx.tx, c, ch)?.head;
+    let floor = initial_floor_seq(view.rec.history, head);
+    for m in members {
+        delivery::set_floor(ctx.tx, c, *m, ch, floor, ctx.now_ms)?;
+    }
+    let event = Event::ChannelCreated(Box::new(ChannelCreated {
+        channel: views::channel(&view, None),
+        reason: Some(VisibilityReason::AccessGained),
+    }));
+    ctx.emit_member(&Audience::Members(members.to_vec()), &event)
+}

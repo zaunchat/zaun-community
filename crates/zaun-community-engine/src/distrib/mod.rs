@@ -1,0 +1,200 @@
+//! The distributor (specification §10.4–10.5, ADR-0007, ADR-0009): pending outbox rows in
+//! `event_id` order are queued for their recipients' connections, then framed into `events`
+//! batches within each member's in-flight window.
+//!
+//! Recipients: for a channel-stream event, every pushable connection of the community whose
+//! member is admitted, can view the channel now and whose floor is below the event; for a
+//! member-stream event, the `member_stream` rows. Only active, unstalled, negotiated
+//! sessions get pushes; everyone else catches up with `sync.resume`. A row is `done` once
+//! handed to the connection queues.
+//!
+//! Per drain batch, the community-wide inputs of permission resolution (owner, roles,
+//! admission policy, lockdown) are read once per community, each channel once and each
+//! channel's head at most once; per recipient only its member row, role ids and floor
+//! (cached statements). Nothing is written between those reads and `mark_done`.
+
+mod flush;
+
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
+use rusqlite::Connection;
+use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
+
+use crate::Engine;
+use crate::conn::{QUEUE_MAX, Queued};
+use crate::repo::counters;
+use crate::repo::events::{self, Pending};
+use crate::service::{
+    Actor, ChannelView, CommunityScope, LiveEvent, ServiceError, floor_or_head, render_event,
+    resolve_audience,
+};
+use crate::transport::Effects;
+
+/// Outbox rows read per batch.
+const BATCH: u32 = 256;
+
+/// Per-drain-batch caches: community-wide permission inputs, loaded members, channels and
+/// channel heads.
+#[derive(Default)]
+struct Cache {
+    scopes: HashMap<CommunityId, CommunityScope>,
+    actors: HashMap<(CommunityId, MemberId), Option<Actor>>,
+    channels: HashMap<(CommunityId, ChannelId), Option<ChannelView>>,
+    heads: HashMap<(CommunityId, ChannelId), u64>,
+}
+
+impl Engine {
+    /// Drains the outbox into connection queues, then flushes every queue.
+    pub(crate) fn distribute(&mut self, now: u64, out: &mut Effects) {
+        if let Err(e) = self.drain(now) {
+            self.note(format!("distributor: {e:?}"));
+        }
+        self.flush_all(now, out);
+    }
+
+    /// Queues a live event for the active members of its audience (§9.1); not stored.
+    pub(crate) fn push_live(&mut self, live: &LiveEvent, now: u64) {
+        match resolve_audience(self.db.conn(), live.community, &live.audience, now) {
+            Ok(members) => {
+                for m in members {
+                    self.enqueue(
+                        live.community,
+                        m,
+                        now,
+                        Queued {
+                            json: live.json.clone(),
+                            member_seq: None,
+                            channel: None,
+                        },
+                    );
+                }
+            }
+            Err(e) => self.note(format!("live audience: {e}")),
+        }
+    }
+
+    fn enqueue(&mut self, c: CommunityId, m: MemberId, now: u64, item: Queued) {
+        if let Some(conn) = self.conns.of_member(c, m)
+            && conn.pushable(now)
+        {
+            conn.flow.queue.push_back(item);
+            if conn.flow.queue.len() > QUEUE_MAX {
+                conn.flow.stall();
+            }
+        }
+    }
+
+    fn drain(&mut self, now: u64) -> Result<(), ServiceError> {
+        loop {
+            let pending = events::pending(self.db.conn(), BATCH)?;
+            if pending.is_empty() {
+                return Ok(());
+            }
+            let mut cache = Cache::default();
+            for p in &pending {
+                for (c, m, item) in self.recipients(p, now, &mut cache)? {
+                    self.enqueue(c, m, now, item);
+                }
+            }
+            let ids: Vec<i64> = pending.iter().map(|p| p.event_id).collect();
+            self.db.transaction(|tx| events::mark_done(tx, &ids, now))?;
+            if pending.len() < BATCH as usize {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Who gets `p` now, with the rendered envelope.
+    fn recipients(
+        &self,
+        p: &Pending,
+        now: u64,
+        cache: &mut Cache,
+    ) -> Result<Vec<(CommunityId, MemberId, Queued)>, ServiceError> {
+        let conn = self.db.conn();
+        let c = p.community;
+        let mut out = Vec::new();
+        let Some((ch, seq)) = p.channel else {
+            for (m, mseq) in events::recipients(conn, p.event_id)? {
+                let item = Queued {
+                    json: render_event(&p.payload, Some(mseq))?,
+                    member_seq: Some(mseq),
+                    channel: None,
+                };
+                out.push((c, m, item));
+            }
+            return Ok(out);
+        };
+        let targets: Vec<MemberId> = self
+            .conns
+            .iter()
+            .filter(|s| s.pushable(now))
+            .filter_map(|s| s.binding.filter(|(bc, _)| *bc == c).map(|(_, m)| m))
+            .collect();
+        if targets.is_empty() {
+            return Ok(out);
+        }
+        let json = render_event(&p.payload, Some(seq))?;
+        if let Entry::Vacant(slot) = cache.channels.entry((c, ch)) {
+            slot.insert(ChannelView::load(conn, c, ch)?);
+        }
+        let Some(Some(view)) = cache.channels.get(&(c, ch)) else {
+            return Ok(out);
+        };
+        let heads = &mut cache.heads;
+        for m in targets {
+            let actor = load_actor(conn, &mut cache.scopes, &mut cache.actors, c, m, now)?;
+            if let Some(actor) = actor
+                && actor.state().is_admitted()
+                && view.visible_to(actor, now)
+                && seq > floor_or_head(conn, actor, ch, || head(conn, heads, c, ch))?
+            {
+                out.push((
+                    c,
+                    m,
+                    Queued {
+                        json: json.clone(),
+                        member_seq: None,
+                        channel: Some((ch, seq)),
+                    },
+                ));
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// Member `m` of `c`, the same as `Actor::load` at `now`, from the batch's scope of `c`.
+fn load_actor<'c>(
+    conn: &Connection,
+    scopes: &mut HashMap<CommunityId, CommunityScope>,
+    cache: &'c mut HashMap<(CommunityId, MemberId), Option<Actor>>,
+    c: CommunityId,
+    m: MemberId,
+    now: u64,
+) -> Result<Option<&'c Actor>, ServiceError> {
+    if let Entry::Vacant(slot) = cache.entry((c, m)) {
+        let scope = match scopes.entry(c) {
+            Entry::Occupied(s) => s.into_mut(),
+            Entry::Vacant(s) => s.insert(CommunityScope::load(conn, c, now)?),
+        };
+        slot.insert(scope.actor(conn, m)?);
+    }
+    Ok(cache.get(&(c, m)).and_then(Option::as_ref))
+}
+
+/// The head of channel `ch` of `c`, read once per batch.
+fn head(
+    conn: &Connection,
+    heads: &mut HashMap<(CommunityId, ChannelId), u64>,
+    c: CommunityId,
+    ch: ChannelId,
+) -> rusqlite::Result<u64> {
+    if let Some(h) = heads.get(&(c, ch)) {
+        return Ok(*h);
+    }
+    let h = counters::channel(conn, c, ch)?.head;
+    heads.insert((c, ch), h);
+    Ok(h)
+}

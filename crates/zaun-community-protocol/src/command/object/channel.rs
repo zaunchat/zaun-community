@@ -1,0 +1,122 @@
+//! The channel object, overrides and retention (specification §8.2, permissions §2.2).
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::bits::Permissions;
+use crate::command::{BodyError, check};
+use crate::ids::{ChannelId, MemberId, RoleId};
+use crate::model::{ChannelKind, DistributionMode, HistoryAccess};
+
+/// A channel or category as members see it (§8.2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Channel {
+    /// Host-assigned id.
+    pub channel_id: ChannelId,
+    /// The kind.
+    pub kind: ChannelKind,
+    /// 1–100 scalars.
+    pub name: String,
+    /// ≤ 1 024 scalars.
+    pub topic: Option<String>,
+    /// The parent category; categories have none.
+    pub parent_id: Option<ChannelId>,
+    /// Position among siblings.
+    pub position: u32,
+    /// 0–21 600 s (§8.7).
+    pub slowmode_s: u32,
+    /// The `locked` flag (permissions §3.3, step 7d).
+    pub locked: bool,
+    /// Retention settings.
+    pub retention: Retention,
+    /// Whether the effective overrides are the parent's (permissions §2.4).
+    pub sync_with_parent: bool,
+    /// History access policy (ADR-0014).
+    pub history: HistoryAccess,
+    /// Incremented on each `history` change.
+    pub history_rev: u64,
+    /// Host-chosen distribution mode; clients never send it.
+    pub distribution: DistributionMode,
+    /// The channel's own overrides.
+    pub overrides: Vec<Override>,
+    /// SPEC: shown only as `{}` in §8.2 and never defined; kept as an opaque object.
+    #[serde(default)]
+    pub config: Map<String, Value>,
+    /// `sync.snapshot` only: the latest `channel_seq` (§10.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head_seq: Option<u64>,
+}
+
+/// Message retention of a channel (§8.2).
+///
+/// SPEC: the spec gives no bounds or semantics; this crate requires each set value ≥ 1 and
+/// below 2^53, and lets `null` mean "no limit".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Retention {
+    /// Maximum message age in seconds.
+    pub max_age_s: Option<u64>,
+    /// Maximum number of messages kept.
+    pub max_count: Option<u64>,
+}
+
+impl Retention {
+    pub(crate) fn check(&self, field: &str) -> Result<(), BodyError> {
+        for value in [self.max_age_s, self.max_count].into_iter().flatten() {
+            check::range(field, value, 1, check::JSON_SAFE_MAX)?;
+        }
+        Ok(())
+    }
+}
+
+/// A permission override on a channel or category (permissions §2.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Override {
+    /// Whom it applies to.
+    pub target: OverrideTarget,
+    /// Bits allowed.
+    pub allow: Permissions,
+    /// Bits denied.
+    pub deny: Permissions,
+}
+
+impl Override {
+    /// `allow & deny == 0` and only channel-scoped bits (permissions §2.2).
+    ///
+    /// SPEC: permissions §1.2 says unknown bits in overrides are preserved, but §2.2 says
+    /// bits outside `CHANNEL_SCOPED` MUST be 0; for a command that sets an override the
+    /// stricter §2.2 rule applies, so unknown bits are rejected here.
+    pub(crate) fn check(&self, field: &str) -> Result<(), BodyError> {
+        if self.allow.intersects(self.deny) {
+            return Err(BodyError::bad(field, "allow and deny overlap"));
+        }
+        if !Permissions::CHANNEL_SCOPED.contains(self.allow.union(self.deny)) {
+            return Err(BodyError::bad(
+                field,
+                "only channel-scoped bits may be overridden",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// The subject of an override: `{"t":"role","c":RoleId}` or `{"t":"member","c":MemberId}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(tag = "t", content = "c", rename_all = "snake_case")]
+pub enum OverrideTarget {
+    /// A role (including `@everyone`).
+    Role(RoleId),
+    /// A single member.
+    Member(MemberId),
+}
+
+/// One entry of `channel.reorder` and `channel.reordered` (§8.2, §9.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChannelPosition {
+    /// The channel moved.
+    pub channel_id: ChannelId,
+    /// Its new position.
+    pub position: u32,
+    /// Its new parent. Required, `null` = top level.
+    #[serde(deserialize_with = "check::nullable::deserialize")]
+    pub parent_id: Option<ChannelId>,
+}

@@ -1,0 +1,238 @@
+//! Every command: a minimal valid body parses, round-trips and tolerates unknown fields.
+//! Malformed bodies are BAD_REQUEST naming the field.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::BTreeSet;
+
+use serde_json::{Value, json};
+use zaun_community_protocol::b64;
+use zaun_community_protocol::command::Command;
+use zaun_community_protocol::keys::PUBLIC_KEY_LEN;
+
+const A: &str = "Kc9vQ1uN2mR8sT0pW4yZ6A";
+
+fn key() -> String {
+    let mut bytes = vec![0u8; PUBLIC_KEY_LEN];
+    bytes[0] = 1;
+    b64::encode(&bytes)
+}
+
+/// One minimal valid body per command.
+fn samples() -> Vec<(&'static str, Value)> {
+    let signed = json!({"bytes": "AQI", "sig": "AwQ"});
+    let profile = json!({"display_name": "Ada"});
+    let id32 = "A".repeat(43);
+    vec![
+        (
+            "session.hello",
+            json!({"versions": {"min": 1, "max": 1}, "client_nonce": id32, "capabilities": ["frag"], "community_id": null}),
+        ),
+        (
+            "community.create",
+            json!({"descriptor": signed, "delegation": signed, "member_public_key": key(), "registration": signed, "profile": profile}),
+        ),
+        ("community.get", json!({})),
+        ("community.icon.get", json!({})),
+        ("community.rotations", json!({"limit": 4})),
+        ("community.update", json!({"system_channel_id": null})),
+        (
+            "community.descriptor.publish",
+            json!({"descriptor": signed}),
+        ),
+        ("community.leave", json!({})),
+        (
+            "channel.create",
+            json!({"kind": {"t": "category"}, "name": "general"}),
+        ),
+        ("channel.update", json!({"topic": null})),
+        ("channel.delete", json!({})),
+        (
+            "channel.reorder",
+            json!({"positions": [{"channel_id": A, "position": 1, "parent_id": null}]}),
+        ),
+        (
+            "channel.permissions.update",
+            json!({"set": [], "remove": [{"t": "role", "c": "AAAAAAAAAAAAAAAAAAAAAA"}]}),
+        ),
+        ("member.list", json!({"limit": 1})),
+        ("member.get", json!({"member_id": A})),
+        (
+            "member.update",
+            json!({"member_id": A, "display_name": "Bo"}),
+        ),
+        (
+            "member.roles.update",
+            json!({"member_id": A, "add": [A], "remove": []}),
+        ),
+        ("member.kick", json!({"member_id": A})),
+        (
+            "member.ban",
+            json!({"member_id": A, "delete_messages_s": 0}),
+        ),
+        ("member.unban", json!({"ban_id": A})),
+        ("member.bans", json!({"limit": 1})),
+        ("member.timeout", json!({"member_id": A, "until": null})),
+        ("role.create", json!({"name": "mod"})),
+        ("role.update", json!({"role_id": A, "hoist": true})),
+        ("role.delete", json!({"role_id": A})),
+        (
+            "role.reorder",
+            json!({"positions": [{"role_id": A, "position": 1}]}),
+        ),
+        ("message.send", json!({"content": "hi"})),
+        ("message.edit", json!({"message_id": A, "content": "hi"})),
+        ("message.delete", json!({"message_id": A})),
+        ("message.history", json!({"limit": 1})),
+        ("reaction.add", json!({"message_id": A, "emoji": "👍"})),
+        ("reaction.remove", json!({"message_id": A, "emoji": "👍"})),
+        (
+            "invite.create",
+            json!({"max_uses": 0, "expires_in_s": null}),
+        ),
+        (
+            "invite.redeem",
+            json!({"invite_secret": id32, "member_public_key": key(), "registration": signed, "profile": profile}),
+        ),
+        ("invite.revoke", json!({"invite_id": A})),
+        ("invite.list", json!({"limit": 1})),
+        ("invite.uses", json!({"invite_id": A, "limit": 1})),
+        ("audit.list", json!({"limit": 1, "action": "member.ban"})),
+        ("sync.snapshot", json!({"part": "community"})),
+        (
+            "sync.events",
+            json!({"stream": "channel", "channel_id": A, "after": 0, "limit": 1}),
+        ),
+        ("sync.resume", json!({"member_after": 0, "channels": []})),
+        ("sync.ack", json!({"member": 0, "channels": []})),
+        (
+            "membership.request",
+            json!({"community_id": id32, "member_public_key": key(), "registration": signed, "profile": profile}),
+        ),
+        ("membership.approve", json!({"member_id": A})),
+        ("membership.reject", json!({"member_id": A})),
+        ("membership.suspend", json!({"member_id": A})),
+        ("membership.restore", json!({"member_id": A})),
+        ("membership.pending", json!({"limit": 1})),
+        ("admission.policy.get", json!({})),
+        ("admission.policy.update", json!({"level": {"t": "high"}})),
+        ("moderation.lockdown.get", json!({})),
+        (
+            "moderation.lockdown.enable",
+            json!({"restrictions": [{"t": "disable_links"}], "expires_in_s": 3600}),
+        ),
+        ("moderation.lockdown.disable", json!({})),
+        (
+            "report.create",
+            json!({"category": {"t": "other"}, "target": {"t": "member", "c": A}, "evidence_message_ids": []}),
+        ),
+        ("report.list", json!({"status": "open", "limit": 1})),
+        ("report.get", json!({"report_id": A})),
+        ("report.review", json!({"report_id": A})),
+        (
+            "report.resolve",
+            json!({"report_id": A, "outcome": {"t": "no_action"}}),
+        ),
+        ("signal.typing", json!({"channel_id": A})),
+        ("signal.presence", json!({"status": {"t": "idle"}})),
+    ]
+}
+
+#[test]
+fn every_command_has_a_valid_sample_that_round_trips() {
+    let samples = samples();
+    let names: BTreeSet<&str> = samples.iter().map(|(n, _)| *n).collect();
+    assert_eq!(names, Command::NAMES.iter().copied().collect());
+    for (name, body) in samples {
+        let command =
+            Command::parse(name, &body.to_string()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        assert_eq!(command.name(), name);
+        let again = reserialize(&command).to_string();
+        assert_eq!(
+            Command::parse(name, &again).unwrap(),
+            command,
+            "{name}: {again}"
+        );
+    }
+}
+
+/// Re-serializes a command body through its own `Serialize`.
+fn reserialize(command: &Command) -> Value {
+    macro_rules! each {
+        ($($v:ident),*) => {
+            match command { $(Command::$v(b) => serde_json::to_value(b).unwrap(),)* }
+        };
+    }
+    each!(
+        SessionHello,
+        CommunityCreate,
+        CommunityGet,
+        CommunityIconGet,
+        CommunityRotations,
+        CommunityUpdate,
+        CommunityDescriptorPublish,
+        CommunityLeave,
+        ChannelCreate,
+        ChannelUpdate,
+        ChannelDelete,
+        ChannelReorder,
+        ChannelPermissionsUpdate,
+        MemberList,
+        MemberGet,
+        MemberUpdate,
+        MemberRolesUpdate,
+        MemberKick,
+        MemberBan,
+        MemberUnban,
+        MemberBans,
+        MemberTimeout,
+        RoleCreate,
+        RoleUpdate,
+        RoleDelete,
+        RoleReorder,
+        MessageSend,
+        MessageEdit,
+        MessageDelete,
+        MessageHistory,
+        ReactionAdd,
+        ReactionRemove,
+        InviteCreate,
+        InviteRedeem,
+        InviteRevoke,
+        InviteList,
+        InviteUses,
+        AuditList,
+        SyncSnapshot,
+        SyncEvents,
+        SyncResume,
+        SyncAck,
+        MembershipRequest,
+        MembershipApprove,
+        MembershipReject,
+        MembershipSuspend,
+        MembershipRestore,
+        MembershipPending,
+        AdmissionPolicyGet,
+        AdmissionPolicyUpdate,
+        LockdownGet,
+        LockdownEnable,
+        LockdownDisable,
+        ReportCreate,
+        ReportList,
+        ReportGet,
+        ReportReview,
+        ReportResolve,
+        SignalTyping,
+        SignalPresence
+    )
+}
+
+#[test]
+fn unknown_fields_are_ignored_everywhere() {
+    for (name, mut body) in samples() {
+        body["x_future_field"] = json!({"nested": [1, 2, 3]});
+        body["author_id"] = json!(A);
+        body["timestamp"] = json!(1);
+        body["sequence"] = json!(9);
+        Command::parse(name, &body.to_string()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    }
+}

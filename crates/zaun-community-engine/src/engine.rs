@@ -1,0 +1,186 @@
+//! The engine contract (frozen for the host): a sans-IO state machine over [`Inbound`] events.
+//!
+//! The standalone host (`zaun-host`) and the embedded host run the same engine: an adapter
+//! feeds transport events to [`Engine::handle`], calls [`Engine::tick`] whenever
+//! [`Engine::next_deadline_ms`] passes (or at least every second), and performs the returned
+//! [`Effects`]. The engine never blocks on I/O other than its own SQLite file.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use zaun_community_protocol::crypto::SecretKey;
+use zaun_community_protocol::ids::HostId;
+use zaun_community_protocol::keys::PublicKey;
+use zaun_community_protocol::limits;
+
+use crate::clock::Clock;
+use crate::conn::ConnTable;
+use crate::db::DbError;
+use crate::repo::connections;
+use crate::service::HostInfo;
+use crate::transport::{Effects, Inbound};
+
+/// Operator configuration (`hosting.md`). Defaults follow the specification.
+#[derive(Debug, Clone)]
+pub struct EngineConfig {
+    /// Largest text per transport message, in UTF-8 bytes (from the transport).
+    pub text_budget: usize,
+    /// Per-member in-flight window in transport messages (32–64, §10.5).
+    pub in_flight_window: u32,
+    /// Milliseconds an unbound connection may stay before it is closed (§12).
+    pub unbound_deadline_ms: u64,
+    /// Whether this host accepts `community.create` from any connection (`open`) or only
+    /// from owners whose genesis root keys are listed (`allow_list`).
+    pub creation: CreationPolicy,
+}
+
+/// Who may create communities.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CreationPolicy {
+    /// Nobody: the host only serves communities it already has.
+    Closed,
+    /// Owners whose `CommunityId` (genesis root key hash) is listed.
+    AllowList(Vec<zaun_community_protocol::ids::CommunityId>),
+    /// Anyone (rate-limited).
+    Open,
+}
+
+impl Default for EngineConfig {
+    fn default() -> Self {
+        Self {
+            // Measured against simplex-client's encoder (worst-case JSON escaping).
+            text_budget: 7_673,
+            in_flight_window: limits::IN_FLIGHT_DEFAULT,
+            unbound_deadline_ms: limits::UNBOUND_DEADLINE_MS,
+            creation: CreationPolicy::Closed,
+        }
+    }
+}
+
+/// Opening the engine failed.
+#[derive(Debug, thiserror::Error)]
+pub enum EngineError {
+    /// The database could not be opened or migrated.
+    #[error(transparent)]
+    Db(#[from] DbError),
+    /// A stored value is invalid (corruption or a bug).
+    #[error("corrupt state: {0}")]
+    Corrupt(String),
+}
+
+/// Most internal-error notes kept for [`Engine::take_diagnostics`].
+const DIAGNOSTICS_MAX: usize = 256;
+
+/// The community authority for every community this host operates.
+pub struct Engine {
+    pub(crate) host: HostInfo,
+    pub(crate) config: EngineConfig,
+    pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) db: crate::db::Writer,
+    pub(crate) conns: ConnTable,
+    pub(crate) diagnostics: Vec<String>,
+    pub(crate) next_sweep_ms: u64,
+    pub(crate) guard: crate::pipeline::Guard,
+}
+
+impl std::fmt::Debug for Engine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Engine")
+            .field("host_id", &self.host.id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Engine {
+    /// Opens (or creates) the host database at `db_path` and restores state.
+    ///
+    /// # Errors
+    /// [`EngineError`] when the database cannot be opened or holds invalid state.
+    pub fn open(
+        db_path: &Path,
+        host_key: SecretKey,
+        config: EngineConfig,
+        clock: Arc<dyn Clock>,
+    ) -> Result<Self, EngineError> {
+        let db = crate::db::Writer::open(db_path)?;
+        let public = host_key.public_key();
+        let id = zaun_community_protocol::crypto::host_id(&public);
+        let window = config
+            .in_flight_window
+            .clamp(limits::IN_FLIGHT_MIN, limits::IN_FLIGHT_MAX);
+        let host = HostInfo {
+            key: host_key,
+            public,
+            id,
+            text_budget: config.text_budget,
+            window,
+            creation: config.creation.clone(),
+        };
+        let rows = connections::all(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
+        let conns = ConnTable::restore(rows, window);
+        let next_sweep_ms = clock.now_ms();
+        Ok(Self {
+            host,
+            config,
+            clock,
+            db,
+            conns,
+            diagnostics: Vec::new(),
+            next_sweep_ms,
+            guard: crate::pipeline::Guard::default(),
+        })
+    }
+
+    /// This host's id.
+    #[must_use]
+    pub fn host_id(&self) -> HostId {
+        self.host.id
+    }
+
+    /// This host's public key.
+    #[must_use]
+    pub fn host_public_key(&self) -> &PublicKey {
+        &self.host.public
+    }
+
+    /// Processes one transport event.
+    pub fn handle(&mut self, input: Inbound) -> Effects {
+        let mut out = Effects::default();
+        let now = self.clock.now_ms();
+        match input {
+            Inbound::Opened(tref) => self.on_opened(&tref, now, &mut out),
+            Inbound::Text(tref, text) => self.on_text(&tref, &text, now, &mut out),
+            Inbound::Closed(tref) => self.on_closed(&tref),
+        }
+        self.distribute(now, &mut out);
+        out
+    }
+
+    /// Runs timers (deadlines, expiries, retention) and drains the outbox within flow control.
+    pub fn tick(&mut self) -> Effects {
+        let now = self.clock.now_ms();
+        let mut out = Effects::default();
+        self.run_timers(now, &mut out);
+        self.distribute(now, &mut out);
+        out
+    }
+
+    /// When [`Engine::tick`] should next run, in clock milliseconds, if earlier than 1 s.
+    #[must_use]
+    pub fn next_deadline_ms(&self) -> Option<u64> {
+        self.earliest_timer()
+    }
+
+    /// Takes the notes of internal failures answered `INTERNAL` (§11: details stay on the
+    /// host), for the host's log.
+    pub fn take_diagnostics(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.diagnostics)
+    }
+
+    /// Records an internal failure for [`Engine::take_diagnostics`].
+    pub(crate) fn note(&mut self, what: impl Into<String>) {
+        if self.diagnostics.len() < DIAGNOSTICS_MAX {
+            self.diagnostics.push(what.into());
+        }
+    }
+}

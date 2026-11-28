@@ -1,0 +1,166 @@
+//! Wire objects (specification §8) built from stored rows.
+
+use rusqlite::Connection;
+use zaun_community_protocol::command::object::{
+    self as wire, Channel, CommunityProfile, Member, Mentions, Message, ReactionCount, Retention,
+    Role,
+};
+use zaun_community_protocol::ids::{CommunityId, MemberId};
+use zaun_community_protocol::json::SignedJson;
+use zaun_community_protocol::model::DistributionMode;
+use zaun_community_protocol::permissions::{Override, OverrideTarget};
+
+use super::ChannelView;
+use crate::repo::communities::CommunityRecord;
+use crate::repo::members::MemberRecord;
+use crate::repo::messages::{FLAG_MENTION_EVERYONE, MessageRecord};
+use crate::repo::roles::RoleRecord;
+use crate::repo::{member_roles, messages};
+
+/// A wire override from a stored one.
+#[must_use]
+pub fn wire_override(o: &Override) -> wire::Override {
+    wire::Override {
+        target: match o.target {
+            OverrideTarget::Role(r) => wire::OverrideTarget::Role(r),
+            OverrideTarget::Member(m) => wire::OverrideTarget::Member(m),
+        },
+        allow: o.allow,
+        deny: o.deny,
+    }
+}
+
+/// A stored override from a wire one.
+#[must_use]
+pub fn stored_override(o: &wire::Override) -> Override {
+    Override {
+        target: match o.target {
+            wire::OverrideTarget::Role(r) => OverrideTarget::Role(r),
+            wire::OverrideTarget::Member(m) => OverrideTarget::Member(m),
+        },
+        allow: o.allow,
+        deny: o.deny,
+    }
+}
+
+/// The channel object; `head` is included for `sync.snapshot` (§10.1).
+#[must_use]
+pub fn channel(view: &ChannelView, head: Option<u64>) -> Channel {
+    let r = &view.rec;
+    Channel {
+        channel_id: r.channel_id,
+        kind: r.kind,
+        name: r.name.clone(),
+        topic: r.topic.clone(),
+        parent_id: r.parent_id,
+        position: r.position,
+        slowmode_s: r.slowmode_s,
+        locked: r.locked,
+        retention: Retention {
+            max_age_s: r.retention_s,
+            max_count: None,
+        },
+        sync_with_parent: r.sync_with_parent,
+        history: r.history,
+        history_rev: r.history_rev,
+        distribution: DistributionMode::DirectSimplex,
+        overrides: view.overrides.iter().map(wire_override).collect(),
+        config: serde_json::Map::new(),
+        head_seq: head,
+    }
+}
+
+/// The role object.
+#[must_use]
+pub fn role(r: &RoleRecord) -> Role {
+    Role {
+        role_id: r.role_id,
+        name: r.name.clone(),
+        color: r.color,
+        hoist: r.hoist,
+        mentionable: r.mentionable,
+        position: u32::try_from(r.position).unwrap_or(0),
+        permissions: r.permissions,
+    }
+}
+
+/// The member object; `own` adds the fields only the member itself sees (§8.3).
+///
+/// # Errors
+/// SQLite errors.
+pub fn member(
+    conn: &Connection,
+    c: CommunityId,
+    r: &MemberRecord,
+    own: bool,
+) -> rusqlite::Result<Member> {
+    Ok(Member {
+        member_id: r.member_id,
+        display_name: r.nickname.clone().unwrap_or_default(),
+        role_ids: member_roles::list(conn, c, r.member_id)?,
+        joined_at: r.joined_at.unwrap_or(r.requested_at),
+        timeout_until: if own { r.timeout_until } else { None },
+        state: own.then_some(r.state),
+        admission: None,
+        note: None,
+    })
+}
+
+/// The host-managed profile stored in `communities.settings`.
+#[must_use]
+pub fn profile(rec: &CommunityRecord) -> CommunityProfile {
+    serde_json::from_str(&rec.settings).unwrap_or(CommunityProfile {
+        system_channel_id: None,
+        default_slowmode_s: 0,
+    })
+}
+
+/// The stored signed descriptor and delegation.
+#[must_use]
+pub fn signed_pair(rec: &CommunityRecord) -> (SignedJson, SignedJson) {
+    (
+        SignedJson {
+            bytes: rec.descriptor.clone(),
+            sig: rec.descriptor_sig.clone(),
+        },
+        SignedJson {
+            bytes: rec.delegation.clone(),
+            sig: rec.delegation_sig.clone(),
+        },
+    )
+}
+
+/// The message object as seen by `viewer`.
+// SPEC: `messages` keeps only whether `@everyone` was honoured (`flags`), so member and role
+// mentions are not part of history; they travel in `message.created`.
+///
+/// # Errors
+/// SQLite errors.
+pub fn message(
+    conn: &Connection,
+    c: CommunityId,
+    r: &MessageRecord,
+    viewer: MemberId,
+) -> rusqlite::Result<Message> {
+    let reactions = messages::reactions(conn, c, r.message_id, viewer)?
+        .into_iter()
+        .map(|(emoji, count, me)| ReactionCount { emoji, count, me })
+        .collect();
+    Ok(Message {
+        message_id: r.message_id,
+        channel_id: r.channel_id,
+        sequence: r.created_seq,
+        author_id: r.author,
+        created_at: r.created_at,
+        edited_at: r.edited_at,
+        content: r.content.clone().unwrap_or_default(),
+        reply_to: r.reply_to,
+        mentions: Mentions {
+            everyone: r.flags & FLAG_MENTION_EVERYONE != 0,
+            members: Vec::new(),
+            roles: Vec::new(),
+        },
+        attachments: Vec::new(),
+        reactions,
+    })
+}

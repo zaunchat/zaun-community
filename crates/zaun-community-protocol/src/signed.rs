@@ -1,0 +1,35 @@
+//! Signed objects (specification §4.1–4.6).
+//!
+//! Each object has a canonical encoding (§3.1) starting with its `format` byte (`0x01`), a
+//! fixed signature context (§3.5) and per-field rules checked on both encode and decode, so an
+//! object that encodes also decodes. A [`Signed<T>`] only exists after signing or after
+//! verifying the signature **before** decoding (§3.6).
+//!
+//! The pure validity rules take the verifier's state and `now_ms` as parameters:
+//! [`validate_descriptor`] / [`validate_pair`] (§4.3), [`verify_chain`] (§4.6),
+//! [`MemberKeyRegistration::verify_for_host`] (§4.4) and
+//! [`HostSessionProof::verify_for_client`] (§4.5).
+
+mod delegation;
+mod descriptor;
+mod error;
+mod fields;
+mod member_key;
+mod object;
+mod rotation;
+mod session;
+mod validity;
+
+pub use delegation::{HostDelegation, Scopes};
+pub use descriptor::{
+    AdmissionMode, AdmissionSummary, CommunityDescriptor, DelegationRef, Discovery,
+    VerificationLevel,
+};
+pub use error::{RegistrationError, RotationError, SessionProofError, SignedError, ValidityError};
+pub use member_key::{MemberKeyRegistration, Purpose, RegistrationExpectation};
+pub use object::{FORMAT_V1, Signed, SignedObject};
+pub use rotation::{ChainHead, RootRotation, SignedRootRotation, claimed_genesis, verify_chain};
+pub use session::HostSessionProof;
+pub use validity::{
+    AcceptedState, CLOCK_SKEW_MS, ValidDescriptor, ValidPair, validate_descriptor, validate_pair,
+};

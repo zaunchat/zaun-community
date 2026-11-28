@@ -1,0 +1,153 @@
+//! Protocol limits (specification §5.2, §10.5, §12). Hosts may be stricter and report the
+//! effective values in `session.welcome.limits`.
+//!
+//! Human-text limits count Unicode scalar values; each also has a byte ceiling of 4× that.
+
+/// Protocol version defined by this crate (specification §1.1).
+pub const PROTOCOL_VERSION: u16 = 1;
+
+/// Maximum reassembled envelope in bytes.
+pub const MAX_FRAME: usize = 131_072;
+/// Maximum command envelope, except `community.create` and `community.descriptor.publish`.
+pub const MAX_COMMAND: usize = 65_536;
+/// Fragments per frame.
+pub const MAX_FRAGMENTS: usize = 32;
+/// Milliseconds from the first to the last fragment before a reassembly is discarded.
+pub const FRAGMENT_TIMEOUT_MS: u64 = 60_000;
+/// Open reassemblies per connection; a further one discards the oldest.
+pub const MAX_OPEN_REASSEMBLIES: usize = 4;
+/// Unlisted variable-length fields in canonical encodings (specification §3.1).
+pub const MAX_CANONICAL_FIELD: usize = 65_536;
+
+/// Default in-flight window in SMP messages per member.
+pub const IN_FLIGHT_DEFAULT: u32 = 48;
+/// Lowest configurable in-flight window (the largest frame must fit).
+pub const IN_FLIGHT_MIN: u32 = 32;
+/// Highest configurable in-flight window (half the 128-message SMP queue stays free).
+pub const IN_FLIGHT_MAX: u32 = 64;
+
+/// Community name length (scalars).
+pub const COMMUNITY_NAME: (usize, usize) = (2, 100);
+/// Community description, maximum scalars.
+pub const COMMUNITY_DESCRIPTION_MAX: usize = 1_000;
+/// Channel name length.
+pub const CHANNEL_NAME: (usize, usize) = (1, 100);
+/// Channel topic, maximum scalars.
+pub const CHANNEL_TOPIC_MAX: usize = 1_024;
+/// Role name length.
+pub const ROLE_NAME: (usize, usize) = (1, 100);
+/// Member display name length.
+pub const DISPLAY_NAME: (usize, usize) = (1, 32);
+/// Message content length.
+pub const MESSAGE_CONTENT: (usize, usize) = (1, 4_000);
+/// Moderation reason, maximum scalars.
+pub const REASON_MAX: usize = 512;
+/// Report resolution `note`, maximum scalars.
+pub const REPORT_NOTE_MAX: usize = 512;
+/// Presence `activity`, maximum scalars.
+pub const ACTIVITY_MAX: usize = 128;
+/// Largest role colour, `0xFFFFFF` (§8.4).
+pub const COLOR_MAX: u32 = 0x00FF_FFFF;
+/// Most message ids in one `messages.bulk_deleted` event (§9.2).
+pub const BULK_DELETE_MAX: usize = 1_000;
+/// Emoji, maximum bytes.
+pub const EMOJI_MAX_BYTES: usize = 64;
+/// Distinct reaction emoji per message.
+pub const REACTIONS_PER_MESSAGE: usize = 20;
+/// Roles per community, including `@everyone`.
+pub const ROLES_PER_COMMUNITY: usize = 250;
+/// Roles per member.
+pub const ROLES_PER_MEMBER: usize = 250;
+/// Channels per community, including categories.
+pub const CHANNELS_PER_COMMUNITY: usize = 500;
+/// Overrides per channel.
+pub const OVERRIDES_PER_CHANNEL: usize = 100;
+/// Member mentions per message.
+pub const MENTION_MEMBERS: usize = 50;
+/// Role mentions per message.
+pub const MENTION_ROLES: usize = 20;
+/// Page size: `message.history`, `audit.list`, `invite.list`, `invite.uses`, `member.bans`,
+/// `membership.pending`, `report.list`.
+pub const PAGE_SMALL: usize = 100;
+/// Page size: `member.list`, `sync.events`.
+pub const PAGE_LARGE: usize = 200;
+/// Page size: `community.rotations` (§8.1).
+pub const ROTATIONS_PAGE: usize = 4;
+/// `sync.resume`: channels per request.
+pub const RESUME_CHANNELS: usize = 100;
+/// `sync.resume`: events per stream.
+pub const RESUME_EVENTS_PER_STREAM: usize = 50;
+/// `sync.snapshot` page.
+pub const SNAPSHOT_PAGE: usize = 100;
+/// Invite `max_uses` upper bound (0 means unlimited).
+pub const INVITE_MAX_USES: u32 = 100_000;
+/// Invite expiry upper bound in milliseconds (30 days).
+pub const INVITE_EXPIRY_MAX_MS: u64 = 30 * DAY_MS;
+/// Slowmode upper bound in seconds.
+pub const SLOWMODE_MAX_S: u32 = 21_600;
+/// Timeout upper bound in milliseconds (28 days).
+pub const TIMEOUT_MAX_MS: u64 = 28 * DAY_MS;
+/// Ban message-deletion window upper bound in milliseconds (7 days).
+pub const BAN_DELETE_WINDOW_MAX_MS: u64 = 7 * DAY_MS;
+/// Idempotency record retention lower bound in milliseconds.
+pub const IDEMPOTENCY_RETENTION_MS: u64 = DAY_MS;
+/// Unbound connection deadline (default) in milliseconds.
+pub const UNBOUND_DEADLINE_MS: u64 = 10 * 60_000;
+/// Pending members per community.
+pub const PENDING_PER_COMMUNITY: usize = 1_000;
+/// Pending expiry upper bound in milliseconds (30 days); default 7 days.
+pub const PENDING_EXPIRY_MAX_MS: u64 = 30 * DAY_MS;
+/// Membership request note, maximum scalars.
+pub const REQUEST_NOTE_MAX: usize = 500;
+/// Suspension upper bound in milliseconds (90 days), or until restored.
+pub const SUSPENSION_MAX_MS: u64 = 90 * DAY_MS;
+/// Lockdown duration bounds in milliseconds per `enable` (60 s – 7 days).
+pub const LOCKDOWN_MS: (u64, u64) = (60_000, 7 * DAY_MS);
+/// Largest lockdown `newcomer_window_s`: 30 days, in seconds (§8.10).
+pub const NEWCOMER_WINDOW_MAX_S: u64 = 30 * DAY_MS / 1000;
+/// Report description, maximum scalars.
+pub const REPORT_DESCRIPTION_MAX: usize = 2_000;
+/// Report evidence, maximum messages.
+pub const REPORT_EVIDENCE_MAX: usize = 20;
+/// `sync.ack` channels.
+pub const ACK_CHANNELS: usize = 100;
+/// Minimum interval between signals per member per channel, in milliseconds.
+pub const SIGNAL_INTERVAL_MS: u64 = 3_000;
+/// `last_n` history bounds.
+pub const LAST_N: (u32, u32) = (1, 10_000);
+/// Descriptor icon, maximum bytes (PNG or WebP).
+pub const ICON_MAX: usize = 49_152;
+/// `session.hello` capabilities: count and bytes each.
+pub const CAPABILITIES: (usize, usize) = (32, 64);
+
+/// One day in milliseconds.
+pub const DAY_MS: u64 = 86_400_000;
+
+/// Whether `text` has between `min` and `max` Unicode scalar values and at most 4× `max` bytes.
+#[must_use]
+pub fn text_within(text: &str, (min, max): (usize, usize)) -> bool {
+    if text.len() > max.saturating_mul(4) {
+        return false;
+    }
+    let scalars = text.chars().count();
+    (min..=max).contains(&scalars)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_counts_scalars() {
+        assert!(text_within("ab", COMMUNITY_NAME));
+        assert!(!text_within("a", COMMUNITY_NAME));
+        assert!(text_within(&"é".repeat(32), DISPLAY_NAME));
+        assert!(!text_within(&"é".repeat(33), DISPLAY_NAME));
+        assert!(!text_within("", MESSAGE_CONTENT));
+    }
+
+    // The window must hold the largest frame and leave half the 128-message queue free.
+    const _: () = assert!(IN_FLIGHT_MIN as usize >= MAX_FRAGMENTS);
+    const _: () = assert!(IN_FLIGHT_MAX <= 64);
+    const _: () = assert!(IN_FLIGHT_MIN <= IN_FLIGHT_DEFAULT && IN_FLIGHT_DEFAULT <= IN_FLIGHT_MAX);
+}

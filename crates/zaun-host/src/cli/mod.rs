@@ -1,0 +1,93 @@
+//! The `zaun-host` command line: `init`, `run`, `address`, `id`, `status`, `doctor`, `help`.
+//!
+//! Output never contains keys, passphrases or message content. `address` prints the SimpleX
+//! address on purpose (it is how owners and members connect); logs never do.
+
+/// `println!` that ignores write errors, so `zaun-host status | head` never panics on a
+/// closed pipe.
+macro_rules! say {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout().lock(), $($arg)*);
+    }};
+}
+
+pub mod args;
+#[cfg(test)]
+mod args_tests;
+mod doctor;
+mod info;
+mod init;
+mod run;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use args::{Command, ConfigSource, DEFAULT_CONFIG, USAGE};
+
+use crate::config::FileConfig;
+use crate::error::HostError;
+use crate::layout::Layout;
+
+/// The environment variable naming the configuration file.
+pub const CONFIG_ENV: &str = "ZAUN_HOST_CONFIG";
+
+/// Resolves where the configuration lives.
+#[must_use]
+pub fn config_path(source: &ConfigSource) -> PathBuf {
+    match source {
+        ConfigSource::File(f) => f.clone(),
+        ConfigSource::DataDir(d) => Layout::new(d.clone()).config_file(),
+        ConfigSource::Default => std::env::var_os(CONFIG_ENV)
+            .map_or_else(|| PathBuf::from(DEFAULT_CONFIG), PathBuf::from),
+    }
+}
+
+fn load(source: &ConfigSource) -> Result<(PathBuf, FileConfig), HostError> {
+    let path = config_path(source);
+    let config = FileConfig::load(&path)?;
+    Ok((path, config))
+}
+
+/// Runs one invocation (`args` without the program name) and returns the exit code.
+#[must_use]
+pub fn main_with(args: &[String]) -> ExitCode {
+    let command = match args::parse(args) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("zaun-host: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let result = match command {
+        Command::Help => {
+            say!("{}", USAGE.trim_end());
+            Ok(())
+        }
+        Command::Version => {
+            say!("zaun-host {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        Command::Init {
+            data_dir,
+            config,
+            smp,
+            xftp,
+        } => init::init(&data_dir, config, &smp, &xftp),
+        Command::Run(source) => load(&source).and_then(|(_, c)| run::run(&c)),
+        Command::Address(source) => load(&source).and_then(|(_, c)| info::address(&c)),
+        Command::Id(source) => load(&source).and_then(|(_, c)| info::id(&c)),
+        Command::Status(source) => {
+            let path = config_path(&source);
+            info::status(&path)
+        }
+        Command::Doctor(source) => doctor::doctor(&config_path(&source)),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("zaun-host: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

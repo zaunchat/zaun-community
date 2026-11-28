@@ -1,0 +1,155 @@
+//! Hand-parsed command line (ADR-0008: no CLI framework).
+
+use std::path::PathBuf;
+
+/// Where the configuration comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigSource {
+    /// `--config F`.
+    File(PathBuf),
+    /// `--data-dir D`: `D/zaun-host.toml`.
+    DataDir(PathBuf),
+    /// Neither: `$ZAUN_HOST_CONFIG`, else [`DEFAULT_CONFIG`].
+    Default,
+}
+
+/// The configuration file used when no option names one.
+pub const DEFAULT_CONFIG: &str = "/etc/zaun-host/zaun-host.toml";
+
+/// One parsed invocation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    /// `init --data-dir D [--config F] [--smp URL]... [--xftp URL]...`.
+    Init {
+        /// The new data directory.
+        data_dir: PathBuf,
+        /// Where to write the configuration (default `D/zaun-host.toml`).
+        config: Option<PathBuf>,
+        /// Chosen SMP servers (`run` refuses to start until there is at least one).
+        smp: Vec<String>,
+        /// Chosen XFTP servers.
+        xftp: Vec<String>,
+    },
+    /// `run`: serve until killed or the SimpleX client stops.
+    Run(ConfigSource),
+    /// `address`: print the host's SimpleX address.
+    Address(ConfigSource),
+    /// `id`: print the host id and public key.
+    Id(ConfigSource),
+    /// `status`: check the installation; never prints secrets.
+    Status(ConfigSource),
+    /// `doctor`: offline, read-only checks reported as ok / warn / FAIL; never prints secrets.
+    Doctor(ConfigSource),
+    /// `help`, `-h`, `--help`.
+    Help,
+    /// `version`, `-V`, `--version`.
+    Version,
+}
+
+/// The arguments do not form a command.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0} (see `zaun-host help`)")]
+pub struct ArgError(pub String);
+
+fn err<T>(msg: impl Into<String>) -> Result<T, ArgError> {
+    Err(ArgError(msg.into()))
+}
+
+/// Parses the arguments after the program name.
+///
+/// # Errors
+/// [`ArgError`] for an unknown command or option, or a missing value.
+pub fn parse(args: &[String]) -> Result<Command, ArgError> {
+    let Some((command, rest)) = args.split_first() else {
+        return Ok(Command::Help);
+    };
+    let mut opts = Options::default();
+    let mut it = rest.iter();
+    while let Some(flag) = it.next() {
+        let mut value = || match it.next() {
+            Some(v) if !v.starts_with("--") => Ok(v.clone()),
+            _ => err(format!("{flag} needs a value")),
+        };
+        match flag.as_str() {
+            "--config" | "-c" => set_once(&mut opts.config, value()?.into(), flag)?,
+            "--data-dir" | "-d" => set_once(&mut opts.data_dir, value()?.into(), flag)?,
+            "--smp" if command == "init" => opts.smp.push(value()?),
+            "--xftp" if command == "init" => opts.xftp.push(value()?),
+            "-h" | "--help" => return Ok(Command::Help),
+            other => return err(format!("unknown option {other:?} for {command}")),
+        }
+    }
+    match command.as_str() {
+        "init" => opts.init(),
+        "run" | "serve" => Ok(Command::Run(opts.source()?)),
+        "address" => Ok(Command::Address(opts.source()?)),
+        "id" => Ok(Command::Id(opts.source()?)),
+        "status" => Ok(Command::Status(opts.source()?)),
+        "doctor" => Ok(Command::Doctor(opts.source()?)),
+        "help" | "-h" | "--help" => Ok(Command::Help),
+        "version" | "-V" | "--version" => Ok(Command::Version),
+        other => err(format!("unknown command {other:?}")),
+    }
+}
+
+fn set_once(slot: &mut Option<PathBuf>, value: PathBuf, flag: &str) -> Result<(), ArgError> {
+    if slot.replace(value).is_some() {
+        return err(format!("{flag} given twice"));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Default)]
+struct Options {
+    config: Option<PathBuf>,
+    data_dir: Option<PathBuf>,
+    smp: Vec<String>,
+    xftp: Vec<String>,
+}
+
+impl Options {
+    fn source(self) -> Result<ConfigSource, ArgError> {
+        match (self.config, self.data_dir) {
+            (Some(_), Some(_)) => err("give --config or --data-dir, not both"),
+            (Some(f), None) => Ok(ConfigSource::File(f)),
+            (None, Some(d)) => Ok(ConfigSource::DataDir(d)),
+            (None, None) => Ok(ConfigSource::Default),
+        }
+    }
+
+    fn init(self) -> Result<Command, ArgError> {
+        let Some(data_dir) = self.data_dir else {
+            return err("init needs --data-dir");
+        };
+        Ok(Command::Init {
+            data_dir,
+            config: self.config,
+            smp: self.smp,
+            xftp: self.xftp,
+        })
+    }
+}
+
+/// The text `zaun-host help` prints.
+pub const USAGE: &str = "\
+zaun-host: the Zaun community host over SimpleX (AGPL-3.0-only)
+
+USAGE:
+  zaun-host init --data-dir D [--smp smp://FP@HOST[:PORT]]... [--xftp xftp://...]... [--config F]
+      Create D (host.key and simplex.key mode 0600, host.db) and a config (default
+      D/zaun-host.toml). Refuses to overwrite. There are no default servers: `run`
+      refuses to start until smp_servers names at least one.
+  zaun-host run     [--config F | --data-dir D]   Serve until killed (alias: serve)
+  zaun-host address [--config F | --data-dir D]   Print the SimpleX address (after one run)
+  zaun-host id      [--config F | --data-dir D]   Print the host id and public key
+  zaun-host status  [--config F | --data-dir D]   Check config, files and permissions
+  zaun-host doctor  [--config F | --data-dir D]
+      Offline, read-only checks (config, data directory modes, keys, lock, host.db
+      schema and integrity, SimpleX store, relays, memory), each ok / warn / FAIL; exits
+      non-zero on any FAIL. Connects to nothing; safe while `run` is serving.
+  zaun-host help | version
+
+The config defaults to $ZAUN_HOST_CONFIG, else /etc/zaun-host/zaun-host.toml.
+The store passphrase comes from $ZAUN_HOST_PASSPHRASE or the passphrase file, never the
+config. Nothing here prints keys, passphrases or message content.
+";

@@ -1,0 +1,164 @@
+//! Gap repair through `sync.resume` (§10, §10.3, §10.6).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+#[path = "client_host.rs"]
+mod fixture;
+
+use fixture::*;
+use serde_json::{Value, json};
+use zaun_community_protocol::client::{ClientEvent, Gap};
+use zaun_community_protocol::command::Command;
+use zaun_community_protocol::command::object::Stream;
+use zaun_community_protocol::ids::CommunityId;
+
+const CHANNEL: &str = "AwMDAwMDAwMDAwMDAwMDAw";
+
+fn msg(c: CommunityId, seq: u64) -> Value {
+    let body = json!({ "message_id": "BQUFBQUFBQUFBQUFBQUFBQ" });
+    event_value(
+        c,
+        "channel",
+        Some(seq),
+        Some(CHANNEL),
+        "message.deleted",
+        body,
+    )
+}
+
+fn resync_member(events: &[ClientEvent]) -> bool {
+    events.iter().any(|e| {
+        matches!(
+            e,
+            ClientEvent::ResyncRequired {
+                stream: Stream::Member,
+                ..
+            }
+        )
+    })
+}
+
+#[test]
+fn gap_sends_resume_and_the_page_fills_it() {
+    let (mut host, mut s, c) = bound_setup();
+    feed(&mut s, whole(&member_event(c, 1)), NOW);
+    let e = feed(&mut s, whole(&member_event(c, 3)), NOW);
+    let gap = Gap {
+        stream: Stream::Member,
+        channel_id: None,
+        expected: 2,
+        received: 3,
+    };
+    assert!(matches!(e[..], [ClientEvent::Gap(g)] if g == gap), "{e:?}");
+    assert_eq!(s.cursors().member(), 1);
+    let resume = host.take(&mut s).remove(0);
+    let Command::SyncResume(body) = Command::parse(&resume.kind, resume.body.get()).unwrap() else {
+        panic!("{}", resume.kind)
+    };
+    assert_eq!(body.member_after, 1);
+    // Another gap while the resume is in flight sends nothing new.
+    feed(&mut s, whole(&member_event(c, 5)), NOW);
+    assert!(host.take(&mut s).iter().all(|e| e.kind != "sync.resume"));
+    let page = json!({ "member": { "events": [member_event(c, 2), member_event(c, 4)], "has_more": false } });
+    let e = feed(&mut s, host.ok(resume.request_id.unwrap(), &page), NOW + 10);
+    assert_eq!(sequences(&e), [2, 3, 4, 5], "{e:?}");
+    assert!(
+        e.iter()
+            .any(|e| matches!(e, ClientEvent::Response(r) if r.kind == "sync.resume"))
+    );
+    assert_eq!(s.cursors().member(), 5);
+}
+
+#[test]
+fn unfillable_member_gap_requires_resync() {
+    let (mut host, mut s, c) = bound_setup();
+    feed(&mut s, whole(&member_event(c, 4)), NOW);
+    let resume = host.take(&mut s).remove(0);
+    let page = json!({ "member": { "events": [], "has_more": false } });
+    let e = feed(&mut s, host.ok(resume.request_id.unwrap(), &page), NOW);
+    assert!(sequences(&e).is_empty());
+    assert!(resync_member(&e), "{e:?}");
+    // After a snapshot the caller resets the cursor and live events apply again.
+    s.cursors_mut().set_member(10);
+    assert_eq!(
+        sequences(&feed(&mut s, whole(&member_event(c, 11)), NOW)),
+        [11]
+    );
+}
+
+#[test]
+fn unfillable_channel_gap_is_skipped() {
+    let (mut host, mut s, c) = bound_setup();
+    feed(&mut s, whole(&msg(c, 1)), NOW);
+    feed(&mut s, whole(&msg(c, 4)), NOW);
+    let resume = host.take(&mut s).remove(0);
+    let page = json!({ "member": { "events": [], "has_more": false },
+        "channels": [{ "channel_id": CHANNEL, "events": [], "has_more": false }] });
+    let e = feed(&mut s, host.ok(resume.request_id.unwrap(), &page), NOW);
+    assert_eq!(sequences(&e), [4]);
+    assert!(!resync_member(&e));
+}
+
+#[test]
+fn resume_with_more_continues_and_floors_raise_cursors() {
+    let (mut host, mut s, c) = bound_setup();
+    // First event on an unknown channel is above 1: a gap (the cursor starts at 0).
+    let e = feed(&mut s, whole(&msg(c, 12)), NOW);
+    assert!(matches!(e[..], [ClientEvent::Gap(_)]));
+    let resume = host.take(&mut s).remove(0);
+    let page = json!({ "member": { "events": [], "has_more": true },
+        "floors": [{ "channel_id": CHANNEL, "floor": 11 }] });
+    let e = feed(&mut s, host.ok(resume.request_id.unwrap(), &page), NOW);
+    assert_eq!(sequences(&e), [12]);
+    // has_more: a follow-up resume from the new cursors.
+    let next = host.take(&mut s);
+    let follow = next.iter().find(|e| e.kind == "sync.resume").unwrap();
+    let Command::SyncResume(r) = Command::parse(&follow.kind, follow.body.get()).unwrap() else {
+        panic!()
+    };
+    assert_eq!(r.channels[0].after, 12);
+}
+
+#[test]
+fn resync_required_is_reported() {
+    let (mut host, mut s, c) = bound_setup();
+    feed(&mut s, whole(&member_event(c, 4)), NOW);
+    let resume = host.take(&mut s).remove(0);
+    let page = json!({ "resync": [{ "stream": "member" }] });
+    let e = feed(&mut s, host.ok(resume.request_id.unwrap(), &page), NOW);
+    assert!(resync_member(&e));
+    assert_eq!(s.cursors().member(), 0);
+}
+
+#[test]
+fn split_resume_skips_only_the_channels_each_request_named() {
+    let (mut host, mut s, c) = bound_setup();
+    let channel = |i: u8| {
+        let mut bytes = [9u8; 16];
+        bytes[0] = i;
+        zaun_community_protocol::ids::ChannelId::from_bytes(bytes)
+    };
+    for i in 0..150u8 {
+        s.cursors_mut().set_channel(channel(i), 1);
+    }
+    // A gap in the channel listed last (in the second request).
+    let last = channel(149).to_b64();
+    let body = json!({ "message_id": "BQUFBQUFBQUFBQUFBQUFBQ" });
+    let ev = event_value(c, "channel", Some(3), Some(&last), "message.deleted", body);
+    feed(&mut s, whole(&ev), NOW);
+    let sent = host.take(&mut s);
+    let resumes: Vec<_> = sent.iter().filter(|e| e.kind == "sync.resume").collect();
+    assert_eq!(resumes.len(), 2);
+    // The first response (not naming that channel) must not skip its gap.
+    let empty = json!({ "member": { "events": [], "has_more": false } });
+    let e = feed(&mut s, host.ok(resumes[0].request_id.unwrap(), &empty), NOW);
+    assert!(sequences(&e).is_empty());
+    let filled = json!({ "channels": [{ "channel_id": last, "has_more": false, "events": [
+        event_value(c, "channel", Some(2), Some(&last), "message.deleted", json!({ "message_id": "BQUFBQUFBQUFBQUFBQUFBQ" }))
+    ] }] });
+    let e = feed(
+        &mut s,
+        host.ok(resumes[1].request_id.unwrap(), &filled),
+        NOW,
+    );
+    assert_eq!(sequences(&e), [2, 3]);
+}

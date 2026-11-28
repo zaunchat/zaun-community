@@ -1,0 +1,80 @@
+//! Enumerated extra-field values of error bodies (§11).
+
+use serde::{Deserialize, Serialize};
+
+/// `FORBIDDEN` and `CONFLICT` reasons (§11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    /// `FORBIDDEN`: a management-hierarchy check failed.
+    Hierarchy,
+    /// `FORBIDDEN`: newcomer restrictions (probation, waiting period).
+    Probation,
+    /// `FORBIDDEN`: an emergency lockdown restriction.
+    Lockdown,
+    /// `CONFLICT`: a `request_id` reused with another `type` or body (§7.3).
+    RequestIdReused,
+    /// `CONFLICT`: already a member.
+    AlreadyMember,
+    /// `CONFLICT`: the community is already hosted.
+    AlreadyHosted,
+    /// `CONFLICT`: the owner cannot leave.
+    OwnerCannotLeave,
+    /// `CONFLICT`: a signed object's revision is stale.
+    StaleRevision,
+    /// `CONFLICT`: the connection is already bound.
+    AlreadyBound,
+    /// `CONFLICT`: a count limit was reached.
+    LimitReached,
+    /// `CONFLICT`: the subject is in a state the command does not apply to (suspending a
+    /// `pending` member, restoring one that is not `suspended`, reviewing a closed report).
+    InvalidState,
+}
+
+/// `RATE_LIMITED` scope (§11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RateScope {
+    /// `connection`.
+    Connection,
+    /// `member`.
+    Member,
+    /// `invite`.
+    Invite,
+    /// `channel`.
+    Channel,
+    /// `community`.
+    Community,
+    /// `host`.
+    Host,
+}
+
+/// `RATE_LIMITED` category (§11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RateCategory {
+    /// `commands`.
+    Commands,
+    /// `membership_request`.
+    MembershipRequest,
+    /// `invite_redeem`.
+    InviteRedeem,
+    /// `messages`.
+    Messages,
+    /// `attachments`.
+    Attachments,
+    /// `history`.
+    History,
+    /// `sync`.
+    Sync,
+    /// `reactions`.
+    Reactions,
+    /// `mentions`.
+    Mentions,
+    /// `voice`.
+    Voice,
+    /// `community_create`.
+    CommunityCreate,
+    /// `reports`.
+    Reports,
+}

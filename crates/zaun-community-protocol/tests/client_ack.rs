@@ -1,0 +1,188 @@
+//! The ack cadence (§10.5), the retry of a refused ack (§10.5), and request chunking (§10.3).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+#[path = "client_host.rs"]
+mod fixture;
+
+use fixture::*;
+use serde_json::json;
+use zaun_community_protocol::client::{ClientEvent, Session};
+use zaun_community_protocol::command::object::{ChannelCursor, Empty};
+use zaun_community_protocol::command::{Command, sync};
+use zaun_community_protocol::envelope::{CommandEnvelope, ErrorBody, RateCategory, RateScope};
+use zaun_community_protocol::ids::{ChannelId, CommunityId, RequestId};
+
+fn acks(host: &mut FakeHost, s: &mut Session) -> Vec<(CommandEnvelope, sync::Ack)> {
+    host.take(s)
+        .into_iter()
+        .filter_map(
+            |env| match Command::parse(&env.kind, env.body.get()).unwrap() {
+                Command::SyncAck(ack) => Some((env, ack)),
+                _ => None,
+            },
+        )
+        .collect()
+}
+
+#[test]
+fn ack_after_eight_frames() {
+    let (mut host, mut s, c) = bound_setup();
+    // The welcome response was frame 1: responses occupy the host's window too.
+    for seq in 1..=6 {
+        feed(&mut s, whole(&member_event(c, seq)), NOW);
+    }
+    assert!(acks(&mut host, &mut s).is_empty());
+    feed(&mut s, whole(&member_event(c, 7)), NOW);
+    let sent = acks(&mut host, &mut s);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].1.member, 7);
+    // The next ack comes after eight more frames.
+    for seq in 8..=14 {
+        feed(&mut s, whole(&member_event(c, seq)), NOW);
+    }
+    assert!(acks(&mut host, &mut s).is_empty());
+    feed(&mut s, whole(&member_event(c, 15)), NOW);
+    let sent = acks(&mut host, &mut s);
+    assert_eq!(sent[0].1.member, 15);
+    assert_eq!(sent[0].0.community_id, Some(c));
+    // The ack's own response is not a frame to ack.
+    let id = sent[0].0.request_id.unwrap();
+    assert!(feed(&mut s, host.ok(id, &Empty {}), NOW + 1).is_empty());
+    s.poll_timeouts(NOW + 60_000);
+    assert!(acks(&mut host, &mut s).is_empty());
+}
+
+#[test]
+fn ack_after_thirty_seconds_while_frames_arrive() {
+    let (mut host, mut s, c) = bound_setup();
+    feed(&mut s, whole(&member_event(c, 1)), NOW);
+    s.poll_timeouts(NOW + 29_999);
+    assert!(acks(&mut host, &mut s).is_empty());
+    s.poll_timeouts(NOW + 30_000);
+    let sent = acks(&mut host, &mut s);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].1.member, 1);
+}
+
+#[test]
+fn resume_request_chunks_channels() {
+    let (mut host, mut s, _) = bound_setup();
+    for i in 0..150u8 {
+        let mut bytes = [1u8; 16];
+        bytes[0] = i;
+        s.cursors_mut().set_channel(ChannelId::from_bytes(bytes), 1);
+    }
+    assert_eq!(s.resume_request(NOW).unwrap().len(), 2);
+    let sent = host.take(&mut s);
+    let counts: Vec<usize> = sent
+        .iter()
+        .map(|e| match Command::parse(&e.kind, e.body.get()).unwrap() {
+            Command::SyncResume(r) => r.channels.len(),
+            _ => 0,
+        })
+        .collect();
+    assert_eq!(counts, [100, 50]);
+}
+
+/// The member-scope `commands` refusal (the only one a bound member's ack can still get).
+fn refused(host: &FakeHost, id: RequestId, retry_after_ms: u64) -> Vec<String> {
+    let e = ErrorBody::rate_limited(
+        retry_after_ms,
+        RateScope::Member,
+        Some(RateCategory::Commands),
+    );
+    host.err(id, e)
+}
+
+/// The `retry_at_ms` of the single `Retrying` event for `id`, a `sync.ack`.
+fn ack_retry_at(events: &[ClientEvent], id: RequestId) -> u64 {
+    let at: Vec<u64> = events
+        .iter()
+        .filter_map(|e| match e {
+            ClientEvent::Retrying {
+                request_id,
+                kind: "sync.ack",
+                retry_at_ms,
+                ..
+            } if *request_id == id => Some(*retry_at_ms),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(at.len(), 1, "{events:?}");
+    at[0]
+}
+
+fn channel_event(c: CommunityId, channel: ChannelId, seq: u64) -> serde_json::Value {
+    let body = json!({ "message_id": "BQUFBQUFBQUFBQUFBQUFBQ" });
+    let ch = channel.to_b64();
+    event_value(c, "channel", Some(seq), Some(&ch), "message.deleted", body)
+}
+
+#[test]
+fn a_rate_limited_ack_is_resent_after_retry_after_with_the_latest_cursors() {
+    let (mut host, mut s, c) = bound_setup();
+    let ch = ChannelId::from_bytes([7; 16]);
+    // Frames 2–8 (the welcome was 1): one channel event, then six member events.
+    feed(&mut s, whole(&channel_event(c, ch, 1)), NOW);
+    for seq in 1..=6 {
+        feed(&mut s, whole(&member_event(c, seq)), NOW);
+    }
+    let sent = acks(&mut host, &mut s);
+    assert_eq!(sent.len(), 1);
+    let at_1 = ChannelCursor {
+        channel_id: ch,
+        seq: 1,
+    };
+    assert_eq!(
+        (sent[0].1.member, &sent[0].1.channels[..]),
+        (6, &[at_1][..])
+    );
+    let id = sent[0].0.request_id.unwrap();
+    let events = feed(&mut s, refused(&host, id, 5_000), NOW + 10);
+    assert_eq!(ack_retry_at(&events, id), NOW + 5_010);
+    // The member cursor moves on meanwhile (one frame: no cadence ack is due).
+    feed(&mut s, whole(&member_event(c, 7)), NOW + 20);
+    s.poll_timeouts(NOW + 5_009);
+    assert!(acks(&mut host, &mut s).is_empty());
+    s.poll_timeouts(NOW + 5_010);
+    let retry = acks(&mut host, &mut s);
+    assert_eq!(retry.len(), 1);
+    // The latest member cursor, and the refused ack's channel again.
+    assert_eq!(retry[0].1.member, 7);
+    assert_eq!(retry[0].1.channels, [at_1]);
+    assert_ne!(retry[0].0.request_id, Some(id));
+    // Accepted: nothing more is due.
+    let retry_id = retry[0].0.request_id.unwrap();
+    assert!(feed(&mut s, host.ok(retry_id, &Empty {}), NOW + 5_011).is_empty());
+    s.poll_timeouts(NOW + 60_000);
+    assert!(acks(&mut host, &mut s).is_empty());
+}
+
+#[test]
+fn a_refused_ack_is_retried_without_new_frames_and_only_one_retry_is_pending() {
+    let (mut host, mut s, c) = bound_setup();
+    for seq in 1..=7 {
+        feed(&mut s, whole(&member_event(c, seq)), NOW);
+    }
+    let first = acks(&mut host, &mut s)[0].0.request_id.unwrap();
+    let events = feed(&mut s, refused(&host, first, 2_000), NOW);
+    assert_eq!(ack_retry_at(&events, first), NOW + 2_000);
+    // A stalled member receives nothing more; the retry still comes.
+    s.poll_timeouts(NOW + 2_000);
+    let second = acks(&mut host, &mut s);
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].1.member, 7);
+    let second = second[0].0.request_id.unwrap();
+    let events = feed(&mut s, refused(&host, second, 3_000), NOW + 2_000);
+    assert_eq!(ack_retry_at(&events, second), NOW + 5_000);
+    // Eight more frames would make an ack due, but the pending retry holds it back.
+    for seq in 8..=15 {
+        feed(&mut s, whole(&member_event(c, seq)), NOW + 2_001);
+    }
+    s.poll_timeouts(NOW + 4_999);
+    assert!(acks(&mut host, &mut s).is_empty());
+    s.poll_timeouts(NOW + 5_000);
+    let third = acks(&mut host, &mut s);
+    assert_eq!(third.len(), 1);
+    assert_eq!(third[0].1.member, 15);
+}

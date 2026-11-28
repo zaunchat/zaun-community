@@ -1,0 +1,139 @@
+//! Command bodies and their responses (specification §6.2, §8, §10).
+//!
+//! The `envelope` module hands [`Command::parse`] the envelope's `type` and raw `body` JSON.
+//! Bodies never carry authorship, timestamps, sequence numbers or ids for new objects (§7.1);
+//! unknown fields are ignored. Optional fields (`x?`) may be absent or `null`; fields written
+//! without `?` are required, and `x: T | null` without `?` is required but nullable. In update
+//! commands an absent field keeps the value and `null` clears it ([`crate::json::Patch`]);
+//! `null` on a non-nullable field is `BAD_REQUEST`.
+//!
+//! [`Command::parse`] decodes **and** runs the state-free checks ([`Validate`]); checks that
+//! need community state (permissions, hierarchy, existence) are the engine's.
+
+pub(crate) mod check;
+mod error;
+mod macros;
+mod reserved;
+mod scope;
+
+pub mod audit;
+pub mod channel;
+pub mod community;
+pub mod invite;
+pub mod lockdown;
+pub mod member;
+pub mod membership;
+pub mod message;
+pub mod object;
+pub mod report;
+pub mod role;
+pub mod session;
+pub mod signal;
+pub mod sync;
+
+pub use error::BodyError;
+pub use reserved::{RESERVED_COMMANDS, RESERVED_NAMESPACES, TypeClass, classify, max_envelope};
+
+use object::{Channel, Empty, Lockdown, Member, Report, Role};
+
+/// State-free checks of one body.
+pub trait Validate {
+    /// Checks §12 limits, ranges and spec rules that need no community state.
+    ///
+    /// # Errors
+    /// The first violated rule.
+    fn validate(&self) -> Result<(), BodyError>;
+}
+
+/// A command body type: its wire name and response body type.
+pub trait Body: Validate + serde::Serialize + serde::de::DeserializeOwned {
+    /// The command's `type`.
+    const NAME: &'static str;
+    /// The `ok: true` response body.
+    type Response;
+}
+
+macros::commands! {
+    "session.hello" => SessionHello(session::Hello) -> session::Welcome;
+    "community.create" => CommunityCreate(community::Create) -> community::Created;
+    "community.get" => CommunityGet(community::Get) -> community::Info;
+    "community.icon.get" => CommunityIconGet(community::IconGet) -> community::Icon;
+    "community.rotations" => CommunityRotations(community::Rotations) -> community::RotationPage;
+    "community.update" => CommunityUpdate(community::Update) -> community::ProfileResponse;
+    "community.descriptor.publish" => CommunityDescriptorPublish(community::DescriptorPublish) -> community::Published;
+    "community.leave" => CommunityLeave(community::Leave) -> Empty;
+    "channel.create" => ChannelCreate(channel::Create) -> Channel;
+    "channel.update" => ChannelUpdate(channel::Update) -> Channel;
+    "channel.delete" => ChannelDelete(channel::Delete) -> Empty;
+    "channel.reorder" => ChannelReorder(channel::Reorder) -> Empty;
+    "channel.permissions.update" => ChannelPermissionsUpdate(channel::PermissionsUpdate) -> Channel;
+    "member.list" => MemberList(member::List) -> member::Page;
+    "member.get" => MemberGet(member::Get) -> Member;
+    "member.update" => MemberUpdate(member::Update) -> Member;
+    "member.roles.update" => MemberRolesUpdate(member::RolesUpdate) -> Member;
+    "member.kick" => MemberKick(member::Kick) -> Empty;
+    "member.ban" => MemberBan(member::BanMember) -> member::Banned;
+    "member.unban" => MemberUnban(member::Unban) -> Empty;
+    "member.bans" => MemberBans(member::Bans) -> member::BanPage;
+    "member.timeout" => MemberTimeout(member::Timeout) -> Member;
+    "role.create" => RoleCreate(role::Create) -> Role;
+    "role.update" => RoleUpdate(role::Update) -> Role;
+    "role.delete" => RoleDelete(role::Delete) -> Empty;
+    "role.reorder" => RoleReorder(role::Reorder) -> Empty;
+    "message.send" => MessageSend(message::Send) -> message::Sent;
+    "message.edit" => MessageEdit(message::Edit) -> message::Sequenced;
+    "message.delete" => MessageDelete(message::Delete) -> message::Sequenced;
+    "message.history" => MessageHistory(message::History) -> message::HistoryPage;
+    "reaction.add" => ReactionAdd(message::ReactionAdd) -> Empty;
+    "reaction.remove" => ReactionRemove(message::ReactionRemove) -> Empty;
+    "invite.create" => InviteCreate(invite::Create) -> invite::Created;
+    "invite.redeem" => InviteRedeem(invite::Redeem) -> invite::Admitted;
+    "invite.revoke" => InviteRevoke(invite::Revoke) -> Empty;
+    "invite.list" => InviteList(invite::List) -> invite::Page;
+    "invite.uses" => InviteUses(invite::Uses) -> invite::UsePage;
+    "audit.list" => AuditList(audit::List) -> audit::Page;
+    "sync.snapshot" => SyncSnapshot(sync::Snapshot) -> sync::SnapshotPage;
+    "sync.events" => SyncEvents(sync::Events) -> sync::EventsPage;
+    "sync.resume" => SyncResume(sync::Resume) -> sync::Resumed;
+    "sync.ack" => SyncAck(sync::Ack) -> Empty;
+    "membership.request" => MembershipRequest(membership::Request) -> invite::Admitted;
+    "membership.approve" => MembershipApprove(membership::Approve) -> Member;
+    "membership.reject" => MembershipReject(membership::Reject) -> Empty;
+    "membership.suspend" => MembershipSuspend(membership::Suspend) -> Member;
+    "membership.restore" => MembershipRestore(membership::Restore) -> Member;
+    "membership.pending" => MembershipPending(membership::Pending) -> membership::PendingPage;
+    "admission.policy.get" => AdmissionPolicyGet(membership::PolicyGet) -> membership::PolicyResponse;
+    "admission.policy.update" => AdmissionPolicyUpdate(membership::PolicyUpdate) -> membership::PolicyUpdated;
+    "moderation.lockdown.get" => LockdownGet(lockdown::Get) -> lockdown::GetResponse;
+    "moderation.lockdown.enable" => LockdownEnable(lockdown::Enable) -> Lockdown;
+    "moderation.lockdown.disable" => LockdownDisable(lockdown::Disable) -> Empty;
+    "report.create" => ReportCreate(report::Create) -> report::Created;
+    "report.list" => ReportList(report::List) -> report::Page;
+    "report.get" => ReportGet(report::Get) -> Report;
+    "report.review" => ReportReview(report::Review) -> Report;
+    "report.resolve" => ReportResolve(report::Resolve) -> Report;
+    "signal.typing" => SignalTyping(signal::Typing) -> signal::NoResponse;
+    "signal.presence" => SignalPresence(signal::Presence) -> signal::NoResponse;
+}
+
+impl Command {
+    /// Decodes `body` (the envelope's raw `body` JSON) as the command `type_` and runs its
+    /// state-free checks.
+    ///
+    /// # Errors
+    /// - `type_` unknown or in a §13 namespace → [`BodyError::UnsupportedCommand`];
+    /// - a §8.11 reserved command → [`BodyError::UnsupportedFeature`] naming it;
+    /// - a malformed body → [`BodyError::BadRequest`] (with the top-level field when known);
+    /// - a failed check → whatever [`Command::validate`] returns.
+    pub fn parse(type_: &str, body: &str) -> Result<Self, BodyError> {
+        match Self::decode(type_, body)? {
+            Some(command) => command.validate().map(|()| command),
+            None => Err(match classify(type_) {
+                TypeClass::ReservedNamed => BodyError::unsupported(type_),
+                TypeClass::Known | TypeClass::ReservedNamespace | TypeClass::Unknown => {
+                    BodyError::UnsupportedCommand
+                }
+            }),
+        }
+    }
+}
