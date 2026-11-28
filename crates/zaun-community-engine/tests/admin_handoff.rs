@@ -7,6 +7,7 @@ mod support;
 use admin_common::*;
 use serde_json::{Value, json};
 use support::*;
+use zaun_community_engine::transport::Control;
 use zaun_community_protocol::client::owner::{self, delegate, next_revision, publish_body};
 use zaun_community_protocol::crypto::SecretKey;
 use zaun_community_protocol::ids::{CommunityId, RequestId};
@@ -109,4 +110,83 @@ fn a_delegation_to_another_host_ends_operation_here() {
     let welcome = fresh.hello(&mut net, Some(c));
     assert!(welcome.get("descriptor").is_none_or(Value::is_null));
     assert_eq!(code(&unbound_rotations(&mut net, Some(c))), "NOT_FOUND");
+}
+
+/// A community of the owner and two members, handed off to another host by the owner.
+fn handed_off() -> (Net, Fixture) {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Leaving", 2);
+    let c = f.genesis.community_id;
+    let root = Root::of(&f.genesis);
+    let other = owner::HostInfo::new(
+        SecretKey::generate().unwrap().public_key(),
+        vec!["simplex:/contact#/?v=2&smp=other".to_owned()],
+    );
+    let now = net.clock_now();
+    let g = delegate(&root.key, c, &other, 2, None, now).unwrap();
+    let (_, b) =
+        publish_body(next_revision(&root.current, now), &root.key, Some(&g), None).unwrap();
+    ok(&f
+        .owner
+        .call(&mut net, "community.descriptor.publish", None, body(&b)));
+    (net, f)
+}
+
+#[test]
+fn a_hand_off_tells_every_member_the_publisher_included() {
+    let (mut net, mut f) = handed_off();
+    f.owner.pull(&mut net);
+    assert_eq!(
+        f.owner.events_of("community.descriptor_updated").len(),
+        1,
+        "the publisher gets the update"
+    );
+    for m in &mut f.members {
+        m.pull(&mut net);
+        assert_eq!(m.events_of("community.descriptor_updated").len(), 1);
+    }
+}
+
+#[test]
+fn after_a_hand_off_another_member_is_refused() {
+    let (mut net, mut f) = handed_off();
+    let refused = f.members[1].call(
+        &mut net,
+        "message.send",
+        Some(f.general),
+        json!({ "content": "anyone?" }),
+    );
+    assert_eq!(code(&refused), "HOST_NOT_AUTHORIZED");
+    let refused = f.owner.call(
+        &mut net,
+        "message.send",
+        Some(f.general),
+        json!({ "content": "still mine?" }),
+    );
+    assert_eq!(code(&refused), "HOST_NOT_AUTHORIZED");
+}
+
+#[test]
+fn after_a_hand_off_every_connection_closes_after_the_grace_period() {
+    let (mut net, f) = handed_off();
+    let everyone: Vec<_> = std::iter::once(&f.owner)
+        .chain(&f.members)
+        .map(|m| m.tref.clone())
+        .collect();
+    for tref in &everyone {
+        assert!(
+            !net.transport
+                .controls
+                .contains(&Control::Close(tref.clone()))
+        );
+    }
+    net.advance(60_000);
+    for tref in &everyone {
+        assert!(
+            net.transport
+                .controls
+                .contains(&Control::Close(tref.clone())),
+            "{tref:?} closes after the grace period"
+        );
+    }
 }

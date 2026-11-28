@@ -25,7 +25,9 @@ pub(crate) fn frame(json: &str, budget: usize) -> Vec<String> {
 }
 
 impl Engine {
-    /// Applies connection changes, sends the response, then queues live events.
+    /// Applies connection changes, sends the response, then queues live events. When this
+    /// host stopped operating a community, flushes the outbox and then closes every
+    /// connection bound to it after the grace period.
     pub(super) fn finish(
         &mut self,
         tref: &TransportRef,
@@ -35,6 +37,7 @@ impl Engine {
     ) {
         let removed = std::mem::take(&mut reply.changes.removed);
         let send_file = reply.changes.send_file.take();
+        let end_community = reply.changes.end_community.take();
         if let Some(binding) = reply.changes.bind {
             self.conns.bind(tref, binding);
         }
@@ -84,6 +87,18 @@ impl Engine {
             if let Some(conn) = self.conns.get_mut(&other) {
                 conn.closing = true;
                 conn.deadline = Some(now.saturating_add(crate::service::END_GRACE_MS));
+            }
+        }
+        if let Some(c) = end_community {
+            // The journaled `community.descriptor_updated` goes out first, the publisher
+            // included; a closing connection is no longer pushed to (§4.3, §6.1).
+            self.distribute(now, out);
+            let deadline = now.saturating_add(crate::service::END_GRACE_MS);
+            for conn in self.conns.iter_mut() {
+                if !conn.closing && conn.binding.is_some_and(|(bc, _)| bc == c) {
+                    conn.closing = true;
+                    conn.deadline = Some(deadline);
+                }
             }
         }
     }

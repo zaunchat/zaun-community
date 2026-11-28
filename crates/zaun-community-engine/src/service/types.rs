@@ -65,8 +65,12 @@ pub struct SessionChanges {
     pub consume_challenge: bool,
     /// The connection is now bound (the `connections` row is already updated).
     pub bind: Option<(CommunityId, MemberId)>,
-    /// The binding ended (leave, kick, ban); the connection closes after a grace period.
+    /// The binding ended (leave); the connection closes after a grace period.
     pub end_binding: bool,
+    /// This host stopped operating the community (`community.descriptor.publish` naming
+    /// another host, or none): after the journaled events are flushed, every connection bound
+    /// to it closes after a grace period.
+    pub end_community: Option<CommunityId>,
     /// `sync.ack` cursors for flow control.
     pub ack: Option<(u64, Vec<(ChannelId, u64)>)>,
     /// `sync.resume`: the member caught up, lift a stall.

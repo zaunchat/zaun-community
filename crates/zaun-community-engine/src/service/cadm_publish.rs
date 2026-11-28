@@ -89,7 +89,7 @@ pub(super) fn publish(ctx: &mut Ctx<'_>, body: &DescriptorPublish) -> Handled {
     audit(ctx, &rec, &new)?;
     if !operating {
         store::end_bindings(ctx.tx, c, ctx.now_ms.saturating_add(END_GRACE_MS))?;
-        ctx.changes.end_binding = true;
+        ctx.changes.end_community = Some(c);
     }
     ok(&Published {
         revision: d.revision,
