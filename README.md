@@ -73,7 +73,10 @@ What a community has today:
 - **Voice channels:** join, mute, deafen, and moderators' server mute, move and disconnect.
   Audio goes directly between the members of a call (up to 10), never through the host. It is
   encrypted end to end with SFrame (RFC 9605) under keys exchanged with X-Wing, a
-  post-quantum hybrid, and signed by each member's key.
+  post-quantum hybrid, and signed by each member's key. Relays, the network and a host that
+  only passes keys along can't listen in. A host that hands out a fake key for someone could,
+  so `zaun-client` pins each member's key the first time it sees it, refuses a changed one, and
+  shows a fingerprint people can compare.
 - **Roles and permissions:** like Discord, with per-channel overrides and a management
   hierarchy, so nobody can act above their own rank.
 - **Invites:** limited uses, expiry and optional approval.
