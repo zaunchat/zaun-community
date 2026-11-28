@@ -11,6 +11,7 @@
 #   XFTP_QUOTA       storage quota (default 1gb)
 # On NixOS the prebuilt binary needs NIX_LD_LIBRARY_PATH set. Like smp-server, it binds all
 # interfaces; `host = 127.0.0.1` only sets the printed address.
+# shellcheck source=scripts/local-smp/common.sh
 source "$(dirname "$0")/common.sh"
 
 BIN="${XFTP_SERVER_BIN:-xftp-server}"

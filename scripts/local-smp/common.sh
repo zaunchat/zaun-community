@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared helpers for the local SimpleX server scripts. Sourced, not run.
 # These scripts run LOCAL servers for development and tests only. Never point tests at
 # public SimpleX servers.
@@ -18,8 +19,8 @@ ini_set() { # file section key value
 
 # Waits until 127.0.0.1:$1 accepts TCP connections, or fails after ~30 s.
 wait_for_port() {
-  local port=$1 i
-  for i in $(seq 1 60); do
+  local port=$1
+  for _ in $(seq 1 60); do
     if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then return 0; fi
     sleep 0.5
   done

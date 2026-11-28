@@ -1,0 +1,104 @@
+# Tests and checks on every push to main and every pull request.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+
+jobs:
+  fmt:
+    name: Format
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fmt --all --check
+
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    name: Test (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --locked
+
+  # The live tests on a real relay: the official smp-server and xftp-server binaries, run on
+  # the runner's loopback only. Nothing here talks to a public SimpleX server.
+  live:
+    name: Live (local relay)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SIMPLEXMQ_VERSION: 7.1.0
+      UBUNTU: "24_04"
+      LOCAL_SIMPLEX_DIR: ${{ github.workspace }}/.local-simplex
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - name: Fetch the official relay binaries
+        run: scripts/local-smp/download.sh "$SIMPLEXMQ_VERSION" x86_64 "$RUNNER_TEMP/simplex-bin"
+      - name: Start a loopback smp-server and xftp-server
+        run: |
+          export SMP_SERVER_BIN="$RUNNER_TEMP/simplex-bin/smp-server"
+          export XFTP_SERVER_BIN="$RUNNER_TEMP/simplex-bin/xftp-server"
+          echo "ZAUN_LIVE_SMP=$(scripts/local-smp/smp-server.sh start | tail -n 1)" >> "$GITHUB_ENV"
+          echo "ZAUN_LIVE_XFTP=$(scripts/local-smp/xftp-server.sh start | tail -n 1)" >> "$GITHUB_ENV"
+      - run: cargo test -p zaun-host --locked --test live_local --test live_e2e -- --ignored --test-threads 1
+      - name: Stop the relays
+        if: always()
+        run: |
+          SMP_SERVER_BIN="$RUNNER_TEMP/simplex-bin/smp-server" scripts/local-smp/smp-server.sh stop || true
+          XFTP_SERVER_BIN="$RUNNER_TEMP/simplex-bin/xftp-server" scripts/local-smp/xftp-server.sh stop || true
+
+  deny:
+    name: Dependencies (cargo deny)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories bans licenses sources
+
+  docs:
+    name: Rustdoc
+    runs-on: ubuntu-24.04
+    env:
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo doc --workspace --no-deps --locked
+
+  shell:
+    name: Shell scripts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck -x deploy/docker-entrypoint.sh scripts/local-smp/*.sh

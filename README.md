@@ -76,6 +76,21 @@ What a community has today:
 
 ## Run a host
 
+### With Docker (easiest)
+
+```sh
+docker run -d --name zaun-host --restart unless-stopped --memory 512m \
+  -v zaun-host:/var/lib/zaun-host ghcr.io/zaunchat/zaun-host
+docker exec zaun-host zaun-host address   # the address members and owners connect to
+```
+
+The first start creates the host's keys, database and config in the `zaun-host` volume,
+then serves. There are no ports to publish. The image is Alpine with one static binary, runs
+as an unprivileged user, and is built for amd64 and arm64 (Raspberry Pi 4/5).
+`deploy/compose.yaml` does the same with `docker compose`.
+
+### From source
+
 You need Rust (the exact version is pinned in `rust-toolchain.toml`) on Linux, x86_64 or
 aarch64.
 

@@ -16,6 +16,7 @@
 # queues) and `host = 127.0.0.1`. Note: smp-server binds [::]:PORT whatever `host` says;
 # `host` only sets the printed address. Firewall the port if the machine is reachable.
 # Use it for tests only: `ZAUN_LIVE_SMP=$(scripts/local-smp/smp-server.sh address)`.
+# shellcheck source=scripts/local-smp/common.sh
 source "$(dirname "$0")/common.sh"
 
 BIN="${SMP_SERVER_BIN:-smp-server}"

@@ -1,0 +1,23 @@
+# zaun-host with Docker Compose:
+#   docker compose -f deploy/compose.yaml up -d
+#   docker compose -f deploy/compose.yaml exec zaun-host zaun-host address
+# The first start creates the keys, database and config in the `zaun-host` volume.
+services:
+  zaun-host:
+    image: ghcr.io/zaunchat/zaun-host:latest
+    restart: unless-stopped
+    mem_limit: 512m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Unset: the official SimpleX servers. Read only on the first start.
+    # environment:
+    #   ZAUN_HOST_SMP: "smp://<fingerprint>@<your-server>"
+    #   ZAUN_HOST_XFTP: "xftp://<fingerprint>@<your-server>"
+    volumes:
+      - zaun-host:/var/lib/zaun-host
+    tmpfs:
+      - /tmp
+
+volumes:
+  zaun-host:

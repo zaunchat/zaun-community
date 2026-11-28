@@ -118,8 +118,9 @@ impl Options {
     }
 
     fn init(self) -> Result<Command, ArgError> {
-        let Some(data_dir) = self.data_dir else {
-            return err("init needs --data-dir");
+        let from_env = || std::env::var_os(DATA_DIR_ENV).map(PathBuf::from);
+        let Some(data_dir) = self.data_dir.or_else(from_env) else {
+            return err(format!("init needs --data-dir (or ${DATA_DIR_ENV})"));
         };
         Ok(Command::Init {
             data_dir,
@@ -130,6 +131,9 @@ impl Options {
     }
 }
 
+/// The data directory `init` uses when `--data-dir` is not given (the container image sets it).
+pub const DATA_DIR_ENV: &str = "ZAUN_HOST_DATA_DIR";
+
 /// The text `zaun-host help` prints.
 pub const USAGE: &str = "\
 zaun-host: the Zaun community host over SimpleX (AGPL-3.0-only)
@@ -138,7 +142,7 @@ USAGE:
   zaun-host init --data-dir D [--smp smp://FP@HOST[:PORT]]... [--xftp xftp://...]... [--config F]
       Create D (host.key and simplex.key mode 0600, host.db) and a config (default
       D/zaun-host.toml). Refuses to overwrite. Without --smp the host uses the official
-      SimpleX servers (simplex-client's presets).
+      SimpleX servers (simplex-client's presets). D defaults to $ZAUN_HOST_DATA_DIR.
   zaun-host run     [--config F | --data-dir D]   Serve until killed (alias: serve)
   zaun-host address [--config F | --data-dir D]   Print the SimpleX address (after one run)
   zaun-host id      [--config F | --data-dir D]   Print the host id and public key
