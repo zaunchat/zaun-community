@@ -132,6 +132,11 @@ fn samples() -> Vec<(&'static str, Value)> {
             "report.resolve",
             json!({"report_id": A, "outcome": {"t": "no_action"}}),
         ),
+        (
+            "attachment.upload",
+            json!({"name": "cat.png", "size": 1024, "mime": "image/png", "sha3_256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}),
+        ),
+        ("attachment.download", json!({"attachment_id": A})),
         ("signal.typing", json!({"channel_id": A})),
         ("signal.presence", json!({"status": {"t": "idle"}})),
     ]
@@ -222,7 +227,9 @@ fn reserialize(command: &Command) -> Value {
         ReportReview,
         ReportResolve,
         SignalTyping,
-        SignalPresence
+        SignalPresence,
+        AttachmentUpload,
+        AttachmentDownload
     )
 }
 

@@ -122,6 +122,10 @@ impl Sim {
                 let kind = kind_of(text);
                 label(&mut self.frag_kind, tref, text, kind)
             }
+            Inbound::FileOffered { .. }
+            | Inbound::FileReceived { .. }
+            | Inbound::FileFailed(_)
+            | Inbound::FileSent { .. } => "file",
         };
         let sw = Stopwatch::start();
         let effects = self.engine.handle(input);

@@ -9,6 +9,7 @@
 //! for writes.
 
 pub mod admission;
+pub mod attachments;
 pub mod audit;
 mod channel_text;
 pub mod channels;

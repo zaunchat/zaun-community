@@ -74,6 +74,16 @@ pub(super) const ROWS: &[(&str, R)] = &[
         },
     ),
     (
+        "attachment.upload",
+        R {
+            not_timed_out: true,
+            not_waiting: true,
+            ..ch(VIEW.union(P::SEND_MESSAGES).union(P::ATTACH_FILES))
+        },
+    ),
+    // The engine also requires that the member may read the attachment's message (§10.6).
+    ("attachment.download", ch(READ)),
+    (
         "invite.create",
         R {
             scope: Scope::ChannelIfGiven,

@@ -4,10 +4,9 @@
 mod validate;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use super::object::{Mentions, Message};
-use crate::ids::{MemberId, MessageId};
+use crate::ids::{AttachmentId, MemberId, MessageId};
 
 /// `message.send` (§8.5).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,13 +19,13 @@ pub struct Send {
     /// Who to notify.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mentions: Option<Mentions>,
-    /// MUST be empty in v1 (`UNSUPPORTED_FEATURE` otherwise). Kept raw so a non-empty list
-    /// is reported as unsupported, not as a shape error.
+    /// Up to 10 distinct attachments this member uploaded to this channel and the host
+    /// stored (`attachment.upload`), not yet on a message.
     ///
     /// SPEC: written without `?` in §8.5 but absent from the §7.1 example body; it defaults
     /// to empty.
-    #[serde(default)]
-    pub attachments: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<AttachmentId>,
 }
 
 /// `message.send` response (§7.2).

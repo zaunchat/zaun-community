@@ -66,6 +66,9 @@ What a community has today:
 
 - **Channels and categories:** text and announcement channels, edits, deletes, reactions
   and history.
+- **Attachments:** images and files up to 25 MB by default. They travel as SimpleX files
+  over the same post-quantum connections, encrypted with a fresh key for each file, and the
+  host checks each one's size and SHA3-256 hash before keeping it.
 - **Roles and permissions:** like Discord, with per-channel overrides and a management
   hierarchy, so nobody can act above their own rank.
 - **Invites:** limited uses, expiry and optional approval.
@@ -73,6 +76,10 @@ What a community has today:
   audit log.
 - **Lockdown:** an emergency switch that restricts everyone except the owner during a raid.
 - **Rate limits:** layered limits with no IP addresses involved.
+
+Attachment bytes go through XFTP file servers, the official SimpleX ones by default. The host
+keeps every file and uploads it again for each download, so `[attachments]` in the config
+caps the file size, each community's storage and the transfers at once.
 
 ## Run a host
 
@@ -121,8 +128,8 @@ cargo build --release -p zaun-host
 - **Not done yet:**
   - the app side. The Rust client library,
     [`zaun-client`](https://github.com/zaunchat/zaun-client/tree/main/zaun), has its first
-    version (join, post, moderate, a local cache and permission checks), and integration with
-    the Zaun desktop app hasn't started;
+    version (join, post, attachments, moderate, a local cache and permission checks), and
+    integration with the Zaun desktop app hasn't started;
   - moving a community to a new host;
   - voice;
   - end-to-end encrypted channels.

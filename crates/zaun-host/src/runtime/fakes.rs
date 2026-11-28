@@ -12,6 +12,8 @@ pub enum Call {
     Reject(i64),
     Send(i64, String),
     Remove(i64),
+    Receive(i64, i64),
+    SendFile(i64, std::path::PathBuf, String),
 }
 
 pub struct FakePort {
@@ -44,6 +46,21 @@ impl Port for FakePort {
     }
     fn ready_friends(&self) -> Vec<(i64, bool)> {
         self.friends.clone()
+    }
+    fn receive_file(&self, friend: i64, item: i64) -> Result<(), TransportError> {
+        self.calls.send(Call::Receive(friend, item)).unwrap();
+        Ok(())
+    }
+    fn send_file(
+        &self,
+        friend: i64,
+        path: &std::path::Path,
+        caption: &str,
+    ) -> Result<(), TransportError> {
+        self.calls
+            .send(Call::SendFile(friend, path.to_owned(), caption.to_owned()))
+            .unwrap();
+        Ok(())
     }
 }
 

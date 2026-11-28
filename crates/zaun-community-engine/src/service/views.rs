@@ -160,7 +160,10 @@ pub fn message(
             members: Vec::new(),
             roles: Vec::new(),
         },
-        attachments: Vec::new(),
+        attachments: crate::repo::attachments::of_message(conn, c, r.message_id)?
+            .iter()
+            .map(crate::repo::attachments::AttachmentRecord::object)
+            .collect(),
         reactions,
     })
 }

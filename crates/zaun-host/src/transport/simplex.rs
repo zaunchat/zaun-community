@@ -2,7 +2,10 @@
 
 use std::path::Path;
 
-use simplex_client::{ChatRef, Client, ClientBuilder, Event, SendStatus, types};
+use simplex_client::{
+    ChatMessage, ChatRef, Client, ClientBuilder, Event, FileState, MessageBody, Request,
+    SendStatus, types,
+};
 use zeroize::Zeroizing;
 
 use super::{Port, TransportError, TransportEvent, wire};
@@ -102,11 +105,64 @@ pub fn classify(event: Event) -> TransportEvent {
             }
             SendStatus::Queued { .. } | SendStatus::Sent => TransportEvent::Ignored,
         },
+        Event::Message(m) => offered(m.info()),
+        Event::MessageUpdate(m) => file_update(m.info()),
         Event::Offline(offline) => TransportEvent::Offline(offline),
         Event::Raw(types::Event::Failed { request, code, .. }) => {
             TransportEvent::Failed(format!("{request:?}: {code}"))
         }
         Event::Raw(types::Event::Exited { .. }) => TransportEvent::Exited,
+        _ => TransportEvent::Ignored,
+    }
+}
+
+/// The friend and file of a direct-chat file message.
+fn direct_file(info: &ChatMessage) -> Option<(i64, &simplex_client::Media)> {
+    let ChatRef::Direct(friend) = info.chat else {
+        return None;
+    };
+    match &info.body {
+        MessageBody::File(media) => Some((friend, media)),
+        _ => None,
+    }
+}
+
+/// A friend's new file message, while it is still offered.
+fn offered(info: &ChatMessage) -> TransportEvent {
+    match direct_file(info) {
+        Some((friend, media)) if !info.mine() && media.state == FileState::Offered => {
+            TransportEvent::FileOffered {
+                friend,
+                item: info.id,
+                caption: media.caption.clone(),
+                size: media.size,
+            }
+        }
+        _ => TransportEvent::Ignored,
+    }
+}
+
+/// A file message that changed: a receive or a send ended.
+fn file_update(info: &ChatMessage) -> TransportEvent {
+    let Some((friend, media)) = direct_file(info) else {
+        return TransportEvent::Ignored;
+    };
+    let item = info.id;
+    match (&media.state, info.mine()) {
+        (FileState::Sent | FileState::Failed | FileState::Cancelled, true) => {
+            TransportEvent::FileSendEnded {
+                friend,
+                caption: media.caption.clone(),
+            }
+        }
+        (FileState::Received(path), false) => TransportEvent::FileArrived {
+            friend,
+            item,
+            path: path.clone(),
+        },
+        (FileState::Failed | FileState::Cancelled, false) => {
+            TransportEvent::FileFailed { friend, item }
+        }
         _ => TransportEvent::Ignored,
     }
 }
@@ -132,6 +188,28 @@ impl Port for SimplexTransport {
 
     fn connections(&self) -> usize {
         self.client.friends().len()
+    }
+
+    fn receive_file(&self, friend: i64, item: i64) -> Result<(), TransportError> {
+        self.client
+            .request(Request::ReceiveFile {
+                chat: ChatRef::Direct(friend),
+                item,
+            })
+            .map_err(|e| describe(&e))
+    }
+
+    fn send_file(&self, friend: i64, path: &Path, caption: &str) -> Result<(), TransportError> {
+        self.client
+            .request(Request::SendFile {
+                chat: ChatRef::Direct(friend),
+                path: path.to_owned(),
+                kind: types::FileKind::File,
+                preview: None,
+                duration: None,
+                text: caption.to_owned(),
+            })
+            .map_err(|e| describe(&e))
     }
 
     fn ready_friends(&self) -> Vec<(i64, bool)> {

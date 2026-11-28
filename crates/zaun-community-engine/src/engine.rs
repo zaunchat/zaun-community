@@ -32,6 +32,39 @@ pub struct EngineConfig {
     /// Whether this host accepts `community.create` from any connection (`open`) or only
     /// from owners whose genesis root keys are listed (`allow_list`).
     pub creation: CreationPolicy,
+    /// Attachment limits, or `None` when the transport has no file server: then
+    /// `attachment.upload` answers `UNSUPPORTED_FEATURE`.
+    pub attachments: Option<AttachmentLimits>,
+}
+
+/// What attachments may cost the host (`hosting.md`, "Attachments").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttachmentLimits {
+    /// Largest attachment, in bytes (at most 1 GiB).
+    pub max_bytes: u64,
+    /// Bytes one community may hold, uploads in progress included.
+    pub community_bytes: u64,
+    /// Transfers at once, host-wide: uploads not yet stored plus downloads being sent.
+    pub transfers: u64,
+    /// Downloads at once per member.
+    pub member_downloads: u64,
+    /// How long the host waits for a declared upload's file, in milliseconds.
+    pub upload_window_ms: u64,
+    /// How long a stored upload may stay on no message, in milliseconds.
+    pub attach_window_ms: u64,
+}
+
+impl Default for AttachmentLimits {
+    fn default() -> Self {
+        Self {
+            max_bytes: 25 * 1024 * 1024,
+            community_bytes: 2 * 1024 * 1024 * 1024,
+            transfers: 8,
+            member_downloads: 2,
+            upload_window_ms: 15 * 60_000,
+            attach_window_ms: 24 * 3_600_000,
+        }
+    }
 }
 
 /// Who may create communities.
@@ -53,6 +86,7 @@ impl Default for EngineConfig {
             in_flight_window: limits::IN_FLIGHT_DEFAULT,
             unbound_deadline_ms: limits::UNBOUND_DEADLINE_MS,
             creation: CreationPolicy::Closed,
+            attachments: None,
         }
     }
 }
@@ -115,7 +149,12 @@ impl Engine {
             text_budget: config.text_budget,
             window,
             creation: config.creation.clone(),
+            attachments: config.attachments.map(|mut a| {
+                a.max_bytes = a.max_bytes.min(limits::ATTACHMENT_SIZE_MAX);
+                a
+            }),
         };
+        crate::repo::attachments::reset_sends(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
         let rows = connections::all(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
         let conns = ConnTable::restore(rows, window);
         let next_sweep_ms = clock.now_ms();
@@ -151,7 +190,21 @@ impl Engine {
             Inbound::Opened(tref) => self.on_opened(&tref, now, &mut out),
             Inbound::Text(tref, text) => self.on_text(&tref, &text, now, &mut out),
             Inbound::Closed(tref) => self.on_closed(&tref),
+            Inbound::FileOffered {
+                from,
+                offer,
+                caption,
+                size,
+            } => self.on_file_offered(&from, offer, &caption, size, &mut out),
+            Inbound::FileReceived {
+                file,
+                size,
+                sha3_256,
+            } => self.on_file_received(file, size, &sha3_256, now, &mut out),
+            Inbound::FileFailed(file) => self.on_file_failed(file, now),
+            Inbound::FileSent { to, file } => self.on_file_sent(&to, file),
         }
+        self.drain_trash(&mut out);
         self.distribute(now, &mut out);
         out
     }
@@ -161,6 +214,8 @@ impl Engine {
         let now = self.clock.now_ms();
         let mut out = Effects::default();
         self.run_timers(now, &mut out);
+        self.expire_attachments(now);
+        self.drain_trash(&mut out);
         self.distribute(now, &mut out);
         out
     }

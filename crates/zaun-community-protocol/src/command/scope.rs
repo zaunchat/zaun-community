@@ -16,6 +16,8 @@ const CHANNEL_SCOPED: &[&str] = &[
     "message.history",
     "reaction.add",
     "reaction.remove",
+    "attachment.upload",
+    "attachment.download",
     "signal.typing",
 ];
 

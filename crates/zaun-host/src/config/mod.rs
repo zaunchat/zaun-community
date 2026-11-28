@@ -12,7 +12,7 @@ mod tests;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use zaun_community_engine::CreationPolicy;
+use zaun_community_engine::{AttachmentLimits, CreationPolicy};
 use zaun_community_protocol::limits::{IN_FLIGHT_DEFAULT, IN_FLIGHT_MAX, IN_FLIGHT_MIN};
 
 use creation::CreationMode;
@@ -45,7 +45,33 @@ struct RawConfig {
     log_level: Level,
     #[serde(default)]
     passphrase_file: Option<PathBuf>,
+    #[serde(default)]
+    attachments: RawAttachments,
 }
+
+/// `[attachments]`: what members may upload (`hosting.md`, "Attachments").
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+struct RawAttachments {
+    enabled: bool,
+    max_file_mb: u64,
+    community_quota_mb: u64,
+    transfers: u64,
+}
+
+impl Default for RawAttachments {
+    fn default() -> Self {
+        let d = AttachmentLimits::default();
+        Self {
+            enabled: true,
+            max_file_mb: d.max_bytes / MB,
+            community_quota_mb: d.community_bytes / MB,
+            transfers: d.transfers,
+        }
+    }
+}
+
+const MB: u64 = 1024 * 1024;
 
 const fn default_max_connections() -> usize {
     DEFAULT_MAX_CONNECTIONS
@@ -63,7 +89,8 @@ pub struct FileConfig {
     /// SMP relays the host creates its queues on; empty means the official SimpleX servers,
     /// `simplex-client`'s presets (ADR-0015).
     pub smp_servers: Vec<String>,
-    /// XFTP servers (optional; none means no file transfer).
+    /// XFTP servers for attachments. None: the official ones when `smp_servers` is empty
+    /// too, otherwise no file transfer (named SMP servers need named XFTP servers).
     pub xftp_servers: Vec<String>,
     /// Most connections (accepted plus connecting) the host keeps.
     pub max_connections: usize,
@@ -76,6 +103,8 @@ pub struct FileConfig {
     /// The store passphrase file (default `<data_dir>/simplex.key`); `ZAUN_HOST_PASSPHRASE`
     /// overrides it.
     pub passphrase_file: PathBuf,
+    /// Attachment limits (`[attachments]`); `None` when `enabled = false`.
+    pub attachments: Option<AttachmentLimits>,
 }
 
 impl FileConfig {
@@ -94,6 +123,26 @@ impl FileConfig {
             return Err(ConfigError::Range("in_flight_window", "32..=64"));
         }
         let creation = creation::policy(raw.community_creation, &raw.creation_allow_list)?;
+        let a = &raw.attachments;
+        if !(1..=1024).contains(&a.max_file_mb) {
+            return Err(ConfigError::Range("attachments.max_file_mb", "1..=1024"));
+        }
+        if !(1..=1_048_576).contains(&a.community_quota_mb) {
+            return Err(ConfigError::Range(
+                "attachments.community_quota_mb",
+                "1..=1048576",
+            ));
+        }
+        // simplex-client runs at most 16 transfers at once; leave room for its own.
+        if !(1..=12).contains(&a.transfers) {
+            return Err(ConfigError::Range("attachments.transfers", "1..=12"));
+        }
+        let attachments = a.enabled.then(|| AttachmentLimits {
+            max_bytes: a.max_file_mb * MB,
+            community_bytes: a.community_quota_mb * MB,
+            transfers: a.transfers,
+            ..AttachmentLimits::default()
+        });
         let layout = Layout::new(raw.data_dir.clone());
         Ok(Self {
             passphrase_file: raw
@@ -106,6 +155,7 @@ impl FileConfig {
             in_flight_window: raw.in_flight_window,
             creation,
             log_level: raw.log_level,
+            attachments,
         })
     }
 

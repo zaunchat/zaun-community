@@ -26,7 +26,7 @@ pub struct MessageCreated {
     /// Who is mentioned (as honoured by the host).
     #[serde(default)]
     pub mentions: Mentions,
-    /// Attachments (empty in v1).
+    /// Attachments, in the order the author listed them.
     #[serde(default)]
     pub attachments: Vec<Attachment>,
 }

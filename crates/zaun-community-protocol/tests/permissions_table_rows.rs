@@ -55,6 +55,13 @@ fn rows() -> Vec<(&'static str, Scope, P, Option<P>)> {
         ("report.review", Co, P::MANAGE_REPORTS, None),
         ("report.resolve", Co, P::MANAGE_REPORTS, None),
         ("signal.typing", Ch, V | P::SEND_MESSAGES, None),
+        (
+            "attachment.upload",
+            Ch,
+            V | P::SEND_MESSAGES | P::ATTACH_FILES,
+            None,
+        ),
+        ("attachment.download", Ch, VR, None),
     ];
     for verb in ["create", "update", "delete", "reorder"] {
         let name: &'static str = Box::leak(format!("role.{verb}").into_boxed_str());
@@ -98,9 +105,15 @@ fn flags_and_conditional_bits() {
         "message.edit",
         "message.delete",
         "reaction.add",
+        "attachment.upload",
     ]);
     assert_eq!(flagged(|r| r.not_timed_out), timed);
-    let waiting = BTreeSet::from(["message.send", "reaction.add", "invite.create"]);
+    let waiting = BTreeSet::from([
+        "message.send",
+        "reaction.add",
+        "invite.create",
+        "attachment.upload",
+    ]);
     assert_eq!(flagged(|r| r.not_waiting), waiting);
     let cond = |n: &str| required(n).unwrap().conditional;
     assert_eq!(cond("message.send"), P::ATTACH_FILES | P::EMBED_LINKS);

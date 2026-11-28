@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crossbeam_channel::{Receiver, Sender, select};
+use crossbeam_channel::{Receiver, Sender, never, select};
 use zaun_community_engine::clock::Clock;
 use zaun_community_engine::transport::{Effects, Inbound};
 
@@ -37,11 +37,13 @@ pub fn run<C: Core>(
     mut core: C,
     clock: &Arc<dyn Clock>,
     inbound: &Receiver<Inbound>,
+    reports: &Receiver<Inbound>,
     stop: &Receiver<()>,
     effects: &Sender<Effects>,
     log: Logger,
 ) {
     let mut last_tick = None;
+    let mut reports = reports.clone();
     loop {
         let wait = wait_ms(&core, clock.now_ms(), last_tick);
         let out = if wait == 0 {
@@ -53,6 +55,14 @@ pub fn run<C: Core>(
                 recv(inbound) -> msg => match msg {
                     Ok(input) => core.handle(input),
                     Err(_) => return,
+                },
+                recv(reports) -> msg => match msg {
+                    Ok(input) => core.handle(input),
+                    // The sender thread is gone; stop listening to it.
+                    Err(_) => {
+                        reports = never();
+                        continue;
+                    }
                 },
                 default(Duration::from_millis(wait)) => continue,
             }

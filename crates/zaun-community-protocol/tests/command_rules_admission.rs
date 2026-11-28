@@ -33,10 +33,34 @@ fn bits(p: Permissions) -> String {
 
 #[test]
 fn message_rules() {
-    unsupported(
+    let ids: Vec<String> = (0..11)
+        .map(|i| zaun_community_protocol::ids::AttachmentId::from_bytes([i; 16]).to_b64())
+        .collect();
+    assert!(matches!(
+        parse(
+            "message.send",
+            &json!({"content": "hi", "attachments": ids})
+        ),
+        Err(BodyError::PayloadTooLarge { limit: 10, .. })
+    ));
+    bad(
         "message.send",
-        json!({"content": "hi", "attachments": [{"anything": 1}]}),
+        json!({"content": "hi", "attachments": [ids[0], ids[0]]}),
         "attachments",
+    );
+    assert!(
+        parse(
+            "message.send",
+            &json!({"content": "hi", "attachments": [ids[0], ids[1]]})
+        )
+        .is_ok()
+    );
+    assert!(
+        parse(
+            "message.send",
+            &json!({"content": "hi", "attachments": [{"anything": 1}]})
+        )
+        .is_err()
     );
     bad(
         "message.send",

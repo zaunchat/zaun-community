@@ -4,8 +4,10 @@
 use std::collections::HashSet;
 
 use crossbeam_channel::{Receiver, Sender};
-use zaun_community_engine::transport::{Control, Effects, Inbound, TransportRef};
+use zaun_community_engine::transport::{Control, Effects, FileRef, Inbound, TransportRef};
+use zaun_community_protocol::command::attachment::parse_caption;
 
+use crate::files::Files;
 use crate::log::Logger;
 use crate::transport::{Port, TransportEvent};
 
@@ -111,9 +113,45 @@ fn reannounce(port: &impl Port, gate: &mut Gate, inbound: &Sender<Inbound>, log:
 
 /// Re-announces existing friends, then reads `events` until they end, the client exits, or
 /// the engine hangs up.
+/// A received file: moved into the attachment folder and measured, for the engine.
+fn arrived(
+    files: &Files,
+    friend: i64,
+    item: i64,
+    path: &std::path::Path,
+    log: Logger,
+) -> Option<Inbound> {
+    let Some(file) = files.arrived(friend, item) else {
+        log.debug(format_args!(
+            "connection {friend}: a file the host did not ask for"
+        ));
+        return None;
+    };
+    Some(match files.take_in(path, file) {
+        Ok((size, sha3_256)) => {
+            log.debug(format_args!(
+                "connection {friend}: attachment received, {size} bytes"
+            ));
+            Inbound::FileReceived {
+                file,
+                size,
+                sha3_256,
+            }
+        }
+        Err(e) => {
+            log.warn(format_args!(
+                "connection {friend}: attachment not stored: {}",
+                e.kind()
+            ));
+            Inbound::FileFailed(file)
+        }
+    })
+}
+
 pub fn read(
     events: impl Iterator<Item = TransportEvent>,
     port: &impl Port,
+    files: &Files,
     inbound: &Sender<Inbound>,
     max_connections: usize,
     log: Logger,
@@ -147,6 +185,30 @@ pub fn read(
                 log.info(format_args!("connection {id} closed"));
                 gate.closed(id).then(|| Inbound::Closed(transport_ref(id)))
             }
+            TransportEvent::FileOffered {
+                friend,
+                item,
+                caption,
+                size,
+            } if gate.admits(friend) => Some(Inbound::FileOffered {
+                from: transport_ref(friend),
+                offer: item.to_string(),
+                caption,
+                size,
+            }),
+            TransportEvent::FileOffered { .. } => None,
+            TransportEvent::FileArrived { friend, item, path } => {
+                arrived(files, friend, item, &path, log)
+            }
+            TransportEvent::FileFailed { friend, item } => {
+                files.arrived(friend, item).map(Inbound::FileFailed)
+            }
+            TransportEvent::FileSendEnded { friend, caption } => parse_caption(&caption)
+                .and_then(|id| files.sent(friend, id))
+                .map(|file| Inbound::FileSent {
+                    to: transport_ref(friend),
+                    file,
+                }),
             TransportEvent::Offline(offline) => {
                 let state = if offline { "unreachable" } else { "reachable" };
                 log.warn(format_args!("relays {state}"));
@@ -171,7 +233,65 @@ pub fn read(
 }
 
 /// Performs effects until the engine thread hangs up: texts first, then controls, in order.
-pub fn send(effects: &Receiver<Effects>, port: &impl Port, log: Logger) {
+/// Tells the engine about a transfer that failed to start; never blocks (the engine may be
+/// waiting for this thread), so a full queue drops the report and the engine's own deadline
+/// frees the slot instead.
+fn report(inbound: &Sender<Inbound>, input: Inbound, log: Logger) {
+    if inbound.try_send(input).is_err() {
+        log.warn(format_args!(
+            "engine queue full: a transfer report was dropped"
+        ));
+    }
+}
+
+fn file_control(
+    control: Control,
+    port: &impl Port,
+    files: &Files,
+    inbound: &Sender<Inbound>,
+    log: Logger,
+) {
+    match control {
+        Control::ReceiveFile { from, offer, file } => {
+            let (Some(friend), Ok(item)) = (friend_id(&from), offer.parse::<i64>()) else {
+                return;
+            };
+            files.expect(friend, item, file);
+            if let Err(e) = port.receive_file(friend, item) {
+                log.warn(format_args!("connection {friend}: receive failed: {e}"));
+                files.arrived(friend, item);
+                report(inbound, Inbound::FileFailed(file), log);
+            }
+        }
+        Control::SendFile { to, file, caption } => {
+            let Some(friend) = friend_id(&to) else {
+                return;
+            };
+            files.sending(friend, file);
+            if let Err(e) = port.send_file(friend, &files.path(file), &caption) {
+                log.warn(format_args!("connection {friend}: file send failed: {e}"));
+                files.sent(friend, file.attachment);
+                report(inbound, Inbound::FileSent { to, file }, log);
+            }
+        }
+        Control::RemoveFile(file) => remove(files, file, log),
+        Control::Close(_) => {}
+    }
+}
+
+fn remove(files: &Files, file: FileRef, log: Logger) {
+    if let Err(e) = files.remove(file) {
+        log.warn(format_args!("attachment not removed: {}", e.kind()));
+    }
+}
+
+pub fn send(
+    effects: &Receiver<Effects>,
+    port: &impl Port,
+    files: &Files,
+    inbound: &Sender<Inbound>,
+    log: Logger,
+) {
     for batch in effects {
         for out in batch.send {
             let Some(friend) = friend_id(&out.to) else {
@@ -197,6 +317,7 @@ pub fn send(effects: &Receiver<Effects>, port: &impl Port, log: Logger) {
                     }
                     None => log.warn(format_args!("cannot close a non-SimpleX connection")),
                 },
+                other => file_control(other, port, files, inbound, log),
             }
         }
     }

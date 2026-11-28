@@ -25,6 +25,40 @@ pub fn policy_low(policy: HistoryAccess, head: u64) -> u64 {
 /// and the current history policy; `has_more` in the requested direction. Under a lockdown's
 /// `restrict_expensive` only the newest `EXPENSIVE_HISTORY_DEPTH` sequences are served to
 /// anyone but the owner (`lock_query`).
+/// Whether `actor` may read message `m` of `view`'s channel now under the history rules of
+/// `message.history` (§10.6): above the member's floor, allowed by the policy stamped on the
+/// message and by the current one, and within a lockdown's `restrict_expensive` window. The
+/// caller has checked `VIEW_CHANNEL` + `READ_MESSAGE_HISTORY`.
+///
+/// # Errors
+/// SQLite errors.
+pub fn readable(
+    ctx: &Ctx<'_>,
+    actor: &super::Actor,
+    view: &ChannelView,
+    m: &messages::MessageRecord,
+) -> Result<bool, super::ServiceError> {
+    if m.content.is_none() {
+        return Ok(false);
+    }
+    let ch = view.id();
+    let head = counters::channel(ctx.tx, actor.community, ch)?.head;
+    let floor = floor_of(ctx.tx, actor, ch)?.max(policy_low(view.rec.history, head));
+    if m.created_seq <= floor {
+        return Ok(false);
+    }
+    if expensive_cut(actor, head, ctx.now_ms).is_some_and(|cut| m.created_seq <= cut) {
+        return Ok(false);
+    }
+    let stamped = if m.policy_rev == view.rec.history_rev {
+        view.rec.history
+    } else {
+        channels::policy(ctx.tx, actor.community, ch, m.policy_rev)?
+            .unwrap_or(HistoryAccess::LastN(0))
+    };
+    Ok(m.created_seq > policy_low(stamped, head))
+}
+
 // SPEC: when only `before` (or nothing) is given the page is the newest messages below it;
 // with `after` it is the oldest above it. Either way the page is returned in ascending order.
 ///

@@ -120,6 +120,15 @@ pub const ICON_MAX: usize = 49_152;
 /// `session.hello` capabilities: count and bytes each.
 pub const CAPABILITIES: (usize, usize) = (32, 64);
 
+/// Attachment file name, scalars.
+pub const ATTACHMENT_NAME: (usize, usize) = (1, 255);
+/// Attachment media type, bytes.
+pub const ATTACHMENT_MIME_MAX: usize = 127;
+/// Largest attachment the protocol allows, in bytes (XFTP's 1 GiB); hosts set lower limits.
+pub const ATTACHMENT_SIZE_MAX: u64 = 1 << 30;
+/// Attachments per message.
+pub const ATTACHMENTS_PER_MESSAGE: usize = 10;
+
 /// One day in milliseconds.
 pub const DAY_MS: u64 = 86_400_000;
 

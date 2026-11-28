@@ -16,7 +16,7 @@ pub use body::{
 
 use crate::command::BodyError;
 use crate::command::object::{
-    Channel, CommunityProfile, LockdownView, Member, PolicyView, Report, Role, Stream,
+    Attachment, Channel, CommunityProfile, LockdownView, Member, PolicyView, Report, Role, Stream,
 };
 pub use crate::limits::BULK_DELETE_MAX;
 
@@ -48,6 +48,8 @@ macros::events! {
     "membership.updated" => MembershipUpdated(MembershipUpdated) [Member];
     "admission.policy.updated" => AdmissionPolicyUpdated(PolicyView) [Member];
     "moderation.lockdown.updated" => LockdownUpdated(LockdownView) [Member];
+    // The uploader's own stream: the host stored the file (or gave up on it).
+    "attachment.updated" => AttachmentUpdated(Attachment) [Member];
     "report.created" => ReportCreated(Box<Report>) [Member];
     "report.updated" => ReportUpdated(Box<Report>) [Member];
     "signal.typing" => SignalTyping(TypingSignal) [Live];

@@ -29,7 +29,7 @@ pub struct Message {
     pub reply_to: Option<MessageId>,
     /// Who is mentioned.
     pub mentions: Mentions,
-    /// Attachments (always empty in v1).
+    /// Attachments, in the order the author listed them.
     pub attachments: Vec<Attachment>,
     /// Reaction counts.
     pub reactions: Vec<ReactionCount>,
@@ -59,7 +59,8 @@ impl Mentions {
     }
 }
 
-/// An attachment record (§8.5). Reserved in v1: the shape is fixed, uploads are not.
+/// An attachment record (§8.5): what a message carries, and what `attachment.download`
+/// and `attachment.updated` answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Attachment {
     /// Host-assigned id.

@@ -11,6 +11,7 @@ use zaun_community_protocol::ids::HostId;
 use zaun_community_protocol::keys::PublicKey;
 
 use crate::error::HostError;
+use crate::files::Files;
 use crate::host_config::HostConfig;
 use crate::lock::StoreLock;
 use crate::log::Logger;
@@ -121,7 +122,8 @@ impl Host {
             .and_then(|address| {
                 let events = transport.events();
                 let port = Arc::clone(&transport);
-                pipeline.attach(port, events, config.max_connections, log)?;
+                let files = Arc::new(Files::new(&config.simplex_dir));
+                pipeline.attach(port, events, files, config.max_connections, log)?;
                 Ok(address)
             });
         let address = match attached {
@@ -134,10 +136,15 @@ impl Host {
             }
         };
         log.info(format_args!(
-            "host {} serving on {}, max {} connections",
+            "host {} serving on {}, max {} connections, attachments {}",
             host_id.to_b64(),
             smp_summary(&config.smp_servers),
             config.max_connections,
+            match config.engine_config().attachments {
+                Some(a) => format!("on (up to {} MiB each)", a.max_bytes >> 20),
+                None if config.attachments.is_some() => "off (no file server)".to_owned(),
+                None => "off".to_owned(),
+            },
         ));
         Ok(Self {
             transport,

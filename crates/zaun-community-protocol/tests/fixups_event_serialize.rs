@@ -92,6 +92,11 @@ fn samples() -> Vec<(&'static str, Value)> {
         ),
         ("report.created", report.clone()),
         ("report.updated", report),
+        (
+            "attachment.updated",
+            json!({"attachment_id": A, "name": "a.png", "size": 3, "mime": "image/png",
+                "sha3_256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "availability": "removed"}),
+        ),
         ("signal.typing", json!({"channel_id": A, "member_ids": [A]})),
         (
             "signal.presence",

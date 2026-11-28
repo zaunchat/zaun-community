@@ -36,6 +36,7 @@ pub fn body(event: &Event) -> serde_json::Result<Value> {
         E::AdmissionPolicyUpdated(b) => v(b),
         E::LockdownUpdated(b) => v(b),
         E::ReportCreated(b) | E::ReportUpdated(b) => v(b),
+        E::AttachmentUpdated(b) => v(b),
         E::SignalTyping(b) => v(b),
         E::SignalPresence(b) => v(b),
     }

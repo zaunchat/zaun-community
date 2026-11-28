@@ -20,6 +20,7 @@ pub use core::Core;
 pub use engine_loop::TICK_MS;
 
 use crate::error::HostError;
+use crate::files::Files;
 use crate::log::Logger;
 use crate::transport::{Port, TransportEvent};
 
@@ -27,6 +28,9 @@ use crate::transport::{Port, TransportEvent};
 pub const INBOUND_CAPACITY: usize = 256;
 /// Effect batches queued for the sender before the engine waits.
 pub const EFFECTS_CAPACITY: usize = 256;
+
+/// Transfer reports the sender thread may queue for the engine.
+pub const REPORTS_CAPACITY: usize = 64;
 
 fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> Result<JoinHandle<()>, HostError> {
     std::thread::Builder::new()
@@ -40,6 +44,7 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> Result<JoinHandle<()>
 pub(crate) struct Pipeline {
     stop: Option<Sender<()>>,
     inbound: Option<Sender<Inbound>>,
+    reports: Option<Sender<Inbound>>,
     effects: Option<Receiver<Effects>>,
     engine: Option<JoinHandle<()>>,
     sender: Option<JoinHandle<()>>,
@@ -59,6 +64,9 @@ impl Pipeline {
     {
         let (stop_tx, stop_rx) = bounded::<()>(1);
         let (inbound_tx, inbound_rx) = bounded(INBOUND_CAPACITY);
+        // Transfer reports from the sender thread: a channel of their own, so the engine
+        // still stops when the reader's `inbound` closes.
+        let (reports_tx, reports_rx) = bounded(REPORTS_CAPACITY);
         let (effects_tx, effects_rx) = bounded(EFFECTS_CAPACITY);
         let (ready_tx, ready_rx) = bounded(1);
         let engine = spawn("zaun-engine", move || {
@@ -70,12 +78,21 @@ impl Pipeline {
                 }
             };
             let _ = ready_tx.send(Ok(()));
-            engine_loop::run(core, &clock, &inbound_rx, &stop_rx, &effects_tx, log);
+            engine_loop::run(
+                core,
+                &clock,
+                &inbound_rx,
+                &reports_rx,
+                &stop_rx,
+                &effects_tx,
+                log,
+            );
         })?;
         let opened = ready_rx.recv().unwrap_or(Err(HostError::EngineStopped));
         let mut pipeline = Self {
             stop: Some(stop_tx),
             inbound: Some(inbound_tx),
+            reports: Some(reports_tx),
             effects: Some(effects_rx),
             engine: Some(engine),
             sender: None,
@@ -93,18 +110,24 @@ impl Pipeline {
         &mut self,
         port: Arc<P>,
         events: impl Iterator<Item = TransportEvent> + Send + 'static,
+        files: Arc<Files>,
         max_connections: usize,
         log: Logger,
     ) -> Result<(), HostError> {
-        let (Some(inbound), Some(effects)) = (self.inbound.take(), self.effects.take()) else {
+        let (Some(inbound), Some(effects), Some(reports)) = (
+            self.inbound.take(),
+            self.effects.take(),
+            self.reports.take(),
+        ) else {
             return Err(HostError::EngineStopped);
         };
         let tx_port = Arc::clone(&port);
+        let tx_files = Arc::clone(&files);
         self.sender = Some(spawn("zaun-transport-tx", move || {
-            transport_loops::send(&effects, &*tx_port, log);
+            transport_loops::send(&effects, &*tx_port, &tx_files, &reports, log);
         })?);
         self.reader = Some(spawn("zaun-transport-rx", move || {
-            transport_loops::read(events, &*port, &inbound, max_connections, log);
+            transport_loops::read(events, &*port, &files, &inbound, max_connections, log);
         })?);
         Ok(())
     }
@@ -114,6 +137,7 @@ impl Pipeline {
     pub(crate) fn stop_engine(&mut self) {
         drop(self.stop.take());
         drop(self.inbound.take());
+        drop(self.reports.take());
         drop(self.effects.take());
         join(self.engine.take());
         join(self.sender.take());

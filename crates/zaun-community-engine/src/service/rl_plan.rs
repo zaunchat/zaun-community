@@ -93,7 +93,6 @@ pub fn charges(
             bill.add(me, K::Messages, 1);
             bill.channel((community, channel), K::Messages);
             bill.aggregate(community, K::Messages);
-            bill.add(me, K::Attachments, b.attachments.len());
             let mentions = b.mentions.as_ref().map_or(0, |m| {
                 m.members.len() + m.roles.len() + usize::from(m.everyone)
             });
@@ -103,6 +102,10 @@ pub fn charges(
             bill.add(me, K::Reactions, 1);
             bill.channel((community, channel), K::Reactions);
             bill.aggregate(community, K::Reactions);
+        }
+        C::AttachmentUpload(_) | C::AttachmentDownload(_) => {
+            bill.add(me, K::Attachments, 1);
+            bill.aggregate(community, K::Attachments);
         }
         C::MessageHistory(_) => bill.add(me, K::History, 1),
         C::SyncEvents(_) | C::SyncSnapshot(_) | C::SyncResume(_) => bill.add(me, K::Sync, 1),

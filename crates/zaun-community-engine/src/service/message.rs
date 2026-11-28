@@ -3,13 +3,14 @@
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::{Send, Sent};
 use zaun_community_protocol::command::object::Mentions;
-use zaun_community_protocol::envelope::ErrorBody;
+use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::event::{Event, MessageCreated};
-use zaun_community_protocol::ids::{ChannelId, MessageId};
+use zaun_community_protocol::ids::{AttachmentId, ChannelId, MessageId};
 use zaun_community_protocol::model::{ChannelKind, MembershipState};
 use zaun_community_protocol::permissions::Resolved;
 
 use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
+use crate::repo::attachments::{self, AttachmentRecord, State as AttachmentState};
 use crate::repo::messages::{self, FLAG_MENTION_EVERYONE, MessageRecord};
 use crate::repo::{delivery, member_state, roles};
 
@@ -40,16 +41,17 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
     if view.rec.kind == ChannelKind::Category {
         return Err(ErrorBody::bad_request(Some("channel_id")).into());
     }
-    if !body.attachments.is_empty() {
-        return Err(ErrorBody::unsupported_feature("attachments").into());
-    }
-    let cond = if has_link(&body.content) {
+    let mut cond = if has_link(&body.content) {
         Permissions::EMBED_LINKS
     } else {
         Permissions::empty()
     };
+    if !body.attachments.is_empty() {
+        cond |= Permissions::ATTACH_FILES;
+    }
     let chp = ctx.require(Some(&view), false, cond)?;
     let actor = ctx.actor()?.clone();
+    let files = own_uploads(ctx, &actor, ch, &body.attachments)?;
     check_slowmode(ctx, &actor, &view, &chp)?;
     if let Some(r) = body.reply_to {
         match messages::get(ctx.tx, actor.community, r)? {
@@ -65,7 +67,7 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
         content: body.content.clone(),
         reply_to: body.reply_to,
         mentions: mentions.clone(),
-        attachments: Vec::new(),
+        attachments: files.iter().map(AttachmentRecord::object).collect(),
     });
     let sequence = ctx.emit_channel(ch, &event)?;
     let rec = MessageRecord {
@@ -85,12 +87,47 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
         edited_at: None,
     };
     messages::insert(ctx.tx, actor.community, &rec)?;
+    for (position, file) in files.iter().enumerate() {
+        attachments::attach(ctx.tx, actor.community, file.id, message_id, position)?;
+    }
     delivery::slowmode_touch(ctx.tx, actor.community, ch, actor.id(), ctx.now_ms)?;
     ok(&Sent {
         message_id,
         sequence,
         timestamp: ctx.now_ms,
     })
+}
+
+/// The attachments `message.send` lists: each the sender's own upload to this channel,
+/// stored and on no message yet.
+///
+/// # Errors
+/// `NOT_FOUND` for an id that is not the sender's upload to this channel;
+/// `CONFLICT{invalid_state}` for one still arriving or already on a message;
+/// `UNSUPPORTED_FEATURE` when the host has no attachments.
+fn own_uploads(
+    ctx: &Ctx<'_>,
+    actor: &Actor,
+    ch: ChannelId,
+    ids: &[AttachmentId],
+) -> Result<Vec<AttachmentRecord>, ServiceError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    if ctx.host.attachments.is_none() {
+        return Err(ErrorBody::unsupported_feature("attachments").into());
+    }
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        let rec = attachments::get(ctx.tx, actor.community, *id)?
+            .filter(|r| r.uploader == actor.id() && r.channel == ch)
+            .ok_or_else(ErrorBody::not_found)?;
+        if rec.state != AttachmentState::Stored || rec.message.is_some() {
+            return Err(ErrorBody::conflict(Reason::InvalidState).into());
+        }
+        out.push(rec);
+    }
+    Ok(out)
 }
 
 /// §8.7: `max(slowmode_s, forced)`; `BYPASS_SLOWMODE` skips the channel's part only; the

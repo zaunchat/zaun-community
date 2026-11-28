@@ -88,7 +88,7 @@ impl Engine {
             }) => {
                 return Reply {
                     json,
-                    changes,
+                    changes: *changes,
                     live,
                 };
             }

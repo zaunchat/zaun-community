@@ -3,7 +3,8 @@
 use rusqlite::types::Type;
 use rusqlite::{Error, Row};
 use zaun_community_protocol::ids::{
-    AuditId, BanId, ChannelId, CommunityId, InviteId, LockdownId, MemberId, MessageId, RoleId,
+    AttachmentId, AuditId, BanId, ChannelId, CommunityId, InviteId, LockdownId, MemberId,
+    MessageId, RoleId,
 };
 use zaun_community_protocol::model::MembershipState;
 
@@ -31,7 +32,8 @@ sql_id!(
     MessageId,
     BanId,
     AuditId,
-    LockdownId
+    LockdownId,
+    AttachmentId
 );
 
 /// A conversion failure for column `idx`.

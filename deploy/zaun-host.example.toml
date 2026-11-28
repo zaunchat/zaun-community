@@ -12,7 +12,8 @@ data_dir = "/var/lib/zaun-host"
 # Server addresses with an embedded queue-creation secret are refused here.
 smp_servers = []
 
-# XFTP servers for files (optional; empty means no file transfer).
+# XFTP servers for attachments. Empty: the official SimpleX file servers when smp_servers is
+# empty too; with your own smp_servers, list your own xftp-server here, or attachments are off.
 xftp_servers = []
 
 # Most connections (connected or connecting) before new address requests are rejected.
@@ -31,3 +32,12 @@ log_level = "info"
 
 # Optional: read the store passphrase from another file (mode 0600), e.g. a systemd credential.
 # passphrase_file = "/run/credentials/zaun-host.service/simplex.key"
+
+# Attachments members upload (images, files). The host keeps the bytes under
+# <data_dir>/simplex/zaun-attachments/ and re-uploads one to the file servers for each
+# download, so keep the limits modest on shared servers.
+[attachments]
+enabled = true
+max_file_mb = 25           # largest file, 1..=1024
+community_quota_mb = 2048  # bytes one community may hold, 1..=1048576
+transfers = 8              # uploads plus downloads at once, host-wide, 1..=12

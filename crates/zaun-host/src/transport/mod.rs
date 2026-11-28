@@ -15,6 +15,9 @@
 //! - Delivery to the engine is at-least-once from the relay but not guaranteed end to end:
 //!   the client's event queue holds 1024 events and drops the oldest when full. The protocol's
 //!   request ids and cursors repair both.
+//! - Attachment bytes travel as ordinary SimpleX files (XFTP) on the same connections, with
+//!   the caption `zaun-attachment:<id>`. The host receives only files the engine asked for
+//!   and keeps them under `<simplex dir>/zaun-attachments/` ([`files`](crate::files)).
 //! - Address requests are answered by the host (the connection cap), not by the client's
 //!   auto-accept; the client keeps at most 50 pending requests and rejects the oldest.
 
@@ -43,9 +46,43 @@ pub enum TransportEvent {
     /// The client refused a request after accepting it, or a send was refused or not
     /// delivered (kind and code only, no free text).
     Failed(String),
+    /// A friend offers a file (`item` is its chat item), with its caption and stated size.
+    FileOffered {
+        /// The friend.
+        friend: i64,
+        /// The chat item that carries the file.
+        item: i64,
+        /// Its caption.
+        caption: String,
+        /// The size the offer states.
+        size: u64,
+    },
+    /// A file the host asked to receive arrived at `path` (inside the client's folder).
+    FileArrived {
+        /// The friend.
+        friend: i64,
+        /// The chat item.
+        item: i64,
+        /// Where the client put it.
+        path: std::path::PathBuf,
+    },
+    /// A file the host was receiving failed or was cancelled.
+    FileFailed {
+        /// The friend.
+        friend: i64,
+        /// The chat item.
+        item: i64,
+    },
+    /// A file the host sent finished uploading, or failed.
+    FileSendEnded {
+        /// The friend.
+        friend: i64,
+        /// The caption it was sent with.
+        caption: String,
+    },
     /// The client's engine stopped.
     Exited,
-    /// Anything else (texts, groups, files, receipts, the user's own messages and sends).
+    /// Anything else (texts, groups, receipts, other files, the user's own messages).
     Ignored,
 }
 
@@ -88,4 +125,21 @@ pub trait Port: Send + Sync + 'static {
     /// `simplex-client` announces only friends new since the start, so the host re-announces
     /// these itself.
     fn ready_friends(&self) -> Vec<(i64, bool)>;
+
+    /// Starts receiving the file of chat item `item` from `friend`.
+    ///
+    /// # Errors
+    /// [`TransportError`] when the client refuses.
+    fn receive_file(&self, friend: i64, item: i64) -> Result<(), TransportError>;
+
+    /// Sends the file at `path` to `friend` with `caption`.
+    ///
+    /// # Errors
+    /// [`TransportError`] when the client refuses.
+    fn send_file(
+        &self,
+        friend: i64,
+        path: &std::path::Path,
+        caption: &str,
+    ) -> Result<(), TransportError>;
 }

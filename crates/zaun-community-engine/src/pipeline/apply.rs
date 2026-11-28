@@ -5,7 +5,7 @@ use zaun_community_protocol::framing::{FragId, encode};
 
 use super::reply::Reply;
 use crate::Engine;
-use crate::transport::{Effects, TransportRef};
+use crate::transport::{Control, Effects, TransportRef};
 
 /// Frames an envelope JSON text into transport messages (§5.1). A frame that cannot be
 /// encoded (larger than `max_frame`) is replaced by `INTERNAL`.
@@ -34,6 +34,7 @@ impl Engine {
         out: &mut Effects,
     ) {
         let removed = std::mem::take(&mut reply.changes.removed);
+        let send_file = reply.changes.send_file.take();
         if let Some(binding) = reply.changes.bind {
             self.conns.bind(tref, binding);
         }
@@ -63,6 +64,13 @@ impl Engine {
             }
         }
         self.send_json(tref, &reply.json, out);
+        if let Some(file) = send_file {
+            out.control.push(Control::SendFile {
+                to: tref.clone(),
+                file,
+                caption: zaun_community_protocol::command::attachment::caption(file.attachment),
+            });
+        }
         for live in reply.live {
             self.push_live(&live, now);
         }

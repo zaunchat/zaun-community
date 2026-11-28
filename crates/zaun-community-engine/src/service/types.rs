@@ -24,6 +24,8 @@ pub struct HostInfo {
     pub window: u32,
     /// Who may create communities.
     pub creation: crate::CreationPolicy,
+    /// Attachment limits; `None` when the transport has no file server.
+    pub attachments: Option<crate::AttachmentLimits>,
 }
 
 /// The envelope fields a handler may need.
@@ -68,6 +70,8 @@ pub struct SessionChanges {
     /// Other members whose binding ended (kick, ban): their live connection gets these
     /// envelope texts (`member.removed`, `BANNED`), then closes like an ended binding.
     pub removed: Vec<(CommunityId, MemberId, Vec<String>)>,
+    /// `attachment.download`: send this file on the connection after the response.
+    pub send_file: Option<crate::transport::FileRef>,
 }
 
 /// A live event to push after commit (never stored).

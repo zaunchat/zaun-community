@@ -46,7 +46,10 @@ fn run_with(
         connections,
         friends,
     });
-    pipeline.attach(port, events, 3, log).unwrap();
+    let files = Arc::new(crate::files::Files::new(std::path::Path::new(
+        "/nonexistent",
+    )));
+    pipeline.attach(port, events, files, 3, log).unwrap();
     Run {
         pipeline,
         calls,

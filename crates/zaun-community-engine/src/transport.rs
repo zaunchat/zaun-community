@@ -10,9 +10,30 @@
 
 use std::collections::VecDeque;
 
+use zaun_community_protocol::ids::{AttachmentId, CommunityId};
+
 /// The adapter's stable name for a connection (for SimpleX: the contact id as text).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TransportRef(pub String);
+
+/// An attachment's file at the host: `<community b64>/<attachment b64>` under the host's
+/// attachment folder ([`FileRef::relative_path`]). Never a name a member chose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FileRef {
+    /// The community.
+    pub community: CommunityId,
+    /// The attachment.
+    pub attachment: AttachmentId,
+}
+
+impl FileRef {
+    /// `<community b64>/<attachment b64>`: base64url only, so never `..` or a separator
+    /// other than the one in the middle.
+    #[must_use]
+    pub fn relative_path(&self) -> String {
+        format!("{}/{}", self.community.to_b64(), self.attachment.to_b64())
+    }
+}
 
 /// What a transport reports to the engine.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +44,37 @@ pub enum Inbound {
     Text(TransportRef, String),
     /// The connection was removed by either side.
     Closed(TransportRef),
+    /// A peer offers a file. The engine answers [`Control::ReceiveFile`] only for a pending
+    /// upload of that connection's member with this caption and size; it ignores the rest.
+    FileOffered {
+        /// The connection.
+        from: TransportRef,
+        /// The adapter's handle for the offer, given back in [`Control::ReceiveFile`].
+        offer: String,
+        /// The file's caption (`zaun-attachment:<id>` for an attachment).
+        caption: String,
+        /// The size the offer states.
+        size: u64,
+    },
+    /// A file the engine asked for arrived and is at its [`FileRef`] path; the adapter
+    /// measured it.
+    FileReceived {
+        /// The file.
+        file: FileRef,
+        /// Its size on disk.
+        size: u64,
+        /// Its SHA3-256.
+        sha3_256: [u8; 32],
+    },
+    /// A file the engine asked for did not arrive (the transfer failed or was cancelled).
+    FileFailed(FileRef),
+    /// A file sent with [`Control::SendFile`] finished uploading, or failed: its slot is free.
+    FileSent {
+        /// The connection it went to.
+        to: TransportRef,
+        /// The file.
+        file: FileRef,
+    },
 }
 
 /// A text the engine wants delivered on a connection, in order.
@@ -40,6 +92,28 @@ pub enum Control {
     /// Remove the pairwise connection (ban, unbound deadline, rejection), after flushing the
     /// texts queued before this control.
     Close(TransportRef),
+    /// Receive the offered file into the [`FileRef`] path, then report
+    /// [`Inbound::FileReceived`] or [`Inbound::FileFailed`].
+    ReceiveFile {
+        /// The connection that offered it.
+        from: TransportRef,
+        /// The adapter's handle from [`Inbound::FileOffered`].
+        offer: String,
+        /// Where it goes.
+        file: FileRef,
+    },
+    /// Send the file at the [`FileRef`] path with `caption`, then report
+    /// [`Inbound::FileSent`].
+    SendFile {
+        /// The connection.
+        to: TransportRef,
+        /// The file.
+        file: FileRef,
+        /// The caption the receiver matches (`zaun-attachment:<id>`).
+        caption: String,
+    },
+    /// Delete the file at the [`FileRef`] path (gone already is fine).
+    RemoveFile(FileRef),
 }
 
 /// Everything the engine wants the adapter to do after one input.

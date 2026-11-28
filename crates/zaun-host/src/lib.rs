@@ -25,6 +25,7 @@ pub mod budget;
 pub mod cli;
 pub mod config;
 mod error;
+pub mod files;
 mod host;
 mod host_config;
 pub mod keyfile;

@@ -2,7 +2,7 @@
 
 use super::{Delete, Edit, History, ReactionAdd, ReactionRemove, Send};
 use crate::command::{BodyError, Validate, check};
-use crate::limits::{MESSAGE_CONTENT, PAGE_SMALL, REASON_MAX};
+use crate::limits::{ATTACHMENTS_PER_MESSAGE, MESSAGE_CONTENT, PAGE_SMALL, REASON_MAX};
 
 impl Validate for Send {
     fn validate(&self) -> Result<(), BodyError> {
@@ -10,11 +10,12 @@ impl Validate for Send {
         if let Some(mentions) = &self.mentions {
             mentions.check()?;
         }
-        if self.attachments.is_empty() {
-            Ok(())
-        } else {
-            Err(BodyError::unsupported("attachments"))
-        }
+        check::count(
+            "attachments",
+            self.attachments.len(),
+            ATTACHMENTS_PER_MESSAGE,
+        )?;
+        check::unique("attachments", &self.attachments)
     }
 }
 

@@ -11,11 +11,15 @@ use zaun_community_engine::repo::communities;
 fn migrations_apply_on_a_fresh_database() {
     let (_dir, w) = common::writer();
     assert_eq!(w.schema_version().unwrap(), i64::from(SCHEMA_VERSION));
-    assert_eq!(SCHEMA_VERSION, 1);
+    assert_eq!(SCHEMA_VERSION, 2);
     let tables = common::tables(&w);
-    assert_eq!(tables.len(), 35, "{tables:?}");
+    assert_eq!(tables.len(), 37, "{tables:?}");
     assert_eq!(tables.first().map(String::as_str), Some("host_meta"));
-    assert_eq!(tables.last().map(String::as_str), Some("audit_log"));
+    // 0002 recreates `attachments` and adds its trash and download slots at the end.
+    assert_eq!(
+        &tables[tables.len() - 3..],
+        ["attachments", "attachment_trash", "attachment_sends"]
+    );
 }
 
 #[test]

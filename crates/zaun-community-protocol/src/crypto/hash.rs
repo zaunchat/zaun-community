@@ -35,3 +35,32 @@ pub fn host_id(host_public_key: &PublicKey) -> HostId {
 pub fn content_hash(bytes: &[u8]) -> [u8; 32] {
     Sha3_256::digest(bytes).into()
 }
+
+/// An incremental [`content_hash`], for attachment files read in pieces (§8.5).
+#[derive(Clone, Default)]
+pub struct Sha3Hasher(Sha3_256);
+
+impl std::fmt::Debug for Sha3Hasher {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Sha3Hasher")
+    }
+}
+
+impl Sha3Hasher {
+    /// An empty hash.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Feeds `bytes`.
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
+    }
+
+    /// The digest.
+    #[must_use]
+    pub fn finalize(self) -> [u8; 32] {
+        self.0.finalize().into()
+    }
+}

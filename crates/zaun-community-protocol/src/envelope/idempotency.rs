@@ -23,6 +23,7 @@ pub fn is_mutating(kind: &str) -> bool {
             | "membership.pending"
             | "invite.uses"
             | "community.rotations"
+            | "attachment.download"
     ) || kind.ends_with(".get")
         || kind.ends_with(".list")
         || kind.starts_with("sync.")

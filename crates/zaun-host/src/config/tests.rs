@@ -133,4 +133,25 @@ fn the_shipped_example_config_parses() {
     for word in ["passphrase =", "key =", "password"] {
         assert!(!text.contains(word), "{word}");
     }
+    let a = c.attachments.unwrap();
+    assert_eq!((a.max_bytes, a.transfers), (25 * 1024 * 1024, 8));
+}
+
+#[test]
+fn attachments_default_on_can_be_turned_off_and_are_bounded() {
+    let base = "data_dir = \"/d\"\n";
+    let on = FileConfig::parse(base).unwrap();
+    assert_eq!(on.attachments, Some(AttachmentLimits::default()));
+    let off = FileConfig::parse(&format!("{base}[attachments]\nenabled = false\n")).unwrap();
+    assert_eq!(off.attachments, None);
+    for bad in [
+        "max_file_mb = 0",
+        "max_file_mb = 2048",
+        "transfers = 13",
+        "community_quota_mb = 0",
+        "secret = 1",
+    ] {
+        let text = format!("{base}[attachments]\n{bad}\n");
+        assert!(FileConfig::parse(&text).is_err(), "{bad}");
+    }
 }

@@ -7,6 +7,7 @@
 //! `INTERNAL` with no detail on the wire.
 
 mod actor;
+mod attachment;
 mod audience;
 mod audit;
 mod chan;
@@ -30,7 +31,7 @@ mod member;
 mod membership;
 mod message;
 mod message_edit;
-mod message_history;
+pub(crate) mod message_history;
 mod moderation;
 mod reaction;
 mod role;
@@ -43,6 +44,7 @@ mod types;
 mod views;
 
 pub use actor::{Actor, CommunityScope};
+pub use attachment::notify_uploader;
 pub use audience::{Audience, resolve as resolve_audience};
 pub use chan::{ChannelView, floor_of, floor_or_head};
 pub use community::END_GRACE_MS;
@@ -122,6 +124,8 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         C::MessageDelete(b) => message_edit::delete(ctx, b),
         C::MessageHistory(b) => message_history::history(ctx, b),
         C::ReactionAdd(_) | C::ReactionRemove(_) => reaction::route(ctx, command),
+        C::AttachmentUpload(b) => attachment::upload(ctx, b),
+        C::AttachmentDownload(b) => attachment::download(ctx, b),
         // invite
         C::InviteCreate(b) => invite::create(ctx, b),
         C::InviteRedeem(b) => invite_redeem::redeem(ctx, b),

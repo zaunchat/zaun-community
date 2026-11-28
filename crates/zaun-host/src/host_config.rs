@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use zaun_community_engine::{CreationPolicy, EngineConfig};
+use zaun_community_engine::{AttachmentLimits, CreationPolicy, EngineConfig};
 use zaun_community_protocol::crypto::SecretKey;
 
 use crate::budget::TEXT_BUDGET;
@@ -42,6 +42,9 @@ pub struct HostConfig {
     pub display_name: String,
     /// Log verbosity.
     pub log_level: Level,
+    /// Attachment limits; `None` turns attachments off. They are on only when the SimpleX
+    /// client has file servers too ([`HostConfig::file_servers`]).
+    pub attachments: Option<AttachmentLimits>,
 }
 
 impl HostConfig {
@@ -66,6 +69,7 @@ impl HostConfig {
             creation: CreationPolicy::Closed,
             display_name: DEFAULT_DISPLAY_NAME.to_owned(),
             log_level: Level::Info,
+            attachments: Some(AttachmentLimits::default()),
         }
     }
 
@@ -90,6 +94,7 @@ impl HostConfig {
         config.in_flight_window = file.in_flight_window;
         config.creation = file.creation.clone();
         config.log_level = file.log_level;
+        config.attachments = file.attachments;
         Ok(config)
     }
 
@@ -100,8 +105,16 @@ impl HostConfig {
             text_budget: TEXT_BUDGET,
             in_flight_window: self.in_flight_window,
             creation: self.creation.clone(),
+            attachments: self.attachments.filter(|_| self.file_servers()),
             ..EngineConfig::default()
         }
+    }
+
+    /// Whether the SimpleX client has file servers: the official ones go with the official
+    /// SMP servers (no `smp_servers`), and named SMP servers need named XFTP servers.
+    #[must_use]
+    pub fn file_servers(&self) -> bool {
+        simplex_client::types::has_file_servers(&self.relays())
     }
 
     /// Every relay address for `simplex-client`: SMP first, then XFTP.
@@ -156,5 +169,20 @@ mod tests {
         let c = config(vec![smp.to_owned()]);
         c.validate().unwrap();
         assert_eq!(c.relays(), vec![smp.to_owned()]);
+    }
+
+    #[test]
+    fn attachments_need_file_servers() {
+        // The official SMP servers come with the official file servers.
+        assert!(config(Vec::new()).engine_config().attachments.is_some());
+        // Own SMP servers and no XFTP server: no file transfer, so no attachments.
+        let smp = "smp://LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=@smp.example.org";
+        let mut own = config(vec![smp.to_owned()]);
+        assert!(own.engine_config().attachments.is_none());
+        own.xftp_servers =
+            vec!["xftp://LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=@xftp.example.org".to_owned()];
+        assert!(own.engine_config().attachments.is_some());
+        own.attachments = None;
+        assert!(own.engine_config().attachments.is_none());
     }
 }

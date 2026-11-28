@@ -16,6 +16,7 @@ mod macros;
 mod reserved;
 mod scope;
 
+pub mod attachment;
 pub mod audit;
 pub mod channel;
 pub mod community;
@@ -86,6 +87,8 @@ macros::commands! {
     "message.history" => MessageHistory(message::History) -> message::HistoryPage;
     "reaction.add" => ReactionAdd(message::ReactionAdd) -> Empty;
     "reaction.remove" => ReactionRemove(message::ReactionRemove) -> Empty;
+    "attachment.upload" => AttachmentUpload(attachment::Upload) -> attachment::Uploading;
+    "attachment.download" => AttachmentDownload(attachment::Download) -> object::Attachment;
     "invite.create" => InviteCreate(invite::Create) -> invite::Created;
     "invite.redeem" => InviteRedeem(invite::Redeem) -> invite::Admitted;
     "invite.revoke" => InviteRevoke(invite::Revoke) -> Empty;

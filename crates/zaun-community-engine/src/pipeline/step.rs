@@ -26,7 +26,7 @@ pub(crate) enum Step {
         /// The response envelope JSON.
         json: String,
         /// Connection changes to apply.
-        changes: SessionChanges,
+        changes: Box<SessionChanges>,
         /// Live events to push.
         live: Vec<LiveEvent>,
     },
@@ -137,7 +137,7 @@ pub(crate) fn run(tx: &Connection, inp: &Input<'_>, limiter: &mut Limiter) -> Re
     }
     Ok(Step::Done {
         json,
-        changes,
+        changes: Box::new(changes),
         live,
     })
 }
