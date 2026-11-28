@@ -37,12 +37,17 @@ pub fn local_smp() -> Option<String> {
     Some(smp)
 }
 
-/// A fresh run directory under `$HOME/.cache` (never the small /tmp).
+/// A fresh run directory under `$ZAUN_LIVE_DIR`, else `$XDG_CACHE_HOME/zaun-live`, else
+/// `$HOME/.cache/zaun-live` (never the small /tmp).
 pub fn run_dir() -> PathBuf {
-    let home = std::env::var_os("HOME").expect("HOME is set");
-    let dir = PathBuf::from(home)
-        .join(".cache/zaun-agents/w4g-live")
-        .join(format!("run-{}", now_ms()));
+    let base = std::env::var_os("ZAUN_LIVE_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("XDG_CACHE_HOME").map(|c| PathBuf::from(c).join("zaun-live")))
+        .unwrap_or_else(|| {
+            let home = std::env::var_os("HOME").expect("HOME is set");
+            PathBuf::from(home).join(".cache/zaun-live")
+        });
+    let dir = base.join(format!("run-{}", now_ms()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

@@ -89,11 +89,16 @@ fn a_newer_schema_is_refused_before_any_change() {
 
 #[test]
 fn migration_sql_is_schema_md_verbatim() {
-    let doc = std::fs::read_to_string(concat!(
+    // schema.md is the normative source of migration 0001. The design documents are kept out
+    // of the published repository; without them this check is skipped.
+    let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../docs/community-protocol/schema.md"
-    ))
-    .expect("schema.md is the normative source of migration 0001");
+    );
+    let Ok(doc) = std::fs::read_to_string(path) else {
+        eprintln!("{path} not present; skipped");
+        return;
+    };
     let start = doc.find("## Migration 0001").unwrap();
     let block = &doc[start..];
     let body = &block[block.find("```sql\n").unwrap() + 7..];
