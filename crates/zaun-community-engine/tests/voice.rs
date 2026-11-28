@@ -118,9 +118,23 @@ fn members_join_see_each_other_and_leave() {
     assert_eq!(seen[0]["stream"], "live");
     assert_eq!(seen[0]["channel_id"], json!(ch));
     assert_eq!(seen[0]["body"]["participant"]["key_package"], package(m0));
+    // The member key that signed the package comes with it, so participants can verify it.
+    assert_eq!(
+        seen[0]["body"]["participant"]["member_public_key"],
+        json!(m0.key.public_key())
+    );
+    assert_eq!(
+        list[0]["member_public_key"],
+        json!(f.owner.key.public_key())
+    );
     let seen = events(&mut net, m1, "voice.joined");
     assert_eq!(seen.len(), 1);
     assert!(seen[0]["body"]["participant"].get("key_package").is_none());
+    assert!(
+        seen[0]["body"]["participant"]
+            .get("member_public_key")
+            .is_none()
+    );
 
     // The snapshot lists the voice channel's participants, without key packages.
     let snap = ok(&m1.call(
@@ -138,6 +152,7 @@ fn members_join_see_each_other_and_leave() {
     let roster = lounge["voice_participants"].as_array().unwrap();
     assert_eq!(roster.len(), 2);
     assert!(roster[0].get("key_package").is_none());
+    assert!(roster[0].get("member_public_key").is_none());
 
     ok(&m0.call(&mut net, "voice.update", None, json!({"self_mute": true})));
     let up = events(&mut net, &mut f.owner, "voice.updated");

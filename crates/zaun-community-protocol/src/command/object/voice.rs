@@ -10,6 +10,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{MemberId, VoiceSessionId};
+use crate::keys::PublicKey;
 
 /// Opaque bytes, base64url on the wire (key packages, wrapped keys, signalling data).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,6 +53,10 @@ pub struct VoiceParticipant {
     /// same channel receive it; other viewers see the participant without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_package: Option<Opaque>,
+    /// The member's public key, sent with `key_package`: the key that signed it (ADR-0018).
+    /// Participants verify the key package and the member's sender keys under it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_public_key: Option<PublicKey>,
     /// Muted by the member.
     pub self_mute: bool,
     /// Deafened by the member.

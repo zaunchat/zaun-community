@@ -17,6 +17,7 @@ use zaun_community_protocol::event::{
     Event, VoiceJoined, VoiceKeys, VoiceLeft, VoiceLeftReason, VoiceSignal, VoiceUpdated,
 };
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, VoiceSessionId};
+use zaun_community_protocol::keys::PublicKey;
 use zaun_community_protocol::model::ChannelKind;
 use zaun_community_protocol::permissions::act_on;
 
@@ -56,10 +57,21 @@ fn participant(
     with_key: bool,
 ) -> Result<VoiceParticipant, ServiceError> {
     let (server_mute, server_deaf) = voice::moderation(tx, c, rec.member)?;
+    let member_public_key = if with_key {
+        let m = crate::repo::members::get(tx, c, rec.member)?
+            .ok_or_else(|| ServiceError::Internal("a participant without a member row".into()))?;
+        Some(
+            PublicKey::from_bytes(&m.member_key)
+                .map_err(|e| ServiceError::Internal(format!("stored member key: {e}")))?,
+        )
+    } else {
+        None
+    };
     Ok(VoiceParticipant {
         member_id: rec.member,
         voice_session: rec.session,
         key_package: with_key.then(|| Opaque(rec.key_package.clone())),
+        member_public_key,
         self_mute: rec.self_mute,
         self_deaf: rec.self_deaf,
         server_mute,
