@@ -33,11 +33,15 @@ pub enum Context {
     ExportManifest,
     /// `VerificationAssertion`, signed by a verifier key. Reserved.
     Verification,
+    /// `VoiceKeyPackage`, signed by the member key (ADR-0018). Experimental.
+    VoiceKeyPackage,
+    /// `VoiceSenderKeys`, signed by the member key (ADR-0018). Experimental.
+    VoiceSenderKeys,
 }
 
 impl Context {
     /// Every context, in the order of the §3.5 table.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Descriptor,
         Self::Delegation,
         Self::RootRotation,
@@ -47,6 +51,8 @@ impl Context {
         Self::MemberReauth,
         Self::ExportManifest,
         Self::Verification,
+        Self::VoiceKeyPackage,
+        Self::VoiceSenderKeys,
     ];
 
     /// The ASCII `ctx` bytes.
@@ -62,6 +68,8 @@ impl Context {
             Self::MemberReauth => b"zaun/v1/member-reauth",
             Self::ExportManifest => b"zaun/v1/export-manifest",
             Self::Verification => b"zaun/v1/verification",
+            Self::VoiceKeyPackage => b"zaun/v1/voice-key-package",
+            Self::VoiceSenderKeys => b"zaun/v1/voice-sender-keys",
         }
     }
 
@@ -74,7 +82,9 @@ impl Context {
             | Self::RootRotation
             | Self::MemberKey
             | Self::HostSession => ContextStatus::V1,
-            Self::Checkpoint => ContextStatus::Experimental,
+            Self::Checkpoint | Self::VoiceKeyPackage | Self::VoiceSenderKeys => {
+                ContextStatus::Experimental
+            }
             Self::MemberReauth | Self::ExportManifest | Self::Verification => {
                 ContextStatus::Reserved
             }

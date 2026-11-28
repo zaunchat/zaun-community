@@ -15,6 +15,7 @@ mod context;
 mod error;
 mod hash;
 mod secret;
+pub mod voice;
 
 pub use composite::{LABEL, PREFIX, message_prime, sign, sign_deterministic, verify, verify_raw};
 pub use context::{Context, ContextStatus};

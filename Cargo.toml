@@ -25,6 +25,13 @@ serde_json = { version = "1.0.154", features = ["raw_value"] }
 sha2 = "0.11"
 sha3 = "0.12.0"
 thiserror = "2.0"
+# Voice media encryption (ADR-0018): HPKE (RFC 9180) with the X-Wing hybrid KEM wraps SFrame
+# sender keys; SFrame (RFC 9605) AES_256_GCM_SHA512_128 seals frames.
+hpke = { version = "=0.15.1", default-features = false, features = ["alloc", "mlkem", "x25519", "aes", "hkdfsha2"] }
+# Only for the draft-connolly-cfrg-xwing-kem known-answer tests; hpke wraps it for real use.
+x-wing = { version = "=0.1.1", features = ["zeroize"] }
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
+hkdf = "0.13"
 zeroize = { version = "1.9", features = ["derive"] }
 proptest = "1"
 # The engine's SQLite: `bundled` links libsqlite3-sys 0.40 (SQLite 3.54.1), the same as simplex-client (ADR-0008).
