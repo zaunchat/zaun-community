@@ -179,14 +179,16 @@ fn a_bad_config_fails_without_echoing_values_and_skips_the_rest() {
 }
 
 #[test]
-fn an_empty_smp_list_fails_through_the_config_rules() {
-    let tmp = tempfile::tempdir().unwrap();
-    let config = tmp.path().join("zaun-host.toml");
-    std::fs::write(&config, "data_dir = \"/d\"\nsmp_servers = []\n").unwrap();
-    let report = checks(&config, &env());
-    let c = report.get("config").unwrap();
-    assert_eq!(c.level, Level::Fail);
-    assert!(c.detail.contains("no defaults"), "{}", c.detail);
+fn an_empty_smp_list_is_reported_as_the_official_servers() {
+    let f = Fixture::with_servers(&[], &[]);
+    let report = f.run();
+    let c = report.get("smp_servers").unwrap();
+    assert_eq!(c.level, Level::Ok);
+    assert!(
+        c.detail.contains("official SimpleX servers"),
+        "{}",
+        c.detail
+    );
 }
 
 #[test]
@@ -374,7 +376,7 @@ fn the_simplex_store_is_checked_read_only() {
 }
 
 #[test]
-fn preset_operator_and_loopback_relays_are_warnings() {
+fn preset_relays_are_noted_and_loopback_relays_are_warnings() {
     let xftp_preset = simplex_client::xftp::SIMPLEX[0].to_owned();
     let f = Fixture::with_servers(
         &[
@@ -390,8 +392,8 @@ fn preset_operator_and_loopback_relays_are_warnings() {
     assert!(report.get("smp_servers[0]").is_none(), "an ordinary relay");
     for label in ["smp_servers[1]", "smp_servers[2]", "xftp_servers[0]"] {
         let c = report.get(label).unwrap();
-        assert_eq!(c.level, Level::Warn, "{label}");
-        assert!(c.detail.contains("PRIVACY.md"), "{}", c.detail);
+        assert_eq!(c.level, Level::Ok, "{label}");
+        assert!(c.detail.contains("preset server"), "{}", c.detail);
     }
     let lo = report.get("smp_servers[3]").unwrap();
     assert_eq!(lo.level, Level::Warn);

@@ -6,8 +6,8 @@
 
 data_dir = "/var/lib/zaun-host"
 
-# SMP relays for the host's queues. Required: zaun-host has no default servers (ADR-0015).
-# Choose them deliberately, or run your own smp-server. Addresses look like
+# SMP relays for the host's queues. Empty: the official SimpleX servers (simplex-client's
+# presets, ADR-0015). To use your own smp-server or others, list them; addresses look like
 #   "smp://<server fingerprint>@smp.example.org"
 # Server addresses with an embedded queue-creation secret are refused here.
 smp_servers = []

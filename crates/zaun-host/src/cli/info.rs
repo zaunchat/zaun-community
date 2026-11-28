@@ -88,7 +88,14 @@ pub(super) fn status(config_path: &Path) -> Result<(), HostError> {
         }
     );
     let smp: Vec<&str> = config.smp_servers.iter().map(|s| server_host(s)).collect();
-    say!("smp_servers: {}", smp.join(", "));
+    say!(
+        "smp_servers: {}",
+        if smp.is_empty() {
+            "the official SimpleX servers (default)".to_owned()
+        } else {
+            smp.join(", ")
+        }
+    );
     let xftp: Vec<&str> = config.xftp_servers.iter().map(|s| server_host(s)).collect();
     say!(
         "xftp_servers: {}",

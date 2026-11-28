@@ -29,6 +29,7 @@ pub const DEFAULT_MAX_CONNECTIONS: usize = 1000;
 #[serde(deny_unknown_fields)]
 struct RawConfig {
     data_dir: PathBuf,
+    #[serde(default)]
     smp_servers: Vec<String>,
     #[serde(default)]
     xftp_servers: Vec<String>,
@@ -59,7 +60,8 @@ const fn default_in_flight() -> u32 {
 pub struct FileConfig {
     /// The data directory (`host.key`, `host.db`, `simplex/`).
     pub data_dir: PathBuf,
-    /// SMP relays the host creates its queues on (at least one; no defaults, ADR-0015).
+    /// SMP relays the host creates its queues on; empty means the official SimpleX servers,
+    /// `simplex-client`'s presets (ADR-0015).
     pub smp_servers: Vec<String>,
     /// XFTP servers (optional; none means no file transfer).
     pub xftp_servers: Vec<String>,
@@ -85,9 +87,6 @@ impl FileConfig {
         let raw: RawConfig = toml::from_str(text).map_err(|e| ConfigError::syntax(text, &e))?;
         servers::check("smp_servers", &raw.smp_servers, servers::Kind::Smp)?;
         servers::check("xftp_servers", &raw.xftp_servers, servers::Kind::Xftp)?;
-        if raw.smp_servers.is_empty() {
-            return Err(ConfigError::NoSmpServers);
-        }
         if !(1..=1_000_000).contains(&raw.max_connections) {
             return Err(ConfigError::Range("max_connections", "1..=1000000"));
         }

@@ -27,7 +27,8 @@ pub struct HostConfig {
     pub host_key: SecretKey,
     /// The `simplex-client` store passphrase.
     pub passphrase: Passphrase,
-    /// SMP relays (at least one: no hidden default providers, ADR-0015).
+    /// SMP relays. Empty means the official SimpleX servers: `simplex-client` falls back to
+    /// its presets when no SMP relay is named (ADR-0015).
     pub smp_servers: Vec<String>,
     /// XFTP servers (may be empty).
     pub xftp_servers: Vec<String>,
@@ -113,13 +114,8 @@ impl HostConfig {
             .collect()
     }
 
-    /// Refuses a configuration that would make `simplex-client` fall back to public presets.
+    /// Refuses relays that do not parse or carry a password, and a store in the data directory.
     pub(crate) fn validate(&self) -> Result<(), HostError> {
-        if self.smp_servers.is_empty() {
-            return Err(HostError::Invalid(
-                "no SMP server configured; zaun-host has no default servers",
-            ));
-        }
         crate::config::check_servers(&self.smp_servers, &self.xftp_servers)?;
         if self.max_connections == 0 {
             return Err(HostError::Invalid("max_connections must be at least 1"));
@@ -130,5 +126,35 @@ impl HostConfig {
             ));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(smp: Vec<String>) -> HostConfig {
+        let key = SecretKey::generate().unwrap();
+        let passphrase = Passphrase::new("host-config-test-only".to_owned().into()).unwrap();
+        HostConfig::new("/srv/zaun", key, passphrase, smp)
+    }
+
+    #[test]
+    fn no_smp_server_hands_simplex_client_no_smp_relay_so_it_uses_its_presets() {
+        // `simplex-client` uses its preset SMP servers exactly when no relay starts with
+        // `smp://` (`ClientBuilder::relay`); an XFTP relay does not count as one.
+        let mut c = config(Vec::new());
+        c.xftp_servers =
+            vec!["xftp://LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=@xftp.example.org".to_owned()];
+        c.validate().unwrap();
+        assert!(c.relays().iter().all(|r| !r.starts_with("smp://")));
+    }
+
+    #[test]
+    fn named_smp_servers_are_the_only_smp_relays() {
+        let smp = "smp://LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=@smp.example.org";
+        let c = config(vec![smp.to_owned()]);
+        c.validate().unwrap();
+        assert_eq!(c.relays(), vec![smp.to_owned()]);
     }
 }

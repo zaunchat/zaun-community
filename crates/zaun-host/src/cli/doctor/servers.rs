@@ -1,9 +1,9 @@
 //! The configured relays, checked offline: nothing here resolves a name or opens a socket.
 //!
-//! `FileConfig` has already refused an empty `smp_servers`, unparsable addresses and server
-//! passwords; this adds what validation cannot refuse: relays of the SimpleX preset
-//! operators, whose conditions restrict third-party applications (`hosting.md`, "Choosing SMP
-//! and XFTP servers"), and loopback relays members cannot reach.
+//! `FileConfig` has already refused unparsable addresses and server passwords; this names the
+//! relays of the SimpleX preset operators (the default when `smp_servers` is empty; their
+//! conditions are in `hosting.md`, "Choosing SMP and XFTP servers"), and warns about loopback
+//! relays members cannot reach.
 
 use std::net::IpAddr;
 
@@ -80,10 +80,8 @@ fn xftp(address: &str, presets: &[XftpServer]) -> Option<Server> {
     })
 }
 
-const PRESET_WHY: &str = "run by a SimpleX preset operator, whose conditions (simplex-chat \
-     PRIVACY.md:226-236) limit third-party apps to user-to-user messaging or bots sending \
-     messages users request; whether a community host fits is your judgement and \
-     responsibility (hosting.md), or choose other servers or run your own";
+const PRESET_WHY: &str = "a SimpleX preset server (an official server; its operator's conditions, \
+     simplex-chat PRIVACY.md:226-236, are summarised in hosting.md)";
 
 fn list(report: &mut Report, field: &str, servers: &[Option<Server>], none: &str) {
     if servers.is_empty() {
@@ -102,7 +100,7 @@ fn list(report: &mut Report, field: &str, servers: &[Option<Server>], none: &str
         let Some(server) = server else { continue };
         let label = format!("{field}[{i}]");
         if server.preset() {
-            report.warn(label, format!("{} is {PRESET_WHY}", server.shown()));
+            report.ok(label, format!("{} is {PRESET_WHY}", server.shown()));
         } else if server.loopback() {
             report.warn(
                 label,
@@ -115,11 +113,15 @@ fn list(report: &mut Report, field: &str, servers: &[Option<Server>], none: &str
     }
 }
 
-/// Reports the server lists, and a warning for each preset-operator or loopback relay.
+/// Reports the server lists, a note for each preset relay and a warning for each loopback one.
 pub(super) fn check(config: &FileConfig, report: &mut Report) {
     let smp_servers: Vec<_> = config.smp_servers.iter().map(|a| smp(a)).collect();
-    // Validation refuses an empty list, so this branch is never taken from a loaded file.
-    list(report, "smp_servers", &smp_servers, "none");
+    list(
+        report,
+        "smp_servers",
+        &smp_servers,
+        "none named: the official SimpleX servers (simplex-client's presets, the default)",
+    );
     let presets = xftp::preset_servers();
     let xftp_servers: Vec<_> = config
         .xftp_servers

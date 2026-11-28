@@ -64,7 +64,7 @@ pub fn render(data_dir: &Path, smp: &[String], xftp: &[String]) -> String {
         "# zaun-host configuration. Holds no keys, passphrases or credentials:\n\
          # host.key and simplex.key live in data_dir (mode 0600), or set ZAUN_HOST_PASSPHRASE.\n\
          data_dir = {dir}\n\n\
-         # SMP relays for the host's queues. Required; there are no default servers.\n\
+         # SMP relays for the host's queues. Empty: the official SimpleX servers.\n\
          smp_servers = {smp}\n\n\
          # XFTP servers for files (optional).\n\
          xftp_servers = {xftp}\n\n\

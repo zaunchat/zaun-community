@@ -47,17 +47,15 @@ fn every_key_parses() {
 }
 
 #[test]
-fn smp_servers_are_required_and_never_defaulted() {
-    let missing = "data_dir = \"/d\"\n";
-    assert!(matches!(
-        FileConfig::parse(missing),
-        Err(ConfigError::Syntax { .. })
-    ));
-    let empty = "data_dir = \"/d\"\nsmp_servers = []\n";
-    assert!(matches!(
-        FileConfig::parse(empty),
-        Err(ConfigError::NoSmpServers)
-    ));
+fn no_smp_servers_means_the_official_presets() {
+    // Missing or empty, the list stays empty: `simplex-client` then uses its presets.
+    for text in [
+        "data_dir = \"/d\"\n",
+        "data_dir = \"/d\"\nsmp_servers = []\n",
+    ] {
+        let c = FileConfig::parse(text).unwrap();
+        assert!(c.smp_servers.is_empty(), "{text}");
+    }
 }
 
 #[test]
@@ -119,15 +117,19 @@ fn a_rendered_file_parses_back_and_holds_no_secret() {
     assert_eq!(c.data_dir, PathBuf::from("/srv/zaun \"host\""));
     assert_eq!(c.smp_servers, vec![SMP.to_owned()]);
     assert_eq!(c.xftp_servers, vec![XFTP.to_owned()]);
-    assert!(FileConfig::parse(&render(Path::new("/d"), &[], &[])).is_err());
+    let defaults = FileConfig::parse(&render(Path::new("/d"), &[], &[])).unwrap();
+    assert!(defaults.smp_servers.is_empty());
 }
 
 #[test]
 fn the_shipped_example_config_parses() {
     let text = include_str!("../../../../deploy/zaun-host.example.toml");
-    let with_server = text.replace("smp_servers = []", &format!("smp_servers = [\"{SMP}\"]"));
-    let c = FileConfig::parse(&with_server).unwrap();
+    let c = FileConfig::parse(text).unwrap();
     assert_eq!(c.data_dir, PathBuf::from("/var/lib/zaun-host"));
+    assert!(
+        c.smp_servers.is_empty(),
+        "the example uses the official servers"
+    );
     for word in ["passphrase =", "key =", "password"] {
         assert!(!text.contains(word), "{word}");
     }

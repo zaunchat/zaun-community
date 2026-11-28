@@ -22,9 +22,6 @@ pub enum ConfigError {
         /// The parser's message, without the source snippet.
         message: String,
     },
-    /// `smp_servers` is empty: the host has no default servers (ADR-0015).
-    #[error("smp_servers is empty: choose at least one SMP server; zaun-host has no defaults")]
-    NoSmpServers,
     /// A server address does not parse.
     #[error("{field}[{index}] is not a valid server address ({why})")]
     BadServer {

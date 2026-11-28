@@ -7,7 +7,7 @@ use std::sync::Arc;
 use zaun_community_engine::Engine;
 use zaun_community_engine::clock::SystemClock;
 
-use crate::config::{FileConfig, check_servers, render};
+use crate::config::{FileConfig, render};
 use crate::error::HostError;
 use crate::layout::Layout;
 use crate::passphrase::{PASSPHRASE_ENV, Passphrase};
@@ -40,11 +40,7 @@ pub(super) fn init(
     let config_path = config.unwrap_or_else(|| layout.config_file());
     // Validate the servers before touching the disk.
     let text = render(data_dir, smp, xftp);
-    if smp.is_empty() {
-        check_servers(smp, xftp)?;
-    } else {
-        FileConfig::parse(&text)?;
-    }
+    FileConfig::parse(&text)?;
     for existing in [layout.host_key(), layout.host_db(), config_path.clone()] {
         if existing.exists() {
             return Err(HostError::Io {
@@ -85,7 +81,7 @@ pub(super) fn init(
     say!("  config:     {}", config_path.display());
     say!("  host id:    {host_id}");
     if smp.is_empty() {
-        say!("no SMP server chosen: set smp_servers in the config; `run` refuses until then");
+        say!("  servers:    the official SimpleX servers (no --smp given)");
     }
     say!("next: zaun-host run --config {}", config_path.display());
     Ok(())

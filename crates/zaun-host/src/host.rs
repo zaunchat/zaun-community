@@ -64,8 +64,7 @@ impl Host {
         C: Core,
         F: FnOnce() -> Result<C, HostError> + Send + 'static,
     {
-        // `relays` names at least one SMP server (`HostConfig::validate`), so the client never
-        // falls back to its public presets.
+        // With no SMP server named, the client uses its presets: the official SimpleX servers.
         let relays = config.relays();
         Self::start_on(config, clock, open, move |mut builder| {
             for relay in relays {
@@ -135,9 +134,9 @@ impl Host {
             }
         };
         log.info(format_args!(
-            "host {} serving on {} SMP server(s), max {} connections",
+            "host {} serving on {}, max {} connections",
             host_id.to_b64(),
-            config.smp_servers.len(),
+            smp_summary(&config.smp_servers),
             config.max_connections,
         ));
         Ok(Self {
@@ -199,5 +198,14 @@ impl Host {
 impl Drop for Host {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+/// How the log names the SMP servers: their count, or the presets when none is named.
+fn smp_summary(servers: &[String]) -> String {
+    if servers.is_empty() {
+        "the official SimpleX SMP servers (presets)".to_owned()
+    } else {
+        format!("{} SMP server(s)", servers.len())
     }
 }
