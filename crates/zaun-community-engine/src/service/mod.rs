@@ -31,6 +31,7 @@ mod member;
 mod membership;
 mod message;
 mod message_edit;
+mod migration;
 pub(crate) mod message_history;
 mod moderation;
 mod reaction;
@@ -49,6 +50,8 @@ pub use attachment::{UploadOutcome, notify_uploader};
 pub use audience::{Audience, resolve as resolve_audience};
 pub use chan::{ChannelView, floor_of, floor_or_head};
 pub use community::END_GRACE_MS;
+pub(crate) use community_admin::adopt;
+pub use community_admin::{AdoptError, Adopted};
 pub use ctx::Ctx;
 pub use error::{ServiceError, body_error, denial, refusal};
 pub use event_json::{envelope as event_envelope, render as render_event};
@@ -168,5 +171,7 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         C::VoiceModerate(b) => voice::moderate(ctx, b),
         // signals never get a response (§10.5); the pipeline drops them before dispatch.
         C::SignalTyping(_) | C::SignalPresence(_) => signal::route(ctx, command),
+        // host migration
+        C::MigrationReauth(b) => migration::reauth(ctx, b),
     }
 }

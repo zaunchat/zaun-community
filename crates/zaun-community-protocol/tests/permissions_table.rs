@@ -160,6 +160,11 @@ fn unbound_rows_match_the_unbound_commands() {
         .collect();
     assert_eq!(
         unbound,
-        BTreeSet::from(["community.create", "invite.redeem", "membership.request"])
+        BTreeSet::from([
+            "community.create",
+            "invite.redeem",
+            "membership.request",
+            "migration.reauth"
+        ])
     );
 }

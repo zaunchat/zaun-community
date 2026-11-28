@@ -14,8 +14,8 @@ use zaun_community_protocol::ids::{CommunityId, HostId};
 use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::keys::{PublicKey, Signature};
 use zaun_community_protocol::signed::{
-    CommunityDescriptor, HostDelegation, HostSessionProof, MemberKeyRegistration, RootRotation,
-    Signed, SignedObject,
+    CommunityDescriptor, ExportManifest, HostDelegation, HostSessionProof, MemberKeyRegistration,
+    MemberReauth, RootRotation, Signed, SignedObject,
 };
 
 const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/signed-golden.json");
@@ -58,6 +58,8 @@ fn computed() -> Vec<Vector> {
             HOST,
             session_proof([0xb2; 32], Some((community, 1))),
         ),
+        vector("member-reauth", MEMBER, reauth([0xc4; 32], 2)),
+        vector("export-manifest", HOST, manifest(2)),
     ]
 }
 
@@ -135,6 +137,8 @@ fn decoding_then_reencoding_yields_the_original_bytes() {
             Context::RootRotation => reencodes::<RootRotation>(v),
             Context::MemberKey => reencodes::<MemberKeyRegistration>(v),
             Context::HostSession => reencodes::<HostSessionProof>(v),
+            Context::MemberReauth => reencodes::<MemberReauth>(v),
+            Context::ExportManifest => reencodes::<ExportManifest>(v),
             other => panic!("unexpected {other:?}"),
         }
     }
@@ -202,4 +206,44 @@ fn member_key_registration_layout_is_hand_derived() {
     assert_eq!(&bytes[66..98], &[0xc3; 32]);
     assert_eq!(&bytes[98..98 + 1_985], pk.as_bytes());
     assert_eq!(&bytes[98 + 1_985..], &NOW.to_be_bytes());
+}
+
+#[test]
+fn member_reauth_layout_is_hand_derived() {
+    let bytes = reauth([0xc4; 32], 2).to_bytes().unwrap();
+    let pk = key(MEMBER).public_key();
+    // format 01 ‖ community_id ‖ host_id ‖ epoch u64 ‖ challenge ‖ PublicKey ‖ issued_at u64.
+    assert_eq!(bytes[0], 0x01);
+    assert_eq!(&bytes[1..33], genesis_community().as_bytes());
+    assert_eq!(
+        &bytes[33..65],
+        crypto::host_id(&key(HOST).public_key()).as_bytes()
+    );
+    assert_eq!(&bytes[65..73], &2u64.to_be_bytes());
+    assert_eq!(&bytes[73..105], &[0xc4; 32]);
+    assert_eq!(&bytes[105..105 + 1_985], pk.as_bytes());
+    assert_eq!(&bytes[105 + 1_985..], &NOW.to_be_bytes());
+}
+
+#[test]
+fn export_manifest_layout_is_hand_derived() {
+    let bytes = manifest(1).to_bytes().unwrap();
+    // format 01 ‖ "zaun-export/v1" ‖ community_id ‖ host key ‖ schema u32 ‖ revision ‖ epoch ‖
+    // exported_at ‖ list<name ‖ size ‖ sha3>.
+    assert_eq!(bytes[0], 0x01);
+    assert_eq!(&bytes[1..5], &14u32.to_be_bytes());
+    assert_eq!(&bytes[5..19], b"zaun-export/v1");
+    assert_eq!(&bytes[19..51], genesis_community().as_bytes());
+    let at = 51 + 1_985;
+    assert_eq!(&bytes[51..at], key(HOST).public_key().as_bytes());
+    assert_eq!(&bytes[at..at + 4], &3u32.to_be_bytes());
+    assert_eq!(&bytes[at + 4..at + 12], &2u64.to_be_bytes());
+    assert_eq!(&bytes[at + 12..at + 20], &2u64.to_be_bytes());
+    assert_eq!(&bytes[at + 20..at + 28], &NOW.to_be_bytes());
+    let list = &bytes[at + 28..];
+    assert_eq!(&list[..4], &1u32.to_be_bytes());
+    assert_eq!(&list[4..8], &15u32.to_be_bytes());
+    assert_eq!(&list[8..23], b"table/members/0");
+    assert_eq!(&list[23..31], &1_000u64.to_be_bytes());
+    assert_eq!(&list[31..], &[0u8; 32]);
 }

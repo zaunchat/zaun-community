@@ -13,8 +13,10 @@
 mod delegation;
 mod descriptor;
 mod error;
+mod export_manifest;
 mod fields;
 mod member_key;
+mod member_reauth;
 mod object;
 mod rotation;
 mod session;
@@ -26,7 +28,11 @@ pub use descriptor::{
     VerificationLevel,
 };
 pub use error::{RegistrationError, RotationError, SessionProofError, SignedError, ValidityError};
+pub use export_manifest::{
+    ENTRY_NAME_MAX, EXPORT_FORMAT, ExportManifest, MANIFEST_ENTRIES_MAX, ManifestEntry,
+};
 pub use member_key::{MemberKeyRegistration, Purpose, RegistrationExpectation};
+pub use member_reauth::{MemberReauth, ReauthExpectation};
 pub use object::{FORMAT_V1, Signed, SignedObject};
 pub use rotation::{ChainHead, RootRotation, SignedRootRotation, claimed_genesis, verify_chain};
 pub use session::HostSessionProof;

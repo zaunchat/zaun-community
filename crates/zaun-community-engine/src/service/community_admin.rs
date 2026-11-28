@@ -2,6 +2,8 @@
 //! `community.update` (`cadm_update.rs`) and `community.descriptor.publish`
 //! (`cadm_publish.rs`, `cadm_checks.rs`).
 
+#[path = "cadm_adopt.rs"]
+mod adopt;
 #[path = "cadm_chain.rs"]
 mod chain;
 #[path = "cadm_checks.rs"]
@@ -13,6 +15,8 @@ mod store;
 #[path = "cadm_update.rs"]
 mod update;
 
+pub(crate) use adopt::adopt;
+pub use adopt::{AdoptError, Adopted};
 pub(super) use update::clear_system_channel;
 
 use zaun_community_protocol::command::Command;

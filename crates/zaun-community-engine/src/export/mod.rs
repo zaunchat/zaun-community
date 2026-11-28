@@ -1,0 +1,762 @@
+//! Moving a community to another host (ADR-0013, migration.md): `zaun-export/v1` bundles.
+//!
+//! [`Engine::export_community`] reads one community in one transaction: its rows (the tables
+//! of [`TABLES`], parents first) as table chunks, then the bytes of every attachment the host
+//! still stores as file chunks, then an [`ExportManifest`] signed by the host key that names
+//! every chunk with its length and `SHA3-256`. Invitation secrets were never stored (only
+//! their hashes are), so they cannot leave.
+//!
+//! [`Engine::import_community`] reads a bundle twice. The first pass checks the manifest's
+//! signature and every chunk's hash before anything is written; the second re-checks each
+//! chunk and loads it in one transaction, then requires a descriptor in force that delegates
+//! the community to this host and a manifest signer the community's root delegated to.
+//!
+//! The container (where the records are kept, and their encryption at rest) is the caller's:
+//! records go out through a [`RecordSink`] and come back through a [`RecordSource`].
+
+mod codec;
+mod tables;
+
+pub use codec::{CHUNK_BYTES, RECORD_MAX};
+pub use tables::{HOST_LOCAL, TABLES};
+
+use std::collections::{HashMap, HashSet};
+use std::io::{self, Read};
+
+use rusqlite::Connection;
+use rusqlite::types::Value;
+use zaun_community_protocol::crypto::{Sha3Hasher, content_hash};
+use zaun_community_protocol::ids::{AttachmentId, CommunityId};
+use zaun_community_protocol::json::SignedJson;
+use zaun_community_protocol::signed::{ExportManifest, ManifestEntry, Signed, SignedObject};
+
+use codec::{Chunk, FileChunk, TableChunk};
+use tables::Kind;
+
+use crate::Engine;
+use crate::db::SCHEMA_VERSION;
+use crate::repo::communities;
+use crate::service::{AdoptError, HostInfo};
+use crate::transport::FileRef;
+
+/// Where an export's records go, in order: every chunk, then the manifest.
+pub trait RecordSink {
+    /// One chunk.
+    ///
+    /// # Errors
+    /// I/O errors.
+    fn chunk(&mut self, record: &[u8]) -> io::Result<()>;
+    /// The manifest record, always last.
+    ///
+    /// # Errors
+    /// I/O errors.
+    fn manifest(&mut self, record: &[u8]) -> io::Result<()>;
+}
+
+/// One record of a bundle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Record {
+    /// A chunk.
+    Chunk(Vec<u8>),
+    /// The manifest; nothing may follow it.
+    Manifest(Vec<u8>),
+}
+
+/// Where an import reads a bundle's records from; read twice.
+pub trait RecordSource {
+    /// Back to the first record.
+    ///
+    /// # Errors
+    /// I/O errors.
+    fn rewind(&mut self) -> io::Result<()>;
+    /// The next record; `None` at the end.
+    ///
+    /// # Errors
+    /// I/O errors, or a container that is damaged or truncated.
+    fn next_record(&mut self) -> io::Result<Option<Record>>;
+}
+
+/// The exporting host's attachment bytes.
+pub trait FileSource {
+    /// The length of `file`, or `None` when the host no longer has it.
+    ///
+    /// # Errors
+    /// I/O errors other than "not found".
+    fn size(&mut self, file: FileRef) -> io::Result<Option<u64>>;
+    /// Opens `file` for reading.
+    ///
+    /// # Errors
+    /// I/O errors.
+    fn open(&mut self, file: FileRef) -> io::Result<Box<dyn Read + '_>>;
+}
+
+/// The importing host's attachment storage. Files are written aside, put in place by
+/// [`FileSink::commit`] just before the import commits, and all removed by
+/// [`FileSink::discard`] if it does not.
+pub trait FileSink {
+    /// Starts writing `file` (the previous one is complete).
+    ///
+    /// # Errors
+    /// I/O errors.
+    fn create(&mut self, file: FileRef) -> io::Result<()>;
+    /// Appends to the file being written.
+    ///
+    /// # Errors
+    /// I/O errors.
+    fn write(&mut self, data: &[u8]) -> io::Result<()>;
+    /// Puts every written file in place.
+    ///
+    /// # Errors
+    /// I/O errors.
+    fn commit(&mut self) -> io::Result<()>;
+    /// Removes every file written, in place or not.
+    fn discard(&mut self);
+}
+
+/// The owner's newer descriptor and delegation naming the importing host, for a bundle taken
+/// before the owner published them on the old host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Authority {
+    /// Signed `CommunityDescriptor`.
+    pub descriptor: SignedJson,
+    /// Signed `HostDelegation` it references.
+    pub delegation: SignedJson,
+}
+
+/// What an export wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExportSummary {
+    /// The community.
+    pub community_id: CommunityId,
+    /// Chunks written (the manifest not counted).
+    pub chunks: usize,
+    /// Bytes of chunks.
+    pub bytes: u64,
+    /// Member rows.
+    pub members: u64,
+    /// Message rows.
+    pub messages: u64,
+    /// Attachments whose bytes went with the bundle.
+    pub attachments: u64,
+    /// Stored attachments left out because their file was missing or had another length.
+    pub missing_files: u64,
+}
+
+/// What an import loaded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImportSummary {
+    /// The community.
+    pub community_id: CommunityId,
+    /// The descriptor revision in force.
+    pub revision: u64,
+    /// The delegation epoch in force.
+    pub epoch: u64,
+    /// Member rows.
+    pub members: u64,
+    /// Message rows.
+    pub messages: u64,
+    /// Attachment files.
+    pub attachments: u64,
+}
+
+/// An export failed; nothing usable was written.
+#[derive(Debug, thiserror::Error)]
+pub enum ExportError {
+    /// This host has no such community.
+    #[error("this host has no such community")]
+    NotFound,
+    /// An attachment's file no longer matches its recorded hash.
+    #[error("attachment {0} does not match its recorded hash")]
+    FileChanged(String),
+    /// Writing a record or reading a file failed.
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    /// The database.
+    #[error(transparent)]
+    Db(#[from] rusqlite::Error),
+    /// A row or the manifest could not be encoded or signed.
+    #[error("encoding failed: {0}")]
+    Encode(String),
+}
+
+/// An import failed; nothing was written.
+#[derive(Debug, thiserror::Error)]
+pub enum ImportError {
+    /// Reading the bundle failed.
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    /// The bundle is not a well-formed `zaun-export/v1` bundle.
+    #[error("not a valid bundle: {0}")]
+    Format(String),
+    /// The manifest's signature does not verify.
+    #[error("the manifest signature does not verify")]
+    Signature,
+    /// A chunk does not match the manifest (named by its manifest entry).
+    #[error("chunk {0} does not match the manifest")]
+    Chunk(String),
+    /// The bundle was written by a host with another schema.
+    #[error("the bundle has schema version {found}; this host has {supported}")]
+    Schema {
+        /// The bundle's.
+        found: u32,
+        /// This host's.
+        supported: u32,
+    },
+    /// This host already has the community.
+    #[error("this host already has that community")]
+    Exists,
+    /// A row belongs to another community than the manifest's.
+    #[error("the bundle holds rows of another community")]
+    Tenant,
+    /// The descriptor, delegation or signer does not authorise this host.
+    #[error(transparent)]
+    Adopt(#[from] AdoptError),
+    /// The database.
+    #[error(transparent)]
+    Db(#[from] rusqlite::Error),
+}
+
+impl Engine {
+    /// Exports community `c` (see the [module](self) documentation). Run it while no client
+    /// is served: the host must be stopped so the files and rows agree.
+    ///
+    /// # Errors
+    /// [`ExportError`].
+    pub fn export_community(
+        &mut self,
+        c: CommunityId,
+        files: &mut dyn FileSource,
+        out: &mut dyn RecordSink,
+    ) -> Result<ExportSummary, ExportError> {
+        let now = self.clock.now_ms();
+        let host = &self.host;
+        self.db
+            .transaction(|tx| export(tx, host, c, now, files, out))
+    }
+
+    /// Imports a bundle (see the [module](self) documentation). `authority` is the owner's
+    /// newer pair when the bundle does not carry the one naming this host.
+    ///
+    /// # Errors
+    /// [`ImportError`]; nothing is written then, and `files` is discarded.
+    pub fn import_community(
+        &mut self,
+        source: &mut dyn RecordSource,
+        files: &mut dyn FileSink,
+        authority: Option<&Authority>,
+    ) -> Result<ImportSummary, ImportError> {
+        let manifest = verify(source)?;
+        source.rewind()?;
+        let now = self.clock.now_ms();
+        let host = &self.host;
+        let result = self
+            .db
+            .transaction(|tx| load(tx, host, &manifest, source, files, authority, now));
+        if result.is_err() {
+            files.discard();
+        }
+        result
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Export
+
+struct Out<'a> {
+    sink: &'a mut dyn RecordSink,
+    entries: Vec<ManifestEntry>,
+    bytes: u64,
+}
+
+impl Out<'_> {
+    fn put(&mut self, name: String, record: &[u8]) -> Result<(), ExportError> {
+        self.sink.chunk(record)?;
+        let size = record.len() as u64;
+        self.bytes += size;
+        self.entries.push(ManifestEntry {
+            name,
+            size,
+            sha3_256: content_hash(record),
+        });
+        Ok(())
+    }
+}
+
+fn encoded(e: impl std::fmt::Display) -> ExportError {
+    ExportError::Encode(e.to_string())
+}
+
+fn value_len(v: &Value) -> usize {
+    match v {
+        Value::Text(t) => t.len() + 5,
+        Value::Blob(b) => b.len() + 5,
+        _ => 9,
+    }
+}
+
+fn position(columns: &[String], name: &str) -> Option<usize> {
+    columns.iter().position(|c| c == name)
+}
+
+fn export(
+    tx: &Connection,
+    host: &HostInfo,
+    c: CommunityId,
+    now: u64,
+    files: &mut dyn FileSource,
+    sink: &mut dyn RecordSink,
+) -> Result<ExportSummary, ExportError> {
+    let rec = communities::get(tx, c)?.ok_or(ExportError::NotFound)?;
+    let mut out = Out {
+        sink,
+        entries: Vec::new(),
+        bytes: 0,
+    };
+    let mut summary = ExportSummary {
+        community_id: c,
+        chunks: 0,
+        bytes: 0,
+        members: 0,
+        messages: 0,
+        attachments: 0,
+        missing_files: 0,
+    };
+    let mut attached: Vec<(AttachmentId, u64, [u8; 32])> = Vec::new();
+    for (table, kind) in TABLES {
+        let columns = tables::columns(tx, table, *kind)?;
+        let file_cols = (*kind == Kind::Attachments)
+            .then(|| {
+                Some((
+                    position(&columns, "attachment_id")?,
+                    position(&columns, "size")?,
+                    position(&columns, "sha3_256")?,
+                ))
+            })
+            .flatten();
+        let mut stmt = tx.prepare(&tables::select(table, *kind, &columns))?;
+        let mut rows = stmt.query([c.as_bytes()])?;
+        let mut chunk = TableChunk {
+            table: (*table).to_owned(),
+            columns: columns.clone(),
+            rows: Vec::new(),
+        };
+        let (mut size, mut n, mut count) = (0usize, 0usize, 0u64);
+        while let Some(row) = rows.next()? {
+            let values = (0..columns.len())
+                .map(|i| row.get::<_, Value>(i))
+                .collect::<Result<Vec<_>, _>>()?;
+            if let Some((ia, is, ih)) = file_cols {
+                let Some(file) = attachment_of(&values, ia, is, ih) else {
+                    return Err(ExportError::Encode("a stored attachment row".into()));
+                };
+                let wanted = FileRef {
+                    community: c,
+                    attachment: file.0,
+                };
+                if files.size(wanted)? != Some(file.1) {
+                    summary.missing_files += 1;
+                    continue;
+                }
+                attached.push(file);
+            }
+            size += values.iter().map(value_len).sum::<usize>();
+            chunk.rows.push(values);
+            count += 1;
+            if size >= CHUNK_BYTES {
+                out.put(
+                    codec::table_name(table, n),
+                    &codec::encode_table(&chunk).map_err(encoded)?,
+                )?;
+                chunk.rows.clear();
+                size = 0;
+                n += 1;
+            }
+        }
+        // Every table has at least one chunk, so the importer sees its columns.
+        if !chunk.rows.is_empty() || n == 0 {
+            out.put(
+                codec::table_name(table, n),
+                &codec::encode_table(&chunk).map_err(encoded)?,
+            )?;
+        }
+        match *table {
+            "members" => summary.members = count,
+            "messages" => summary.messages = count,
+            _ => {}
+        }
+    }
+    for (a, len, sha3) in &attached {
+        export_file(&mut out, files, c, *a, *len, sha3)?;
+    }
+    summary.attachments = attached.len() as u64;
+    summary.chunks = out.entries.len();
+    summary.bytes = out.bytes;
+    let manifest = ExportManifest {
+        community_id: c,
+        host_public_key: host.public.clone(),
+        schema_version: SCHEMA_VERSION,
+        revision: rec.revision,
+        delegation_epoch: rec.delegation_epoch,
+        exported_at: now,
+        entries: out.entries,
+    }
+    .sign(&host.key)
+    .map_err(encoded)?;
+    let record = codec::encode_manifest(manifest.bytes(), manifest.signature().as_bytes())
+        .map_err(encoded)?;
+    out.sink.manifest(&record)?;
+    Ok(summary)
+}
+
+fn attachment_of(
+    values: &[Value],
+    ia: usize,
+    is: usize,
+    ih: usize,
+) -> Option<(AttachmentId, u64, [u8; 32])> {
+    let (Value::Blob(id), Value::Integer(size), Value::Blob(hash)) =
+        (values.get(ia)?, values.get(is)?, values.get(ih)?)
+    else {
+        return None;
+    };
+    Some((
+        AttachmentId::from_bytes(id.as_slice().try_into().ok()?),
+        u64::try_from(*size).ok()?,
+        hash.as_slice().try_into().ok()?,
+    ))
+}
+
+fn export_file(
+    out: &mut Out<'_>,
+    files: &mut dyn FileSource,
+    c: CommunityId,
+    a: AttachmentId,
+    len: u64,
+    sha3: &[u8; 32],
+) -> Result<(), ExportError> {
+    let mut reader = files.open(FileRef {
+        community: c,
+        attachment: a,
+    })?;
+    let mut hasher = Sha3Hasher::new();
+    let mut offset = 0u64;
+    let mut n = 0usize;
+    let mut buf = vec![0u8; CHUNK_BYTES];
+    loop {
+        let mut filled = 0;
+        while filled < buf.len() {
+            let read = reader.read(&mut buf[filled..])?;
+            if read == 0 {
+                break;
+            }
+            filled += read;
+        }
+        if filled == 0 {
+            break;
+        }
+        let data = &buf[..filled];
+        hasher.update(data);
+        let chunk = FileChunk {
+            attachment: a,
+            offset,
+            data: data.to_vec(),
+        };
+        out.put(
+            codec::file_name(a, n),
+            &codec::encode_file(&chunk).map_err(encoded)?,
+        )?;
+        offset += filled as u64;
+        n += 1;
+    }
+    if offset != len || hasher.finalize() != *sha3 {
+        return Err(ExportError::FileChanged(a.to_b64()));
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------
+// Import
+
+fn bad(why: impl Into<String>) -> ImportError {
+    ImportError::Format(why.into())
+}
+
+/// The first pass: every record read, the manifest verified, every chunk's length and hash
+/// compared with it.
+fn verify(source: &mut dyn RecordSource) -> Result<Signed<ExportManifest>, ImportError> {
+    source.rewind()?;
+    let mut seen: Vec<(u64, [u8; 32])> = Vec::new();
+    let mut manifest = None;
+    while let Some(record) = source.next_record()? {
+        if manifest.is_some() {
+            return Err(bad("records after the manifest"));
+        }
+        match record {
+            Record::Chunk(b) => seen.push((b.len() as u64, content_hash(&b))),
+            Record::Manifest(b) => manifest = Some(b),
+        }
+    }
+    let record = manifest.ok_or_else(|| bad("no manifest: the bundle is truncated"))?;
+    let (bytes, sig) = codec::decode_manifest(&record).map_err(|e| bad(e.to_string()))?;
+    let signed = ExportManifest::verify_self_signed(&SignedJson { bytes, sig }, 1)
+        .map_err(|_| ImportError::Signature)?;
+    let m = signed.object();
+    if m.schema_version != SCHEMA_VERSION {
+        return Err(ImportError::Schema {
+            found: m.schema_version,
+            supported: SCHEMA_VERSION,
+        });
+    }
+    if m.entries.len() != seen.len() {
+        return Err(bad("the manifest lists another number of chunks"));
+    }
+    for (e, (size, hash)) in m.entries.iter().zip(&seen) {
+        if e.size != *size || e.sha3_256 != *hash {
+            return Err(ImportError::Chunk(e.name.clone()));
+        }
+    }
+    Ok(signed)
+}
+
+/// The file being written and what it must add up to.
+struct Writing {
+    attachment: AttachmentId,
+    expected: (u64, [u8; 32]),
+    written: u64,
+    parts: usize,
+    hasher: Sha3Hasher,
+}
+
+/// The second pass's state.
+struct Loader<'a> {
+    c: CommunityId,
+    files: &'a mut dyn FileSink,
+    table: Option<(usize, usize)>,
+    in_files: bool,
+    events: HashMap<i64, i64>,
+    attachments: HashMap<AttachmentId, (u64, [u8; 32])>,
+    done: HashSet<AttachmentId>,
+    writing: Option<Writing>,
+    members: u64,
+    messages: u64,
+}
+
+fn load(
+    tx: &Connection,
+    host: &HostInfo,
+    manifest: &Signed<ExportManifest>,
+    source: &mut dyn RecordSource,
+    files: &mut dyn FileSink,
+    authority: Option<&Authority>,
+    now: u64,
+) -> Result<ImportSummary, ImportError> {
+    let m = manifest.object();
+    let c = m.community_id;
+    if communities::get(tx, c)?.is_some() {
+        return Err(ImportError::Exists);
+    }
+    // Rows arrive parents first, but self-references (members, channels) and the owner row
+    // may not; every foreign key is checked once, below.
+    tx.execute_batch("PRAGMA defer_foreign_keys = ON")?;
+    let mut loader = Loader {
+        c,
+        files,
+        table: None,
+        in_files: false,
+        events: HashMap::new(),
+        attachments: HashMap::new(),
+        done: HashSet::new(),
+        writing: None,
+        members: 0,
+        messages: 0,
+    };
+    let mut i = 0;
+    while let Some(record) = source.next_record()? {
+        let Record::Chunk(bytes) = record else { break };
+        let entry = m
+            .entries
+            .get(i)
+            .ok_or_else(|| bad("more chunks than the manifest lists"))?;
+        // The bundle may have changed since the first pass.
+        if entry.size != bytes.len() as u64 || entry.sha3_256 != content_hash(&bytes) {
+            return Err(ImportError::Chunk(entry.name.clone()));
+        }
+        let chunk = codec::decode(&bytes).map_err(|_| ImportError::Chunk(entry.name.clone()))?;
+        loader.load(tx, chunk, &entry.name)?;
+        i += 1;
+    }
+    if i != m.entries.len() {
+        return Err(bad("fewer chunks than the manifest lists"));
+    }
+    loader.end_files()?;
+    let authority = authority.map(|a| (&a.descriptor, &a.delegation));
+    let adopted = crate::service::adopt(tx, host, c, &m.host_public_key, authority, now)?;
+    let broken: i64 =
+        tx.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0))?;
+    if broken > 0 {
+        return Err(bad("rows refer to rows the bundle does not hold"));
+    }
+    let attachments = loader.done.len() as u64;
+    let (members, messages) = (loader.members, loader.messages);
+    loader.files.commit()?;
+    Ok(ImportSummary {
+        community_id: c,
+        revision: adopted.revision,
+        epoch: adopted.epoch,
+        members,
+        messages,
+        attachments,
+    })
+}
+
+impl Loader<'_> {
+    fn load(&mut self, tx: &Connection, chunk: Chunk, name: &str) -> Result<(), ImportError> {
+        match chunk {
+            Chunk::Table(t) => self.table(tx, t, name),
+            Chunk::File(f) => self.file(f, name),
+        }
+    }
+
+    fn table(&mut self, tx: &Connection, t: TableChunk, name: &str) -> Result<(), ImportError> {
+        let (idx, kind) = tables::index(&t.table).ok_or_else(|| bad("an unknown table"))?;
+        if self.in_files {
+            return Err(bad("table rows after attachment bytes"));
+        }
+        let n = match self.table {
+            Some((prev, n)) if prev == idx => n + 1,
+            Some((prev, _)) if prev > idx => return Err(bad("tables out of order")),
+            _ => 0,
+        };
+        self.table = Some((idx, n));
+        if name != codec::table_name(&t.table, n) {
+            return Err(ImportError::Chunk(name.to_owned()));
+        }
+        let columns = tables::columns(tx, &t.table, kind)?;
+        if t.columns != columns {
+            return Err(bad(format!("the columns of {} differ", t.table)));
+        }
+        let community = position(&columns, "community_id").ok_or_else(|| bad("no community"))?;
+        let event = position(&columns, "event_id");
+        let (insert_cols, skip) = match kind {
+            Kind::Events => {
+                let e = event.ok_or_else(|| bad("events without event_id"))?;
+                let mut cols = columns.clone();
+                cols.remove(e);
+                (cols, Some(e))
+            }
+            _ => (columns.clone(), None),
+        };
+        let mut stmt = tx.prepare_cached(&tables::insert(&t.table, &insert_cols))?;
+        for mut row in t.rows {
+            if row.get(community) != Some(&Value::Blob(self.c.as_bytes().to_vec())) {
+                return Err(ImportError::Tenant);
+            }
+            match kind {
+                Kind::Events => {
+                    let e = skip.unwrap_or(0);
+                    let Value::Integer(old) = row.remove(e) else {
+                        return Err(bad("an event without an id"));
+                    };
+                    stmt.execute(rusqlite::params_from_iter(row.iter()))?;
+                    self.events.insert(old, tx.last_insert_rowid());
+                    continue;
+                }
+                Kind::MemberStream => {
+                    let e = event.ok_or_else(|| bad("member_stream without event_id"))?;
+                    let mapped = match row.get(e) {
+                        Some(Value::Integer(old)) => self.events.get(old).copied(),
+                        _ => None,
+                    }
+                    .ok_or_else(|| bad("member_stream refers to an unknown event"))?;
+                    row[e] = Value::Integer(mapped);
+                }
+                Kind::Attachments => {
+                    let (Some(ia), Some(is), Some(ih), Some(st)) = (
+                        position(&columns, "attachment_id"),
+                        position(&columns, "size"),
+                        position(&columns, "sha3_256"),
+                        position(&columns, "state"),
+                    ) else {
+                        return Err(bad("attachments without their columns"));
+                    };
+                    if row.get(st) != Some(&Value::Text("stored".into())) {
+                        return Err(bad("an attachment that is not stored"));
+                    }
+                    let (a, len, hash) = attachment_of(&row, ia, is, ih)
+                        .ok_or_else(|| bad("a malformed attachment row"))?;
+                    self.attachments.insert(a, (len, hash));
+                }
+                Kind::Plain | Kind::Audit => {}
+            }
+            stmt.execute(rusqlite::params_from_iter(row.iter()))?;
+            match t.table.as_str() {
+                "members" => self.members += 1,
+                "messages" => self.messages += 1,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn file(&mut self, f: FileChunk, name: &str) -> Result<(), ImportError> {
+        self.in_files = true;
+        if self
+            .writing
+            .as_ref()
+            .is_none_or(|w| w.attachment != f.attachment)
+        {
+            self.end_file()?;
+            let expected = *self
+                .attachments
+                .get(&f.attachment)
+                .ok_or_else(|| bad("bytes of an attachment the bundle does not list"))?;
+            if self.done.contains(&f.attachment) {
+                return Err(bad("an attachment's bytes twice"));
+            }
+            self.files.create(FileRef {
+                community: self.c,
+                attachment: f.attachment,
+            })?;
+            self.writing = Some(Writing {
+                attachment: f.attachment,
+                expected,
+                written: 0,
+                parts: 0,
+                hasher: Sha3Hasher::new(),
+            });
+        }
+        let Some(w) = self.writing.as_mut() else {
+            return Err(bad("no file"));
+        };
+        if name != codec::file_name(f.attachment, w.parts) {
+            return Err(ImportError::Chunk(name.to_owned()));
+        }
+        let end = w.written.saturating_add(f.data.len() as u64);
+        if f.offset != w.written || f.data.is_empty() || end > w.expected.0 {
+            return Err(ImportError::Chunk(name.to_owned()));
+        }
+        w.hasher.update(&f.data);
+        w.written = end;
+        w.parts += 1;
+        self.files.write(&f.data)?;
+        Ok(())
+    }
+
+    fn end_file(&mut self) -> Result<(), ImportError> {
+        if let Some(w) = self.writing.take() {
+            if w.written != w.expected.0 || w.hasher.finalize() != w.expected.1 {
+                return Err(bad("an attachment's bytes do not match its hash"));
+            }
+            self.done.insert(w.attachment);
+        }
+        Ok(())
+    }
+
+    fn end_files(&mut self) -> Result<(), ImportError> {
+        self.end_file()?;
+        if self.done.len() != self.attachments.len() {
+            return Err(bad("an attachment without its bytes"));
+        }
+        Ok(())
+    }
+}

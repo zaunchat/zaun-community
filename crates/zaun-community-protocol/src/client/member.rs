@@ -1,10 +1,12 @@
 //! Helpers for a member: a fresh community-scoped key (§6.1: never reused), its
-//! registration for `invite.redeem` / `membership.request` (§4.4), and invitation links
-//! (§8.6).
+//! registration for `invite.redeem` / `membership.request` (§4.4), invitation links
+//! (§8.6), and following the community to a new host (`migration.reauth`).
 
 mod link;
+mod moved;
 
 pub use link::{INVITE_LINK_PREFIX, InvitePayload, LinkError};
+pub use moved::{Moved, ReauthTarget, moved, reauth_body};
 
 use crate::command::Validate;
 use crate::command::invite::Redeem;

@@ -157,6 +157,10 @@ fn samples() -> Vec<(&'static str, Value)> {
         ),
         ("signal.typing", json!({"channel_id": A})),
         ("signal.presence", json!({"status": {"t": "idle"}})),
+        (
+            "migration.reauth",
+            json!({"member_public_key": key(), "reauth": signed}),
+        ),
     ]
 }
 
@@ -253,7 +257,8 @@ fn reserialize(command: &Command) -> Value {
         VoiceUpdate,
         VoiceSignal,
         VoiceKeys,
-        VoiceModerate
+        VoiceModerate,
+        MigrationReauth
     )
 }
 

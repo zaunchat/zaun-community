@@ -1,0 +1,150 @@
+//! Which tables a bundle carries, in dependency order, and how each one is read and written.
+//!
+//! Every exported table has a `community_id` column; only that community's rows are read, and
+//! an import refuses any row of another community. Host-local tables stay behind:
+//! connections, the outbox, idempotency records, rate counters, transfer slots and trash, the
+//! experimental public distribution, and `host_meta`.
+
+use rusqlite::Connection;
+
+/// How a table is handled besides copying its rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Copied as is.
+    Plain,
+    /// `event_id` is host-local: the importer assigns new ids and maps the old ones.
+    Events,
+    /// `event_id` refers to `events`: mapped to the importer's ids.
+    MemberStream,
+    /// `seq` is host-local and left out; rows keep their order.
+    Audit,
+    /// Only stored files (uploads in progress stay behind), and only those whose bytes the
+    /// exporter still has; each one's bytes follow the tables.
+    Attachments,
+}
+
+/// The exported tables, parents before children. An import must see them in this order.
+pub const TABLES: &[(&str, Kind)] = &[
+    ("communities", Kind::Plain),
+    ("community_descriptor_history", Kind::Plain),
+    ("community_delegation_history", Kind::Plain),
+    ("members", Kind::Plain),
+    ("roles", Kind::Plain),
+    ("member_roles", Kind::Plain),
+    ("channels", Kind::Plain),
+    ("channel_history_policies", Kind::Plain),
+    ("member_channel_floor", Kind::Plain),
+    ("permission_overwrites", Kind::Plain),
+    ("invites", Kind::Plain),
+    ("invite_roles", Kind::Plain),
+    ("bans", Kind::Plain),
+    ("messages", Kind::Plain),
+    ("attachments", Kind::Attachments),
+    ("reactions", Kind::Plain),
+    ("events", Kind::Events),
+    ("channel_counters", Kind::Plain),
+    ("member_counters", Kind::Plain),
+    ("member_stream", Kind::MemberStream),
+    ("delivery_state", Kind::Plain),
+    ("slowmode_state", Kind::Plain),
+    ("community_icons", Kind::Plain),
+    ("admission_policy", Kind::Plain),
+    ("membership_requests", Kind::Plain),
+    ("lockdowns", Kind::Plain),
+    ("reports", Kind::Plain),
+    ("report_evidence", Kind::Plain),
+    ("audit_log", Kind::Audit),
+];
+
+/// Tables that never leave the host.
+pub const HOST_LOCAL: &[&str] = &[
+    "host_meta",
+    "connections",
+    "outbox",
+    "idempotency",
+    "rate_counters",
+    "public_distribution",
+    "public_events",
+    "attachment_trash",
+    "attachment_sends",
+];
+
+/// The position of `table` in [`TABLES`].
+#[must_use]
+pub fn index(table: &str) -> Option<(usize, Kind)> {
+    TABLES
+        .iter()
+        .position(|(t, _)| *t == table)
+        .map(|i| (i, TABLES[i].1))
+}
+
+/// The columns a bundle carries for `table`, in the table's own order: all of them except
+/// `audit_log.seq`.
+///
+/// # Errors
+/// SQLite errors.
+pub fn columns(conn: &Connection, table: &str, kind: Kind) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = conn.prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))?;
+    let names = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    let mut out = Vec::new();
+    for name in names {
+        let name = name?;
+        if !(kind == Kind::Audit && name == "seq") {
+            out.push(name);
+        }
+    }
+    Ok(out)
+}
+
+/// The `SELECT` reading one community's rows of `table` in a stable order.
+#[must_use]
+pub fn select(table: &str, kind: Kind, columns: &[String]) -> String {
+    let filter = if kind == Kind::Attachments {
+        " AND state = 'stored'"
+    } else {
+        ""
+    };
+    format!(
+        "SELECT {} FROM {table} WHERE community_id = ?1{filter} ORDER BY rowid",
+        columns.join(", ")
+    )
+}
+
+/// The `INSERT` writing a row of `table` with `columns`.
+#[must_use]
+pub fn insert(table: &str, columns: &[String]) -> String {
+    let marks = vec!["?"; columns.len()].join(", ");
+    format!("INSERT INTO {table} ({}) VALUES ({marks})", columns.join(", "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn every_table_is_exported_or_host_local_and_every_exported_one_is_per_community() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::db::Writer::open(&dir.path().join("host.db")).unwrap();
+        let conn = db.conn();
+        let mut stmt = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+            .unwrap();
+        let all: BTreeSet<String> = stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let mut covered: BTreeSet<String> = TABLES.iter().map(|(t, _)| (*t).to_owned()).collect();
+        covered.extend(HOST_LOCAL.iter().map(|t| (*t).to_owned()));
+        assert_eq!(all, covered, "a new table must be exported or listed as host-local");
+        for (t, kind) in TABLES {
+            let cols = columns(conn, t, *kind).unwrap();
+            assert!(cols.iter().any(|c| c == "community_id"), "{t}");
+        }
+        let audit = columns(conn, "audit_log", Kind::Audit).unwrap();
+        assert!(!audit.iter().any(|c| c == "seq"));
+        let events = columns(conn, "events", Kind::Events).unwrap();
+        assert_eq!(events.first().map(String::as_str), Some("event_id"));
+    }
+}

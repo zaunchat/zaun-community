@@ -93,6 +93,8 @@ pub(super) const ROWS: &[(&str, R)] = &[
         },
     ),
     ("invite.redeem", R::access(Access::Unbound)),
+    // A member of the imported community proving its key at the new host (migration.md).
+    ("migration.reauth", R::access(Access::Unbound)),
     // One's own invitation: its creator, no bit (specification §8.6).
     (
         "invite.revoke",

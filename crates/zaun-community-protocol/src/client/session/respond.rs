@@ -6,8 +6,8 @@ use super::{Session, SessionState};
 use crate::client::pending::{Origin, Pending};
 use crate::client::retry::is_transient;
 use crate::client::{ClientEvent, ProtocolError, Response, decode_response};
-use crate::command::object::Binding;
-use crate::command::{community, invite};
+use crate::command::object::{Binding, Cursors};
+use crate::command::{community, invite, migration};
 use crate::envelope::{ErrorBody, Outcome, ResponseEnvelope};
 use crate::error_code::ErrorCode;
 use crate::ids::RequestId;
@@ -117,6 +117,12 @@ impl Session {
                     Err(_) => return,
                 }
             }
+            // A member that moved with its community keeps its own cursors: the new host's
+            // copy of the streams continues the old one's, and `sync.resume` asks from there.
+            "migration.reauth" => match decode_response::<migration::Reauth>(body) {
+                Ok(a) => (Some(a.community_id), a.member_id, Cursors::default()),
+                Err(_) => return,
+            },
             "sync.resume" => return self.on_resumed(pending, body, out),
             "sync.events" => return self.on_events_page(pending, body, out),
             _ => return,

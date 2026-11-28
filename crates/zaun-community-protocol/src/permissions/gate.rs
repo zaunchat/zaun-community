@@ -17,10 +17,16 @@ pub const UNBOUND_ALLOWED: &[&str] = &[
     "invite.redeem",
     "membership.request",
     "community.rotations",
+    "migration.reauth",
 ];
 
 /// Commands that only make sense unbound; a bound connection gets `CONFLICT` (§6.1).
-pub const UNBOUND_ONLY: &[&str] = &["community.create", "invite.redeem", "membership.request"];
+pub const UNBOUND_ONLY: &[&str] = &[
+    "community.create",
+    "invite.redeem",
+    "membership.request",
+    "migration.reauth",
+];
 
 /// Commands a `Pending` member may issue (specification §6.4, normative). `verification.*`
 /// (P2, reserved) is not listed.

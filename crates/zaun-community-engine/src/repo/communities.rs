@@ -139,7 +139,8 @@ pub fn get(conn: &Connection, community: CommunityId) -> rusqlite::Result<Option
     .optional()
 }
 
-/// Records an accepted descriptor revision in `community_descriptor_history`.
+/// Records an accepted descriptor revision in `community_descriptor_history`, and its
+/// delegation in `community_delegation_history` when that epoch is new.
 ///
 /// # Errors
 /// SQLite errors.
@@ -160,5 +161,47 @@ pub fn insert_history(
             sql::int(now)?,
         ],
     )?;
+    insert_delegation(conn, community, rec, now)
+}
+
+/// Records `rec`'s delegation in `community_delegation_history` unless its epoch is there.
+///
+/// # Errors
+/// SQLite errors.
+pub fn insert_delegation(
+    conn: &Connection,
+    community: CommunityId,
+    rec: &CommunityRecord,
+    now: u64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO community_delegation_history (community_id, epoch, delegation, \
+         delegation_sig, received_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            community.as_bytes(),
+            sql::int(rec.delegation_epoch)?,
+            rec.delegation,
+            rec.delegation_sig,
+            sql::int(now)?,
+        ],
+    )?;
     Ok(())
+}
+
+/// Every delegation `community` was operated under, by epoch: `(epoch, bytes, sig)`.
+///
+/// # Errors
+/// SQLite errors.
+pub fn delegations(
+    conn: &Connection,
+    community: CommunityId,
+) -> rusqlite::Result<Vec<(u64, Vec<u8>, Vec<u8>)>> {
+    let mut stmt = conn.prepare(
+        "SELECT epoch, delegation, delegation_sig FROM community_delegation_history \
+         WHERE community_id = ?1 ORDER BY epoch",
+    )?;
+    let rows = stmt.query_map([community.as_bytes()], |r| {
+        Ok((sql::uint(r, 0)?, r.get(1)?, r.get(2)?))
+    })?;
+    rows.collect()
 }

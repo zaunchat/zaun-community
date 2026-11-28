@@ -133,6 +133,13 @@ pub fn charges(
             bill.add(me, K::MembershipRequest, 1);
             bill.aggregate(community, K::MembershipRequest);
         }
+        // SPEC: §11 has no category for a re-authentication after a move; it costs what an
+        // admission request costs a connection and the host, but no community aggregate, so
+        // a whole community can follow its move at once.
+        C::MigrationReauth(_) => {
+            bill.add(me, K::MembershipRequest, 1);
+            bill.add(Who::Host, K::MembershipRequest, 1);
+        }
         C::CommunityCreate(_) => {
             bill.add(me, K::CommunityCreate, 1);
             bill.add(Who::Host, K::CommunityCreate, 1);

@@ -5,9 +5,9 @@
 use zaun_community_protocol::crypto::{self, SECRET_KEY_LEN, SecretKey};
 use zaun_community_protocol::ids::{Challenge, CommunityId, Nonce};
 use zaun_community_protocol::signed::{
-    AdmissionMode, AdmissionSummary, CommunityDescriptor, DelegationRef, Discovery, HostDelegation,
-    HostSessionProof, MemberKeyRegistration, Purpose, RootRotation, Scopes, SignedObject,
-    SignedRootRotation, VerificationLevel,
+    AdmissionMode, AdmissionSummary, CommunityDescriptor, DelegationRef, Discovery, ExportManifest,
+    HostDelegation, HostSessionProof, ManifestEntry, MemberKeyRegistration, MemberReauth, Purpose,
+    RootRotation, Scopes, SignedObject, SignedRootRotation, VerificationLevel,
 };
 
 /// Fixed test seeds (published test keys, not secrets).
@@ -117,6 +117,35 @@ pub fn registration(challenge: [u8; 32]) -> MemberKeyRegistration {
         host_challenge: Challenge::from_bytes(challenge),
         member_public_key: key(MEMBER).public_key(),
         issued_at: NOW,
+    }
+}
+
+pub fn reauth(challenge: [u8; 32], epoch: u64) -> MemberReauth {
+    MemberReauth {
+        community_id: genesis_community(),
+        host_id: crypto::host_id(&key(HOST).public_key()),
+        delegation_epoch: epoch,
+        host_challenge: Challenge::from_bytes(challenge),
+        member_public_key: key(MEMBER).public_key(),
+        issued_at: NOW,
+    }
+}
+
+pub fn manifest(entries: usize) -> ExportManifest {
+    ExportManifest {
+        community_id: genesis_community(),
+        host_public_key: key(HOST).public_key(),
+        schema_version: 3,
+        revision: 2,
+        delegation_epoch: 2,
+        exported_at: NOW,
+        entries: (0..entries)
+            .map(|i| ManifestEntry {
+                name: format!("table/members/{i}"),
+                size: 1_000 + i as u64,
+                sha3_256: [u8::try_from(i % 256).unwrap(); 32],
+            })
+            .collect(),
     }
 }
 

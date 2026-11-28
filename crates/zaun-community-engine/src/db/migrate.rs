@@ -32,6 +32,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0003_voice",
         sql: include_str!("../../migrations/0003_voice.sql"),
     },
+    Migration {
+        version: 4,
+        name: "0004_delegation_history",
+        sql: include_str!("../../migrations/0004_delegation_history.sql"),
+    },
 ];
 
 /// The newest schema version this binary knows.

@@ -24,6 +24,7 @@ pub mod invite;
 pub mod lockdown;
 pub mod member;
 pub mod membership;
+pub mod migration;
 pub mod message;
 pub mod object;
 pub mod report;
@@ -124,6 +125,7 @@ macros::commands! {
     "voice.moderate" => VoiceModerate(voice::Moderate) -> Empty;
     "signal.typing" => SignalTyping(signal::Typing) -> signal::NoResponse;
     "signal.presence" => SignalPresence(signal::Presence) -> signal::NoResponse;
+    "migration.reauth" => MigrationReauth(migration::Reauth) -> invite::Admitted;
 }
 
 impl Command {

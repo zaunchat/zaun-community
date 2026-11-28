@@ -27,9 +27,9 @@ pub enum Context {
     HostSession,
     /// `PublicCheckpoint`, signed by the host key. Experimental.
     Checkpoint,
-    /// `MemberReauth`, signed by the member key. Reserved (migration).
+    /// `MemberReauth`, signed by the member key (migration).
     MemberReauth,
-    /// `ExportManifest`, signed by the host key (and the root key on owner export). Reserved.
+    /// `ExportManifest`, signed by the host key (ADR-0013).
     ExportManifest,
     /// `VerificationAssertion`, signed by a verifier key. Reserved.
     Verification,
@@ -81,13 +81,13 @@ impl Context {
             | Self::Delegation
             | Self::RootRotation
             | Self::MemberKey
-            | Self::HostSession => ContextStatus::V1,
+            | Self::HostSession
+            | Self::MemberReauth
+            | Self::ExportManifest => ContextStatus::V1,
             Self::Checkpoint | Self::VoiceKeyPackage | Self::VoiceSenderKeys => {
                 ContextStatus::Experimental
             }
-            Self::MemberReauth | Self::ExportManifest | Self::Verification => {
-                ContextStatus::Reserved
-            }
+            Self::Verification => ContextStatus::Reserved,
         }
     }
 }

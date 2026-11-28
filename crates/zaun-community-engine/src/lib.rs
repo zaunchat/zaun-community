@@ -13,7 +13,8 @@
 //! - `pipeline`: framing → envelope → session gating → idempotency → one transaction;
 //! - [`service`]: the command handlers behind one `dispatch` match (`HANDLERS.md`);
 //! - `distrib`: the outbox distributor with coalescing and the in-flight window;
-//! - [`transport`]: the frozen adapter seam.
+//! - [`transport`]: the frozen adapter seam;
+//! - [`export`]: moving a community to another host (`zaun-export/v1` bundles).
 //!
 //! Synchronous `rusqlite` only: no async runtime (ADR-0002).
 
@@ -21,6 +22,7 @@ pub mod clock;
 pub mod conn;
 pub mod db;
 mod distrib;
+pub mod export;
 mod engine;
 pub use engine::{
     AttachmentLimits, CreationPolicy, Engine, EngineConfig, EngineError, VoiceConfig,
