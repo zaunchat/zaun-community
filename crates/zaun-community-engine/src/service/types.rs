@@ -26,6 +26,8 @@ pub struct HostInfo {
     pub creation: crate::CreationPolicy,
     /// Attachment limits; `None` when the transport has no file server.
     pub attachments: Option<crate::AttachmentLimits>,
+    /// The XFTP servers the transport downloads uploads from.
+    pub file_servers: Vec<String>,
 }
 
 /// The envelope fields a handler may need.

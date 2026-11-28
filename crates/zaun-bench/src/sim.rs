@@ -124,7 +124,7 @@ impl Sim {
             }
             Inbound::FileOffered { .. }
             | Inbound::FileReceived { .. }
-            | Inbound::FileFailed(_)
+            | Inbound::FileFailed { .. }
             | Inbound::FileSent { .. } => "file",
         };
         let sw = Stopwatch::start();

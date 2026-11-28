@@ -12,7 +12,7 @@ use zaun_community_protocol::client::owner::Genesis;
 use zaun_community_protocol::client::{ClientEvent, Session};
 use zaun_community_protocol::command::Command;
 use zaun_community_protocol::command::object::Binding;
-use zaun_community_protocol::command::session::{Hello, Welcome};
+use zaun_community_protocol::command::session::{Hello, HostAttachments, Welcome};
 use zaun_community_protocol::crypto::{self, SecretKey};
 use zaun_community_protocol::envelope::{
     CommandEnvelope, ErrorBody, ResponseEnvelope, parse_command,
@@ -28,6 +28,8 @@ pub struct FakeHost {
     pub budget: usize,
     /// Signs the session proof instead of `key` (an impostor without the host key).
     pub proof_key: Option<SecretKey>,
+    /// `session.welcome.attachments`.
+    pub attachments: Option<HostAttachments>,
     reassembler: Reassembler,
 }
 
@@ -44,6 +46,7 @@ impl FakeHost {
             challenge: Challenge::from_bytes([0xc3; 32]),
             budget: BUDGET,
             proof_key: None,
+            attachments: None,
             reassembler: Reassembler::new(),
         }
     }
@@ -103,6 +106,7 @@ impl FakeHost {
             binding,
             descriptor: pair.map(|g| g.descriptor.to_json()),
             delegation: pair.map(|g| g.delegation.to_json()),
+            attachments: self.attachments.clone(),
         };
         self.ok(hello.request_id.unwrap(), &welcome)
     }

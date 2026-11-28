@@ -95,7 +95,8 @@ fn samples() -> Vec<(&'static str, Value)> {
         (
             "attachment.updated",
             json!({"attachment_id": A, "name": "a.png", "size": 3, "mime": "image/png",
-                "sha3_256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "availability": "removed"}),
+                "sha3_256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "availability": "failed",
+                "failure": "file_server"}),
         ),
         ("signal.typing", json!({"channel_id": A, "member_ids": [A]})),
         (

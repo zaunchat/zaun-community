@@ -35,6 +35,9 @@ pub struct EngineConfig {
     /// Attachment limits, or `None` when the transport has no file server: then
     /// `attachment.upload` answers `UNSUPPORTED_FEATURE`.
     pub attachments: Option<AttachmentLimits>,
+    /// The XFTP servers the transport downloads uploads from, as `xftp://` addresses. They
+    /// go to members in `session.welcome.attachments` so their clients upload there.
+    pub file_servers: Vec<String>,
 }
 
 /// What attachments may cost the host (`hosting.md`, "Attachments").
@@ -87,6 +90,7 @@ impl Default for EngineConfig {
             unbound_deadline_ms: limits::UNBOUND_DEADLINE_MS,
             creation: CreationPolicy::Closed,
             attachments: None,
+            file_servers: Vec::new(),
         }
     }
 }
@@ -153,6 +157,7 @@ impl Engine {
                 a.max_bytes = a.max_bytes.min(limits::ATTACHMENT_SIZE_MAX);
                 a
             }),
+            file_servers: config.file_servers.clone(),
         };
         crate::repo::attachments::reset_sends(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
         let rows = connections::all(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
@@ -201,7 +206,7 @@ impl Engine {
                 size,
                 sha3_256,
             } => self.on_file_received(file, size, &sha3_256, now, &mut out),
-            Inbound::FileFailed(file) => self.on_file_failed(file, now),
+            Inbound::FileFailed { file, reason } => self.on_file_failed(file, reason, now),
             Inbound::FileSent { to, file } => self.on_file_sent(&to, file),
         }
         self.drain_trash(&mut out);

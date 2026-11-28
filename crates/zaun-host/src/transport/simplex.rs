@@ -8,7 +8,7 @@ use simplex_client::{
 };
 use zeroize::Zeroizing;
 
-use super::{Port, TransportError, TransportEvent, wire};
+use super::{Port, ReceiveError, TransportError, TransportEvent, wire};
 use crate::log::{Logger, SimplexLogSink};
 use crate::passphrase::Passphrase;
 
@@ -28,6 +28,20 @@ fn describe(e: &simplex_client::Error) -> TransportError {
         simplex_client::Error::Io(io) => format!("SimpleX client I/O: {}", io.kind()),
         simplex_client::Error::Locked(_) => "another SimpleX client has this store open".to_owned(),
     })
+}
+
+/// `simplex-client`'s words when a file description names a server its list does not hold
+/// (`engine/files/receive.rs`, `begin_download`); the request has no code of its own for it.
+const SERVER_NOT_APPROVED: &str = "file server not approved";
+
+/// A refused `ReceiveFile`: an unknown server is told apart, the rest described.
+fn receive_error(e: &simplex_client::Error) -> ReceiveError {
+    match e {
+        simplex_client::Error::Failed { detail, .. } if detail == SERVER_NOT_APPROVED => {
+            ReceiveError::UnknownServer
+        }
+        _ => ReceiveError::Failed(describe(e)),
+    }
 }
 
 impl SimplexTransport {
@@ -190,13 +204,13 @@ impl Port for SimplexTransport {
         self.client.friends().len()
     }
 
-    fn receive_file(&self, friend: i64, item: i64) -> Result<(), TransportError> {
+    fn receive_file(&self, friend: i64, item: i64) -> Result<(), ReceiveError> {
         self.client
             .request(Request::ReceiveFile {
                 chat: ChatRef::Direct(friend),
                 item,
             })
-            .map_err(|e| describe(&e))
+            .map_err(|e| receive_error(&e))
     }
 
     fn send_file(&self, friend: i64, path: &Path, caption: &str) -> Result<(), TransportError> {
@@ -219,5 +233,34 @@ impl Port for SimplexTransport {
             .filter(|f| f.ready())
             .map(|f| (f.id(), f.info().pq))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn failed(detail: &str) -> simplex_client::Error {
+        simplex_client::Error::Failed {
+            request: simplex_client::RequestKind::SendFile,
+            code: simplex_client::ErrorCode::RequestFailed,
+            detail: detail.to_owned(),
+        }
+    }
+
+    #[test]
+    fn an_unapproved_file_server_is_told_apart_from_other_refusals() {
+        assert_eq!(
+            receive_error(&failed("file server not approved")),
+            ReceiveError::UnknownServer
+        );
+        assert!(matches!(
+            receive_error(&failed("too many files in transfer")),
+            ReceiveError::Failed(_)
+        ));
+        assert!(matches!(
+            receive_error(&simplex_client::Error::Closed),
+            ReceiveError::Failed(_)
+        ));
     }
 }

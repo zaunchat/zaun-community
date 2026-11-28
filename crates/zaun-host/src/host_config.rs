@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use simplex_client::xftp::{XftpServer, preset_servers};
 use zaun_community_engine::{AttachmentLimits, CreationPolicy, EngineConfig};
 use zaun_community_protocol::crypto::SecretKey;
 
@@ -101,13 +102,35 @@ impl HostConfig {
     /// The engine's configuration, with the text budget `simplex-client` allows.
     #[must_use]
     pub fn engine_config(&self) -> EngineConfig {
+        let attachments = self.attachments.filter(|_| self.file_servers());
         EngineConfig {
             text_budget: TEXT_BUDGET,
             in_flight_window: self.in_flight_window,
             creation: self.creation.clone(),
-            attachments: self.attachments.filter(|_| self.file_servers()),
+            file_servers: match attachments {
+                Some(_) => self.file_server_list(),
+                None => Vec::new(),
+            },
+            attachments,
             ..EngineConfig::default()
         }
+    }
+
+    /// The XFTP servers `simplex-client` downloads from, as members are told them: the
+    /// named `xftp_servers`, else the official ones when no SMP server is named, else none
+    /// (`simplex-client`'s own rule, `engine/files/config.rs` `servers_of`).
+    #[must_use]
+    pub fn file_server_list(&self) -> Vec<String> {
+        let own: Vec<String> = self
+            .xftp_servers
+            .iter()
+            .filter_map(|s| s.parse::<XftpServer>().ok())
+            .map(|s| s.without_auth().to_string())
+            .collect();
+        if !own.is_empty() || !self.file_servers() {
+            return own;
+        }
+        preset_servers().iter().map(ToString::to_string).collect()
     }
 
     /// Whether the SimpleX client has file servers: the official ones go with the official
@@ -184,5 +207,28 @@ mod tests {
         assert!(own.engine_config().attachments.is_some());
         own.attachments = None;
         assert!(own.engine_config().attachments.is_none());
+    }
+
+    #[test]
+    fn members_are_told_the_exact_file_servers_the_client_downloads_from() {
+        // The official servers: all twelve presets, as their addresses parse back.
+        let presets = config(Vec::new()).engine_config().file_servers;
+        assert_eq!(presets.len(), preset_servers().len());
+        let parsed: Vec<XftpServer> = presets.iter().map(|s| s.parse().unwrap()).collect();
+        assert_eq!(parsed, preset_servers());
+        // Named XFTP servers replace the presets, with or without named SMP servers.
+        let xftp = "xftp://LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=@xftp.example.org:5443";
+        let mut c = config(Vec::new());
+        c.xftp_servers = vec![xftp.to_owned()];
+        assert_eq!(c.engine_config().file_servers, vec![xftp.to_owned()]);
+        let smp = "smp://LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=@smp.example.org";
+        c.smp_servers = vec![smp.to_owned()];
+        assert_eq!(c.engine_config().file_servers, vec![xftp.to_owned()]);
+        // No file transfer, or attachments off: nothing is advertised.
+        c.xftp_servers.clear();
+        assert!(c.engine_config().file_servers.is_empty());
+        let mut off = config(Vec::new());
+        off.attachments = None;
+        assert!(off.engine_config().file_servers.is_empty());
     }
 }

@@ -20,6 +20,8 @@ pub struct FakePort {
     pub calls: Sender<Call>,
     pub connections: usize,
     pub friends: Vec<(i64, bool)>,
+    /// What `receive_file` answers after recording the call (`None`: it starts).
+    pub refuse_files: Option<crate::transport::ReceiveError>,
 }
 
 impl Port for FakePort {
@@ -47,9 +49,9 @@ impl Port for FakePort {
     fn ready_friends(&self) -> Vec<(i64, bool)> {
         self.friends.clone()
     }
-    fn receive_file(&self, friend: i64, item: i64) -> Result<(), TransportError> {
+    fn receive_file(&self, friend: i64, item: i64) -> Result<(), crate::transport::ReceiveError> {
         self.calls.send(Call::Receive(friend, item)).unwrap();
-        Ok(())
+        self.refuse_files.clone().map_or(Ok(()), Err)
     }
     fn send_file(
         &self,

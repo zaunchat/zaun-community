@@ -6,10 +6,11 @@ use std::collections::HashSet;
 use crossbeam_channel::{Receiver, Sender};
 use zaun_community_engine::transport::{Control, Effects, FileRef, Inbound, TransportRef};
 use zaun_community_protocol::command::attachment::parse_caption;
+use zaun_community_protocol::command::object::UploadFailure;
 
 use crate::files::Files;
 use crate::log::Logger;
-use crate::transport::{Port, TransportEvent};
+use crate::transport::{Port, ReceiveError, TransportEvent};
 
 fn transport_ref(friend: i64) -> TransportRef {
     TransportRef(friend.to_string())
@@ -143,7 +144,10 @@ fn arrived(
                 "connection {friend}: attachment not stored: {}",
                 e.kind()
             ));
-            Inbound::FileFailed(file)
+            Inbound::FileFailed {
+                file,
+                reason: UploadFailure::Transfer,
+            }
         }
     })
 }
@@ -201,7 +205,10 @@ pub fn read(
                 arrived(files, friend, item, &path, log)
             }
             TransportEvent::FileFailed { friend, item } => {
-                files.arrived(friend, item).map(Inbound::FileFailed)
+                files.arrived(friend, item).map(|file| Inbound::FileFailed {
+                    file,
+                    reason: UploadFailure::Transfer,
+                })
             }
             TransportEvent::FileSendEnded { friend, caption } => parse_caption(&caption)
                 .and_then(|id| files.sent(friend, id))
@@ -260,7 +267,11 @@ fn file_control(
             if let Err(e) = port.receive_file(friend, item) {
                 log.warn(format_args!("connection {friend}: receive failed: {e}"));
                 files.arrived(friend, item);
-                report(inbound, Inbound::FileFailed(file), log);
+                let reason = match e {
+                    ReceiveError::UnknownServer => UploadFailure::FileServer,
+                    ReceiveError::Failed(_) => UploadFailure::Transfer,
+                };
+                report(inbound, Inbound::FileFailed { file, reason }, log);
             }
         }
         Control::SendFile { to, file, caption } => {
@@ -320,5 +331,64 @@ pub fn send(
                 other => file_control(other, port, files, inbound, log),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crossbeam_channel::unbounded;
+    use zaun_community_protocol::ids::{AttachmentId, CommunityId};
+
+    use super::*;
+    use crate::log::Level;
+    use crate::runtime::fakes::{Call, FakePort};
+    use crate::transport::TransportError;
+
+    fn refused(refusal: ReceiveError) -> (Vec<Call>, Vec<Inbound>) {
+        let (calls_tx, calls) = unbounded();
+        let (inbound_tx, inbound) = unbounded();
+        let port = FakePort {
+            calls: calls_tx,
+            connections: 0,
+            friends: Vec::new(),
+            refuse_files: Some(refusal),
+        };
+        let files = Files::new(std::path::Path::new("/nonexistent"));
+        let file = FileRef {
+            community: CommunityId::from_bytes([1; 32]),
+            attachment: AttachmentId::from_bytes([2; 16]),
+        };
+        let control = Control::ReceiveFile {
+            from: transport_ref(4),
+            offer: "9".to_owned(),
+            file,
+        };
+        file_control(control, &port, &files, &inbound_tx, Logger::new(Level::Off));
+        (calls.try_iter().collect(), inbound.try_iter().collect())
+    }
+
+    #[test]
+    fn a_refused_receive_reports_the_upload_failed_with_its_reason() {
+        let file = FileRef {
+            community: CommunityId::from_bytes([1; 32]),
+            attachment: AttachmentId::from_bytes([2; 16]),
+        };
+        let (calls, reports) = refused(ReceiveError::UnknownServer);
+        assert_eq!(calls, [Call::Receive(4, 9)]);
+        assert_eq!(
+            reports,
+            [Inbound::FileFailed {
+                file,
+                reason: UploadFailure::FileServer,
+            }]
+        );
+        let (_, reports) = refused(ReceiveError::Failed(TransportError("busy".to_owned())));
+        assert_eq!(
+            reports,
+            [Inbound::FileFailed {
+                file,
+                reason: UploadFailure::Transfer,
+            }]
+        );
     }
 }

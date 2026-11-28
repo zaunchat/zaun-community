@@ -91,6 +91,18 @@ pub enum TransportEvent {
 #[error("{0}")]
 pub struct TransportError(pub String);
 
+/// Why the transport would not receive a file.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ReceiveError {
+    /// The file is on an XFTP server outside the client's list; the client never fetches
+    /// from one (that would show the host's address to a server nobody chose).
+    #[error("the file is on a server the host does not download from")]
+    UnknownServer,
+    /// Any other refusal.
+    #[error(transparent)]
+    Failed(#[from] TransportError),
+}
+
 /// What the host does to the transport.
 pub trait Port: Send + Sync + 'static {
     /// Accepts the address request `request`.
@@ -129,8 +141,8 @@ pub trait Port: Send + Sync + 'static {
     /// Starts receiving the file of chat item `item` from `friend`.
     ///
     /// # Errors
-    /// [`TransportError`] when the client refuses.
-    fn receive_file(&self, friend: i64, item: i64) -> Result<(), TransportError>;
+    /// [`ReceiveError`] when the client refuses.
+    fn receive_file(&self, friend: i64, item: i64) -> Result<(), ReceiveError>;
 
     /// Sends the file at `path` to `friend` with `caption`.
     ///

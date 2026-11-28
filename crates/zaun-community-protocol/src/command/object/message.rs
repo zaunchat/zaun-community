@@ -76,6 +76,9 @@ pub struct Attachment {
     pub sha3_256: Vec<u8>,
     /// Whether the host still holds the bytes.
     pub availability: Availability,
+    /// Why an upload never became `stored`; only with `availability: failed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<UploadFailure>,
 }
 
 /// `availability` (§8.5). SPEC: a plain string, as written in the spec.
@@ -88,6 +91,24 @@ pub enum Availability {
     Expired,
     /// Removed by moderation or the author.
     Removed,
+    /// The upload never reached the host, or arrived different from its declaration; the
+    /// attachment is gone and `failure` says why (only in `attachment.updated`).
+    Failed,
+}
+
+/// `failure` of an upload (§8.5): why the host does not hold it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UploadFailure {
+    /// The file went to an XFTP server the host does not download from. A member uploads
+    /// only to the servers `session.welcome.attachments.file_servers` lists.
+    FileServer,
+    /// The host's download failed or was cancelled.
+    Transfer,
+    /// The bytes that arrived differ in size or SHA3-256 from the declaration.
+    Mismatch,
+    /// No file arrived before `expires_at`.
+    NotReceived,
 }
 
 /// `reactions: [{emoji, count, me}]` (§8.5).

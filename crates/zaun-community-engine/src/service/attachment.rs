@@ -4,7 +4,7 @@
 use rusqlite::Connection;
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::attachment::{Download, Upload, Uploading};
-use zaun_community_protocol::command::object::Availability;
+use zaun_community_protocol::command::object::{Attachment, Availability, UploadFailure};
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::AttachmentId;
@@ -123,6 +123,17 @@ pub fn download(ctx: &mut Ctx<'_>, body: &Download) -> Handled {
     ok(&rec.object())
 }
 
+/// What the uploader hears about an upload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UploadOutcome {
+    /// The host holds the bytes.
+    Stored,
+    /// Stored, then removed before any message carried it.
+    Removed,
+    /// Never stored.
+    Failed(UploadFailure),
+}
+
 /// `attachment.updated` (host-initiated, `actor_id` null) on the uploader's member stream.
 ///
 /// # Errors
@@ -130,7 +141,7 @@ pub fn download(ctx: &mut Ctx<'_>, body: &Download) -> Handled {
 pub fn notify_uploader(
     tx: &Connection,
     rec: &AttachmentRecord,
-    availability: Availability,
+    outcome: UploadOutcome,
     now: u64,
 ) -> Result<(), ServiceError> {
     let c = rec.community;
@@ -138,7 +149,15 @@ pub fn notify_uploader(
     if recipients.is_empty() {
         return Ok(());
     }
-    let event = Event::AttachmentUpdated(rec.object_as(availability));
+    let object = match outcome {
+        UploadOutcome::Stored => rec.object_as(Availability::Stored),
+        UploadOutcome::Removed => rec.object_as(Availability::Removed),
+        UploadOutcome::Failed(why) => Attachment {
+            failure: Some(why),
+            ..rec.object_as(Availability::Failed)
+        },
+    };
+    let event = Event::AttachmentUpdated(object);
     let json = event_envelope(&event, c, None, "member", now, None)?;
     let id = events::insert(tx, c, None, event.name(), &json, now)?;
     for r in recipients {

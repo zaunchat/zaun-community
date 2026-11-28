@@ -10,6 +10,7 @@ use support::{Client, Net, code, community, ok};
 use zaun_community_engine::transport::{Control, FileRef, Inbound};
 use zaun_community_engine::{AttachmentLimits, CreationPolicy, EngineConfig};
 use zaun_community_protocol::command::attachment::caption;
+use zaun_community_protocol::command::object::UploadFailure;
 use zaun_community_protocol::crypto::content_hash;
 use zaun_community_protocol::ids::{AttachmentId, ChannelId};
 
@@ -243,7 +244,7 @@ fn an_upload_is_stored_attached_downloaded_and_removed_with_its_message() {
 }
 
 #[test]
-fn a_file_that_does_not_match_is_removed_and_the_uploader_told() {
+fn a_file_that_does_not_match_fails_and_the_uploader_is_told_why() {
     let mut net = net_with(Some(limits()));
     let mut f = community(&mut net, "Mismatch", 0);
     let ch = f.general;
@@ -259,7 +260,8 @@ fn a_file_that_does_not_match_is_removed_and_the_uploader_told() {
     assert_eq!(take_controls(&mut net), [Control::RemoveFile(file)]);
     f.owner.pull(&mut net);
     let updated = f.owner.events_of("attachment.updated");
-    assert_eq!(updated[0]["body"]["availability"], "removed");
+    assert_eq!(updated[0]["body"]["availability"], "failed");
+    assert_eq!(updated[0]["body"]["failure"], "mismatch");
     // A file nobody waits for (late, or never asked for) is removed too.
     net.feed(Inbound::FileReceived {
         file,
@@ -288,6 +290,26 @@ fn uploads_expire_and_unattached_files_go_after_the_attach_window() {
         None,
         json!({"stream": "member", "after": 0, "limit": 50}),
     ));
+    let failed: Vec<_> = page["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["type"] == "attachment.updated" && e["body"]["availability"] == "failed")
+        .collect();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0]["body"]["failure"], "not_received");
+    net.advance(limits().attach_window_ms);
+    assert_eq!(
+        take_controls(&mut net),
+        [Control::RemoveFile(file_of(&f.owner, kept))]
+    );
+    // A stored file nobody attached was the uploader's to post: it is `removed`, no failure.
+    let page = ok(&f.owner.call(
+        &mut net,
+        "sync.events",
+        None,
+        json!({"stream": "member", "after": 0, "limit": 50}),
+    ));
     let removed: Vec<_> = page["events"]
         .as_array()
         .unwrap()
@@ -295,11 +317,68 @@ fn uploads_expire_and_unattached_files_go_after_the_attach_window() {
         .filter(|e| e["type"] == "attachment.updated" && e["body"]["availability"] == "removed")
         .collect();
     assert_eq!(removed.len(), 1);
-    net.advance(limits().attach_window_ms);
+    assert!(removed[0]["body"].get("failure").is_none());
+}
+
+#[test]
+fn a_refused_or_failed_transfer_tells_the_uploader_the_reason() {
+    let mut net = net_with(Some(limits()));
+    let mut f = community(&mut net, "Refused", 0);
+    let ch = f.general;
+    for reason in [UploadFailure::FileServer, UploadFailure::Transfer] {
+        let id = id_of(&ok(&declare(&mut net, &mut f.owner, ch, BYTES)));
+        let file = file_of(&f.owner, id);
+        offer(&mut net, &f.owner, id, BYTES.len());
+        take_controls(&mut net);
+        net.feed(Inbound::FileFailed { file, reason });
+        // The upload is gone: its quota and transfer slot are free, and it cannot be posted.
+        let post = f.owner.call(
+            &mut net,
+            "message.send",
+            Some(ch),
+            json!({"content": "pic", "attachments": [id]}),
+        );
+        assert_eq!(code(&post), "NOT_FOUND");
+    }
+    f.owner.pull(&mut net);
+    let failures: Vec<_> = f
+        .owner
+        .events_of("attachment.updated")
+        .iter()
+        .map(|e| {
+            (
+                e["body"]["availability"].clone(),
+                e["body"]["failure"].clone(),
+            )
+        })
+        .collect();
     assert_eq!(
-        take_controls(&mut net),
-        [Control::RemoveFile(file_of(&f.owner, kept))]
+        failures,
+        [
+            (json!("failed"), json!("file_server")),
+            (json!("failed"), json!("transfer")),
+        ]
     );
+    assert!(net.engine.take_diagnostics().is_empty());
+}
+
+#[test]
+fn the_welcome_tells_members_the_file_servers_and_the_size_limit() {
+    let servers =
+        vec!["xftp://LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=@xftp.example.org".to_owned()];
+    let mut net = Net::with_config(EngineConfig {
+        creation: CreationPolicy::Open,
+        attachments: Some(limits()),
+        file_servers: servers.clone(),
+        ..EngineConfig::default()
+    });
+    let welcome = net.connect("m").hello(&mut net, None);
+    assert_eq!(welcome["attachments"]["max_bytes"], limits().max_bytes);
+    assert_eq!(welcome["attachments"]["file_servers"], json!(servers));
+    // A host without attachments says nothing.
+    let mut none = net_with(None);
+    let welcome = none.connect("m").hello(&mut none, None);
+    assert!(welcome.get("attachments").is_none());
 }
 
 #[test]

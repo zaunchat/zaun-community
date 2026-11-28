@@ -1,7 +1,7 @@
 //! `session.hello` / `session.welcome` (specification §6.2).
 
 use zaun_community_protocol::command::object::Binding;
-use zaun_community_protocol::command::session::{Hello, Welcome};
+use zaun_community_protocol::command::session::{Hello, HostAttachments, Welcome};
 use zaun_community_protocol::envelope::{VersionRange, negotiate};
 use zaun_community_protocol::ids::Challenge;
 use zaun_community_protocol::signed::{HostSessionProof, SignedObject};
@@ -64,6 +64,10 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
             }),
         descriptor: pair.as_ref().map(|(d, _)| d.clone()),
         delegation: pair.map(|(_, g)| g),
+        attachments: ctx.host.attachments.map(|a| HostAttachments {
+            max_bytes: a.max_bytes,
+            file_servers: ctx.host.file_servers.clone(),
+        }),
     };
     ctx.changes.hello = Some((version, challenge));
     ok(&welcome)

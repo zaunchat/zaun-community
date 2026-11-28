@@ -3,11 +3,11 @@
 //! through the engine; the adapter moves, measures and deletes them.
 
 use zaun_community_protocol::command::attachment::parse_caption;
-use zaun_community_protocol::command::object::Availability;
+use zaun_community_protocol::command::object::UploadFailure;
 
 use crate::Engine;
 use crate::repo::attachments::{self, State};
-use crate::service::{ServiceError, notify_uploader};
+use crate::service::{ServiceError, UploadOutcome, notify_uploader};
 use crate::transport::{Control, Effects, FileRef, TransportRef};
 
 /// A download slot the transport never reported back is freed after this long.
@@ -78,10 +78,11 @@ impl Engine {
             };
             if rec.size == size && &rec.sha3_256 == sha3_256 {
                 attachments::store(tx, c, a, now.saturating_add(limits.attach_window_ms))?;
-                notify_uploader(tx, &rec, Availability::Stored, now)?;
+                notify_uploader(tx, &rec, UploadOutcome::Stored, now)?;
             } else {
                 attachments::delete(tx, c, a)?;
-                notify_uploader(tx, &rec, Availability::Removed, now)?;
+                let failed = UploadOutcome::Failed(UploadFailure::Mismatch);
+                notify_uploader(tx, &rec, failed, now)?;
             }
             Ok::<_, ServiceError>(true)
         });
@@ -93,13 +94,13 @@ impl Engine {
         }
     }
 
-    /// The upload's transfer failed: the upload is removed and the uploader told.
-    pub(crate) fn on_file_failed(&mut self, file: FileRef, now: u64) {
+    /// The upload's transfer failed: the upload is removed and the uploader told why.
+    pub(crate) fn on_file_failed(&mut self, file: FileRef, reason: UploadFailure, now: u64) {
         let (c, a) = (file.community, file.attachment);
         let result = self.db.transaction(|tx| {
             if let Some(rec) = attachments::get(tx, c, a)?.filter(|r| r.state == State::Receiving) {
                 attachments::delete(tx, c, a)?;
-                notify_uploader(tx, &rec, Availability::Removed, now)?;
+                notify_uploader(tx, &rec, UploadOutcome::Failed(reason), now)?;
             }
             Ok::<_, ServiceError>(())
         });
@@ -126,7 +127,11 @@ impl Engine {
         let result = self.db.transaction(|tx| {
             for rec in attachments::due(tx, now, BATCH)? {
                 attachments::delete(tx, rec.community, rec.id)?;
-                notify_uploader(tx, &rec, Availability::Removed, now)?;
+                let outcome = match rec.state {
+                    State::Receiving => UploadOutcome::Failed(UploadFailure::NotReceived),
+                    State::Stored => UploadOutcome::Removed,
+                };
+                notify_uploader(tx, &rec, outcome, now)?;
             }
             attachments::expire_sends(tx, now.saturating_sub(SEND_SLOT_MS))?;
             Ok::<_, ServiceError>(())

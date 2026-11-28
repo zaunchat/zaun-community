@@ -76,4 +76,18 @@ pub struct Welcome {
     pub descriptor: Option<SignedJson>,
     /// Its signed delegation.
     pub delegation: Option<SignedJson>,
+    /// What the host accepts as attachments (§8.5); absent when it takes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<HostAttachments>,
+}
+
+/// `session.welcome.attachments` (§8.5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostAttachments {
+    /// The largest file the host takes, bytes.
+    pub max_bytes: u64,
+    /// The XFTP servers (`xftp://…`) the host downloads uploads from. A member's client
+    /// uploads only to these; the host never fetches from any other server, so an upload
+    /// to another one fails with `failure: file_server`.
+    pub file_servers: Vec<String>,
 }

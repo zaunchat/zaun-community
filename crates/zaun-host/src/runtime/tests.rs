@@ -45,6 +45,7 @@ fn run_with(
         calls: calls_tx,
         connections,
         friends,
+        refuse_files: None,
     });
     let files = Arc::new(crate::files::Files::new(std::path::Path::new(
         "/nonexistent",

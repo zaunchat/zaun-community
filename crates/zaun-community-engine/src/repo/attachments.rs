@@ -61,6 +61,7 @@ impl AttachmentRecord {
             mime: self.mime.clone(),
             sha3_256: self.sha3_256.to_vec(),
             availability,
+            failure: None,
         }
     }
 }

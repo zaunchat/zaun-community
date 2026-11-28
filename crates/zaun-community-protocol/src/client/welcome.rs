@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 use super::{ExpectedHost, WelcomeError};
 use crate::command::object::Binding;
-use crate::command::session::Welcome;
+use crate::command::session::{HostAttachments, Welcome};
 use crate::crypto;
 use crate::envelope::VersionRange;
 use crate::ids::{Challenge, CommunityId, HostId, Nonce};
@@ -36,6 +36,8 @@ pub struct VerifiedWelcome {
     /// The verified descriptor and delegation, when a community was named. Persist
     /// [`ValidPair::state`] for anti-rollback (§4.3 rule 5).
     pub community: Option<ValidPair>,
+    /// What the host accepts as attachments; `None` when it takes none.
+    pub attachments: Option<HostAttachments>,
 }
 
 /// What the welcome is checked against.
@@ -101,6 +103,7 @@ pub(super) fn verify(
         limits: welcome.limits,
         binding: welcome.binding,
         community: pair,
+        attachments: welcome.attachments,
     })
 }
 

@@ -10,6 +10,7 @@
 
 use std::collections::VecDeque;
 
+use zaun_community_protocol::command::object::UploadFailure;
 use zaun_community_protocol::ids::{AttachmentId, CommunityId};
 
 /// The adapter's stable name for a connection (for SimpleX: the contact id as text).
@@ -66,8 +67,14 @@ pub enum Inbound {
         /// Its SHA3-256.
         sha3_256: [u8; 32],
     },
-    /// A file the engine asked for did not arrive (the transfer failed or was cancelled).
-    FileFailed(FileRef),
+    /// A file the engine asked for did not arrive: the transport refused its server, or the
+    /// transfer failed or was cancelled.
+    FileFailed {
+        /// The file.
+        file: FileRef,
+        /// Why: [`UploadFailure::FileServer`] or [`UploadFailure::Transfer`].
+        reason: UploadFailure,
+    },
     /// A file sent with [`Control::SendFile`] finished uploading, or failed: its slot is free.
     FileSent {
         /// The connection it went to.

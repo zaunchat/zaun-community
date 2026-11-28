@@ -8,6 +8,7 @@ use fixture::*;
 use zaun_community_protocol::client::{ClientEvent, ProtocolError, Session, SessionConfig};
 use zaun_community_protocol::client::{ExpectedHost, owner};
 use zaun_community_protocol::command::object::Empty;
+use zaun_community_protocol::command::session::HostAttachments;
 use zaun_community_protocol::command::{Command, community};
 
 /// A session that verified a welcome with no community (the owner's create flow).
@@ -123,4 +124,27 @@ fn stale_fragments_expire() {
             .iter()
             .all(|e| !matches!(e, ClientEvent::Response(_)))
     );
+}
+
+#[test]
+fn the_verified_welcome_carries_the_hosts_file_servers() {
+    let mut host = FakeHost::new();
+    let servers =
+        vec!["xftp://LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=@xftp.example.org".to_owned()];
+    host.attachments = Some(HostAttachments {
+        max_bytes: 1_000,
+        file_servers: servers.clone(),
+    });
+    let mut s = Session::new(SessionConfig::new(
+        ExpectedHost::Key(key(HOST).public_key()),
+        None,
+    ));
+    s.hello(NOW).unwrap();
+    let hello = host.take(&mut s).remove(0);
+    let events = feed(&mut s, host.welcome(&hello, None, None, None), NOW);
+    let [ClientEvent::Welcome(w)] = &events[..] else {
+        panic!("{events:?}");
+    };
+    let a = w.attachments.as_ref().unwrap();
+    assert_eq!((a.max_bytes, &a.file_servers), (1_000, &servers));
 }
