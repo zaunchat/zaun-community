@@ -150,7 +150,8 @@ cargo build --release -p zaun-host
     and Bun, does all of that too, but voice runs only in Chromium-based browsers so far (not
     in Node.js, Firefox or Safari) and the audio player is Rust-only. Integration with the
     Zaun desktop app hasn't started;
-  - TURN over TLS or TCP (`turns:`): `zaun-client` speaks `turn:` over UDP only;
+  - TURN over TLS or TCP (`turns:`) in the Rust `zaun-client`, which speaks `turn:` over UDP
+    only (in a browser, the browser's own WebRTC handles both);
   - end-to-end encrypted channels.
 
 ## Licence
