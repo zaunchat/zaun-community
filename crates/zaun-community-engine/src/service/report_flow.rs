@@ -20,7 +20,14 @@ fn updated(ctx: &mut Ctx<'_>, id: ReportId) -> Handled {
     let row = mod_reports::get(ctx.tx, c, id)?
         .ok_or_else(|| ServiceError::Internal("report vanished".into()))?;
     announce(ctx.tx, c, now, actor.id(), &row, false)?;
-    ok(&render(ctx.tx, c, &row, (&actor, Viewer::Moderator), now)?)
+    ok(&render(
+        ctx.tx,
+        c,
+        &row,
+        (&actor, Viewer::Moderator),
+        now,
+        0,
+    )?)
 }
 
 /// `report.review`: `open` → `reviewing`.

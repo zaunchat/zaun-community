@@ -6,7 +6,9 @@ use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::Stream;
 use zaun_community_protocol::command::sync::{Events, EventsPage};
 use zaun_community_protocol::envelope::ErrorBody;
+use zaun_community_protocol::limits::PAGE_BYTES;
 
+use super::budget::{Budget, json_len};
 use super::chan::floor_of;
 use super::message_history::policy_low;
 use super::moderation::lock_query::expensive_cut;
@@ -71,7 +73,8 @@ pub(super) fn channel_page(
     Ok((Some(rendered(rows, limit)?), floor))
 }
 
-/// `sync.events` for the member stream or one channel stream.
+/// `sync.events` for the member stream or one channel stream. The page stops before it
+/// exceeds `PAGE_BYTES` (at least one event), with `has_more`.
 ///
 /// # Errors
 /// `BAD_REQUEST`, `NOT_FOUND`, `FORBIDDEN` (no `VIEW_CHANNEL` + `READ_MESSAGE_HISTORY` now),
@@ -111,5 +114,10 @@ pub fn events(ctx: &mut Ctx<'_>, body: &Events) -> Handled {
         }
         Stream::Live => return Err(ErrorBody::bad_request(Some("stream")).into()),
     };
+    let mut page = page;
+    let mut events = std::mem::take(&mut page.events);
+    let mut budget = Budget::new(PAGE_BYTES.saturating_sub(json_len(&page)));
+    budget.trim(&mut events, &mut page.has_more);
+    page.events = events;
     ok(&page)
 }

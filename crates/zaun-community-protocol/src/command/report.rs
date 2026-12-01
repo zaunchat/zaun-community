@@ -57,6 +57,15 @@ pub struct Page {
 pub struct Get {
     /// The report.
     pub report_id: ReportId,
+    /// The first evidence item whose snapshot to return (0–19, default 0): the previous
+    /// answer's `evidence_next`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub evidence_from: u32,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+const fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// `report.review` (§8.10): `open` → `reviewing`.
@@ -102,7 +111,8 @@ impl Validate for List {
 
 impl Validate for Get {
     fn validate(&self) -> Result<(), BodyError> {
-        Ok(())
+        let last = u32::try_from(REPORT_EVIDENCE_MAX - 1).unwrap_or(u32::MAX);
+        check::range("evidence_from", self.evidence_from, 0, last)
     }
 }
 

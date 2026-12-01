@@ -25,6 +25,10 @@ pub struct Report {
     pub target: ReportTarget,
     /// Host snapshots of the selected messages.
     pub evidence: Vec<Evidence>,
+    /// Some snapshots were left out to keep the report within a frame (items with
+    /// `omitted: true`): `report.get` with `evidence_from` set to this index returns them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_next: Option<u32>,
     /// The reporter.
     pub reporter_id: MemberId,
     /// Workflow status.
@@ -77,6 +81,10 @@ pub struct Evidence {
     /// The message's embeds at report time; absent when it had none or when redacted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub embeds_snapshot: Vec<Embed>,
+    /// The snapshot was left out of this response for size; `report.get` with
+    /// `evidence_from` returns it (see [`Report::evidence_next`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub omitted: bool,
     /// Withheld from this viewer (permissions §4.6).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub redacted: bool,

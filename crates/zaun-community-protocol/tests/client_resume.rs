@@ -162,3 +162,30 @@ fn split_resume_skips_only_the_channels_each_request_named() {
     );
     assert_eq!(sequences(&e), [2, 3]);
 }
+
+#[test]
+fn a_resume_cut_short_by_size_continues_instead_of_skipping_the_gap() {
+    let (mut host, mut s, c) = bound_setup();
+    // Sequences 1–11 are missing on the channel.
+    feed(&mut s, whole(&msg(c, 12)), NOW);
+    let resume = host.take(&mut s).remove(0);
+    // The host's byte budget cut the channel after sequence 3: `has_more` with fewer events
+    // than the 50 a stream may carry.
+    let first: Vec<Value> = (1..=3).map(|q| msg(c, q)).collect();
+    let page = json!({ "member": { "events": [], "has_more": false },
+        "channels": [{ "channel_id": CHANNEL, "events": first, "has_more": true }],
+        "floors": [{ "channel_id": CHANNEL, "floor": 0 }] });
+    let e = feed(&mut s, host.ok(resume.request_id.unwrap(), &page), NOW);
+    assert_eq!(sequences(&e), [1, 2, 3], "the gap is not skipped");
+    let next = host.take(&mut s);
+    let follow = next.iter().find(|e| e.kind == "sync.resume").unwrap();
+    let Command::SyncResume(r) = Command::parse(&follow.kind, follow.body.get()).unwrap() else {
+        panic!()
+    };
+    assert_eq!(r.channels[0].after, 3);
+    let rest: Vec<Value> = (4..=11).map(|q| msg(c, q)).collect();
+    let page = json!({ "member": { "events": [], "has_more": false },
+        "channels": [{ "channel_id": CHANNEL, "events": rest, "has_more": false }] });
+    let e = feed(&mut s, host.ok(follow.request_id.unwrap(), &page), NOW);
+    assert_eq!(sequences(&e), (4..=12).collect::<Vec<_>>());
+}

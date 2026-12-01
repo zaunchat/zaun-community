@@ -3,14 +3,16 @@
 
 use rusqlite::Connection;
 use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::command::object::{Evidence, Report, Resolution};
+use zaun_community_protocol::command::object::{Evidence, Report, Resolution, message_json_len};
 use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::{CommunityId, MemberId};
+use zaun_community_protocol::limits::REPORT_SNAPSHOT_BYTES;
 
 use super::lock_emit::Groups;
 use super::mod_evidence::{self, EvidenceRow};
 use super::mod_reports::ReportRow;
 use super::{Actor, Audience, ChannelView, ServiceError, resolve_audience};
+use crate::service::budget::Budget;
 
 /// Who is looking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,11 +38,37 @@ fn evidence(
         message_id: e.message,
         content_snapshot: if visible { e.snapshot } else { None },
         embeds_snapshot: if visible { e.embeds } else { Vec::new() },
+        omitted: false,
         redacted: !visible,
     })
 }
 
-/// `row` as `viewer` sees it at `now`.
+/// Leaves out the snapshots before item `from`, and those after it beyond
+/// `REPORT_SNAPSHOT_BYTES` (the first from `from` on always stays), marking them `omitted`;
+/// returns the index of the first one left out after `from`, the next `evidence_from`.
+fn fit_snapshots(items: &mut [Evidence], from: usize) -> Option<u32> {
+    let mut budget = Budget::new(REPORT_SNAPSHOT_BYTES);
+    let mut next = None;
+    for (i, item) in items.iter_mut().enumerate() {
+        let Some(content) = item.content_snapshot.as_deref() else {
+            continue;
+        };
+        let size = message_json_len(content, &item.embeds_snapshot);
+        if i >= from && next.is_none() && budget.take(size) {
+            continue;
+        }
+        if i >= from && next.is_none() {
+            next = u32::try_from(i).ok();
+        }
+        item.content_snapshot = None;
+        item.embeds_snapshot.clear();
+        item.omitted = true;
+    }
+    next
+}
+
+/// `row` as `viewer` sees it at `now`, with the evidence snapshots from item `from` on that
+/// fit (`fit_snapshots`).
 // SPEC: "without other reporters' data" (§8.10) and "the reporter sees only the status of
 // their own reports" (governance §12) are read as: the reporter gets their own submission and
 // its status, never the resolution (outcome, moderator note, moderator id).
@@ -53,11 +81,13 @@ pub(super) fn render(
     row: &ReportRow,
     viewer: (&Actor, Viewer),
     now: u64,
+    from: usize,
 ) -> rusqlite::Result<Report> {
     let mut items = Vec::new();
     for e in mod_evidence::list(tx, c, row.id)? {
         items.push(evidence(tx, c, viewer.0, now, e)?);
     }
+    let evidence_next = fit_snapshots(&mut items, from);
     let resolution = match (viewer.1, row.outcome, row.reviewer, row.closed_at) {
         (Viewer::Moderator, Some(outcome), Some(actor_id), Some(at)) => Some(Resolution {
             outcome,
@@ -73,6 +103,7 @@ pub(super) fn render(
         description: row.description.clone(),
         target: row.target,
         evidence: items,
+        evidence_next,
         reporter_id: row.reporter,
         status: row.status,
         resolution,
@@ -100,7 +131,7 @@ pub(super) fn announce(
             continue;
         }
         if let Some(viewer) = Actor::load(tx, c, m, now)? {
-            groups.add(m, render(tx, c, row, (&viewer, Viewer::Moderator), now)?)?;
+            groups.add(m, render(tx, c, row, (&viewer, Viewer::Moderator), now, 0)?)?;
         }
     }
     let make = |r: Report| {

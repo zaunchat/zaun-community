@@ -9,6 +9,8 @@ use zaun_community_protocol::ids::ReportId;
 use super::mod_reports::{self, ReportRow};
 use super::report_view::{Viewer, render};
 use super::{Ctx, Handled, ServiceError, ok};
+use crate::service::budget::{Budget, json_len};
+use zaun_community_protocol::limits::PAGE_BYTES;
 
 /// Report `id` as a moderator may act on it: `NOT_FOUND` when missing or about the actor.
 // SPEC: permissions §4.6 lets the owner see reports about themselves; specification §8.10
@@ -46,19 +48,30 @@ pub(super) fn list(ctx: &mut Ctx<'_>, body: &List) -> Handled {
         actor.id(),
         body.limit.saturating_add(1),
     )?;
-    let more = rows.len() > limit;
+    let mut more = rows.len() > limit;
     rows.truncate(limit);
-    let next = rows.last().filter(|_| more).map(|r| r.id);
+    // Within `PAGE_BYTES`: the first report always goes (each one fits on its own, its
+    // snapshots bounded by `REPORT_SNAPSHOT_BYTES`); `next` resumes after the last one sent.
+    let mut budget = Budget::new(PAGE_BYTES);
     let mut reports = Vec::with_capacity(rows.len());
+    let mut last = None;
     for r in &rows {
         let view = (&actor, Viewer::Moderator);
-        reports.push(render(ctx.tx, actor.community, r, view, ctx.now_ms)?);
+        let report = render(ctx.tx, actor.community, r, view, ctx.now_ms, 0)?;
+        if !budget.take(json_len(&report)) {
+            more = true;
+            break;
+        }
+        last = Some(r.id);
+        reports.push(report);
     }
+    let next = last.filter(|_| more);
     ok(&Page { reports, next })
 }
 
 /// `report.get`: `MANAGE_REPORTS`, or the reporter for their own report (without the
-/// moderators' resolution data).
+/// moderators' resolution data). Evidence snapshots from `evidence_from` on, as many as fit
+/// `REPORT_SNAPSHOT_BYTES`; `evidence_next` names where the rest continue.
 ///
 /// # Errors
 /// `FORBIDDEN` (neither moderator nor reporter, whether or not the report exists),
@@ -67,6 +80,7 @@ pub(super) fn get(ctx: &mut Ctx<'_>, body: &Get) -> Handled {
     let cp = ctx.require(None, false, Permissions::empty())?;
     let actor = ctx.actor()?.clone();
     let c = actor.community;
+    let from = body.evidence_from as usize;
     let own = mod_reports::get(ctx.tx, c, body.report_id)?.filter(|r| r.reporter == actor.id());
     if let Some(row) = own {
         let viewer = if cp.has(Permissions::MANAGE_REPORTS) {
@@ -74,10 +88,17 @@ pub(super) fn get(ctx: &mut Ctx<'_>, body: &Get) -> Handled {
         } else {
             Viewer::Reporter
         };
-        return ok(&render(ctx.tx, c, &row, (&actor, viewer), ctx.now_ms)?);
+        return ok(&render(
+            ctx.tx,
+            c,
+            &row,
+            (&actor, viewer),
+            ctx.now_ms,
+            from,
+        )?);
     }
     ctx.require(None, true, Permissions::empty())?;
     let row = visible(ctx, body.report_id)?;
     let view = (&actor, Viewer::Moderator);
-    ok(&render(ctx.tx, c, &row, view, ctx.now_ms)?)
+    ok(&render(ctx.tx, c, &row, view, ctx.now_ms, from)?)
 }

@@ -3,16 +3,38 @@
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::{ChannelFloor, ChannelHead, Resync, Stream};
 use zaun_community_protocol::command::sync::{ChannelEvents, EventsPage, Resume, Resumed};
-use zaun_community_protocol::limits::RESUME_EVENTS_PER_STREAM;
+use zaun_community_protocol::limits::{PAGE_BYTES, RESUME_EVENTS_PER_STREAM};
 
+use super::budget::{Budget, json_len};
 use super::chan::floor_of;
 use super::message_history::policy_low;
 use super::sync_read::{channel_page, member_page};
 use super::{ChannelView, Ctx, Handled, ok};
 use crate::repo::counters;
 
-/// `sync.resume`: up to 50 events per stream, hidden and new channels, floors (§10.3). Lifts
-/// a flow-control stall.
+/// Trims the events to what fits `PAGE_BYTES` beside the rest of the response: the member
+/// stream first, then the channels in order; a stream cut short (possibly to none) gets
+/// `has_more`, and the client resumes again. The first event always goes.
+fn fit(out: &mut Resumed) {
+    let member = out.member.as_mut().map(|p| std::mem::take(&mut p.events));
+    let channels: Vec<_> = out
+        .channels
+        .iter_mut()
+        .map(|c| std::mem::take(&mut c.events))
+        .collect();
+    let mut budget = Budget::new(PAGE_BYTES.saturating_sub(json_len(out)));
+    if let (Some(page), Some(mut events)) = (out.member.as_mut(), member) {
+        budget.trim(&mut events, &mut page.has_more);
+        page.events = events;
+    }
+    for (channel, mut events) in out.channels.iter_mut().zip(channels) {
+        budget.trim(&mut events, &mut channel.has_more);
+        channel.events = events;
+    }
+}
+
+/// `sync.resume`: up to 50 events per stream, hidden and new channels, floors (§10.3), within
+/// `PAGE_BYTES`. Lifts a flow-control stall.
 ///
 /// # Errors
 /// `INTERNAL`.
@@ -86,6 +108,7 @@ pub fn resume(ctx: &mut Ctx<'_>, body: &Resume) -> Handled {
             });
         }
     }
+    fit(&mut out);
     ctx.changes.resynced = true;
     ok(&out)
 }

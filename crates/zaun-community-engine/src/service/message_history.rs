@@ -3,9 +3,10 @@
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::{History, HistoryPage};
 use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::limits::HISTORY_PAGE_BYTES;
+use zaun_community_protocol::limits::PAGE_BYTES;
 use zaun_community_protocol::model::HistoryAccess;
 
+use super::budget::{Budget, json_len};
 use super::chan::floor_of;
 use super::message::channel_of;
 use super::moderation::lock_query::{expensive_cut, lockdown_denial};
@@ -24,7 +25,7 @@ pub fn policy_low(policy: HistoryAccess, head: u64) -> u64 {
 
 /// `message.history`: live messages above the member's floor, allowed by both the stamped
 /// and the current history policy; `has_more` in the requested direction. A page stops
-/// before its messages exceed `HISTORY_PAGE_BYTES` of JSON, so it always fits one frame;
+/// before its messages exceed `PAGE_BYTES` of JSON, so it always fits one frame;
 /// `has_more` is then true. Under a lockdown's
 /// `restrict_expensive` only the newest `EXPENSIVE_HISTORY_DEPTH` sequences are served to
 /// anyone but the owner (`lock_query`).
@@ -113,7 +114,7 @@ pub fn history(ctx: &mut Ctx<'_>, body: &History) -> Handled {
     // ends where the next request starts: `before` its lowest sequence, or `after` its
     // highest.
     let mut out = Vec::with_capacity(page.len());
-    let mut bytes = 0usize;
+    let mut budget = Budget::new(PAGE_BYTES);
     for m in &page {
         let stamped = if m.policy_rev == view.rec.history_rev {
             view.rec.history
@@ -124,16 +125,12 @@ pub fn history(ctx: &mut Ctx<'_>, body: &History) -> Handled {
         };
         if m.created_seq > policy_low(stamped, head) {
             let message = views::message(ctx.tx, actor.community, m, actor.id())?;
-            // The JSON bytes and a separating comma. The first message always goes: the
-            // limits make every message fit the budget on its own (`MESSAGE_JSON_MAX`).
-            let size = serde_json::to_string(&message)
-                .map_or(usize::MAX, |s| s.len())
-                .saturating_add(1);
-            if !out.is_empty() && bytes.saturating_add(size) > HISTORY_PAGE_BYTES {
+            // The first message always goes: the limits make every message fit the budget on
+            // its own (`MESSAGE_JSON_MAX`).
+            if !budget.take(json_len(&message)) {
                 has_more = true;
                 break;
             }
-            bytes = bytes.saturating_add(size);
             out.push(message);
         }
     }

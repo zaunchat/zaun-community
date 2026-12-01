@@ -10,6 +10,7 @@ mod actor;
 mod attachment;
 mod audience;
 mod audit;
+mod budget;
 mod chan;
 mod channel;
 mod channel_admin;
