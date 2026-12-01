@@ -43,8 +43,11 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
     }
     let c = ctx.community()?;
     let files = attachments::of_message(ctx.tx, c, msg.message_id)?;
+    // Only new embeds are checked: stored ones passed when they were set.
+    if let Some(new) = &body.embeds {
+        embed_pictures(new, &files)?;
+    }
     let embeds = body.embeds.as_deref().unwrap_or(&msg.embeds);
-    embed_pictures(embeds, &files)?;
     if body.content.is_empty() && embeds.is_empty() && files.is_empty() {
         return Err(ErrorBody::bad_request(Some("content")).into());
     }

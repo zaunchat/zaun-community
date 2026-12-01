@@ -369,3 +369,25 @@ fn the_host_announces_embeds() {
     ));
     assert_eq!(welcome["capabilities"], json!(["frag", "embeds"]));
 }
+
+#[test]
+fn an_embed_only_message_can_be_reported() {
+    let mut net = net();
+    let mut f = community(&mut net, "Report", 1);
+    let ch = f.general;
+    let id = ok(&f.members[0].call(
+        &mut net,
+        "message.send",
+        Some(ch),
+        json!({"content": "", "embeds": [{"title": "spam"}]}),
+    ))["message_id"]
+        .clone();
+    let body = json!({"category": {"t": "harassment"}, "description": "spam",
+        "target": {"t": "message", "c": id}, "evidence_message_ids": [id]});
+    let rid = ok(&f.owner.call(&mut net, "report.create", None, body))["report_id"].clone();
+    let report = ok(&f
+        .owner
+        .call(&mut net, "report.get", None, json!({"report_id": rid})));
+    // SPEC: the snapshot keeps the content only, which is empty here.
+    assert_eq!(report["evidence"][0]["content_snapshot"], "", "{report}");
+}
