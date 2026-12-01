@@ -146,12 +146,10 @@ cargo build --release -p zaun-host
   - the app side. The Rust client library,
     [`zaun-client`](https://github.com/zaunchat/zaun-client/tree/main/zaun), has its first
     version (join, post, attachments, moderate, voice, an audio player for bots, a local
-    cache and permission checks). Its JavaScript/WebAssembly build, for browsers, Node.js
-    and Bun, does all of that too, but voice runs only in Chromium-based browsers so far (not
-    in Node.js, Firefox or Safari) and the audio player is Rust-only. Integration with the
-    Zaun desktop app hasn't started;
-  - TURN over TLS or TCP (`turns:`) in the Rust `zaun-client`, which speaks `turn:` over UDP
-    only (in a browser, the browser's own WebRTC handles both);
+    cache, permission checks and Discord-style embeds). Its JavaScript/WebAssembly build, for
+    browsers, Node.js and Bun, does all of that too, voice included (Chromium and Firefox are
+    tested; Safari uses the same standard API but is untested; Node.js and Bun use werift).
+    Integration with the Zaun desktop app hasn't started;
   - end-to-end encrypted channels.
 
 ## Licence
