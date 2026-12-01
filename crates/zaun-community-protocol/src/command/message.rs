@@ -5,14 +5,18 @@ mod validate;
 
 use serde::{Deserialize, Serialize};
 
-use super::object::{Mentions, Message};
+use super::object::{Embed, Mentions, Message};
 use crate::ids::{AttachmentId, MemberId, MessageId};
 
 /// `message.send` (§8.5).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Send {
-    /// 1–4 000 scalars.
+    /// ≤ 4 000 scalars; at least 1 unless the message has an attachment or an embed.
     pub content: String,
+    /// Up to 10 rich embeds (`EMBED_LINKS`). Every picture an embed shows is one of
+    /// `attachments`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub embeds: Vec<Embed>,
     /// A message in the same channel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<MessageId>,
@@ -44,8 +48,13 @@ pub struct Sent {
 pub struct Edit {
     /// The message.
     pub message_id: MessageId,
-    /// 1–4 000 scalars.
+    /// ≤ 4 000 scalars; the edited message must still have content, an attachment or an
+    /// embed.
     pub content: String,
+    /// The message's new embeds (`EMBED_LINKS` unless empty): absent leaves them unchanged,
+    /// `[]` removes them all. Their pictures must be attachments already on the message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embeds: Option<Vec<Embed>>,
 }
 
 /// `message.edit` and `message.delete` response: the event's `channel_seq`.

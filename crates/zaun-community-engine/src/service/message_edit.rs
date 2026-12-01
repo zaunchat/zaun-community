@@ -8,8 +8,9 @@ use zaun_community_protocol::event::{Event, MessageDeleted, MessageUpdated};
 use zaun_community_protocol::ids::MessageId;
 use zaun_community_protocol::permissions::members as checks;
 
-use super::message::channel_of;
+use super::message::{channel_of, embed_pictures};
 use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
+use crate::repo::attachments;
 use crate::repo::messages::{self, MessageRecord};
 
 /// Loads a live message of the envelope's channel; `NOT_FOUND` otherwise.
@@ -24,26 +25,41 @@ fn live_message(
     }
 }
 
-/// `message.edit`: author only.
+/// `message.edit`: author only. New embeds need `EMBED_LINKS` and may show only attachments
+/// already on the message; the edited message must keep content, an attachment or an embed.
 ///
 /// # Errors
-/// `NOT_FOUND`, `FORBIDDEN`, `TIMED_OUT`, `INTERNAL`.
+/// `NOT_FOUND`, `FORBIDDEN`, `TIMED_OUT`, `BAD_REQUEST`, `INTERNAL`.
 pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
     let (view, msg) = live_message(ctx, body.message_id)?;
-    ctx.require(Some(&view), false, Permissions::empty())?;
+    let cond = if body.embeds.as_ref().is_some_and(|e| !e.is_empty()) {
+        Permissions::SEND_MESSAGES | Permissions::EMBED_LINKS
+    } else {
+        Permissions::empty()
+    };
+    ctx.require(Some(&view), false, cond)?;
     if msg.author != ctx.actor()?.id() {
         return Err(ErrorBody::forbidden(None, None).into());
     }
+    let c = ctx.community()?;
+    let files = attachments::of_message(ctx.tx, c, msg.message_id)?;
+    let embeds = body.embeds.as_deref().unwrap_or(&msg.embeds);
+    embed_pictures(embeds, &files)?;
+    if body.content.is_empty() && embeds.is_empty() && files.is_empty() {
+        return Err(ErrorBody::bad_request(Some("content")).into());
+    }
     messages::edit(
         ctx.tx,
-        ctx.community()?,
+        c,
         msg.message_id,
         &body.content,
+        body.embeds.as_deref(),
         ctx.now_ms,
     )?;
     let event = Event::MessageUpdated(MessageUpdated {
         message_id: msg.message_id,
         content: body.content.clone(),
+        embeds: body.embeds.clone(),
         edited_at: ctx.now_ms,
     });
     let sequence = ctx.emit_channel(view.id(), &event)?;

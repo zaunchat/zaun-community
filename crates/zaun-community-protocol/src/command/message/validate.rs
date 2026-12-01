@@ -1,12 +1,22 @@
 //! State-free checks of the message and reaction commands.
 
 use super::{Delete, Edit, History, ReactionAdd, ReactionRemove, Send};
+use crate::command::object::check_embeds;
 use crate::command::{BodyError, Validate, check};
 use crate::limits::{ATTACHMENTS_PER_MESSAGE, MESSAGE_CONTENT, PAGE_SMALL, REASON_MAX};
 
+/// Content may be empty only beside an attachment or an embed (§8.5).
+fn content(value: &str, has_more: bool) -> Result<(), BodyError> {
+    let (min, max) = MESSAGE_CONTENT;
+    check::text("content", value, (if has_more { 0 } else { min }, max))
+}
+
 impl Validate for Send {
     fn validate(&self) -> Result<(), BodyError> {
-        check::text("content", &self.content, MESSAGE_CONTENT)?;
+        content(
+            &self.content,
+            !self.attachments.is_empty() || !self.embeds.is_empty(),
+        )?;
         if let Some(mentions) = &self.mentions {
             mentions.check()?;
         }
@@ -15,13 +25,20 @@ impl Validate for Send {
             self.attachments.len(),
             ATTACHMENTS_PER_MESSAGE,
         )?;
-        check::unique("attachments", &self.attachments)
+        check::unique("attachments", &self.attachments)?;
+        check_embeds(&self.embeds, Some(&self.attachments))
     }
 }
 
 impl Validate for Edit {
+    /// Whether an empty `content` leaves the message with an attachment or an embed depends
+    /// on the stored message; the host checks that.
     fn validate(&self) -> Result<(), BodyError> {
-        check::text("content", &self.content, MESSAGE_CONTENT)
+        content(&self.content, true)?;
+        match &self.embeds {
+            Some(embeds) => check_embeds(embeds, None),
+            None => Ok(()),
+        }
     }
 }
 

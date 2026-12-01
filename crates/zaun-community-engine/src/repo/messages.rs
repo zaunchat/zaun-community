@@ -1,6 +1,8 @@
 //! The `messages` table: durable history with tombstones (specification §8.5).
 
+use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
+use zaun_community_protocol::command::object::Embed;
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, MessageId};
 
 pub use super::message_read::{page, reactions};
@@ -32,10 +34,31 @@ pub struct MessageRecord {
     pub created_at: u64,
     /// Last edit time.
     pub edited_at: Option<u64>,
+    /// The embeds; empty when it has none or once deleted.
+    pub embeds: Vec<Embed>,
 }
 
 pub(super) const COLUMNS: &str = "message_id, channel_id, created_seq, author_member_id, content, reply_to, \
-    flags, policy_rev, created_at, edited_at";
+    flags, policy_rev, created_at, edited_at, embeds";
+
+/// The `embeds` column: a JSON array, NULL when there are none.
+fn embeds_column(embeds: &[Embed]) -> rusqlite::Result<Option<String>> {
+    if embeds.is_empty() {
+        return Ok(None);
+    }
+    serde_json::to_string(embeds)
+        .map(Some)
+        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+}
+
+/// Reads the `embeds` column at `idx`.
+fn embeds_of(row: &Row<'_>, idx: usize) -> rusqlite::Result<Vec<Embed>> {
+    let text: Option<String> = row.get(idx)?;
+    text.map_or(Ok(Vec::new()), |t| {
+        serde_json::from_str(&t)
+            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(idx, Type::Text, Box::new(e)))
+    })
+}
 
 /// Inserts `rec`.
 ///
@@ -45,7 +68,7 @@ pub fn insert(conn: &Connection, c: CommunityId, rec: &MessageRecord) -> rusqlit
     conn.execute(
         &format!(
             "INSERT INTO messages (community_id, {COLUMNS}) VALUES \
-             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
+             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"
         ),
         params![
             c.as_bytes(),
@@ -59,6 +82,7 @@ pub fn insert(conn: &Connection, c: CommunityId, rec: &MessageRecord) -> rusqlit
             sql::int(rec.policy_rev)?,
             sql::int(rec.created_at)?,
             sql::opt_int(rec.edited_at)?,
+            embeds_column(&rec.embeds)?,
         ],
     )?;
     Ok(())
@@ -81,7 +105,7 @@ pub fn get(
     .optional()
 }
 
-/// Replaces the content of a live message.
+/// Replaces the content of a live message, and its embeds when `embeds` is given.
 ///
 /// # Errors
 /// SQLite errors.
@@ -90,16 +114,24 @@ pub fn edit(
     c: CommunityId,
     m: MessageId,
     content: &str,
+    embeds: Option<&[Embed]>,
     now: u64,
 ) -> rusqlite::Result<()> {
     conn.execute(
         "UPDATE messages SET content = ?3, edited_at = ?4 WHERE community_id = ?1 AND message_id = ?2",
         params![c.as_bytes(), m.as_bytes(), content, sql::int(now)?],
     )?;
+    if let Some(embeds) = embeds {
+        conn.execute(
+            "UPDATE messages SET embeds = ?3 WHERE community_id = ?1 AND message_id = ?2",
+            params![c.as_bytes(), m.as_bytes(), embeds_column(embeds)?],
+        )?;
+    }
     Ok(())
 }
 
-/// Turns a message into a tombstone (content removed, `secure_delete` overwrites it).
+/// Turns a message into a tombstone (content and embeds removed, `secure_delete` overwrites
+/// them).
 ///
 /// # Errors
 /// SQLite errors.
@@ -110,7 +142,7 @@ pub fn tombstone(
     now: u64,
 ) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE messages SET content = NULL, deleted_at = ?3 WHERE community_id = ?1 AND message_id = ?2",
+        "UPDATE messages SET content = NULL, embeds = NULL, deleted_at = ?3 WHERE community_id = ?1 AND message_id = ?2",
         params![c.as_bytes(), m.as_bytes(), sql::int(now)?],
     )?;
     Ok(())
@@ -128,5 +160,6 @@ pub(super) fn decode(row: &Row<'_>) -> rusqlite::Result<MessageRecord> {
         policy_rev: sql::uint(row, 7)?,
         created_at: sql::uint(row, 8)?,
         edited_at: sql::opt_uint(row, 9)?,
+        embeds: embeds_of(row, 10)?,
     })
 }

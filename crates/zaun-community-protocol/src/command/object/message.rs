@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::Embed;
 use crate::command::{BodyError, check};
 use crate::ids::{AttachmentId, ChannelId, MemberId, MessageId, RoleId};
 use crate::limits::{MENTION_MEMBERS, MENTION_ROLES};
@@ -22,8 +23,11 @@ pub struct Message {
     /// Last edit time, ms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edited_at: Option<u64>,
-    /// 1–4 000 scalars.
+    /// ≤ 4 000 scalars; empty only when the message has an attachment or an embed.
     pub content: String,
+    /// Rich embeds, in the author's order; absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub embeds: Vec<Embed>,
     /// The message replied to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<MessageId>,

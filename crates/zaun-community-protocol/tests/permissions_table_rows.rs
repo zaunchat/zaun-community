@@ -121,6 +121,7 @@ fn flags_and_conditional_bits() {
     assert_eq!(flagged(|r| r.not_waiting), waiting);
     let cond = |n: &str| required(n).unwrap().conditional;
     assert_eq!(cond("message.send"), P::ATTACH_FILES | P::EMBED_LINKS);
+    assert_eq!(cond("message.edit"), P::SEND_MESSAGES | P::EMBED_LINKS);
     assert_eq!(cond("reaction.add"), P::ADD_REACTIONS);
     assert_eq!(cond("invite.create"), P::APPROVE_MEMBERS);
     assert_eq!(cond("sync.events"), VR);

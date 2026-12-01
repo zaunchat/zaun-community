@@ -2,13 +2,14 @@
 
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::{Send, Sent};
-use zaun_community_protocol::command::object::Mentions;
+use zaun_community_protocol::command::object::{Embed, Mentions, check_pictures};
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::event::{Event, MessageCreated};
 use zaun_community_protocol::ids::{AttachmentId, ChannelId, MessageId};
 use zaun_community_protocol::model::{ChannelKind, MembershipState};
 use zaun_community_protocol::permissions::Resolved;
 
+use super::error::body_error;
 use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
 use crate::repo::attachments::{self, AttachmentRecord, State as AttachmentState};
 use crate::repo::messages::{self, FLAG_MENTION_EVERYONE, MessageRecord};
@@ -49,9 +50,13 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
     if !body.attachments.is_empty() {
         cond |= Permissions::ATTACH_FILES;
     }
+    if !body.embeds.is_empty() {
+        cond |= Permissions::EMBED_LINKS;
+    }
     let chp = ctx.require(Some(&view), false, cond)?;
     let actor = ctx.actor()?.clone();
     let files = own_uploads(ctx, &actor, ch, &body.attachments)?;
+    embed_pictures(&body.embeds, &files)?;
     check_slowmode(ctx, &actor, &view, &chp)?;
     if let Some(r) = body.reply_to {
         match messages::get(ctx.tx, actor.community, r)? {
@@ -65,6 +70,7 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
         message_id,
         author_id: actor.id(),
         content: body.content.clone(),
+        embeds: body.embeds.clone(),
         reply_to: body.reply_to,
         mentions: mentions.clone(),
         attachments: files.iter().map(AttachmentRecord::object).collect(),
@@ -85,6 +91,7 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
         policy_rev: view.rec.history_rev,
         created_at: ctx.now_ms,
         edited_at: None,
+        embeds: body.embeds.clone(),
     };
     messages::insert(ctx.tx, actor.community, &rec)?;
     for (position, file) in files.iter().enumerate() {
@@ -128,6 +135,33 @@ fn own_uploads(
         out.push(rec);
     }
     Ok(out)
+}
+
+/// Every picture an embed shows is one of the message's attachments `files` (§8.5), and an
+/// image a client can show without loading anything else: `image/*`, but not SVG, which can
+/// refer to remote resources.
+///
+/// # Errors
+/// `BAD_REQUEST` naming the embed field at fault.
+pub(super) fn embed_pictures(
+    embeds: &[Embed],
+    files: &[AttachmentRecord],
+) -> Result<(), ServiceError> {
+    let ids: Vec<AttachmentId> = files.iter().map(|f| f.id).collect();
+    check_pictures(embeds, &ids).map_err(|e| body_error(&e))?;
+    for embed in embeds {
+        for (field, id) in embed.attachments() {
+            let mime = files
+                .iter()
+                .find(|f| f.id == id)
+                .map(|f| f.mime.to_ascii_lowercase())
+                .unwrap_or_default();
+            if !mime.starts_with("image/") || mime.starts_with("image/svg") {
+                return Err(ErrorBody::bad_request(Some(field)).into());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// §8.7: `max(slowmode_s, forced)`; `BYPASS_SLOWMODE` skips the channel's part only; the

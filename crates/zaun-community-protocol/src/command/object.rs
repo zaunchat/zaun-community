@@ -11,6 +11,7 @@ mod admission;
 mod audit;
 mod channel;
 mod community;
+mod embed;
 mod invite;
 mod lockdown;
 mod member;
@@ -27,6 +28,7 @@ pub use admission::{
 pub use audit::{AUDIT_ACTIONS, AuditChange, AuditEntry, AuditTarget};
 pub use channel::{Channel, ChannelPosition, Override, OverrideTarget, Retention};
 pub use community::{Binding, CommunityProfile, Empty, NewProfile, SignedRotation};
+pub use embed::{Embed, EmbedAuthor, EmbedField, EmbedFooter, check_embeds, check_pictures};
 pub use invite::{AdmissionOverrides, InviteLink, InviteSummary, InviteUse};
 pub use lockdown::{Lockdown, LockdownPublic, LockdownView, Restriction};
 pub use member::{Admission, AdmissionVia, Ban, Member};

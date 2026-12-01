@@ -156,6 +156,7 @@ pub fn message(
         created_at: r.created_at,
         edited_at: r.edited_at,
         content: r.content.clone().unwrap_or_default(),
+        embeds: r.embeds.clone(),
         reply_to: r.reply_to,
         mentions: Mentions {
             everyone: r.flags & FLAG_MENTION_EVERYONE != 0,

@@ -38,7 +38,8 @@ pub const CHANNEL_TOPIC_MAX: usize = 1_024;
 pub const ROLE_NAME: (usize, usize) = (1, 100);
 /// Member display name length.
 pub const DISPLAY_NAME: (usize, usize) = (1, 32);
-/// Message content length.
+/// Message content length. The content may be empty when the message has an attachment or
+/// an embed (§8.5).
 pub const MESSAGE_CONTENT: (usize, usize) = (1, 4_000);
 /// Moderation reason, maximum scalars.
 pub const REASON_MAX: usize = 512;
@@ -128,6 +129,28 @@ pub const ATTACHMENT_MIME_MAX: usize = 127;
 pub const ATTACHMENT_SIZE_MAX: u64 = 1 << 30;
 /// Attachments per message.
 pub const ATTACHMENTS_PER_MESSAGE: usize = 10;
+
+/// Embeds per message (§8.5).
+pub const EMBEDS_PER_MESSAGE: usize = 10;
+/// Embed `title`, scalars.
+pub const EMBED_TITLE: (usize, usize) = (1, 256);
+/// Embed `description`, scalars.
+pub const EMBED_DESCRIPTION: (usize, usize) = (1, 4_096);
+/// Embed `url` and `author.url`, maximum bytes.
+pub const EMBED_URL_MAX: usize = 2_048;
+/// Embed `author.name`, scalars.
+pub const EMBED_AUTHOR_NAME: (usize, usize) = (1, 256);
+/// Embed `footer.text`, scalars.
+pub const EMBED_FOOTER_TEXT: (usize, usize) = (1, 2_048);
+/// Fields per embed.
+pub const EMBED_FIELDS: usize = 25;
+/// Embed field `name`, scalars.
+pub const EMBED_FIELD_NAME: (usize, usize) = (1, 256);
+/// Embed field `value`, scalars.
+pub const EMBED_FIELD_VALUE: (usize, usize) = (1, 1_024);
+/// The text of all of a message's embeds together (titles, descriptions, field names and
+/// values, author names, footer texts), scalars.
+pub const EMBED_TEXT_TOTAL: usize = 6_000;
 
 /// One day in milliseconds.
 pub const DAY_MS: u64 = 86_400_000;

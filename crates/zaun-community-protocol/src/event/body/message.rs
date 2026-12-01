@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::command::object::{Attachment, Mentions};
+use crate::command::object::{Attachment, Embed, Mentions};
 use crate::ids::{MemberId, MessageId};
 
 /// `message.created` (§7.4, §9.2).
@@ -18,8 +18,11 @@ pub struct MessageCreated {
     pub message_id: MessageId,
     /// The author.
     pub author_id: MemberId,
-    /// 1–4 000 scalars.
+    /// ≤ 4 000 scalars; empty only when the message has an attachment or an embed.
     pub content: String,
+    /// Rich embeds; absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub embeds: Vec<Embed>,
     /// The message replied to.
     #[serde(default)]
     pub reply_to: Option<MessageId>,
@@ -31,13 +34,17 @@ pub struct MessageCreated {
     pub attachments: Vec<Attachment>,
 }
 
-/// `message.updated`: `{message_id, content, edited_at}`.
+/// `message.updated`: `{message_id, content, embeds?, edited_at}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageUpdated {
     /// The message.
     pub message_id: MessageId,
     /// New content.
     pub content: String,
+    /// As in `message.edit`: absent when the edit left the embeds unchanged, else the
+    /// message's new embeds (`[]` when the edit removed them all).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embeds: Option<Vec<Embed>>,
     /// Edit time, ms.
     pub edited_at: u64,
 }

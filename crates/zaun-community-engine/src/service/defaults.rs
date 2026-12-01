@@ -26,8 +26,10 @@ pub const EVERYONE: P = P::VIEW_CHANNEL
 /// The name of the text channel every new community starts with.
 pub const GENERAL: &str = "general";
 
-/// Capabilities this host supports (§6.2); `voice` too when voice is on.
-pub const CAPABILITIES: &[&str] = &["frag", "kind.announcement"];
+/// Capabilities this host supports (§6.2); `voice` too when voice is on. `embeds`: the host
+/// keeps message embeds (§8.5); a host without it ignores them, so a client sends embeds only
+/// when the welcome lists it.
+pub const CAPABILITIES: &[&str] = &["frag", "kind.announcement", "embeds"];
 
 /// The admission policy of a new community: the governance.md preset named by the owner's
 /// descriptor `admission_summary.level`, with approval also required when its mode is

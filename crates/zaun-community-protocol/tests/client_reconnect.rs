@@ -56,6 +56,7 @@ fn send_message_err(s: &mut Session) -> ClientError {
         reply_to: None,
         mentions: None,
         attachments: vec![],
+        embeds: Vec::new(),
     };
     s.send(&body, None, None, NOW).unwrap_err()
 }

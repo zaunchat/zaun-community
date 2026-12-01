@@ -48,6 +48,7 @@ pub fn post(sim: &mut Sim, poster: usize, p: usize) -> Result<()> {
         reply_to: None,
         mentions: None,
         attachments: Vec::new(),
+        embeds: Vec::new(),
     };
     let (c, ch) = (sim.community, sim.general);
     send(sim, poster, |s, now| s.send(&body, c, ch, now))?;

@@ -39,9 +39,12 @@ pub(super) const ROWS: &[(&str, R)] = &[
             ..ch(VIEW.union(P::SEND_MESSAGES))
         },
     ),
+    // EMBED_LINKS (which needs SEND_MESSAGES, permissions §3 step 6) when the edit sets
+    // embeds; removing them needs no bit.
     (
         "message.edit",
         R {
+            conditional: P::SEND_MESSAGES.union(P::EMBED_LINKS),
             not_timed_out: true,
             ..ch(VIEW)
         },
