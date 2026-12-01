@@ -45,24 +45,24 @@ pub fn insert(
         Some((ch, seq)) => (Some(*ch.as_bytes()), Some(sql::int(seq)?)),
         None => (None, None),
     };
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO events (community_id, stream, channel_id, channel_seq, type, payload, \
          created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![
-            c.as_bytes(),
-            stream,
-            ch,
-            seq,
-            kind,
-            payload.as_bytes(),
-            sql::int(now)?
-        ],
-    )?;
+    )?
+    .execute(params![
+        c.as_bytes(),
+        stream,
+        ch,
+        seq,
+        kind,
+        payload.as_bytes(),
+        sql::int(now)?
+    ])?;
     let id = conn.last_insert_rowid();
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO outbox (event_id, state, next_attempt_at) VALUES (?1, 'pending', ?2)",
-        params![id, sql::int(now)?],
-    )?;
+    )?
+    .execute(params![id, sql::int(now)?])?;
     Ok(id)
 }
 
@@ -77,22 +77,30 @@ pub fn journal(
     seq: u64,
     event_id: i64,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO member_stream (community_id, member_id, member_seq, event_id) \
          VALUES (?1, ?2, ?3, ?4)",
-        params![c.as_bytes(), m.as_bytes(), sql::int(seq)?, event_id],
-    )?;
+    )?
+    .execute(params![
+        c.as_bytes(),
+        m.as_bytes(),
+        sql::int(seq)?,
+        event_id
+    ])?;
     Ok(())
 }
 
 /// Up to `limit` pending outbox rows, in `event_id` order.
 ///
+/// Read through the partial index of pending rows: without it SQLite walks the whole outbox
+/// in `event_id` order, `done` rows included (kept for an hour), on every engine input.
+///
 /// # Errors
 /// SQLite errors, or a stored value that does not decode.
 pub fn pending(conn: &Connection, limit: u32) -> rusqlite::Result<Vec<Pending>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT o.event_id, e.community_id, e.channel_id, e.channel_seq, e.payload \
-         FROM outbox o JOIN events e ON e.event_id = o.event_id \
+         FROM outbox o INDEXED BY outbox_pending JOIN events e ON e.event_id = o.event_id \
          WHERE o.state = 'pending' ORDER BY o.event_id LIMIT ?1",
     )?;
     stmt.query_map([limit], |row| {
@@ -113,7 +121,7 @@ pub fn pending(conn: &Connection, limit: u32) -> rusqlite::Result<Vec<Pending>> 
 /// # Errors
 /// SQLite errors.
 pub fn mark_done(conn: &Connection, ids: &[i64], now: u64) -> rusqlite::Result<()> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "UPDATE outbox SET state = 'done', done_at = ?2, attempts = attempts + 1 \
          WHERE event_id = ?1",
     )?;
@@ -129,7 +137,7 @@ pub fn mark_done(conn: &Connection, ids: &[i64], now: u64) -> rusqlite::Result<(
 /// SQLite errors.
 pub fn recipients(conn: &Connection, event_id: i64) -> rusqlite::Result<Vec<(MemberId, u64)>> {
     let mut stmt =
-        conn.prepare("SELECT member_id, member_seq FROM member_stream WHERE event_id = ?1")?;
+        conn.prepare_cached("SELECT member_id, member_seq FROM member_stream WHERE event_id = ?1")?;
     stmt.query_map([event_id], |row| Ok((sql::id(row, 0)?, sql::uint(row, 1)?)))?
         .collect()
 }

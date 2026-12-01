@@ -4,13 +4,14 @@
 //!
 //! ```text
 //! cargo run --release -p zaun-bench -- <scenario> <members> [posts]
-//!   scenario: setup | fanout | catchup | fanout-all | all   (default: all 10)
-//!   posts:    messages posted in each fan-out phase       (default: 100)
+//!   scenario: setup | fanout | catchup | fanout-all | all | store   (default: all 10)
+//!   posts:    messages posted in each fan-out phase (in `store`: the seed) (default: 100)
 //! ```
 //!
 //! `fanout` runs with `K = min(N, 100)` members online; `catchup` adds the other `N - K`
 //! members reconnecting and resuming after the posts; `fanout-all` runs with all `N` online;
-//! `all` runs fan-out, catch-up and fan-out-all in one process.
+//! `all` runs fan-out, catch-up and fan-out-all in one process. `store` posts `posts` messages
+//! within an hour from a few members, pages back through them and restarts the engine.
 
 mod catchup;
 mod connect;
@@ -24,6 +25,7 @@ mod route;
 mod setup;
 mod sim;
 mod stats;
+mod store;
 #[cfg(test)]
 mod tests;
 mod timer;
@@ -58,11 +60,12 @@ fn main() -> std::process::ExitCode {
 fn run(scenario: &str, n: usize, posts: usize, active_max: usize) -> Result<String> {
     if !matches!(
         scenario,
-        "setup" | "fanout" | "catchup" | "fanout-all" | "all"
+        "setup" | "fanout" | "catchup" | "fanout-all" | "all" | "store"
     ) || n == 0
     {
         return Err(
-            "usage: zaun-bench <setup|fanout|catchup|fanout-all|all> <members> [posts]".into(),
+            "usage: zaun-bench <setup|fanout|catchup|fanout-all|all|store> <members> [posts]"
+                .into(),
         );
     }
     let mut report = Report::default();
@@ -78,6 +81,9 @@ fn run(scenario: &str, n: usize, posts: usize, active_max: usize) -> Result<Stri
     }
     if matches!(scenario, "fanout-all" | "all") {
         fanout::run(&mut sim, &members, posts, "fanout all N", &mut report)?;
+    }
+    if scenario == "store" {
+        store::run(&mut sim, &members, posts, &mut report)?;
     }
     profile::run(&sim, &mut report)?;
     let anomalies: u64 = sim.nodes.iter().map(|x| x.anomalies).sum();
@@ -123,7 +129,26 @@ fn setup_phase(sim: &mut Sim, n: usize, report: &mut Report) -> Result<u64> {
     report.row("setup", "wall time (engine + client crypto)", secs(wall));
     report.row("setup", "engine time", secs(m.total.ns));
     report.latency("setup", "handle(invite.redeem)", &redeem);
-    report.latency("setup", "handle(session.hello)", &m.of("session.hello"));
+    let hello = m.of("session.hello");
+    report.latency("setup", "handle(session.hello)", &hello);
+    report.row(
+        "setup",
+        "session.welcome: transport msgs / bytes per hello",
+        format!(
+            "{} / {}",
+            per(hello.msgs, hello.count()),
+            hello.bytes.checked_div(hello.count()).unwrap_or(0)
+        ),
+    );
+    report.row(
+        "setup",
+        "invite.redeem response (+ events to online members): msgs / bytes per call",
+        format!(
+            "{} / {}",
+            per(redeem.msgs, redeem.count()),
+            redeem.bytes.checked_div(redeem.count()).unwrap_or(0)
+        ),
+    );
     report.row(
         "setup",
         "msgs emitted per join",

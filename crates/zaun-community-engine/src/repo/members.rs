@@ -26,29 +26,26 @@ pub fn insert(
         "INSERT INTO members (community_id, {COLUMNS}) VALUES \
          (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)"
     );
-    conn.execute(
-        &sql,
-        params![
-            community.as_bytes(),
-            rec.member_id.as_bytes(),
-            rec.member_key,
-            rec.member_key_hash,
-            rec.nickname,
-            sql::membership_state(rec.state),
-            rec.state_before_suspension.map(sql::membership_state),
-            rec.exit_reason.map(ExitReason::as_str),
-            sql::int(rec.requested_at)?,
-            sql::opt_int(rec.joined_at)?,
-            sql::opt_int(rec.approved_at)?,
-            rec.approved_by.as_ref().map(MemberId::as_bytes),
-            sql::opt_int(rec.probation_until)?,
-            sql::opt_int(rec.suspended_until)?,
-            sql::opt_int(rec.left_at)?,
-            sql::opt_int(rec.timeout_until)?,
-            rec.invited_by_invite.as_ref().map(InviteId::as_bytes),
-            rec.sponsor_member_id.as_ref().map(MemberId::as_bytes),
-        ],
-    )?;
+    conn.prepare_cached(&sql)?.execute(params![
+        community.as_bytes(),
+        rec.member_id.as_bytes(),
+        rec.member_key,
+        rec.member_key_hash,
+        rec.nickname,
+        sql::membership_state(rec.state),
+        rec.state_before_suspension.map(sql::membership_state),
+        rec.exit_reason.map(ExitReason::as_str),
+        sql::int(rec.requested_at)?,
+        sql::opt_int(rec.joined_at)?,
+        sql::opt_int(rec.approved_at)?,
+        rec.approved_by.as_ref().map(MemberId::as_bytes),
+        sql::opt_int(rec.probation_until)?,
+        sql::opt_int(rec.suspended_until)?,
+        sql::opt_int(rec.left_at)?,
+        sql::opt_int(rec.timeout_until)?,
+        rec.invited_by_invite.as_ref().map(InviteId::as_bytes),
+        rec.sponsor_member_id.as_ref().map(MemberId::as_bytes),
+    ])?;
     Ok(())
 }
 

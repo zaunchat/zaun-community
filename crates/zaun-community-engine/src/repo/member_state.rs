@@ -16,11 +16,10 @@ pub fn by_key_hash(
     c: CommunityId,
     hash: &[u8; 32],
 ) -> rusqlite::Result<Option<MemberId>> {
-    conn.query_row(
+    conn.prepare_cached(
         "SELECT member_id FROM members WHERE community_id = ?1 AND member_key_hash = ?2",
-        params![c.as_bytes(), hash],
-        |row| sql::id(row, 0),
-    )
+    )?
+    .query_row(params![c.as_bytes(), hash], |row| sql::id(row, 0))
     .optional()
 }
 
@@ -34,12 +33,13 @@ pub fn is_banned(
     hash: &[u8; 32],
     now: u64,
 ) -> rusqlite::Result<bool> {
-    conn.query_row(
+    conn.prepare_cached(
         "SELECT count(*) FROM bans WHERE community_id = ?1 AND member_key_hash = ?2 \
          AND (expires_at IS NULL OR expires_at > ?3)",
-        params![c.as_bytes(), hash, sql::int(now)?],
-        |row| row.get::<_, i64>(0),
-    )
+    )?
+    .query_row(params![c.as_bytes(), hash, sql::int(now)?], |row| {
+        row.get::<_, i64>(0)
+    })
     .map(|n| n > 0)
 }
 
@@ -52,7 +52,7 @@ pub fn ids_in(
     c: CommunityId,
     states: &[MembershipState],
 ) -> rusqlite::Result<Vec<MemberId>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT member_id, state FROM members WHERE community_id = ?1 ORDER BY member_id",
     )?;
     let rows = stmt.query_map([c.as_bytes()], |row| {
@@ -94,24 +94,24 @@ pub fn state_of(
 /// # Errors
 /// SQLite errors.
 pub fn readmit(conn: &Connection, c: CommunityId, rec: &MemberRecord) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "UPDATE members SET nickname = ?3, state = ?4, state_before_suspension = NULL, \
          exit_reason = NULL, requested_at = ?5, joined_at = ?6, approved_at = NULL, \
          approved_by = NULL, probation_until = ?7, suspended_until = NULL, left_at = NULL, \
          timeout_until = NULL, invited_by_invite = ?8, sponsor_member_id = ?9 \
          WHERE community_id = ?1 AND member_id = ?2",
-        params![
-            c.as_bytes(),
-            rec.member_id.as_bytes(),
-            rec.nickname,
-            sql::membership_state(rec.state),
-            sql::int(rec.requested_at)?,
-            sql::opt_int(rec.joined_at)?,
-            sql::opt_int(rec.probation_until)?,
-            rec.invited_by_invite.as_ref().map(|i| *i.as_bytes()),
-            rec.sponsor_member_id.as_ref().map(MemberId::as_bytes),
-        ],
-    )?;
+    )?
+    .execute(params![
+        c.as_bytes(),
+        rec.member_id.as_bytes(),
+        rec.nickname,
+        sql::membership_state(rec.state),
+        sql::int(rec.requested_at)?,
+        sql::opt_int(rec.joined_at)?,
+        sql::opt_int(rec.probation_until)?,
+        rec.invited_by_invite.as_ref().map(|i| *i.as_bytes()),
+        rec.sponsor_member_id.as_ref().map(MemberId::as_bytes),
+    ])?;
     Ok(())
 }
 
@@ -121,17 +121,17 @@ pub fn readmit(conn: &Connection, c: CommunityId, rec: &MemberRecord) -> rusqlit
 /// # Errors
 /// SQLite errors.
 pub fn leave(conn: &Connection, c: CommunityId, m: MemberId, now: u64) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "UPDATE members SET state = 'left', exit_reason = 'left', left_at = ?3, \
          state_before_suspension = NULL, probation_until = NULL \
          WHERE community_id = ?1 AND member_id = ?2",
-        params![c.as_bytes(), m.as_bytes(), sql::int(now)?],
-    )?;
+    )?
+    .execute(params![c.as_bytes(), m.as_bytes(), sql::int(now)?])?;
     for table in ["member_roles", "member_channel_floor", "slowmode_state"] {
-        conn.execute(
-            &format!("DELETE FROM {table} WHERE community_id = ?1 AND member_id = ?2"),
-            params![c.as_bytes(), m.as_bytes()],
-        )?;
+        conn.prepare_cached(&format!(
+            "DELETE FROM {table} WHERE community_id = ?1 AND member_id = ?2"
+        ))?
+        .execute(params![c.as_bytes(), m.as_bytes()])?;
     }
     Ok(())
 }
@@ -148,16 +148,16 @@ pub fn request(
     now: u64,
     expires: u64,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "INSERT OR REPLACE INTO membership_requests (community_id, member_id, via_invite, \
          created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![
-            c.as_bytes(),
-            m.as_bytes(),
-            via.map(|i| *i.as_bytes()),
-            sql::int(now)?,
-            sql::int(expires)?
-        ],
-    )?;
+    )?
+    .execute(params![
+        c.as_bytes(),
+        m.as_bytes(),
+        via.map(|i| *i.as_bytes()),
+        sql::int(now)?,
+        sql::int(expires)?
+    ])?;
     Ok(())
 }

@@ -118,6 +118,7 @@ pub fn kind_of(text: &str) -> &'static str {
         ("\"type\":\"message.send\"", "message.send"),
         ("\"type\":\"sync.ack\"", "sync.ack"),
         ("\"type\":\"sync.resume\"", "sync.resume"),
+        ("\"type\":\"message.history\"", "message.history"),
         ("\"type\":\"session.hello\"", "session.hello"),
         ("\"type\":\"invite.redeem\"", "invite.redeem"),
         ("\"type\":\"invite.create\"", "invite.create"),

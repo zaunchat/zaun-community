@@ -96,23 +96,23 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
 /// # Errors
 /// SQLite errors.
 pub fn insert_upload(conn: &Connection, rec: &AttachmentRecord, now: u64) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO attachments (community_id, attachment_id, channel_id, uploader_id, \
          file_name, media_type, size, sha3_256, state, deadline_at, created_at) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'receiving', ?9, ?10)",
-        params![
-            rec.community.as_bytes(),
-            rec.id.as_bytes(),
-            rec.channel.as_bytes(),
-            rec.uploader.as_bytes(),
-            rec.name,
-            rec.mime,
-            sql::int(rec.size)?,
-            rec.sha3_256.as_slice(),
-            sql::opt_int(rec.deadline)?,
-            sql::int(now)?,
-        ],
-    )?;
+    )?
+    .execute(params![
+        rec.community.as_bytes(),
+        rec.id.as_bytes(),
+        rec.channel.as_bytes(),
+        rec.uploader.as_bytes(),
+        rec.name,
+        rec.mime,
+        sql::int(rec.size)?,
+        rec.sha3_256.as_slice(),
+        sql::opt_int(rec.deadline)?,
+        sql::int(now)?,
+    ])?;
     Ok(())
 }
 
@@ -125,13 +125,10 @@ pub fn get(
     c: CommunityId,
     a: AttachmentId,
 ) -> rusqlite::Result<Option<AttachmentRecord>> {
-    conn.query_row(
-        &format!(
-            "SELECT {COLUMNS} FROM attachments WHERE community_id = ?1 AND attachment_id = ?2"
-        ),
-        params![c.as_bytes(), a.as_bytes()],
-        decode,
-    )
+    conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM attachments WHERE community_id = ?1 AND attachment_id = ?2"
+    ))?
+    .query_row(params![c.as_bytes(), a.as_bytes()], decode)
     .optional()
 }
 
@@ -157,11 +154,9 @@ pub fn of_message(
 /// # Errors
 /// SQLite errors.
 pub fn bytes_used(conn: &Connection, c: CommunityId) -> rusqlite::Result<u64> {
-    let n: i64 = conn.query_row(
-        "SELECT coalesce(sum(size), 0) FROM attachments WHERE community_id = ?1",
-        [c.as_bytes()],
-        |r| r.get(0),
-    )?;
+    let n: i64 = conn
+        .prepare_cached("SELECT coalesce(sum(size), 0) FROM attachments WHERE community_id = ?1")?
+        .query_row([c.as_bytes()], |r| r.get(0))?;
     Ok(u64::try_from(n).unwrap_or(0))
 }
 
@@ -170,12 +165,12 @@ pub fn bytes_used(conn: &Connection, c: CommunityId) -> rusqlite::Result<u64> {
 /// # Errors
 /// SQLite errors.
 pub fn transfers(conn: &Connection) -> rusqlite::Result<u64> {
-    let n: i64 = conn.query_row(
-        "SELECT (SELECT count(*) FROM attachments WHERE state = 'receiving') \
+    let n: i64 = conn
+        .prepare_cached(
+            "SELECT (SELECT count(*) FROM attachments WHERE state = 'receiving') \
               + (SELECT count(*) FROM attachment_sends)",
-        [],
-        |r| r.get(0),
-    )?;
+        )?
+        .query_row([], |r| r.get(0))?;
     Ok(u64::try_from(n).unwrap_or(0))
 }
 
@@ -184,11 +179,11 @@ pub fn transfers(conn: &Connection) -> rusqlite::Result<u64> {
 /// # Errors
 /// SQLite errors.
 pub fn member_sends(conn: &Connection, c: CommunityId, m: MemberId) -> rusqlite::Result<u64> {
-    let n: i64 = conn.query_row(
-        "SELECT count(*) FROM attachment_sends WHERE community_id = ?1 AND member_id = ?2",
-        params![c.as_bytes(), m.as_bytes()],
-        |r| r.get(0),
-    )?;
+    let n: i64 = conn
+        .prepare_cached(
+            "SELECT count(*) FROM attachment_sends WHERE community_id = ?1 AND member_id = ?2",
+        )?
+        .query_row(params![c.as_bytes(), m.as_bytes()], |r| r.get(0))?;
     Ok(u64::try_from(n).unwrap_or(0))
 }
 
@@ -197,11 +192,12 @@ pub fn member_sends(conn: &Connection, c: CommunityId, m: MemberId) -> rusqlite:
 /// # Errors
 /// SQLite errors.
 pub fn accept(conn: &Connection, c: CommunityId, a: AttachmentId) -> rusqlite::Result<bool> {
-    let n = conn.execute(
-        "UPDATE attachments SET accepted = 1 WHERE community_id = ?1 AND attachment_id = ?2 \
+    let n = conn
+        .prepare_cached(
+            "UPDATE attachments SET accepted = 1 WHERE community_id = ?1 AND attachment_id = ?2 \
          AND state = 'receiving' AND accepted = 0",
-        params![c.as_bytes(), a.as_bytes()],
-    )?;
+        )?
+        .execute(params![c.as_bytes(), a.as_bytes()])?;
     Ok(n == 1)
 }
 
@@ -215,11 +211,11 @@ pub fn store(
     a: AttachmentId,
     deadline: u64,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "UPDATE attachments SET state = 'stored', accepted = 0, deadline_at = ?3 \
          WHERE community_id = ?1 AND attachment_id = ?2 AND state = 'receiving'",
-        params![c.as_bytes(), a.as_bytes(), sql::int(deadline)?],
-    )?;
+    )?
+    .execute(params![c.as_bytes(), a.as_bytes(), sql::int(deadline)?])?;
     Ok(())
 }
 
@@ -234,17 +230,17 @@ pub fn attach(
     m: MessageId,
     position: usize,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "UPDATE attachments SET message_id = ?3, position = ?4, deadline_at = NULL \
          WHERE community_id = ?1 AND attachment_id = ?2 AND state = 'stored' \
          AND message_id IS NULL",
-        params![
-            c.as_bytes(),
-            a.as_bytes(),
-            m.as_bytes(),
-            i64::try_from(position).unwrap_or(i64::MAX)
-        ],
-    )?;
+    )?
+    .execute(params![
+        c.as_bytes(),
+        a.as_bytes(),
+        m.as_bytes(),
+        i64::try_from(position).unwrap_or(i64::MAX)
+    ])?;
     Ok(())
 }
 
@@ -253,10 +249,8 @@ pub fn attach(
 /// # Errors
 /// SQLite errors.
 pub fn delete(conn: &Connection, c: CommunityId, a: AttachmentId) -> rusqlite::Result<()> {
-    conn.execute(
-        "DELETE FROM attachments WHERE community_id = ?1 AND attachment_id = ?2",
-        params![c.as_bytes(), a.as_bytes()],
-    )?;
+    conn.prepare_cached("DELETE FROM attachments WHERE community_id = ?1 AND attachment_id = ?2")?
+        .execute(params![c.as_bytes(), a.as_bytes()])?;
     Ok(())
 }
 
@@ -281,11 +275,9 @@ pub fn due(conn: &Connection, now: u64, limit: usize) -> rusqlite::Result<Vec<At
 /// # Errors
 /// SQLite errors.
 pub fn next_deadline(conn: &Connection) -> rusqlite::Result<Option<u64>> {
-    let n: Option<i64> = conn.query_row(
-        "SELECT min(deadline_at) FROM attachments WHERE deadline_at IS NOT NULL",
-        [],
-        |r| r.get(0),
-    )?;
+    let n: Option<i64> = conn
+        .prepare_cached("SELECT min(deadline_at) FROM attachments WHERE deadline_at IS NOT NULL")?
+        .query_row([], |r| r.get(0))?;
     Ok(n.and_then(|n| u64::try_from(n).ok()))
 }
 
@@ -306,10 +298,10 @@ pub fn take_trash(
         rows.collect::<rusqlite::Result<_>>()?
     };
     for (c, a) in &taken {
-        conn.execute(
+        conn.prepare_cached(
             "DELETE FROM attachment_trash WHERE community_id = ?1 AND attachment_id = ?2",
-            params![c.as_bytes(), a.as_bytes()],
-        )?;
+        )?
+        .execute(params![c.as_bytes(), a.as_bytes()])?;
     }
     Ok(taken)
 }
@@ -326,18 +318,18 @@ pub fn add_send(
     m: MemberId,
     now: u64,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "INSERT OR REPLACE INTO attachment_sends \
          (community_id, attachment_id, conn_ref, member_id, started_at) \
          VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![
-            c.as_bytes(),
-            a.as_bytes(),
-            conn_ref,
-            m.as_bytes(),
-            sql::int(now)?
-        ],
-    )?;
+    )?
+    .execute(params![
+        c.as_bytes(),
+        a.as_bytes(),
+        conn_ref,
+        m.as_bytes(),
+        sql::int(now)?
+    ])?;
     Ok(())
 }
 
@@ -351,11 +343,11 @@ pub fn end_send(
     a: AttachmentId,
     conn_ref: &str,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "DELETE FROM attachment_sends WHERE community_id = ?1 AND attachment_id = ?2 \
          AND conn_ref = ?3",
-        params![c.as_bytes(), a.as_bytes(), conn_ref],
-    )?;
+    )?
+    .execute(params![c.as_bytes(), a.as_bytes(), conn_ref])?;
     Ok(())
 }
 
@@ -364,10 +356,8 @@ pub fn end_send(
 /// # Errors
 /// SQLite errors.
 pub fn expire_sends(conn: &Connection, before: u64) -> rusqlite::Result<usize> {
-    conn.execute(
-        "DELETE FROM attachment_sends WHERE started_at < ?1",
-        [sql::int(before)?],
-    )
+    conn.prepare_cached("DELETE FROM attachment_sends WHERE started_at < ?1")?
+        .execute([sql::int(before)?])
 }
 
 /// At open: no download survives a restart, so its slot is freed. An upload the host was
@@ -376,6 +366,7 @@ pub fn expire_sends(conn: &Connection, before: u64) -> rusqlite::Result<usize> {
 /// # Errors
 /// SQLite errors.
 pub fn reset_sends(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute("DELETE FROM attachment_sends", [])?;
+    conn.prepare_cached("DELETE FROM attachment_sends")?
+        .execute([])?;
     Ok(())
 }

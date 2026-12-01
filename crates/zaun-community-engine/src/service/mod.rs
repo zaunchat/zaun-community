@@ -48,7 +48,9 @@ mod voice;
 
 pub use actor::{Actor, CommunityScope};
 pub use attachment::{UploadOutcome, notify_uploader};
-pub use audience::{Audience, resolve as resolve_audience};
+pub use audience::{
+    Audience, resolve as resolve_audience, resolve_among as resolve_audience_among,
+};
 pub use chan::{ChannelView, floor_of, floor_or_head};
 pub use community::END_GRACE_MS;
 pub(crate) use community_admin::adopt;

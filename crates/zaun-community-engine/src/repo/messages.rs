@@ -65,26 +65,24 @@ pub(crate) fn embeds_of(row: &Row<'_>, idx: usize) -> rusqlite::Result<Vec<Embed
 /// # Errors
 /// SQLite errors.
 pub fn insert(conn: &Connection, c: CommunityId, rec: &MessageRecord) -> rusqlite::Result<()> {
-    conn.execute(
-        &format!(
-            "INSERT INTO messages (community_id, {COLUMNS}) VALUES \
+    conn.prepare_cached(&format!(
+        "INSERT INTO messages (community_id, {COLUMNS}) VALUES \
              (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"
-        ),
-        params![
-            c.as_bytes(),
-            rec.message_id.as_bytes(),
-            rec.channel_id.as_bytes(),
-            sql::int(rec.created_seq)?,
-            rec.author.as_bytes(),
-            rec.content,
-            rec.reply_to.as_ref().map(MessageId::as_bytes),
-            rec.flags,
-            sql::int(rec.policy_rev)?,
-            sql::int(rec.created_at)?,
-            sql::opt_int(rec.edited_at)?,
-            embeds_column(&rec.embeds)?,
-        ],
-    )?;
+    ))?
+    .execute(params![
+        c.as_bytes(),
+        rec.message_id.as_bytes(),
+        rec.channel_id.as_bytes(),
+        sql::int(rec.created_seq)?,
+        rec.author.as_bytes(),
+        rec.content,
+        rec.reply_to.as_ref().map(MessageId::as_bytes),
+        rec.flags,
+        sql::int(rec.policy_rev)?,
+        sql::int(rec.created_at)?,
+        sql::opt_int(rec.edited_at)?,
+        embeds_column(&rec.embeds)?,
+    ])?;
     Ok(())
 }
 
@@ -97,11 +95,10 @@ pub fn get(
     c: CommunityId,
     m: MessageId,
 ) -> rusqlite::Result<Option<MessageRecord>> {
-    conn.query_row(
-        &format!("SELECT {COLUMNS} FROM messages WHERE community_id = ?1 AND message_id = ?2"),
-        params![c.as_bytes(), m.as_bytes()],
-        decode,
-    )
+    conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM messages WHERE community_id = ?1 AND message_id = ?2"
+    ))?
+    .query_row(params![c.as_bytes(), m.as_bytes()], decode)
     .optional()
 }
 
@@ -117,15 +114,16 @@ pub fn edit(
     embeds: Option<&[Embed]>,
     now: u64,
 ) -> rusqlite::Result<()> {
-    conn.execute(
-        "UPDATE messages SET content = ?3, edited_at = ?4 WHERE community_id = ?1 AND message_id = ?2",
-        params![c.as_bytes(), m.as_bytes(), content, sql::int(now)?],
-    )?;
+    conn.prepare_cached(
+        "UPDATE messages SET content = ?3, edited_at = ?4 \
+         WHERE community_id = ?1 AND message_id = ?2",
+    )?
+    .execute(params![c.as_bytes(), m.as_bytes(), content, sql::int(now)?])?;
     if let Some(embeds) = embeds {
-        conn.execute(
+        conn.prepare_cached(
             "UPDATE messages SET embeds = ?3 WHERE community_id = ?1 AND message_id = ?2",
-            params![c.as_bytes(), m.as_bytes(), embeds_column(embeds)?],
-        )?;
+        )?
+        .execute(params![c.as_bytes(), m.as_bytes(), embeds_column(embeds)?])?;
     }
     Ok(())
 }
@@ -141,10 +139,11 @@ pub fn tombstone(
     m: MessageId,
     now: u64,
 ) -> rusqlite::Result<()> {
-    conn.execute(
-        "UPDATE messages SET content = NULL, embeds = NULL, deleted_at = ?3 WHERE community_id = ?1 AND message_id = ?2",
-        params![c.as_bytes(), m.as_bytes(), sql::int(now)?],
-    )?;
+    conn.prepare_cached(
+        "UPDATE messages SET content = NULL, embeds = NULL, deleted_at = ?3 \
+         WHERE community_id = ?1 AND message_id = ?2",
+    )?
+    .execute(params![c.as_bytes(), m.as_bytes(), sql::int(now)?])?;
     Ok(())
 }
 

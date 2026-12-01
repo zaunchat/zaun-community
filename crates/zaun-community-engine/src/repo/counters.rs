@@ -21,10 +21,8 @@ pub struct Counter {
 /// # Errors
 /// SQLite errors.
 pub fn create_channel(conn: &Connection, c: CommunityId, ch: ChannelId) -> rusqlite::Result<()> {
-    conn.execute(
-        "INSERT INTO channel_counters (community_id, channel_id) VALUES (?1, ?2)",
-        params![c.as_bytes(), ch.as_bytes()],
-    )?;
+    conn.prepare_cached("INSERT INTO channel_counters (community_id, channel_id) VALUES (?1, ?2)")?
+        .execute(params![c.as_bytes(), ch.as_bytes()])?;
     Ok(())
 }
 
@@ -33,11 +31,11 @@ pub fn create_channel(conn: &Connection, c: CommunityId, ch: ChannelId) -> rusql
 /// # Errors
 /// SQLite errors.
 pub fn create_member(conn: &Connection, c: CommunityId, m: MemberId) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO member_counters (community_id, member_id) VALUES (?1, ?2) \
          ON CONFLICT DO NOTHING",
-        params![c.as_bytes(), m.as_bytes()],
-    )?;
+    )?
+    .execute(params![c.as_bytes(), m.as_bytes()])?;
     Ok(())
 }
 
@@ -46,12 +44,13 @@ pub fn create_member(conn: &Connection, c: CommunityId, m: MemberId) -> rusqlite
 /// # Errors
 /// SQLite errors; `QueryReturnedNoRows` when the channel has no counters.
 pub fn next_channel(conn: &Connection, c: CommunityId, ch: ChannelId) -> rusqlite::Result<u64> {
-    conn.query_row(
+    conn.prepare_cached(
         "UPDATE channel_counters SET next_seq = next_seq + 1 \
          WHERE community_id = ?1 AND channel_id = ?2 RETURNING next_seq - 1",
-        params![c.as_bytes(), ch.as_bytes()],
-        |row| sql::uint(row, 0),
-    )
+    )?
+    .query_row(params![c.as_bytes(), ch.as_bytes()], |row| {
+        sql::uint(row, 0)
+    })
 }
 
 /// Assigns the next `member_seq`.
@@ -59,12 +58,11 @@ pub fn next_channel(conn: &Connection, c: CommunityId, ch: ChannelId) -> rusqlit
 /// # Errors
 /// SQLite errors; `QueryReturnedNoRows` when the member has no counters.
 pub fn next_member(conn: &Connection, c: CommunityId, m: MemberId) -> rusqlite::Result<u64> {
-    conn.query_row(
+    conn.prepare_cached(
         "UPDATE member_counters SET next_seq = next_seq + 1 \
          WHERE community_id = ?1 AND member_id = ?2 RETURNING next_seq - 1",
-        params![c.as_bytes(), m.as_bytes()],
-        |row| sql::uint(row, 0),
-    )
+    )?
+    .query_row(params![c.as_bytes(), m.as_bytes()], |row| sql::uint(row, 0))
 }
 
 /// The counters of a channel; a missing row reads as an empty stream.
@@ -98,7 +96,8 @@ pub fn member(conn: &Connection, c: CommunityId, m: MemberId) -> rusqlite::Resul
 fn read(conn: &Connection, q: &str, c: CommunityId, key: &[u8; 16]) -> rusqlite::Result<Counter> {
     use rusqlite::OptionalExtension;
     let found = conn
-        .query_row(q, params![c.as_bytes(), key], |row| {
+        .prepare_cached(q)?
+        .query_row(params![c.as_bytes(), key], |row| {
             Ok(Counter {
                 head: sql::uint(row, 0)?,
                 low: sql::uint(row, 1)?,

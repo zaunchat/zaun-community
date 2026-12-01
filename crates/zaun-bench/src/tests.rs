@@ -46,5 +46,15 @@ fn every_scenario_runs_end_to_end() {
             );
         }
     }
+    let table = crate::run("store", 3, 30, 2).unwrap();
+    assert!(
+        table.contains("| history | pages / messages read |"),
+        "{table}"
+    );
+    assert!(table.contains("| restart | Engine::open"), "{table}");
+    assert!(
+        table.contains("| end | client anomalies (errors, give-ups) | 0 |"),
+        "{table}"
+    );
     assert!(crate::run("nope", 3, 4, 2).is_err());
 }

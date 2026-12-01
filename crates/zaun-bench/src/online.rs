@@ -39,7 +39,12 @@ pub fn bring_online(sim: &mut Sim, active: &[usize], poster: usize) -> Result<(u
 /// Posts message number `p` from `poster` one simulated second after the previous one,
 /// routes everything, and ticks.
 pub fn post(sim: &mut Sim, poster: usize, p: usize) -> Result<()> {
-    sim.clock.advance(POST_GAP_MS);
+    post_after(sim, poster, p, POST_GAP_MS)
+}
+
+/// [`post`] `gap_ms` simulated milliseconds after the previous one.
+pub fn post_after(sim: &mut Sim, poster: usize, p: usize, gap_ms: u64) -> Result<()> {
+    sim.clock.advance(gap_ms);
     let body = message::Send {
         content: format!(
             "bench {p:05}: the quick brown fox jumps over the lazy dog; \

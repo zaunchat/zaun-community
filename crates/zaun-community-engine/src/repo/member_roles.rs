@@ -16,11 +16,15 @@ pub fn add(
     member: MemberId,
     role: RoleId,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO member_roles (community_id, member_id, role_id) VALUES (?1, ?2, ?3) \
          ON CONFLICT DO NOTHING",
-        params![community.as_bytes(), member.as_bytes(), role.as_bytes()],
-    )?;
+    )?
+    .execute(params![
+        community.as_bytes(),
+        member.as_bytes(),
+        role.as_bytes()
+    ])?;
     Ok(())
 }
 
@@ -34,10 +38,15 @@ pub fn remove(
     member: MemberId,
     role: RoleId,
 ) -> rusqlite::Result<bool> {
-    let n = conn.execute(
-        "DELETE FROM member_roles WHERE community_id = ?1 AND member_id = ?2 AND role_id = ?3",
-        params![community.as_bytes(), member.as_bytes(), role.as_bytes()],
-    )?;
+    let n = conn
+        .prepare_cached(
+            "DELETE FROM member_roles WHERE community_id = ?1 AND member_id = ?2 AND role_id = ?3",
+        )?
+        .execute(params![
+            community.as_bytes(),
+            member.as_bytes(),
+            role.as_bytes()
+        ])?;
     Ok(n > 0)
 }
 

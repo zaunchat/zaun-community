@@ -69,63 +69,62 @@ pub fn active_lockdown(
     c: CommunityId,
     now: u64,
 ) -> rusqlite::Result<Option<(Lockdown, u32)>> {
-    conn.query_row(
+    conn.prepare_cached(
         "SELECT permission_mask, pause_joins, disable_redemption, force_approval, \
          restrict_newcomers_s, disable_links, min_slowmode_s, expires_at, restrict_expensive \
          FROM lockdowns \
          WHERE community_id = ?1 AND ended_at IS NULL AND expires_at > ?2",
-        params![c.as_bytes(), sql::int(now)?],
-        |row| {
-            let mask = Permissions::from_i64(row.get(0)?);
-            let mut r = LockdownRestrictions::empty();
-            let flags = [
-                (row.get::<_, bool>(1)?, LockdownRestrictions::PAUSE_JOINS),
-                (
-                    row.get::<_, bool>(2)?,
-                    LockdownRestrictions::DISABLE_INVITE_REDEEM,
-                ),
-                (
-                    row.get::<_, bool>(3)?,
-                    LockdownRestrictions::REQUIRE_APPROVAL,
-                ),
-                (
-                    row.get::<_, i64>(4)? > 0,
-                    LockdownRestrictions::RESTRICT_NEWCOMERS,
-                ),
-                (row.get::<_, bool>(5)?, LockdownRestrictions::DISABLE_LINKS),
-                (
-                    row.get::<_, bool>(8)?,
-                    LockdownRestrictions::RESTRICT_EXPENSIVE,
-                ),
-                (
-                    mask.contains(Permissions::CREATE_INVITE),
-                    LockdownRestrictions::DISABLE_INVITE_CREATE,
-                ),
-                (
-                    mask.contains(Permissions::ATTACH_FILES),
-                    LockdownRestrictions::DISABLE_ATTACHMENTS,
-                ),
-                (
-                    mask.contains(Permissions::MENTION_EVERYONE),
-                    LockdownRestrictions::DISABLE_MASS_MENTIONS,
-                ),
-                (
-                    mask.contains(Permissions::CONNECT),
-                    LockdownRestrictions::RESTRICT_VOICE,
-                ),
-            ];
-            for (on, flag) in flags {
-                if on {
-                    r |= flag;
-                }
+    )?
+    .query_row(params![c.as_bytes(), sql::int(now)?], |row| {
+        let mask = Permissions::from_i64(row.get(0)?);
+        let mut r = LockdownRestrictions::empty();
+        let flags = [
+            (row.get::<_, bool>(1)?, LockdownRestrictions::PAUSE_JOINS),
+            (
+                row.get::<_, bool>(2)?,
+                LockdownRestrictions::DISABLE_INVITE_REDEEM,
+            ),
+            (
+                row.get::<_, bool>(3)?,
+                LockdownRestrictions::REQUIRE_APPROVAL,
+            ),
+            (
+                row.get::<_, i64>(4)? > 0,
+                LockdownRestrictions::RESTRICT_NEWCOMERS,
+            ),
+            (row.get::<_, bool>(5)?, LockdownRestrictions::DISABLE_LINKS),
+            (
+                row.get::<_, bool>(8)?,
+                LockdownRestrictions::RESTRICT_EXPENSIVE,
+            ),
+            (
+                mask.contains(Permissions::CREATE_INVITE),
+                LockdownRestrictions::DISABLE_INVITE_CREATE,
+            ),
+            (
+                mask.contains(Permissions::ATTACH_FILES),
+                LockdownRestrictions::DISABLE_ATTACHMENTS,
+            ),
+            (
+                mask.contains(Permissions::MENTION_EVERYONE),
+                LockdownRestrictions::DISABLE_MASS_MENTIONS,
+            ),
+            (
+                mask.contains(Permissions::CONNECT),
+                LockdownRestrictions::RESTRICT_VOICE,
+            ),
+        ];
+        for (on, flag) in flags {
+            if on {
+                r |= flag;
             }
-            let lockdown = Lockdown {
-                restrictions: r,
-                expires_at_ms: sql::uint(row, 7)?,
-                newcomer_window_ms: sql::uint(row, 4)?.saturating_mul(1000),
-            };
-            Ok((lockdown, row.get(6)?))
-        },
-    )
+        }
+        let lockdown = Lockdown {
+            restrictions: r,
+            expires_at_ms: sql::uint(row, 7)?,
+            newcomer_window_ms: sql::uint(row, 4)?.saturating_mul(1000),
+        };
+        Ok((lockdown, row.get(6)?))
+    })
     .optional()
 }

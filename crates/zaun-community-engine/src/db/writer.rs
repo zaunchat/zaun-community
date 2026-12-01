@@ -4,9 +4,13 @@
 use std::path::Path;
 use std::time::Duration;
 
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use super::{BUSY_TIMEOUT_MS, DbError, MIGRATIONS, SCHEMA_VERSION, file, migrate};
+
+/// Compiled statements kept per connection.
+const STATEMENT_CACHE: usize = 256;
 
 /// Owns the write connection to `host.db`. `Send` but not `Sync`: it lives on the writer
 /// thread, and only it mutates community state.
@@ -31,6 +35,9 @@ impl Writer {
         conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
         migrate::check_supported(migrate::user_version(&conn)?, SCHEMA_VERSION)?;
         configure(&conn)?;
+        // Room for every statement of the hot paths (a command, the distributor, the timers),
+        // so that they stay compiled instead of evicting each other (the default keeps 16).
+        conn.set_prepared_statement_cache_capacity(STATEMENT_CACHE);
         migrate::apply(&mut conn, MIGRATIONS)?;
         Ok(Self { conn })
     }
@@ -83,6 +90,12 @@ fn configure(conn: &Connection) -> Result<(), DbError> {
         });
     }
     conn.pragma_update(None, "synchronous", "NORMAL")?;
+    // Query plans never depend on bound values (the query planner stability guarantee).
+    // Without it, SQLite marks a statement whose planning looked at a parameter (any join
+    // with one) to be compiled again whenever that parameter is rebound, which is on every
+    // execution: a cached per-member statement was re-prepared each time it ran. No query
+    // here relies on a bound value for its plan (partial indexes are matched by literals).
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG, true)?;
     conn.pragma_update(None, "secure_delete", "ON")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     let fk: i64 = conn.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;

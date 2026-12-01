@@ -27,7 +27,7 @@ use crate::repo::counters;
 use crate::repo::events::{self, Pending};
 use crate::service::{
     Actor, ChannelView, CommunityScope, LiveEvent, ServiceError, floor_or_head, render_event,
-    resolve_audience,
+    resolve_audience_among,
 };
 use crate::transport::Effects;
 
@@ -54,8 +54,27 @@ impl Engine {
     }
 
     /// Queues a live event for the active members of its audience (§9.1); not stored.
+    ///
+    /// Only members with a pushable connection can get it, so the audience is resolved
+    /// among those alone (the same members as resolving it whole and then skipping the
+    /// others), not over every member of the community.
     pub(crate) fn push_live(&mut self, live: &LiveEvent, now: u64) {
-        match resolve_audience(self.db.conn(), live.community, &live.audience, now) {
+        let c = live.community;
+        // A member whose live connection is pushable has a pushable connection, so the
+        // others are left out before the per-member check.
+        let mut online: Vec<MemberId> = self
+            .conns
+            .iter()
+            .filter(|s| s.pushable(now))
+            .filter_map(|s| s.binding.filter(|(bc, _)| *bc == c).map(|(_, m)| m))
+            .collect();
+        online.sort_unstable();
+        online.dedup();
+        online.retain(|m| self.conns.of_member(c, *m).is_some_and(|s| s.pushable(now)));
+        if online.is_empty() {
+            return;
+        }
+        match resolve_audience_among(self.db.conn(), c, &live.audience, now, &online) {
             Ok(members) => {
                 for m in members {
                     self.enqueue(

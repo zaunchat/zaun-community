@@ -21,20 +21,20 @@ pub fn upsert(
         OverrideTarget::Role(r) => ("role", *r.as_bytes()),
         OverrideTarget::Member(m) => ("member", *m.as_bytes()),
     };
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO permission_overwrites (community_id, channel_id, target_kind, target_id, \
          allow, deny) VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
          ON CONFLICT (community_id, channel_id, target_kind, target_id) \
          DO UPDATE SET allow = excluded.allow, deny = excluded.deny",
-        params![
-            community.as_bytes(),
-            channel.as_bytes(),
-            kind,
-            id,
-            o.allow.to_i64(),
-            o.deny.to_i64()
-        ],
-    )?;
+    )?
+    .execute(params![
+        community.as_bytes(),
+        channel.as_bytes(),
+        kind,
+        id,
+        o.allow.to_i64(),
+        o.deny.to_i64()
+    ])?;
     Ok(())
 }
 
@@ -47,7 +47,7 @@ pub fn list(
     community: CommunityId,
     channel: ChannelId,
 ) -> rusqlite::Result<Vec<Override>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT target_kind, target_id, allow, deny FROM permission_overwrites \
          WHERE community_id = ?1 AND channel_id = ?2 ORDER BY target_kind DESC, target_id",
     )?;

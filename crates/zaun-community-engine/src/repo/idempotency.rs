@@ -27,9 +27,11 @@ pub fn get(
     request: RequestId,
     now: u64,
 ) -> rusqlite::Result<Option<Record>> {
-    conn.query_row(
+    conn.prepare_cached(
         "SELECT command, body_hash, response FROM idempotency \
          WHERE community_id = ?1 AND member_id = ?2 AND request_id = ?3 AND expires_at > ?4",
+    )?
+    .query_row(
         params![
             c.as_bytes(),
             m.as_bytes(),
@@ -61,20 +63,20 @@ pub fn put(
     now: u64,
     expires: u64,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "INSERT OR REPLACE INTO idempotency (community_id, member_id, request_id, command, \
          body_hash, response, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![
-            c.as_bytes(),
-            m.as_bytes(),
-            request.as_bytes(),
-            rec.command,
-            rec.body_hash,
-            rec.response.as_bytes(),
-            sql::int(now)?,
-            sql::int(expires)?,
-        ],
-    )?;
+    )?
+    .execute(params![
+        c.as_bytes(),
+        m.as_bytes(),
+        request.as_bytes(),
+        rec.command,
+        rec.body_hash,
+        rec.response.as_bytes(),
+        sql::int(now)?,
+        sql::int(expires)?,
+    ])?;
     Ok(())
 }
 
@@ -83,8 +85,6 @@ pub fn put(
 /// # Errors
 /// SQLite errors.
 pub fn purge(conn: &Connection, now: u64) -> rusqlite::Result<usize> {
-    conn.execute(
-        "DELETE FROM idempotency WHERE expires_at <= ?1",
-        [sql::int(now)?],
-    )
+    conn.prepare_cached("DELETE FROM idempotency WHERE expires_at <= ?1")?
+        .execute([sql::int(now)?])
 }

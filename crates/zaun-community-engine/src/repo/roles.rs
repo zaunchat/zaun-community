@@ -34,22 +34,20 @@ const COLUMNS: &str = "role_id, name, permissions, position, color, hoist, menti
 /// # Errors
 /// SQLite errors: an unknown community, a duplicate id or position, or a failed `CHECK`.
 pub fn insert(conn: &Connection, community: CommunityId, rec: &RoleRecord) -> rusqlite::Result<()> {
-    conn.execute(
-        &format!(
-            "INSERT INTO roles (community_id, {COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
-        ),
-        params![
-            community.as_bytes(),
-            rec.role_id.as_bytes(),
-            rec.name,
-            rec.permissions.to_i64(),
-            rec.position,
-            rec.color,
-            rec.hoist,
-            rec.mentionable,
-            sql::int(rec.created_at)?,
-        ],
-    )?;
+    conn.prepare_cached(&format!(
+        "INSERT INTO roles (community_id, {COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
+    ))?
+    .execute(params![
+        community.as_bytes(),
+        rec.role_id.as_bytes(),
+        rec.name,
+        rec.permissions.to_i64(),
+        rec.position,
+        rec.color,
+        rec.hoist,
+        rec.mentionable,
+        sql::int(rec.created_at)?,
+    ])?;
     Ok(())
 }
 
@@ -62,11 +60,10 @@ pub fn get(
     community: CommunityId,
     role: RoleId,
 ) -> rusqlite::Result<Option<RoleRecord>> {
-    conn.query_row(
-        &format!("SELECT {COLUMNS} FROM roles WHERE community_id = ?1 AND role_id = ?2"),
-        params![community.as_bytes(), role.as_bytes()],
-        decode,
-    )
+    conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM roles WHERE community_id = ?1 AND role_id = ?2"
+    ))?
+    .query_row(params![community.as_bytes(), role.as_bytes()], decode)
     .optional()
 }
 
@@ -75,7 +72,7 @@ pub fn get(
 /// # Errors
 /// SQLite errors, or a stored value that does not decode.
 pub fn list(conn: &Connection, community: CommunityId) -> rusqlite::Result<Vec<RoleRecord>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT {COLUMNS} FROM roles WHERE community_id = ?1 ORDER BY position"
     ))?;
     stmt.query_map([community.as_bytes()], decode)?.collect()

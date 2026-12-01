@@ -21,18 +21,18 @@ pub fn set_floor(
     floor_seq: u64,
     now: u64,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO member_channel_floor (community_id, member_id, channel_id, floor_seq, set_at) \
          VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (community_id, member_id, channel_id) \
          DO UPDATE SET floor_seq = excluded.floor_seq, set_at = excluded.set_at",
-        params![
-            c.as_bytes(),
-            m.as_bytes(),
-            ch.as_bytes(),
-            sql::int(floor_seq.max(1))?,
-            sql::int(now)?
-        ],
-    )?;
+    )?
+    .execute(params![
+        c.as_bytes(),
+        m.as_bytes(),
+        ch.as_bytes(),
+        sql::int(floor_seq.max(1))?,
+        sql::int(now)?
+    ])?;
     Ok(())
 }
 
@@ -67,12 +67,13 @@ pub fn slowmode_last(
     ch: ChannelId,
     m: MemberId,
 ) -> rusqlite::Result<Option<u64>> {
-    conn.query_row(
+    conn.prepare_cached(
         "SELECT last_ms FROM slowmode_state WHERE community_id = ?1 AND channel_id = ?2 \
          AND member_id = ?3",
-        params![c.as_bytes(), ch.as_bytes(), m.as_bytes()],
-        |row| sql::uint(row, 0),
-    )
+    )?
+    .query_row(params![c.as_bytes(), ch.as_bytes(), m.as_bytes()], |row| {
+        sql::uint(row, 0)
+    })
     .optional()
 }
 
@@ -87,12 +88,17 @@ pub fn slowmode_touch(
     m: MemberId,
     now: u64,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO slowmode_state (community_id, channel_id, member_id, last_ms) \
          VALUES (?1, ?2, ?3, ?4) ON CONFLICT (community_id, channel_id, member_id) \
          DO UPDATE SET last_ms = excluded.last_ms",
-        params![c.as_bytes(), ch.as_bytes(), m.as_bytes(), sql::int(now)?],
-    )?;
+    )?
+    .execute(params![
+        c.as_bytes(),
+        ch.as_bytes(),
+        m.as_bytes(),
+        sql::int(now)?
+    ])?;
     Ok(())
 }
 
@@ -101,10 +107,11 @@ pub fn slowmode_touch(
 /// # Errors
 /// SQLite errors.
 pub fn create(conn: &Connection, c: CommunityId, m: MemberId) -> rusqlite::Result<()> {
-    conn.execute(
-        "INSERT INTO delivery_state (community_id, member_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
-        params![c.as_bytes(), m.as_bytes()],
-    )?;
+    conn.prepare_cached(
+        "INSERT INTO delivery_state (community_id, member_id) VALUES (?1, ?2) \
+         ON CONFLICT DO NOTHING",
+    )?
+    .execute(params![c.as_bytes(), m.as_bytes()])?;
     Ok(())
 }
 
@@ -123,11 +130,10 @@ pub fn record_ack(
     now: u64,
 ) -> rusqlite::Result<()> {
     let stored: Vec<u8> = conn
-        .query_row(
+        .prepare_cached(
             "SELECT acked_channels FROM delivery_state WHERE community_id = ?1 AND member_id = ?2",
-            params![c.as_bytes(), m.as_bytes()],
-            |row| row.get(0),
-        )
+        )?
+        .query_row(params![c.as_bytes(), m.as_bytes()], |row| row.get(0))
         .optional()?
         .unwrap_or_default();
     let mut merged: BTreeMap<[u8; 16], u64> = stored
@@ -147,17 +153,17 @@ pub fn record_ack(
         .into_iter()
         .flat_map(|(ch, seq)| ch.into_iter().chain(seq.to_be_bytes()))
         .collect();
-    conn.execute(
+    conn.prepare_cached(
         "UPDATE delivery_state SET acked_member_seq = max(acked_member_seq, ?3), \
          acked_channels = ?4, last_ack_at = ?5, last_active_at = ?5 \
          WHERE community_id = ?1 AND member_id = ?2",
-        params![
-            c.as_bytes(),
-            m.as_bytes(),
-            sql::int(member_seq)?,
-            blob,
-            sql::int(now)?
-        ],
-    )?;
+    )?
+    .execute(params![
+        c.as_bytes(),
+        m.as_bytes(),
+        sql::int(member_seq)?,
+        blob,
+        sql::int(now)?
+    ])?;
     Ok(())
 }

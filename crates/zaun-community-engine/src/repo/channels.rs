@@ -67,42 +67,40 @@ pub fn insert(
     rec: &ChannelRecord,
 ) -> rusqlite::Result<()> {
     let (access, last_n) = history_text(rec.history);
-    conn.execute(
-        &format!(
-            "INSERT INTO channels (community_id, {COLUMNS}, config) VALUES \
+    conn.prepare_cached(&format!(
+        "INSERT INTO channels (community_id, {COLUMNS}, config) VALUES \
              (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"
-        ),
-        params![
-            community.as_bytes(),
-            rec.channel_id.as_bytes(),
-            kind_text(rec.kind),
-            rec.name,
-            rec.topic,
-            rec.parent_id.as_ref().map(ChannelId::as_bytes),
-            rec.position,
-            rec.sync_with_parent,
-            rec.slowmode_s,
-            rec.locked,
-            sql::opt_int(rec.retention_s)?,
-            access,
-            last_n,
-            sql::int(rec.history_rev)?,
-            sql::int(rec.created_at)?,
-            config_json(rec),
-        ],
-    )?;
-    conn.execute(
+    ))?
+    .execute(params![
+        community.as_bytes(),
+        rec.channel_id.as_bytes(),
+        kind_text(rec.kind),
+        rec.name,
+        rec.topic,
+        rec.parent_id.as_ref().map(ChannelId::as_bytes),
+        rec.position,
+        rec.sync_with_parent,
+        rec.slowmode_s,
+        rec.locked,
+        sql::opt_int(rec.retention_s)?,
+        access,
+        last_n,
+        sql::int(rec.history_rev)?,
+        sql::int(rec.created_at)?,
+        config_json(rec),
+    ])?;
+    conn.prepare_cached(
         "INSERT INTO channel_history_policies (community_id, channel_id, rev, access, last_n, \
          created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![
-            community.as_bytes(),
-            rec.channel_id.as_bytes(),
-            sql::int(rec.history_rev)?,
-            access,
-            last_n,
-            sql::int(rec.created_at)?,
-        ],
-    )?;
+    )?
+    .execute(params![
+        community.as_bytes(),
+        rec.channel_id.as_bytes(),
+        sql::int(rec.history_rev)?,
+        access,
+        last_n,
+        sql::int(rec.created_at)?,
+    ])?;
     Ok(())
 }
 
@@ -115,11 +113,10 @@ pub fn get(
     community: CommunityId,
     channel: ChannelId,
 ) -> rusqlite::Result<Option<ChannelRecord>> {
-    conn.query_row(
-        &format!("SELECT {SELECT} FROM channels WHERE community_id = ?1 AND channel_id = ?2"),
-        params![community.as_bytes(), channel.as_bytes()],
-        decode,
-    )
+    conn.prepare_cached(&format!(
+        "SELECT {SELECT} FROM channels WHERE community_id = ?1 AND channel_id = ?2"
+    ))?
+    .query_row(params![community.as_bytes(), channel.as_bytes()], decode)
     .optional()
 }
 
@@ -128,7 +125,7 @@ pub fn get(
 /// # Errors
 /// SQLite errors, or a stored value that does not decode.
 pub fn list(conn: &Connection, community: CommunityId) -> rusqlite::Result<Vec<ChannelRecord>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT {SELECT} FROM channels WHERE community_id = ?1 ORDER BY channel_id"
     ))?;
     stmt.query_map([community.as_bytes()], decode)?.collect()
@@ -144,9 +141,11 @@ pub fn policy(
     channel: ChannelId,
     rev: u64,
 ) -> rusqlite::Result<Option<HistoryAccess>> {
-    conn.query_row(
+    conn.prepare_cached(
         "SELECT access, last_n FROM channel_history_policies \
          WHERE community_id = ?1 AND channel_id = ?2 AND rev = ?3",
+    )?
+    .query_row(
         params![community.as_bytes(), channel.as_bytes(), sql::int(rev)?],
         |row| {
             let access: String = row.get(0)?;

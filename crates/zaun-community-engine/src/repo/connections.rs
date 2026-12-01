@@ -35,11 +35,16 @@ pub fn insert_unbound(
     now: u64,
     deadline: u64,
 ) -> rusqlite::Result<i64> {
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO connections (transport, transport_ref, state, created_at, deadline_at, \
          last_seen_at) VALUES (?1, ?2, 'unbound', ?3, ?4, ?3)",
-        params![TRANSPORT, tref, sql::int(now)?, sql::int(deadline)?],
-    )?;
+    )?
+    .execute(params![
+        TRANSPORT,
+        tref,
+        sql::int(now)?,
+        sql::int(deadline)?
+    ])?;
     Ok(conn.last_insert_rowid())
 }
 
@@ -55,15 +60,15 @@ pub fn bind(
     m: MemberId,
     now: u64,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "DELETE FROM connections WHERE community_id = ?1 AND member_id = ?2 AND conn_id != ?3",
-        params![c.as_bytes(), m.as_bytes(), id],
-    )?;
-    conn.execute(
+    )?
+    .execute(params![c.as_bytes(), m.as_bytes(), id])?;
+    conn.prepare_cached(
         "UPDATE connections SET state = 'bound', community_id = ?2, member_id = ?3, \
          deadline_at = NULL, last_seen_at = ?4 WHERE conn_id = ?1",
-        params![id, c.as_bytes(), m.as_bytes(), sql::int(now)?],
-    )?;
+    )?
+    .execute(params![id, c.as_bytes(), m.as_bytes(), sql::int(now)?])?;
     Ok(())
 }
 
@@ -77,11 +82,11 @@ pub fn end_member(
     m: MemberId,
     close_at: u64,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "UPDATE connections SET state = 'closing', deadline_at = ?3 \
          WHERE community_id = ?1 AND member_id = ?2",
-        params![c.as_bytes(), m.as_bytes(), sql::int(close_at)?],
-    )?;
+    )?
+    .execute(params![c.as_bytes(), m.as_bytes(), sql::int(close_at)?])?;
     Ok(())
 }
 
@@ -90,7 +95,8 @@ pub fn end_member(
 /// # Errors
 /// SQLite errors.
 pub fn delete(conn: &Connection, id: i64) -> rusqlite::Result<()> {
-    conn.execute("DELETE FROM connections WHERE conn_id = ?1", [id])?;
+    conn.prepare_cached("DELETE FROM connections WHERE conn_id = ?1")?
+        .execute([id])?;
     Ok(())
 }
 
@@ -99,7 +105,7 @@ pub fn delete(conn: &Connection, id: i64) -> rusqlite::Result<()> {
 /// # Errors
 /// SQLite errors, or a stored value that does not decode.
 pub fn all(conn: &Connection) -> rusqlite::Result<Vec<ConnRow>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT conn_id, transport_ref, state, community_id, member_id, deadline_at \
          FROM connections WHERE transport = ?1 ORDER BY conn_id",
     )?;

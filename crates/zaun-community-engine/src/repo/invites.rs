@@ -61,33 +61,35 @@ pub fn insert(
     rec: &InviteRecord,
     roles: &[RoleId],
 ) -> rusqlite::Result<()> {
-    conn.execute(
-        &format!(
-            "INSERT INTO invites (community_id, {COLUMNS}) VALUES \
+    conn.prepare_cached(&format!(
+        "INSERT INTO invites (community_id, {COLUMNS}) VALUES \
              (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"
-        ),
-        params![
+    ))?
+    .execute(params![
+        c.as_bytes(),
+        rec.invite_id.as_bytes(),
+        rec.secret_hash,
+        rec.created_by.as_bytes(),
+        rec.channel_id.as_ref().map(ChannelId::as_bytes),
+        rec.max_uses,
+        rec.uses,
+        sql::opt_int(rec.expires_at)?,
+        sql::opt_int(rec.revoked_at)?,
+        rec.requires_approval,
+        rec.pre_approved,
+        rec.sponsored,
+        rec.admission_overrides,
+        sql::int(rec.created_at)?,
+    ])?;
+    for role in roles {
+        conn.prepare_cached(
+            "INSERT INTO invite_roles (community_id, invite_id, role_id) VALUES (?1, ?2, ?3)",
+        )?
+        .execute(params![
             c.as_bytes(),
             rec.invite_id.as_bytes(),
-            rec.secret_hash,
-            rec.created_by.as_bytes(),
-            rec.channel_id.as_ref().map(ChannelId::as_bytes),
-            rec.max_uses,
-            rec.uses,
-            sql::opt_int(rec.expires_at)?,
-            sql::opt_int(rec.revoked_at)?,
-            rec.requires_approval,
-            rec.pre_approved,
-            rec.sponsored,
-            rec.admission_overrides,
-            sql::int(rec.created_at)?,
-        ],
-    )?;
-    for role in roles {
-        conn.execute(
-            "INSERT INTO invite_roles (community_id, invite_id, role_id) VALUES (?1, ?2, ?3)",
-            params![c.as_bytes(), rec.invite_id.as_bytes(), role.as_bytes()],
-        )?;
+            role.as_bytes()
+        ])?;
     }
     Ok(())
 }
@@ -101,11 +103,10 @@ pub fn by_secret(
     c: CommunityId,
     hash: &[u8; 32],
 ) -> rusqlite::Result<Option<InviteRecord>> {
-    conn.query_row(
-        &format!("SELECT {COLUMNS} FROM invites WHERE community_id = ?1 AND secret_hash = ?2"),
-        params![c.as_bytes(), hash],
-        decode,
-    )
+    conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM invites WHERE community_id = ?1 AND secret_hash = ?2"
+    ))?
+    .query_row(params![c.as_bytes(), hash], decode)
     .optional()
 }
 
@@ -118,11 +119,10 @@ pub fn get(
     c: CommunityId,
     id: InviteId,
 ) -> rusqlite::Result<Option<InviteRecord>> {
-    conn.query_row(
-        &format!("SELECT {COLUMNS} FROM invites WHERE community_id = ?1 AND invite_id = ?2"),
-        params![c.as_bytes(), id.as_bytes()],
-        decode,
-    )
+    conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM invites WHERE community_id = ?1 AND invite_id = ?2"
+    ))?
+    .query_row(params![c.as_bytes(), id.as_bytes()], decode)
     .optional()
 }
 

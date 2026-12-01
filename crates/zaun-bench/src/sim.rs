@@ -42,6 +42,9 @@ pub struct Sim {
     pub budget: usize,
     /// The host key, as the owner learns it out of band.
     pub host_key: PublicKey,
+    /// The host's secret key and configuration, to reopen the engine ([`Sim::restart`]).
+    secret: SecretKey,
+    config: EngineConfig,
     /// Index 0 is the owner.
     pub nodes: Vec<Node>,
     pub(crate) index: HashMap<TransportRef, usize>,
@@ -72,7 +75,7 @@ impl Sim {
         };
         let budget = config.text_budget;
         let clock = Arc::new(ManualClock::new(T0));
-        let engine = Engine::open(&db_path, key, config, clock.clone())?;
+        let engine = Engine::open(&db_path, key.clone(), config.clone(), clock.clone())?;
         Ok(Self {
             engine,
             clock,
@@ -81,6 +84,8 @@ impl Sim {
             _dir: dir,
             budget,
             host_key,
+            secret: key,
+            config,
             nodes: Vec::new(),
             index: HashMap::new(),
             dirty: Vec::new(),
@@ -109,6 +114,40 @@ impl Sim {
     /// Returns the measurements so far and starts new ones.
     pub fn take_meter(&mut self) -> Meter {
         std::mem::take(&mut self.meter)
+    }
+
+    /// Drops the engine and opens `host.db` again, as a host restart does; returns the
+    /// nanoseconds `Engine::open` took. Every session is dropped (members reconnect later).
+    ///
+    /// # Errors
+    /// Engine errors.
+    pub fn restart(&mut self) -> Result<u64> {
+        for i in 0..self.nodes.len() {
+            let general = self.general;
+            self.nodes[i].go_offline(general);
+        }
+        self.transport = MemoryTransport::default();
+        // The old engine closes its connection to `host.db` (the last one, so SQLite
+        // checkpoints the log) before the new one opens, as when the process restarts: it
+        // is swapped for a stand-in on a scratch database first.
+        let scratch = self._dir.path().join("scratch.db");
+        let stand_in = Engine::open(
+            &scratch,
+            self.secret.clone(),
+            self.config.clone(),
+            self.clock.clone(),
+        )?;
+        drop(std::mem::replace(&mut self.engine, stand_in));
+        let sw = Stopwatch::start();
+        let reopened = Engine::open(
+            &self.db_path,
+            self.secret.clone(),
+            self.config.clone(),
+            self.clock.clone(),
+        )?;
+        let ns = sw.ns();
+        self.engine = reopened;
+        Ok(ns)
     }
 
     /// Feeds one transport event to the engine, timed.

@@ -61,6 +61,93 @@ pub fn resolve(
     })
 }
 
+/// [`resolve`] restricted to `candidates`: the same members as `resolve(..)` keeps of
+/// `candidates`, reading only the candidates' rows. For pushing a live event to the members
+/// online, whatever the size of the community.
+///
+/// Members in no state that `resolve` would keep, and candidates that are not members, are
+/// left out. For [`Audience::Members`] the list's order and repetitions are kept, as
+/// `resolve` keeps them; otherwise the order is that of `candidates`.
+///
+/// # Errors
+/// SQLite errors.
+pub fn resolve_among(
+    conn: &Connection,
+    c: CommunityId,
+    audience: &Audience,
+    now: u64,
+    candidates: &[MemberId],
+) -> rusqlite::Result<Vec<MemberId>> {
+    const BOUND: &[S] = &[S::Pending, S::Probation, S::Active, S::Suspended];
+    const ADMITTED: &[S] = &[S::Probation, S::Active];
+    let in_states = |m: MemberId, states: &[S]| -> rusqlite::Result<bool> {
+        Ok(member_state::state_of(conn, c, m)?.is_some_and(|s| states.contains(&s)))
+    };
+    let mut out = Vec::new();
+    match audience {
+        Audience::Bound => {
+            for &m in candidates {
+                if in_states(m, BOUND)? {
+                    out.push(m);
+                }
+            }
+        }
+        Audience::Admitted { except } => {
+            for &m in candidates {
+                if Some(m) != *except && in_states(m, ADMITTED)? {
+                    out.push(m);
+                }
+            }
+        }
+        Audience::Members(list) => {
+            for &m in list {
+                if candidates.contains(&m) && in_states(m, BOUND)? {
+                    out.push(m);
+                }
+            }
+        }
+        Audience::ChannelViewers(ch) => {
+            let Some(view) = ChannelView::load(conn, c, *ch)? else {
+                return Ok(out);
+            };
+            filter_among(conn, c, ADMITTED, now, candidates, &mut out, |a| {
+                view.visible_to(a, now)
+            })?;
+        }
+        Audience::Permission(bits) => {
+            filter_among(conn, c, ADMITTED, now, candidates, &mut out, |a| {
+                a.resolver(now).community().has(*bits)
+            })?;
+        }
+    }
+    Ok(out)
+}
+
+/// [`filter`] over `candidates` only, appending to `out`.
+fn filter_among(
+    conn: &Connection,
+    c: CommunityId,
+    states: &[S],
+    now: u64,
+    candidates: &[MemberId],
+    out: &mut Vec<MemberId>,
+    keep: impl Fn(&Actor) -> bool,
+) -> rusqlite::Result<()> {
+    if candidates.is_empty() {
+        return Ok(());
+    }
+    let scope = CommunityScope::load(conn, c, now)?;
+    for &m in candidates {
+        if let Some(actor) = scope.actor(conn, m)?
+            && states.contains(&actor.state())
+            && keep(&actor)
+        {
+            out.push(m);
+        }
+    }
+    Ok(())
+}
+
 fn filter(
     conn: &Connection,
     c: CommunityId,

@@ -74,24 +74,24 @@ pub fn insert(
     community: CommunityId,
     rec: &CommunityRecord,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO communities (community_id, descriptor, descriptor_sig, revision, \
          delegation, delegation_sig, delegation_epoch, owner_member_id, state, settings, \
          created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-        params![
-            community.as_bytes(),
-            rec.descriptor,
-            rec.descriptor_sig,
-            sql::int(rec.revision)?,
-            rec.delegation,
-            rec.delegation_sig,
-            sql::int(rec.delegation_epoch)?,
-            rec.owner_member_id.as_ref().map(MemberId::as_bytes),
-            rec.state.as_str(),
-            rec.settings,
-            sql::int(rec.created_at)?,
-        ],
-    )?;
+    )?
+    .execute(params![
+        community.as_bytes(),
+        rec.descriptor,
+        rec.descriptor_sig,
+        sql::int(rec.revision)?,
+        rec.delegation,
+        rec.delegation_sig,
+        sql::int(rec.delegation_epoch)?,
+        rec.owner_member_id.as_ref().map(MemberId::as_bytes),
+        rec.state.as_str(),
+        rec.settings,
+        sql::int(rec.created_at)?,
+    ])?;
     Ok(())
 }
 
@@ -102,11 +102,8 @@ pub fn insert(
 /// SQLite errors, or a stored id of the wrong length.
 pub fn owner(conn: &Connection, community: CommunityId) -> rusqlite::Result<Option<MemberId>> {
     Ok(conn
-        .query_row(
-            "SELECT owner_member_id FROM communities WHERE community_id = ?1",
-            [community.as_bytes()],
-            |row| sql::opt_id(row, 0),
-        )
+        .prepare_cached("SELECT owner_member_id FROM communities WHERE community_id = ?1")?
+        .query_row([community.as_bytes()], |row| sql::opt_id(row, 0))
         .optional()?
         .flatten())
 }
@@ -116,26 +113,25 @@ pub fn owner(conn: &Connection, community: CommunityId) -> rusqlite::Result<Opti
 /// # Errors
 /// SQLite errors, or a stored value that does not decode.
 pub fn get(conn: &Connection, community: CommunityId) -> rusqlite::Result<Option<CommunityRecord>> {
-    conn.query_row(
+    conn.prepare_cached(
         "SELECT descriptor, descriptor_sig, revision, delegation, delegation_sig, \
          delegation_epoch, owner_member_id, state, settings, created_at \
          FROM communities WHERE community_id = ?1",
-        [community.as_bytes()],
-        |row| {
-            Ok(CommunityRecord {
-                descriptor: row.get(0)?,
-                descriptor_sig: row.get(1)?,
-                revision: sql::uint(row, 2)?,
-                delegation: row.get(3)?,
-                delegation_sig: row.get(4)?,
-                delegation_epoch: sql::uint(row, 5)?,
-                owner_member_id: sql::opt_id(row, 6)?,
-                state: sql::text(row, 7, CommunityState::parse)?,
-                settings: row.get(8)?,
-                created_at: sql::uint(row, 9)?,
-            })
-        },
-    )
+    )?
+    .query_row([community.as_bytes()], |row| {
+        Ok(CommunityRecord {
+            descriptor: row.get(0)?,
+            descriptor_sig: row.get(1)?,
+            revision: sql::uint(row, 2)?,
+            delegation: row.get(3)?,
+            delegation_sig: row.get(4)?,
+            delegation_epoch: sql::uint(row, 5)?,
+            owner_member_id: sql::opt_id(row, 6)?,
+            state: sql::text(row, 7, CommunityState::parse)?,
+            settings: row.get(8)?,
+            created_at: sql::uint(row, 9)?,
+        })
+    })
     .optional()
 }
 
@@ -150,17 +146,17 @@ pub fn insert_history(
     rec: &CommunityRecord,
     now: u64,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO community_descriptor_history (community_id, revision, descriptor, \
          descriptor_sig, received_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![
-            community.as_bytes(),
-            sql::int(rec.revision)?,
-            rec.descriptor,
-            rec.descriptor_sig,
-            sql::int(now)?,
-        ],
-    )?;
+    )?
+    .execute(params![
+        community.as_bytes(),
+        sql::int(rec.revision)?,
+        rec.descriptor,
+        rec.descriptor_sig,
+        sql::int(now)?,
+    ])?;
     insert_delegation(conn, community, rec, now)
 }
 
@@ -174,17 +170,17 @@ pub fn insert_delegation(
     rec: &CommunityRecord,
     now: u64,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "INSERT OR IGNORE INTO community_delegation_history (community_id, epoch, delegation, \
          delegation_sig, received_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![
-            community.as_bytes(),
-            sql::int(rec.delegation_epoch)?,
-            rec.delegation,
-            rec.delegation_sig,
-            sql::int(now)?,
-        ],
-    )?;
+    )?
+    .execute(params![
+        community.as_bytes(),
+        sql::int(rec.delegation_epoch)?,
+        rec.delegation,
+        rec.delegation_sig,
+        sql::int(now)?,
+    ])?;
     Ok(())
 }
 
@@ -199,7 +195,7 @@ pub fn delegations(
     conn: &Connection,
     community: CommunityId,
 ) -> rusqlite::Result<Vec<StoredDelegation>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT epoch, delegation, delegation_sig FROM community_delegation_history \
          WHERE community_id = ?1 ORDER BY epoch",
     )?;

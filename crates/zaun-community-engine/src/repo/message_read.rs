@@ -20,7 +20,7 @@ pub fn page(
     limit: u32,
 ) -> rusqlite::Result<Vec<MessageRecord>> {
     let order = if ascending { "ASC" } else { "DESC" };
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT {COLUMNS} FROM messages WHERE community_id = ?1 AND channel_id = ?2 \
          AND created_seq > ?3 AND created_seq < ?4 AND deleted_at IS NULL \
          ORDER BY created_seq {order} LIMIT ?5"
@@ -43,7 +43,7 @@ pub fn reactions(
     m: MessageId,
     me: MemberId,
 ) -> rusqlite::Result<Vec<(String, u32, bool)>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT emoji, count(*), max(member_id = ?3) FROM reactions \
          WHERE community_id = ?1 AND message_id = ?2 GROUP BY emoji ORDER BY min(created_at)",
     )?;
