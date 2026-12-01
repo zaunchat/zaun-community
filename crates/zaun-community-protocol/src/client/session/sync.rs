@@ -6,16 +6,19 @@ use super::Session;
 use super::receive::deliver;
 use crate::client::cursors::{Held, Key};
 use crate::client::inbound::page_events;
-use crate::client::pending::Pending;
+use crate::client::pending::{Origin, Pending};
 use crate::client::{ClientEvent, ProtocolError, decode_response};
 use crate::command::object::Stream;
 use crate::command::sync;
 use crate::envelope::{ErrorBody, parse_command};
 use crate::error_code::ErrorCode;
+use crate::limits::PAGE_LARGE;
 
 impl Session {
-    /// Applies a `sync.resume` response. `has_more`, or a `new` channel ahead of its floor,
-    /// queues a follow-up resume. Otherwise a gap that remains in a stream this request named
+    /// Applies a `sync.resume` response. A stream with `has_more` (the host stops at 50
+    /// events or at its byte budget, possibly before the first) continues with `sync.events`
+    /// from its cursor (§10.3); a `new` channel ahead of its floor queues a follow-up resume.
+    /// Otherwise a gap that remains in a stream this request named
     /// cannot be filled: the member stream (gapless and recoverable, §9.1) is reported as
     /// [`ClientEvent::ResyncRequired`]; a channel gap is skipped.
     ///
@@ -42,25 +45,34 @@ impl Session {
         let mut more = false;
         if let Some(member) = &page.member {
             self.ingest(&member.events, out);
-            more |= member.has_more;
+            if member.has_more {
+                self.follow_up(Key::Member);
+                more = true;
+            }
         }
         for channel in &page.channels {
             self.ingest(&channel.events, out);
-            more |= channel.has_more;
+            if channel.has_more {
+                self.follow_up(Key::Channel(channel.channel_id));
+                more = true;
+            }
         }
         for id in &page.hidden {
             self.cursors.remove_channel(id);
         }
+        let mut new_ahead = false;
         for head in &page.new {
             let key = Key::Channel(head.channel_id);
             release(self.cursors.raise(key, head.floor), out);
-            more |= head.head_seq > self.cursors.channel(&head.channel_id).unwrap_or(0);
+            new_ahead |= head.head_seq > self.cursors.channel(&head.channel_id).unwrap_or(0);
         }
         for resync in &page.resync {
             self.resync(resync.stream, resync.channel_id, out);
         }
-        if more {
+        if new_ahead {
             self.gap_pending = true;
+        }
+        if more || new_ahead {
             return;
         }
         let gaps = self.cursors.gap_keys();
@@ -98,7 +110,13 @@ impl Session {
         }
         self.ingest(&page.events, out);
         if page.has_more {
-            self.gap_pending = true;
+            // A page the session asked for continues the same way; one the application
+            // asked for is completed by a resume.
+            if pending.origin == Origin::Resume {
+                self.follow_up(key);
+            } else {
+                self.gap_pending = true;
+            }
         } else if key == Key::Member {
             if self.cursors.gap_keys().contains(&key) {
                 self.resync(Stream::Member, None, out);
@@ -106,6 +124,24 @@ impl Session {
         } else {
             release(self.cursors.skip_gap(key), out);
         }
+    }
+
+    /// Queues `sync.events` for `key` from its cursor (sent by `after_input`).
+    fn follow_up(&mut self, key: Key) {
+        let (stream, channel_id, after) = match key {
+            Key::Member => (Stream::Member, None, self.cursors.member()),
+            Key::Channel(id) => (
+                Stream::Channel,
+                Some(id),
+                self.cursors.channel(&id).unwrap_or(0),
+            ),
+        };
+        self.follow_ups.push(sync::Events {
+            stream,
+            channel_id,
+            after,
+            limit: u32::try_from(PAGE_LARGE).unwrap_or(u32::MAX),
+        });
     }
 
     /// `RESYNC_REQUIRED` (§10.2): the caller rebuilds the stream and resets its cursor.

@@ -1,7 +1,7 @@
 //! Byte budgets of paged responses (specification §12): a response stops adding items before
 //! their JSON would exceed its budget, so it always fits one frame, and says that more follow
-//! (`has_more`, `next`, `evidence_next`). The first item always goes; the limits make every
-//! single item fit on its own.
+//! (`has_more`, `next`, `evidence_next`). The first item always goes (the limits make every
+//! single item fit on its own), except in `sync.resume`, which continues with `sync.events`.
 
 use serde::Serialize;
 use serde_json::value::RawValue;
@@ -14,11 +14,19 @@ pub(super) struct Budget {
 }
 
 impl Budget {
-    /// `bytes` for the items.
+    /// `bytes` for the items; the first item always goes.
     pub(super) const fn new(bytes: usize) -> Self {
         Self {
             left: bytes,
             taken: false,
+        }
+    }
+
+    /// `bytes` for the items, the first included: nothing goes that does not fit.
+    pub(super) const fn strict(bytes: usize) -> Self {
+        Self {
+            left: bytes,
+            taken: true,
         }
     }
 

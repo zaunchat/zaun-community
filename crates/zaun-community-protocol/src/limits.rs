@@ -153,16 +153,15 @@ pub const EMBED_FIELD_VALUE: (usize, usize) = (1, 1_024);
 pub const EMBED_TEXT_TOTAL: usize = 6_000;
 
 /// A message's `content` and `embeds` together, as JSON bytes the host writes them
-/// ([`message_json_len`](crate::command::object::message_json_len)), so that one message
-/// event fits a frame beside the largest `sync.resume` bookkeeping. Text within the scalar
-/// limits stays far below it; only control characters (6 bytes each in JSON) and long links
-/// reach it.
-pub const MESSAGE_JSON_MAX: usize = 49_152;
-/// The items of one paged response (`message.history` messages, `sync.events` and
-/// `sync.resume` events with the rest of the response, `report.list` reports), as JSON bytes:
-/// below [`MAX_FRAME`] by enough for the envelope, so a page always fits one frame. A host
-/// stops before it would exceed this, always keeping the first item, and signals the rest
-/// (`has_more`, `next`).
+/// ([`message_json_len`](crate::command::object::message_json_len)), so that every message,
+/// message event and report fits a page. One `message.send` never exceeds it (its envelope is
+/// at most [`MAX_COMMAND`]); an edit that adds long content beside large stored embeds can.
+pub const MESSAGE_JSON_MAX: usize = 65_536;
+/// The items of one paged response (`message.history` messages, `sync.events` events,
+/// `report.list` reports; for `sync.resume`, the whole body), as JSON bytes: below
+/// [`MAX_FRAME`] by enough for the envelope, so a page always fits one frame. A host stops
+/// before it would exceed this and signals the rest (`has_more`, `next`); it always keeps the
+/// first item, except in `sync.resume`, whose streams continue with `sync.events`.
 pub const PAGE_BYTES: usize = MAX_FRAME - 4_096;
 /// The evidence snapshots (content and embeds as JSON) one rendered report carries; the
 /// first snapshot always goes, and `evidence_next` names where the rest continue.

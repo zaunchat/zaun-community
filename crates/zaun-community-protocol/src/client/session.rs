@@ -49,6 +49,9 @@ pub struct Session {
     /// `sync.resume` requests awaiting their response.
     resumes_in_flight: usize,
     gap_pending: bool,
+    /// `sync.events` requests continuing streams a `sync.resume` (or such a request) left
+    /// with `has_more`, sent on the next input.
+    follow_ups: Vec<crate::command::sync::Events>,
     transmit: VecDeque<String>,
 }
 
@@ -84,6 +87,7 @@ impl Session {
             ack_retry_ms: None,
             resumes_in_flight: 0,
             gap_pending: false,
+            follow_ups: Vec::new(),
             transmit: VecDeque::new(),
         }
     }

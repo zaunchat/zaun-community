@@ -215,8 +215,8 @@ const fn is_bidi(c: char) -> bool {
 /// [`MESSAGE_JSON_MAX`](crate::limits::MESSAGE_JSON_MAX).
 ///
 /// Writing a parsed value never takes more bytes than the text it was read from (strings,
-/// numbers and keys come out in their shortest form, absent fields stay absent), so a
-/// message from one command is always within the limit.
+/// numbers and keys come out in their shortest form, absent and default fields stay absent),
+/// so the content and embeds of one `message.send` are always within the limit.
 #[must_use]
 pub fn message_json_len(content: &str, embeds: &[Embed]) -> usize {
     let len = |r: serde_json::Result<String>| r.map_or(usize::MAX, |s| s.len());

@@ -102,6 +102,17 @@ impl Session {
         Ok(ids)
     }
 
+    /// Sends a `sync.events` the session itself needs, tracked like a resume.
+    pub(super) fn submit_resume(
+        &mut self,
+        body: &crate::command::sync::Events,
+        now_ms: u64,
+    ) -> Result<RequestId, ClientError> {
+        let community = self.community_id();
+        self.check_ready(community)?;
+        self.submit(body, community, None, Origin::Resume, now_ms)
+    }
+
     fn check_ready(&self, community: Option<CommunityId>) -> Result<(), ClientError> {
         match &self.state {
             SessionState::Ready => {}

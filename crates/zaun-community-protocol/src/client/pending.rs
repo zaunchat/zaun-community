@@ -15,7 +15,8 @@ pub(super) enum Origin {
     User,
     /// `session.hello` with its fresh nonce.
     Hello(Nonce),
-    /// A `sync.resume` the session sent itself after a gap.
+    /// A `sync.resume` the session sent itself after a gap, or a `sync.events` continuing a
+    /// stream one left with `has_more`.
     Resume,
 }
 

@@ -115,6 +115,12 @@ impl Session {
         if self.state != SessionState::Ready || self.binding.is_none() {
             return;
         }
+        for body in std::mem::take(&mut self.follow_ups) {
+            match self.submit_resume(&body, now_ms) {
+                Ok(_) => self.resumes_in_flight += 1,
+                Err(e) => out.push(ClientEvent::ProtocolError(ProtocolError::AutoSend(e))),
+            }
+        }
         if self.gap_pending && self.resumes_in_flight == 0 {
             self.gap_pending = false;
             if let Err(e) = self.resume_request(now_ms) {

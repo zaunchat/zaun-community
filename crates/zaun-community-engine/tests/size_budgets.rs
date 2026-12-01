@@ -12,7 +12,11 @@ use support::{Client, Net, code, community, ok};
 use zaun_community_engine::{CreationPolicy, EngineConfig};
 use zaun_community_protocol::command::object::{Embed, message_json_len};
 use zaun_community_protocol::ids::ChannelId;
-use zaun_community_protocol::limits::MESSAGE_JSON_MAX;
+use zaun_community_protocol::limits::{MAX_COMMAND, MESSAGE_JSON_MAX};
+
+/// The largest content and embeds a `message.send` envelope (≤ `MAX_COMMAND`) carries.
+const TARGET: usize = MAX_COMMAND - 512;
+const _: () = assert!(TARGET <= MESSAGE_JSON_MAX);
 
 fn net() -> Net {
     Net::with_config(EngineConfig {
@@ -21,9 +25,9 @@ fn net() -> Net {
     })
 }
 
-/// A `message.send` body whose content and embeds come within 400 bytes of
-/// `MESSAGE_JSON_MAX`: ten embeds with 6 000 scalars of text, mostly control characters (6
-/// JSON bytes each), and links long enough to fill the rest.
+/// A `message.send` body whose content and embeds come within 400 bytes of `TARGET`, as much
+/// as a command envelope carries: ten embeds with 6 000 scalars of text, mostly control
+/// characters (6 JSON bytes each), and links long enough to fill the rest.
 fn largest_send(content: &str) -> Value {
     let body = |described: usize, link: usize| {
         let mut embed = json!({
@@ -41,13 +45,13 @@ fn largest_send(content: &str) -> Value {
         message_json_len(b["content"].as_str().unwrap(), &embeds)
     };
     let mut described = 343;
-    while described > 0 && len(&body(described, 0)) > MESSAGE_JSON_MAX - 400 {
+    while described > 0 && len(&body(described, 0)) > TARGET - 400 {
         described -= 1;
     }
-    let link = ((MESSAGE_JSON_MAX - len(&body(described, 0))) / 20).min(2_000);
+    let link = ((TARGET - len(&body(described, 0))) / 20).min(2_000);
     let full = body(described, link);
     let n = len(&full);
-    assert!(n <= MESSAGE_JSON_MAX && n > MESSAGE_JSON_MAX - 400, "{n}");
+    assert!(n <= TARGET && n > TARGET - 400, "{n}");
     full
 }
 
@@ -145,8 +149,8 @@ fn an_edit_cannot_push_a_message_past_the_json_limit() {
     let owner = &mut f.owner;
     let id = ok(&owner.call(&mut net, "message.send", Some(ch), largest_send("x")))["message_id"]
         .clone();
-    // The stored embeds take almost all of `MESSAGE_JSON_MAX`; a long content on top would not
-    // fit a page any more.
+    // The stored embeds take almost all of `MESSAGE_JSON_MAX`; a long content on top would
+    // exceed it.
     let long = owner.call(
         &mut net,
         "message.edit",
@@ -161,11 +165,6 @@ fn an_edit_cannot_push_a_message_past_the_json_limit() {
         Some(ch),
         json!({"message_id": id, "content": "short"}),
     ));
-    // A send over the limit is refused the same way.
-    let mut over = largest_send("x");
-    over["content"] = json!("\u{1}".repeat(4_000));
-    let refused = owner.call(&mut net, "message.send", Some(ch), over);
-    assert_eq!(code(&refused), "PAYLOAD_TOO_LARGE");
 }
 
 #[test]
@@ -198,43 +197,58 @@ fn sync_events_pages_are_cut_by_size_and_page_on() {
 }
 
 #[test]
-fn sync_resume_is_cut_by_size_and_resumes_on() {
+fn sync_resume_is_cut_by_size_and_continues() {
     let mut net = net();
     let mut f = community(&mut net, "Resume", 0);
-    let ch = f.general;
-    let sent = send_large(&mut net, &mut f.owner, ch, 8);
+    let a = f.general;
+    let created = ok(&f.owner.call(
+        &mut net,
+        "channel.create",
+        None,
+        json!({"name": "second", "kind": {"t": "text"}}),
+    ));
+    let b: ChannelId = serde_json::from_value(created["channel_id"].clone()).unwrap();
+    let sent_a = send_large(&mut net, &mut f.owner, a, 5);
+    let sent_b = send_large(&mut net, &mut f.owner, b, 5);
     let owner = &mut f.owner;
-    let (mut member_after, mut after) = (0, 0);
-    let mut seen = Vec::new();
-    let mut rounds = 0;
+    let (mut member_after, mut after) = (0, [0, 0]);
+    let mut seen: [Vec<Value>; 2] = [Vec::new(), Vec::new()];
+    let (mut rounds, mut starved) = (0, 0);
     loop {
-        let body = json!({"member_after": member_after,
-            "channels": [{"channel_id": ch, "after": after}]});
+        let body = json!({"member_after": member_after, "channels": [
+            {"channel_id": a, "after": after[0]}, {"channel_id": b, "after": after[1]}]});
         let page = ok(&owner.call(&mut net, "sync.resume", None, body));
         rounds += 1;
         let member = &page["member"];
-        let channel = &page["channels"][0];
-        let (m, c) = (
-            member["events"].as_array().unwrap(),
-            channel["events"].as_array().unwrap(),
-        );
-        assert!(!m.is_empty() || !c.is_empty(), "no event in {page}");
-        if let Some(last) = m.last() {
+        if let Some(last) = member["events"].as_array().unwrap().last() {
             member_after = last["sequence"].as_u64().unwrap();
         }
-        if let Some(last) = c.last() {
-            after = last["sequence"].as_u64().unwrap();
+        let mut more = member["has_more"] == true;
+        for (i, channel) in page["channels"].as_array().unwrap().iter().enumerate() {
+            let events = channel["events"].as_array().unwrap();
+            if let Some(last) = events.last() {
+                after[i] = last["sequence"].as_u64().unwrap();
+            }
+            // A stream the budget cut to nothing still says so.
+            if events.is_empty() && channel["has_more"] == true {
+                starved += 1;
+            }
+            more |= channel["has_more"] == true;
+            seen[i].extend(created_ids(&channel["events"]));
         }
-        seen.extend(created(&channel["events"]));
-        if member["has_more"] == false && channel["has_more"] == false {
+        if !more {
             break;
         }
-        assert!(rounds < 20, "no progress");
+        assert!(rounds < 30, "no progress");
     }
-    assert!(rounds >= 3, "{rounds} rounds");
-    let ids: Vec<Value> = seen.into_iter().map(|(_, id)| id).collect();
-    assert_eq!(ids, sent);
+    assert!(starved >= 1, "no stream was cut to nothing");
+    assert_eq!(seen[0], sent_a);
+    assert_eq!(seen[1], sent_b);
     assert!(net.engine.take_diagnostics().is_empty());
+}
+
+fn created_ids(events: &Value) -> Vec<Value> {
+    created(events).into_iter().map(|(_, id)| id).collect()
 }
 
 fn report(net: &mut Net, who: &mut Client, evidence: &[Value]) -> Value {
@@ -257,7 +271,14 @@ fn report_get_pages_twenty_large_snapshots() {
         evidence.push(id);
         net.advance(1_100);
     }
+    // The 20 large messages filled the moderator's in-flight window, which stalls live
+    // delivery until a new session (§10.5); start one, so the report goes out live.
+    f.owner.hello(&mut net, None);
     let rid = report(&mut net, &mut f.owner, &evidence);
+    f.owner.pull(&mut net);
+    let live = f.owner.events_of("report.created").pop();
+    let live = live.expect("report.created never arrived live");
+    assert_eq!(live["body"]["evidence_next"], 1);
     // The announcement to the moderator, journaled in its member stream, carries the first
     // snapshot only.
     let mut after = 0;

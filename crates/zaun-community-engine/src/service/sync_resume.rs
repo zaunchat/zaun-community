@@ -14,7 +14,9 @@ use crate::repo::counters;
 
 /// Trims the events to what fits `PAGE_BYTES` beside the rest of the response: the member
 /// stream first, then the channels in order; a stream cut short (possibly to none) gets
-/// `has_more`, and the client resumes again. The first event always goes.
+/// `has_more` and the client continues it with `sync.events` (§10.3), whose page always
+/// holds an event. Nothing is forced in: the rest (up to 500 channel entries) and the
+/// largest event together can exceed a frame.
 fn fit(out: &mut Resumed) {
     let member = out.member.as_mut().map(|p| std::mem::take(&mut p.events));
     let channels: Vec<_> = out
@@ -22,7 +24,7 @@ fn fit(out: &mut Resumed) {
         .iter_mut()
         .map(|c| std::mem::take(&mut c.events))
         .collect();
-    let mut budget = Budget::new(PAGE_BYTES.saturating_sub(json_len(out)));
+    let mut budget = Budget::strict(PAGE_BYTES.saturating_sub(json_len(out)));
     if let (Some(page), Some(mut events)) = (out.member.as_mut(), member) {
         budget.trim(&mut events, &mut page.has_more);
         page.events = events;

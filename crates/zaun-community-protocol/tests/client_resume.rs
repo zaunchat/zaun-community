@@ -109,13 +109,14 @@ fn resume_with_more_continues_and_floors_raise_cursors() {
         "floors": [{ "channel_id": CHANNEL, "floor": 11 }] });
     let e = feed(&mut s, host.ok(resume.request_id.unwrap(), &page), NOW);
     assert_eq!(sequences(&e), [12]);
-    // has_more: a follow-up resume from the new cursors.
+    // has_more: the member stream continues with `sync.events` from its cursor (§10.3).
     let next = host.take(&mut s);
-    let follow = next.iter().find(|e| e.kind == "sync.resume").unwrap();
-    let Command::SyncResume(r) = Command::parse(&follow.kind, follow.body.get()).unwrap() else {
+    let follow = next.iter().find(|e| e.kind == "sync.events").unwrap();
+    let Command::SyncEvents(r) = Command::parse(&follow.kind, follow.body.get()).unwrap() else {
         panic!()
     };
-    assert_eq!(r.channels[0].after, 12);
+    assert_eq!((r.stream, r.channel_id, r.after), (Stream::Member, None, 0));
+    assert!(next.iter().all(|e| e.kind != "sync.resume"));
 }
 
 #[test]
@@ -177,15 +178,28 @@ fn a_resume_cut_short_by_size_continues_instead_of_skipping_the_gap() {
         "floors": [{ "channel_id": CHANNEL, "floor": 0 }] });
     let e = feed(&mut s, host.ok(resume.request_id.unwrap(), &page), NOW);
     assert_eq!(sequences(&e), [1, 2, 3], "the gap is not skipped");
+    // The channel continues with `sync.events` from sequence 3.
     let next = host.take(&mut s);
-    let follow = next.iter().find(|e| e.kind == "sync.resume").unwrap();
-    let Command::SyncResume(r) = Command::parse(&follow.kind, follow.body.get()).unwrap() else {
+    let follow = next.iter().find(|e| e.kind == "sync.events").unwrap();
+    let Command::SyncEvents(r) = Command::parse(&follow.kind, follow.body.get()).unwrap() else {
         panic!()
     };
-    assert_eq!(r.channels[0].after, 3);
-    let rest: Vec<Value> = (4..=11).map(|q| msg(c, q)).collect();
-    let page = json!({ "member": { "events": [], "has_more": false },
-        "channels": [{ "channel_id": CHANNEL, "events": rest, "has_more": false }] });
+    assert_eq!((r.stream, r.after), (Stream::Channel, 3));
+    assert_eq!(json!(r.channel_id), json!(CHANNEL));
+    // That page too is cut short: it continues again, from 7.
+    let some: Vec<Value> = (4..=7).map(|q| msg(c, q)).collect();
+    let page = json!({ "events": some, "has_more": true, "floor": 0 });
     let e = feed(&mut s, host.ok(follow.request_id.unwrap(), &page), NOW);
-    assert_eq!(sequences(&e), (4..=12).collect::<Vec<_>>());
+    assert_eq!(sequences(&e), [4, 5, 6, 7]);
+    let next = host.take(&mut s);
+    let follow = next.iter().find(|e| e.kind == "sync.events").unwrap();
+    let Command::SyncEvents(r) = Command::parse(&follow.kind, follow.body.get()).unwrap() else {
+        panic!()
+    };
+    assert_eq!(r.after, 7);
+    let rest: Vec<Value> = (8..=11).map(|q| msg(c, q)).collect();
+    let page = json!({ "events": rest, "has_more": false, "floor": 0 });
+    let e = feed(&mut s, host.ok(follow.request_id.unwrap(), &page), NOW);
+    assert_eq!(sequences(&e), (8..=12).collect::<Vec<_>>());
+    assert!(host.take(&mut s).iter().all(|e| e.kind != "sync.events"));
 }
