@@ -35,6 +35,7 @@ fn evidence(
         channel_id: e.channel,
         message_id: e.message,
         content_snapshot: if visible { e.snapshot } else { None },
+        embeds_snapshot: if visible { e.embeds } else { Vec::new() },
         redacted: !visible,
     })
 }

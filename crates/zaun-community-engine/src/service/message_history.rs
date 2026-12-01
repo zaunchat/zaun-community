@@ -3,6 +3,7 @@
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::{History, HistoryPage};
 use zaun_community_protocol::envelope::ErrorBody;
+use zaun_community_protocol::limits::HISTORY_PAGE_BYTES;
 use zaun_community_protocol::model::HistoryAccess;
 
 use super::chan::floor_of;
@@ -22,7 +23,9 @@ pub fn policy_low(policy: HistoryAccess, head: u64) -> u64 {
 }
 
 /// `message.history`: live messages above the member's floor, allowed by both the stamped
-/// and the current history policy; `has_more` in the requested direction. Under a lockdown's
+/// and the current history policy; `has_more` in the requested direction. A page stops
+/// before its messages exceed `HISTORY_PAGE_BYTES` of JSON, so it always fits one frame;
+/// `has_more` is then true. Under a lockdown's
 /// `restrict_expensive` only the newest `EXPENSIVE_HISTORY_DEPTH` sequences are served to
 /// anyone but the owner (`lock_query`).
 /// Whether `actor` may read message `m` of `view`'s channel now under the history rules of
@@ -104,12 +107,13 @@ pub fn history(ctx: &mut Ctx<'_>, body: &History) -> Handled {
     }
     // `has_more` stays true when the line hid older messages: they exist, the lockdown
     // withholds them, and the next page says why.
-    let has_more = fetched > body.limit as usize || page.len() < fetched;
+    let mut has_more = fetched > body.limit as usize || page.len() < fetched;
     page.truncate(body.limit as usize);
-    if !ascending {
-        page.reverse();
-    }
+    // In fetch order (nearest to the cursor first), so a page cut short by its byte budget
+    // ends where the next request starts: `before` its lowest sequence, or `after` its
+    // highest.
     let mut out = Vec::with_capacity(page.len());
+    let mut bytes = 0usize;
     for m in &page {
         let stamped = if m.policy_rev == view.rec.history_rev {
             view.rec.history
@@ -119,8 +123,22 @@ pub fn history(ctx: &mut Ctx<'_>, body: &History) -> Handled {
                 .unwrap_or(HistoryAccess::LastN(0))
         };
         if m.created_seq > policy_low(stamped, head) {
-            out.push(views::message(ctx.tx, actor.community, m, actor.id())?);
+            let message = views::message(ctx.tx, actor.community, m, actor.id())?;
+            // The JSON bytes and a separating comma. The first message always goes: the
+            // limits make every message fit the budget on its own (`MESSAGE_JSON_MAX`).
+            let size = serde_json::to_string(&message)
+                .map_or(usize::MAX, |s| s.len())
+                .saturating_add(1);
+            if !out.is_empty() && bytes.saturating_add(size) > HISTORY_PAGE_BYTES {
+                has_more = true;
+                break;
+            }
+            bytes = bytes.saturating_add(size);
+            out.push(message);
         }
+    }
+    if !ascending {
+        out.reverse();
     }
     ok(&HistoryPage {
         messages: out,

@@ -12,6 +12,8 @@ use super::rx_audit::AuditRow;
 const NEVER_SENT: &[&str] = &[
     "content",
     "content_snapshot",
+    "embeds",
+    "embeds_snapshot",
     "evidence",
     "invite_secret",
     "secret",

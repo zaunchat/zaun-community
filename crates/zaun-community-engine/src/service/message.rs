@@ -2,10 +2,11 @@
 
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::{Send, Sent};
-use zaun_community_protocol::command::object::{Embed, Mentions, check_pictures};
+use zaun_community_protocol::command::object::{Embed, Mentions, check_pictures, message_json_len};
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::event::{Event, MessageCreated};
 use zaun_community_protocol::ids::{AttachmentId, ChannelId, MessageId};
+use zaun_community_protocol::limits::MESSAGE_JSON_MAX;
 use zaun_community_protocol::model::{ChannelKind, MembershipState};
 use zaun_community_protocol::permissions::Resolved;
 
@@ -54,6 +55,7 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
         cond |= Permissions::EMBED_LINKS;
     }
     let chp = ctx.require(Some(&view), false, cond)?;
+    within_json_max(&body.content, &body.embeds)?;
     let actor = ctx.actor()?.clone();
     let files = own_uploads(ctx, &actor, ch, &body.attachments)?;
     embed_pictures(&body.embeds, &files)?;
@@ -135,6 +137,19 @@ fn own_uploads(
         out.push(rec);
     }
     Ok(out)
+}
+
+/// A message's content and embeds together within [`MESSAGE_JSON_MAX`] bytes of JSON, so
+/// every stored message fits a `message.history` page (§12).
+///
+/// # Errors
+/// `PAYLOAD_TOO_LARGE{limit}`.
+pub(super) fn within_json_max(content: &str, embeds: &[Embed]) -> Result<(), ServiceError> {
+    if message_json_len(content, embeds) > MESSAGE_JSON_MAX {
+        let limit = u64::try_from(MESSAGE_JSON_MAX).unwrap_or(u64::MAX);
+        return Err(ErrorBody::payload_too_large(limit).into());
+    }
+    Ok(())
 }
 
 /// Every picture an embed shows is one of the message's attachments `files` (§8.5), and an

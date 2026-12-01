@@ -112,6 +112,7 @@ pub(super) fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
             message: m.message_id,
             author: m.author,
             snapshot: m.content,
+            embeds: m.embeds,
             message_at: m.created_at,
         });
     }

@@ -152,6 +152,16 @@ pub const EMBED_FIELD_VALUE: (usize, usize) = (1, 1_024);
 /// values, author names, footer texts), scalars.
 pub const EMBED_TEXT_TOTAL: usize = 6_000;
 
+/// A message's `content` and `embeds` together, as JSON bytes the host writes them
+/// ([`message_json_len`](crate::command::object::message_json_len)). One command never
+/// exceeds it (its envelope is at most [`MAX_COMMAND`]); an edit that keeps large stored
+/// embeds can.
+pub const MESSAGE_JSON_MAX: usize = 65_536;
+/// The messages of one `message.history` page, as JSON bytes: below [`MAX_FRAME`] by enough
+/// for the response envelope, so a page always fits one frame. A host stops a page before it
+/// would exceed this and answers `has_more: true`.
+pub const HISTORY_PAGE_BYTES: usize = MAX_FRAME - 4_096;
+
 /// One day in milliseconds.
 pub const DAY_MS: u64 = 86_400_000;
 

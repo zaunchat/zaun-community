@@ -8,7 +8,7 @@ use zaun_community_protocol::event::{Event, MessageDeleted, MessageUpdated};
 use zaun_community_protocol::ids::MessageId;
 use zaun_community_protocol::permissions::members as checks;
 
-use super::message::{channel_of, embed_pictures};
+use super::message::{channel_of, embed_pictures, within_json_max};
 use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
 use crate::repo::attachments;
 use crate::repo::messages::{self, MessageRecord};
@@ -29,7 +29,7 @@ fn live_message(
 /// already on the message; the edited message must keep content, an attachment or an embed.
 ///
 /// # Errors
-/// `NOT_FOUND`, `FORBIDDEN`, `TIMED_OUT`, `BAD_REQUEST`, `INTERNAL`.
+/// `NOT_FOUND`, `FORBIDDEN`, `TIMED_OUT`, `BAD_REQUEST`, `PAYLOAD_TOO_LARGE`, `INTERNAL`.
 pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
     let (view, msg) = live_message(ctx, body.message_id)?;
     let cond = if body.embeds.as_ref().is_some_and(|e| !e.is_empty()) {
@@ -51,6 +51,7 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
     if body.content.is_empty() && embeds.is_empty() && files.is_empty() {
         return Err(ErrorBody::bad_request(Some("content")).into());
     }
+    within_json_max(&body.content, embeds)?;
     messages::edit(
         ctx.tx,
         c,

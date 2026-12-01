@@ -84,8 +84,9 @@ pub struct EmbedField {
     pub name: String,
     /// 1–1 024 scalars.
     pub value: String,
-    /// Shown next to the neighbouring inline fields rather than on its own line.
-    #[serde(default)]
+    /// Shown next to the neighbouring inline fields rather than on its own line; absent
+    /// means `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub inline: bool,
 }
 
@@ -208,6 +209,18 @@ fn link(field: &str, url: &str) -> Result<(), BodyError> {
 /// Unicode bidirectional formatting characters (marks, embeddings, overrides, isolates).
 const fn is_bidi(c: char) -> bool {
     matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// The bytes of a message's `content` and `embeds` as JSON, counted against
+/// [`MESSAGE_JSON_MAX`](crate::limits::MESSAGE_JSON_MAX).
+///
+/// Writing a parsed value never takes more bytes than the text it was read from (strings,
+/// numbers and keys come out in their shortest form, absent fields stay absent), so a
+/// message from one command is always within the limit.
+#[must_use]
+pub fn message_json_len(content: &str, embeds: &[Embed]) -> usize {
+    let len = |r: serde_json::Result<String>| r.map_or(usize::MAX, |s| s.len());
+    len(serde_json::to_string(content)).saturating_add(len(serde_json::to_string(embeds)))
 }
 
 /// The state-free rules of a message's embeds (§8.5): at most 10, each valid and showing

@@ -42,7 +42,7 @@ pub(super) const COLUMNS: &str = "message_id, channel_id, created_seq, author_me
     flags, policy_rev, created_at, edited_at, embeds";
 
 /// The `embeds` column: a JSON array, NULL when there are none.
-fn embeds_column(embeds: &[Embed]) -> rusqlite::Result<Option<String>> {
+pub(crate) fn embeds_column(embeds: &[Embed]) -> rusqlite::Result<Option<String>> {
     if embeds.is_empty() {
         return Ok(None);
     }
@@ -52,7 +52,7 @@ fn embeds_column(embeds: &[Embed]) -> rusqlite::Result<Option<String>> {
 }
 
 /// Reads the `embeds` column at `idx`.
-fn embeds_of(row: &Row<'_>, idx: usize) -> rusqlite::Result<Vec<Embed>> {
+pub(crate) fn embeds_of(row: &Row<'_>, idx: usize) -> rusqlite::Result<Vec<Embed>> {
     let text: Option<String> = row.get(idx)?;
     text.map_or(Ok(Vec::new()), |t| {
         serde_json::from_str(&t)

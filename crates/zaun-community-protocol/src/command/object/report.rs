@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::Embed;
 use crate::ids::{ChannelId, MemberId, MessageId, ReportId};
 
 /// A report (§8.10). Only for `MANAGE_REPORTS` holders and, without other reporters' data,
@@ -73,6 +74,9 @@ pub struct Evidence {
     /// The host's snapshot at report time (`content_snapshot?`, §8.10); absent when redacted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_snapshot: Option<String>,
+    /// The message's embeds at report time; absent when it had none or when redacted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub embeds_snapshot: Vec<Embed>,
     /// Withheld from this viewer (permissions §4.6).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub redacted: bool,

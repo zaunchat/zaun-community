@@ -77,8 +77,9 @@ fn a_full_embed_is_accepted_and_round_trips() {
     assert_eq!(parsed.embeds.len(), 1);
     assert!(!parsed.embeds[0].fields[1].inline);
     let back = serde_json::to_value(&parsed).unwrap();
-    // `inline` is always written; everything else as sent.
-    assert_eq!(back["embeds"][0]["fields"][1]["inline"], false);
+    // Written back exactly as sent: `inline` only when true.
+    assert_eq!(back["embeds"], body["embeds"]);
+    assert!(back["embeds"][0]["fields"][1].get("inline").is_none());
     assert_eq!(back["embeds"][0]["author"], embed["author"]);
     assert_eq!(back["embeds"][0]["url"], embed["url"]);
 }
