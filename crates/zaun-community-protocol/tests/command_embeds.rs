@@ -285,6 +285,8 @@ fn links_are_https_only() {
         "HTTPS://example.org/a",
         "https://例え.jp/パス",
         "https://example.org:8443/a?b=c#d",
+        "https://example.org/@someone",
+        "https://example.org/a?to=me@example.org#x@y",
     ] {
         both(&json!([{"title": "t", "url": url}]), ok);
         both(&json!([{"author": {"name": "a", "url": url}}]), ok);
@@ -304,6 +306,12 @@ fn links_are_https_only() {
         "https://example.org/\u{00a0}",
         "https://example.org/\u{202e}gro.elpmaxe",
         " https://example.org",
+        "https://user@example.org",
+        "https://user:pass@example.org/a",
+        "https://trusted.example@evil.example",
+        "https://:@example.org",
+        "https://a@b@example.org?x",
+        "https://user@example.org\\@trusted.example/",
     ] {
         both(&json!([{"title": "t", "url": url}]), |n, b| {
             bad(n, b, "embeds.url");

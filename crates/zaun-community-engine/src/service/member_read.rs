@@ -2,17 +2,21 @@
 
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::member::{Get, List, Page};
+use zaun_community_protocol::limits::PAGE_BYTES;
 
 use super::super::moderation::lock_query::member_page_limit;
 use super::mr_members;
 use super::view::{self, Viewer};
 use crate::repo::members;
+use crate::service::budget::{fit, json_len};
 use crate::service::{Ctx, Handled, ok};
 
 /// `member.list`: members by id, as the viewer may see them; `pending` members only for
-/// `APPROVE_MEMBERS`; `next` when a further page exists. Under a lockdown's
-/// `restrict_expensive` everyone but the owner gets only the first page, of at most
-/// `EXPENSIVE_MEMBER_PAGE` members (`next` still says whether more exist).
+/// `APPROVE_MEMBERS`; `next` when a further page exists. A page stops sooner when its
+/// members' JSON would pass `PAGE_BYTES` (each may hold `ROLES_PER_COMMUNITY` roles; the
+/// first always goes). Under a lockdown's `restrict_expensive` everyone but the owner gets
+/// only the first page, of at most `EXPENSIVE_MEMBER_PAGE` members (`next` still says
+/// whether more exist).
 ///
 /// # Errors
 /// `FORBIDDEN{reason:"lockdown"}` for `after` under `restrict_expensive`, `INTERNAL`.
@@ -38,6 +42,11 @@ pub fn list(ctx: &mut Ctx<'_>, body: &List) -> Handled {
             out.push(view::object(ctx.tx, c, &rec, viewer)?);
         }
     }
+    let next = if fit(&mut out, PAGE_BYTES, json_len) {
+        out.last().map(|m| m.member_id)
+    } else {
+        next
+    };
     ok(&Page { members: out, next })
 }
 

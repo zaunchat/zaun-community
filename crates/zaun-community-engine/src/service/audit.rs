@@ -13,7 +13,9 @@ use zaun_community_protocol::command::Command;
 use zaun_community_protocol::command::audit::{List, Page};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::ChannelId;
+use zaun_community_protocol::limits::PAGE_BYTES;
 
+use super::budget::{fit, json_len};
 use super::{ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// Routes this group's commands.
@@ -42,7 +44,8 @@ fn sees(ctx: &Ctx<'_>, ch: ChannelId) -> Result<bool, ServiceError> {
 
 /// `audit.list`: `VIEW_AUDIT_LOG`; newest first, older than `before`, optionally one
 /// `action`; entries about channels the actor cannot see are omitted before paging, so
-/// pages are full and `has_more` counts only visible entries.
+/// pages are full and `has_more` counts only visible entries. A page is cut sooner when its
+/// entries' JSON would pass `PAGE_BYTES` (the first always goes), with `has_more`.
 ///
 /// SPEC: a `before` that names no entry of this community is `NOT_FOUND`.
 ///
@@ -83,7 +86,8 @@ pub fn list(ctx: &mut Ctx<'_>, body: &List) -> Handled {
             break;
         }
     }
-    let has_more = entries.len() > body.limit as usize;
+    let mut has_more = entries.len() > body.limit as usize;
     entries.truncate(body.limit as usize);
+    has_more |= fit(&mut entries, PAGE_BYTES, json_len);
     ok(&Page { entries, has_more })
 }

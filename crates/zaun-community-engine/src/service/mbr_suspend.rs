@@ -3,9 +3,11 @@
 use serde_json::json;
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::membership::{Pending, PendingPage, Restore, Suspend};
+use zaun_community_protocol::limits::PAGE_BYTES;
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::members;
 
+use super::super::budget::{fit, json_len};
 use super::super::{Ctx, Handled, ServiceError, ok};
 use super::{mbr_queue, mbr_sql, mbr_view};
 use crate::repo::members as member_rows;
@@ -56,7 +58,9 @@ pub fn restore(ctx: &mut Ctx<'_>, body: &Restore) -> Handled {
     respond(ctx, m)
 }
 
-/// `membership.pending`: the approval queue by member id, with `note` and `admission`.
+/// `membership.pending`: the approval queue by member id, with `note` and `admission`; cut
+/// sooner when the members' JSON would pass `PAGE_BYTES` (the first always goes), `next`
+/// resuming after the last one sent.
 ///
 /// # Errors
 /// `FORBIDDEN`, `INTERNAL`.
@@ -75,9 +79,16 @@ pub fn pending(ctx: &mut Ctx<'_>, body: &Pending) -> Handled {
         object.note = mbr_queue::request_of(ctx.tx, c, *m)?.and_then(|(_, note, _)| note);
         list.push(object);
     }
+    let next = if fit(&mut list, PAGE_BYTES, json_len) {
+        list.last().map(|m| m.member_id)
+    } else if more {
+        ids.last().copied()
+    } else {
+        None
+    };
     ok(&PendingPage {
         members: list,
-        next: if more { ids.last().copied() } else { None },
+        next,
     })
 }
 

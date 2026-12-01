@@ -55,6 +55,20 @@ impl Budget {
     }
 }
 
+/// Keeps the leading `items` whose JSON (as `size` measures it) fits `bytes`, the first
+/// always; whether any was cut. For the id-paged lists, whose `next` (or `has_more`) then
+/// names where the rest continue.
+pub(super) fn fit<T>(items: &mut Vec<T>, bytes: usize, size: impl Fn(&T) -> usize) -> bool {
+    let mut budget = Budget::new(bytes);
+    let keep = items
+        .iter()
+        .position(|i| !budget.take(size(i)))
+        .unwrap_or(items.len());
+    let cut = keep < items.len();
+    items.truncate(keep);
+    cut
+}
+
 /// The JSON length of `value` (`usize::MAX` when it cannot be written, so it never fits).
 pub(super) fn json_len<T: Serialize + ?Sized>(value: &T) -> usize {
     serde_json::to_string(value).map_or(usize::MAX, |s| s.len())

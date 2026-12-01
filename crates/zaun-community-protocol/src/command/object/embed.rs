@@ -194,6 +194,13 @@ fn link(field: &str, url: &str) -> Result<(), BodyError> {
     if rest.is_empty() || rest.starts_with(['/', '?', '#']) {
         return Err(BodyError::bad(field, "has no host"));
     }
+    // The authority ends at the first `/`, `?` or `#` (and `\`, which browsers read as `/`).
+    // A user name or password in it (`https://user:pass@host`) is refused: it can carry a
+    // credential, and `https://trusted.example@evil.example` disguises where the link goes.
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
+    if authority.contains('@') {
+        return Err(BodyError::bad(field, "has a user name or password"));
+    }
     if url
         .chars()
         .any(|c| c.is_whitespace() || c.is_control() || is_bidi(c))

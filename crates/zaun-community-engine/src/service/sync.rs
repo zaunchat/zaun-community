@@ -6,13 +6,16 @@ use zaun_community_protocol::command::sync::{
     Ack, CommunitySnapshot, PageCursor, Snapshot, SnapshotItem, SnapshotPage, SnapshotPart,
 };
 use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::limits::SNAPSHOT_PAGE;
+use zaun_community_protocol::limits::{PAGE_BYTES, SNAPSHOT_PAGE};
 use zaun_community_protocol::model::ChannelKind;
 
+use super::budget::{fit, json_len};
 use super::{ChannelView, Ctx, Handled, ok, views};
 use crate::repo::{communities, counters, delivery, roles};
 
-/// `sync.snapshot`: one part, paged by id (§10.1).
+/// `sync.snapshot`: one part, paged by id (§10.1): at most `limit` items, cut sooner when
+/// their JSON would pass `PAGE_BYTES` (the first always goes), `next` resuming after the
+/// last one sent.
 ///
 /// # Errors
 /// `NOT_FOUND` if the community row vanished, `INTERNAL`.
@@ -60,8 +63,14 @@ pub fn snapshot(ctx: &mut Ctx<'_>, body: &Snapshot) -> Handled {
             }
         }
     }
-    let more = items.len() > limit;
+    let mut more = items.len() > limit;
     items.truncate(limit);
+    let room = PAGE_BYTES.saturating_sub(json_len(&SnapshotPage {
+        as_of_member_seq,
+        items: Vec::new(),
+        next: Some(PageCursor([0u8; 16])),
+    }));
+    more |= fit(&mut items, room, |(_, item)| json_len(item));
     let next = if more {
         items.last().map(|(id, _)| PageCursor(*id))
     } else {
