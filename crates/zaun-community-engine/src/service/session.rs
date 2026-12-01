@@ -10,8 +10,10 @@ use super::{Ctx, Handled, defaults, ok, views};
 use crate::repo::communities::{self, CommunityState};
 
 /// Negotiates the version, issues a fresh challenge and proves the host key over the client's
-/// nonce. A bound connection keeps its binding: the welcome names it and its community's
-/// descriptor and delegation (binding resumption, §6.3).
+/// nonce. A retry of the same hello (same `request_id` and body) keeps the challenge it was
+/// given, so a registration signed over the first welcome stays valid whichever welcome
+/// reaches the client first. A bound connection keeps its binding: the welcome names it and
+/// its community's descriptor and delegation (binding resumption, §6.3).
 ///
 /// # Errors
 /// `UNSUPPORTED_VERSION` (the connection stays unnegotiated), `INTERNAL`.
@@ -21,7 +23,10 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
         max: body.versions.max,
     };
     let version = negotiate(client, VersionRange::CURRENT)?;
-    let challenge = ctx.new_id(Challenge::random)?;
+    let challenge = match ctx.session.retried_hello {
+        Some(c) => c,
+        None => ctx.new_id(Challenge::random)?,
+    };
     // SPEC: a bound connection's hello may name another community; the binding wins, since
     // a later hello "does not change the binding" (§6.2).
     let target = ctx.session.binding.map(|(c, _)| c).or(body.community_id);

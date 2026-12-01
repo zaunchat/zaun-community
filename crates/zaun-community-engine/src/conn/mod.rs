@@ -22,6 +22,18 @@ pub const UNBOUND_RECORDS: usize = 32;
 /// A host challenge is valid for 10 minutes (§6.2).
 pub const CHALLENGE_MS: u64 = 10 * 60_000;
 
+/// The `session.hello` that issued the current challenge: a resend with the same
+/// `request_id` and body hash gets that challenge again (§7.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IssuedHello {
+    /// The hello's id.
+    pub request_id: RequestId,
+    /// The hello body's hash.
+    pub body_hash: [u8; 32],
+    /// The challenge it was given.
+    pub challenge: Challenge,
+}
+
 /// An idempotency record of an unbound connection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnboundRecord {
@@ -48,6 +60,8 @@ pub struct ConnState {
     pub version: Option<u16>,
     /// The latest challenge and when it was issued; taken when consumed (§4.4).
     pub challenge: Option<(Challenge, u64)>,
+    /// The hello that issued `challenge`.
+    pub hello: Option<IssuedHello>,
     /// The persisted binding.
     pub binding: Option<(CommunityId, MemberId)>,
     /// Unbound deadline, or the time a closing connection is deleted.
@@ -72,6 +86,7 @@ impl ConnState {
             reassembler: Reassembler::new(),
             version: None,
             challenge: None,
+            hello: None,
             binding: None,
             deadline: None,
             closing: false,
@@ -97,6 +112,21 @@ impl ConnState {
         self.challenge
             .filter(|(_, at)| now.saturating_sub(*at) <= CHALLENGE_MS)
             .map(|(c, _)| c)
+    }
+
+    /// The challenge an earlier send of this same hello was given, if it is still the
+    /// current, valid one.
+    #[must_use]
+    pub fn retried_hello(
+        &self,
+        request_id: RequestId,
+        body_hash: &[u8; 32],
+        now: u64,
+    ) -> Option<Challenge> {
+        let h = self.hello?;
+        (h.request_id == request_id && h.body_hash == *body_hash)
+            .then_some(h.challenge)
+            .filter(|c| self.valid_challenge(now) == Some(*c))
     }
 
     /// Stores an unbound idempotency record, evicting the oldest beyond the cap.

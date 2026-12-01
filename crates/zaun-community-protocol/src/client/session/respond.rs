@@ -43,8 +43,12 @@ impl Session {
         {
             return;
         }
-        // An unknown id is a duplicate of an answered request (§7.3 retries): drop it.
+        // An unknown id is a duplicate of an answered request (§7.3 retries): drop it, except
+        // a later welcome, whose challenge may be the one the host now expects.
         let Some(pending) = self.pending.remove(&id) else {
+            if let Ok(body) = result {
+                self.on_repeat_welcome(id, body, now_ms);
+            }
             return;
         };
         match pending.origin {

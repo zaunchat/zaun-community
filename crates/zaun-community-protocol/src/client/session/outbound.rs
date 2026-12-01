@@ -40,6 +40,7 @@ impl Session {
         // (its channels stay marked for the next ack).
         self.ack_retry_ms = None;
         let id = self.submit(&body, None, None, Origin::Hello(nonce), now_ms)?;
+        self.hello_sent = Some((id, nonce));
         self.state = SessionState::AwaitingWelcome;
         self.welcome = None;
         Ok(id)

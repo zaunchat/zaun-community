@@ -45,7 +45,12 @@ impl Engine {
             let ch = reply.changes;
             if let Some((version, challenge)) = ch.hello {
                 conn.version = Some(version);
-                conn.challenge = Some((challenge, now));
+                // A retried hello keeps its challenge's issue time (it expires as issued).
+                let issued = conn
+                    .challenge
+                    .filter(|(c, _)| *c == challenge)
+                    .map_or(now, |(_, at)| at);
+                conn.challenge = Some((challenge, issued));
                 conn.flow.start_session(now);
             }
             if ch.consume_challenge {

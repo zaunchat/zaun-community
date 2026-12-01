@@ -7,7 +7,7 @@ use zaun_community_protocol::ids::RequestId;
 
 use super::step::{self, Input, Step, TxErr};
 use crate::Engine;
-use crate::conn::UnboundRecord;
+use crate::conn::{IssuedHello, UnboundRecord};
 use crate::service::{EnvelopeInfo, LiveEvent, SessionChanges, SessionInfo};
 use crate::transport::TransportRef;
 
@@ -31,9 +31,11 @@ impl Engine {
         let Some(conn) = self.conns.get(tref) else {
             return error_reply(request_id, ErrorBody::internal());
         };
+        let hello_hash = (env.kind == "session.hello").then(|| *env.body_hash().as_bytes());
         let session = SessionInfo {
             conn_id: conn.conn_id,
             challenge: conn.valid_challenge(now),
+            retried_hello: hello_hash.and_then(|h| conn.retried_hello(request_id, &h, now)),
             binding: conn.binding,
         };
         if session.binding.is_none() && mutating {
@@ -86,6 +88,15 @@ impl Engine {
                 changes,
                 live,
             }) => {
+                if let (Some(body_hash), Some((_, challenge))) = (hello_hash, changes.hello)
+                    && let Some(conn) = self.conns.get_mut(tref)
+                {
+                    conn.hello = Some(IssuedHello {
+                        request_id,
+                        body_hash,
+                        challenge,
+                    });
+                }
                 return Reply {
                     json,
                     changes: *changes,

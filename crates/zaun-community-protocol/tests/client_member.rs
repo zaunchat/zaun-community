@@ -159,3 +159,48 @@ fn join_by_link_verifies_and_binds() {
         (4, Some(9))
     );
 }
+
+/// A host before 0.2.1 gives a resent hello a new challenge. The session keeps the newest
+/// verified one, so a registration signed after the last welcome is the one the host expects;
+/// an answer that does not verify (another nonce) changes nothing.
+#[test]
+fn a_later_welcome_to_a_resent_hello_updates_the_challenge() {
+    let g = make_genesis();
+    let mut host = FakeHost::new();
+    let invite = InvitePayload::parse(payload().to_link().unwrap().expose()).unwrap();
+    let mut s = Session::new(invite.session_config());
+    s.hello(NOW).unwrap();
+    let first = host.take(&mut s).remove(0);
+    s.poll_timeouts(NOW + 2_001);
+    let resent = host.take(&mut s).remove(0);
+    assert_eq!(first.request_id, resent.request_id);
+    let e = feed(
+        &mut s,
+        host.welcome(&first, Some(&g), None, None),
+        NOW + 2_500,
+    );
+    assert!(matches!(&e[..], [ClientEvent::Welcome(_)]), "{e:?}");
+    let old = host.challenge;
+    assert_eq!(s.host_challenge(), Some(old));
+
+    host.challenge = zaun_community_protocol::ids::Challenge::from_bytes([0xd4; 32]);
+    let forged = zaun_community_protocol::ids::Nonce::random().unwrap();
+    let e = feed(
+        &mut s,
+        host.welcome(&resent, Some(&g), None, Some(forged)),
+        NOW + 2_600,
+    );
+    assert!(e.is_empty(), "{e:?}");
+    assert_eq!(s.host_challenge(), Some(old));
+
+    let e = feed(
+        &mut s,
+        host.welcome(&resent, Some(&g), None, None),
+        NOW + 2_700,
+    );
+    assert!(
+        e.is_empty(),
+        "a repeated welcome is not reported again: {e:?}"
+    );
+    assert_eq!(s.host_challenge(), Some(host.challenge));
+}

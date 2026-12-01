@@ -102,6 +102,7 @@ impl Engine {
         let session = SessionInfo {
             conn_id: sender.conn,
             challenge: None,
+            retried_hello: None,
             binding: Some((c, m)),
         };
         let mut ctx = Ctx::new(db, now, &self.host, &info, &session, Some(actor));

@@ -36,6 +36,8 @@ pub struct Session {
     config: SessionConfig,
     state: SessionState,
     welcome: Option<VerifiedWelcome>,
+    /// The latest `session.hello`'s id and nonce, for later answers to its resends.
+    hello_sent: Option<(RequestId, crate::ids::Nonce)>,
     binding: Option<Binding>,
     pending: PendingTable,
     reassembler: Reassembler,
@@ -79,6 +81,7 @@ impl Session {
             config,
             state: SessionState::Idle,
             welcome: None,
+            hello_sent: None,
             pending: PendingTable::default(),
             reassembler: Reassembler::new(),
             cursors: CursorTable::default(),

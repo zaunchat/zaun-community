@@ -21,20 +21,7 @@ impl Session {
     ) {
         let outcome = match &result {
             Err(_) => Err(WelcomeError::Refused),
-            Ok(body) => decode_response::<session::Hello>(body)
-                .map_err(|_| WelcomeError::Malformed)
-                .and_then(|welcome| {
-                    let exp = Expectation {
-                        nonce: &nonce,
-                        offered: self.config.versions,
-                        host: &self.config.host,
-                        community: self.community_id(),
-                        accepted: self.config.accepted.as_ref(),
-                        rotations: &self.config.rotations,
-                        now_ms,
-                    };
-                    verify(welcome, &exp)
-                }),
+            Ok(body) => self.verify_welcome(body, &nonce, now_ms),
         };
         match outcome {
             Ok(verified) => {
@@ -64,6 +51,50 @@ impl Session {
                     }));
                 }
             }
+        }
+    }
+
+    fn verify_welcome(
+        &self,
+        body: &RawValue,
+        nonce: &Nonce,
+        now_ms: u64,
+    ) -> Result<crate::client::VerifiedWelcome, WelcomeError> {
+        decode_response::<session::Hello>(body)
+            .map_err(|_| WelcomeError::Malformed)
+            .and_then(|welcome| {
+                let exp = Expectation {
+                    nonce,
+                    offered: self.config.versions,
+                    host: &self.config.host,
+                    community: self.community_id(),
+                    accepted: self.config.accepted.as_ref(),
+                    rotations: &self.config.rotations,
+                    now_ms,
+                };
+                verify(welcome, &exp)
+            })
+    }
+
+    /// Another answer to the latest hello, after its first one: the host answered a resend.
+    /// A host that gave the resend a new challenge (zaun-host before 0.2.1) expects
+    /// registrations over that one, so while unbound the newest verified challenge is kept
+    /// (§4.4); anything else in it is ignored.
+    pub(super) fn on_repeat_welcome(&mut self, id: RequestId, body: Box<RawValue>, now_ms: u64) {
+        if self.state != SessionState::Ready || self.binding.is_some() {
+            return;
+        }
+        let Some((hello, nonce)) = self.hello_sent else {
+            return;
+        };
+        if hello != id {
+            return;
+        }
+        if let Ok(verified) = self.verify_welcome(&body, &nonce, now_ms)
+            && verified.binding.is_none()
+            && let Some(current) = &mut self.welcome
+        {
+            current.host_challenge = verified.host_challenge;
         }
     }
 }

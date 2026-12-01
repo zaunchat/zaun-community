@@ -52,6 +52,9 @@ pub struct SessionInfo {
     pub conn_id: i64,
     /// The current, unexpired, unconsumed challenge.
     pub challenge: Option<Challenge>,
+    /// For a `session.hello` resent with the same `request_id` and body: the challenge its
+    /// first send issued, while it is still the current one (§7.3).
+    pub retried_hello: Option<Challenge>,
     /// The binding.
     pub binding: Option<(CommunityId, MemberId)>,
 }

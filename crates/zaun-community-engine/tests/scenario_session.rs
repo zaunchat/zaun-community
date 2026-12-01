@@ -157,3 +157,107 @@ fn only_the_key_the_descriptor_names_can_create_the_community() {
     assert_eq!(code(&resp), "BAD_REQUEST");
     assert_eq!(resp["error"]["field"], "member_public_key");
 }
+
+/// A `session.hello` sent again with the same `request_id` and body (a client's retry while
+/// a large welcome is still on its way, §7.3) gets the same challenge: a registration signed
+/// over the first welcome's challenge is accepted. A new hello still gets a new one.
+#[test]
+fn a_retried_hello_keeps_its_challenge() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Retry", 0);
+    let secret = support::invite(&mut net, &mut f.owner);
+    let c = f.genesis.community_id;
+    let mut m = net.connect("slow relay");
+    let hello = json!({
+        "versions": { "min": 1, "max": 1 },
+        "client_nonce": zaun_community_protocol::ids::Nonce::random().unwrap(),
+        "capabilities": ["frag"],
+        "community_id": c,
+    });
+    let rid = RequestId::random().unwrap();
+    let first = ok(&m.call_with(&mut net, "session.hello", rid, Some(c), None, &hello));
+    net.advance(2_000);
+    let again = ok(&m.call_with(&mut net, "session.hello", rid, Some(c), None, &hello));
+    assert_eq!(again["host_challenge"], first["host_challenge"]);
+
+    let challenge = serde_json::from_value(first["host_challenge"].clone()).unwrap();
+    let host = serde_json::from_value(first["host_id"].clone()).unwrap();
+    let reg = registration(
+        &m.key,
+        Purpose::JoinByInvitation,
+        c,
+        host,
+        challenge,
+        net.clock_now(),
+    );
+    let body = json!({
+        "invite_secret": secret, "member_public_key": m.key.public_key(),
+        "registration": reg, "profile": { "display_name": "late" },
+    });
+    ok(&m.call_with(
+        &mut net,
+        "invite.redeem",
+        RequestId::random().unwrap(),
+        Some(c),
+        None,
+        &body,
+    ));
+
+    // A new hello (new request id and nonce) on another connection: a new challenge, and the
+    // old one is not accepted there.
+    let mut n = net.connect("fresh");
+    let other = n.hello(&mut net, Some(c));
+    assert_ne!(other["host_challenge"], first["host_challenge"]);
+    let n2 = SecretKey::generate().unwrap();
+    let reg = registration(
+        &n2,
+        Purpose::JoinByInvitation,
+        c,
+        host,
+        challenge,
+        net.clock_now(),
+    );
+    let body = json!({
+        "invite_secret": secret, "member_public_key": n2.public_key(),
+        "registration": reg, "profile": { "display_name": "stale" },
+    });
+    let stale = n.call_with(
+        &mut net,
+        "invite.redeem",
+        RequestId::random().unwrap(),
+        Some(c),
+        None,
+        &body,
+    );
+    assert_eq!(code(&stale), "INVALID_SIGNATURE");
+}
+
+/// The same request id with a different body (another nonce) is a new hello: it gets a new
+/// challenge, and the first one is no longer the connection's.
+#[test]
+fn a_hello_with_a_new_nonce_gets_a_new_challenge() {
+    let mut net = Net::new();
+    let mut m = net.connect("renewer");
+    let rid = RequestId::random().unwrap();
+    let body = |n| json!({ "versions": { "min": 1, "max": 1 }, "client_nonce": n, "capabilities": [], "community_id": null });
+    let nonce = zaun_community_protocol::ids::Nonce::random;
+    let a = ok(&m.call_with(
+        &mut net,
+        "session.hello",
+        rid,
+        None,
+        None,
+        &body(nonce().unwrap()),
+    ));
+    let b = ok(&m.call_with(
+        &mut net,
+        "session.hello",
+        rid,
+        None,
+        None,
+        &body(nonce().unwrap()),
+    ));
+    assert_ne!(a["host_challenge"], b["host_challenge"]);
+    let c = m.hello(&mut net, None);
+    assert_ne!(c["host_challenge"], b["host_challenge"]);
+}
