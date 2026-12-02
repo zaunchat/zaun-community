@@ -201,6 +201,12 @@ impl Port for SimplexTransport {
             .map_err(|e| describe(&e))
     }
 
+    fn send_many(&self, friend: i64, frames: &[String]) -> Result<u64, TransportError> {
+        wire::send_frames(&self.client, friend, frames)
+            .map(|handle| handle.0)
+            .map_err(|e| describe(&e))
+    }
+
     fn remove(&self, friend: i64) -> Result<(), TransportError> {
         self.client.remove_friend(friend).map_err(|e| describe(&e))
     }

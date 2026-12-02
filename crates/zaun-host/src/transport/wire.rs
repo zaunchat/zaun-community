@@ -25,6 +25,20 @@ pub fn send_frame(client: &Client, friend: i64, frame: &str) -> simplex_client::
     )
 }
 
+/// Sends the frame messages `frames` to `friend` in order, packed into as few SimpleX messages
+/// as they fit uncompressed (specification §5.4; `Client::send_data_batch`).
+///
+/// # Errors
+/// As `simplex_client::Client::send_data_batch`.
+pub fn send_frames(
+    client: &Client,
+    friend: i64,
+    frames: &[String],
+) -> simplex_client::Result<SendHandle> {
+    let items = frames.iter().map(|f| data(f)).collect();
+    client.send_data_batch(friend, DATA_TAG, items, FALLBACK_TEXT)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
