@@ -10,7 +10,7 @@ mod table;
 use std::collections::VecDeque;
 
 use zaun_community_protocol::framing::Reassembler;
-use zaun_community_protocol::ids::{Challenge, CommunityId, MemberId, RequestId};
+use zaun_community_protocol::ids::{Challenge, CommunityId, DescriptorHash, MemberId, RequestId};
 
 use crate::transport::TransportRef;
 
@@ -82,6 +82,8 @@ pub struct ConnState {
     pub hello: Option<IssuedHello>,
     /// The persisted binding.
     pub binding: Option<(CommunityId, MemberId)>,
+    /// The descriptor the client holds since the latest welcome (§6.2).
+    pub held_pair: Option<DescriptorHash>,
     /// Unbound deadline, or the time a closing connection is deleted.
     pub deadline: Option<u64>,
     /// The binding ended; the connection is deleted at `deadline`.
@@ -108,6 +110,7 @@ impl ConnState {
             challenge: None,
             hello: None,
             binding: None,
+            held_pair: None,
             deadline: None,
             closing: false,
             notice_sent: false,

@@ -30,8 +30,8 @@ fn admitted(g: &Genesis, community: CommunityId) -> Admitted {
         community_id: community,
         member_id: member_id(),
         state: MembershipState::Pending,
-        descriptor: g.descriptor.to_json(),
-        delegation: g.delegation.to_json(),
+        descriptor: Some(g.descriptor.to_json()),
+        delegation: Some(g.delegation.to_json()),
         cursors: Cursors {
             member: 2,
             channels: vec![],

@@ -82,7 +82,7 @@ pub fn reauth(ctx: &mut Ctx<'_>, body: &Reauth) -> Handled {
         params![c.as_bytes(), m.as_bytes()],
         |r| r.get::<_, i64>(0).map(|v| u64::try_from(v).unwrap_or(0)),
     )?;
-    let (descriptor, delegation) = views::signed_pair(&rec);
+    let (descriptor, delegation) = views::pair_unless_held(&rec, ctx.session.held_pair);
     ok(&Admitted {
         community_id: c,
         member_id: m,

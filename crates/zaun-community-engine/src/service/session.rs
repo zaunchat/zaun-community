@@ -45,7 +45,6 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
         issued_at: ctx.now_ms,
     }
     .sign(&ctx.host.key)?;
-    let pair = hosted.as_ref().map(|(_, r)| views::signed_pair(r));
     let capabilities = body
         .capabilities
         .iter()
@@ -55,6 +54,14 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
         })
         .cloned()
         .collect();
+    // §6.2: the client holds the pair the welcome gives, or the one its hello names when that
+    // is the current one, which the welcome then leaves out. Later responses leave it out too.
+    let held = hosted.as_ref().map(|(_, r)| views::descriptor_hash(r));
+    let left_out = held.is_some() && held == body.held_descriptor;
+    let pair = hosted
+        .as_ref()
+        .filter(|_| !left_out)
+        .map(|(_, r)| views::signed_pair(r));
     let welcome = Welcome {
         version,
         host_public_key: ctx.host.public.clone(),
@@ -78,5 +85,6 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
         }),
     };
     ctx.changes.hello = Some((version, challenge));
+    ctx.changes.held_pair = held;
     ok(&welcome)
 }

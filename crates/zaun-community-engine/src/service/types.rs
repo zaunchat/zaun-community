@@ -3,7 +3,7 @@
 
 use zaun_community_protocol::crypto::SecretKey;
 use zaun_community_protocol::ids::{
-    Challenge, ChannelId, CommunityId, HostId, MemberId, RequestId,
+    Challenge, ChannelId, CommunityId, DescriptorHash, HostId, MemberId, RequestId,
 };
 use zaun_community_protocol::keys::PublicKey;
 
@@ -57,6 +57,9 @@ pub struct SessionInfo {
     pub retried_hello: Option<Challenge>,
     /// The binding.
     pub binding: Option<(CommunityId, MemberId)>,
+    /// The descriptor the client holds since this session's welcome (§6.2): responses leave
+    /// out a pair with this hash.
+    pub held_pair: Option<DescriptorHash>,
 }
 
 /// Connection changes a handler requests; applied after the transaction commits.
@@ -64,6 +67,9 @@ pub struct SessionInfo {
 pub struct SessionChanges {
     /// `session.hello`: the negotiated version and the new challenge.
     pub hello: Option<(u16, Challenge)>,
+    /// The descriptor the client holds from now on: the one `session.hello`'s welcome gave or
+    /// confirmed (`None` there clears it), or the one `community.create` sent.
+    pub held_pair: Option<DescriptorHash>,
     /// The challenge was consumed (`community.create`, `invite.redeem`, §4.4).
     pub consume_challenge: bool,
     /// The connection is now bound (the `connections` row is already updated).

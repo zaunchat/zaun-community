@@ -6,7 +6,8 @@ use crate::client::outbound::{envelope_text, frame};
 use crate::client::pending::{Origin, Pending};
 use crate::command::Body;
 use crate::command::session::{Hello, Versions};
-use crate::ids::{ChannelId, CommunityId, Nonce, RequestId};
+use crate::crypto;
+use crate::ids::{ChannelId, CommunityId, DescriptorHash, Nonce, RequestId};
 
 /// `type` prefix of ephemeral signals (§10.5).
 const SIGNAL_PREFIX: &str = "signal.";
@@ -34,16 +35,26 @@ impl Session {
             client_nonce: nonce,
             capabilities: self.config.capabilities.clone(),
             community_id: self.config.community_id.filter(|_| self.binding.is_none()),
+            held_descriptor: self.held_descriptor(),
         };
         self.pending.remove_where(|o| matches!(o, Origin::Hello(_)));
+        self.pending.clear_early();
         // A new session resumes from the cursors; a refused ack's retry is not held over
         // (its channels stay marked for the next ack).
         self.ack_retry_ms = None;
         let id = self.submit(&body, None, None, Origin::Hello(nonce), now_ms)?;
         self.hello_sent = Some((id, nonce));
+        self.held_sent = body.held_descriptor;
         self.state = SessionState::AwaitingWelcome;
         self.welcome = None;
         Ok(id)
+    }
+
+    /// The hash of the held pair's descriptor, named in a hello that concerns a community.
+    fn held_descriptor(&self) -> Option<DescriptorHash> {
+        let (descriptor, _) = self.config.held_pair.as_ref()?;
+        self.community_id()
+            .map(|_| DescriptorHash::from_bytes(crypto::content_hash(&descriptor.bytes)))
     }
 
     /// Sends a command (§7.1) and tracks it for retries with the same `request_id` and
@@ -65,6 +76,42 @@ impl Session {
             return Err(ClientError::WrongKind(B::NAME));
         }
         self.submit(body, community, channel, Origin::User, now_ms)
+    }
+
+    /// Sends a read-only sync command (`sync.snapshot`, `sync.resume`, `sync.events`) right
+    /// behind the hello of a bound session, without waiting for the welcome (§6.3 "Pipelined
+    /// resumption"): the host runs the connection's commands in order, so it answers after the
+    /// welcome. The answer is reported only once the welcome verified. After the welcome this
+    /// is [`Session::send`].
+    ///
+    /// # Errors
+    /// As [`Session::send`]; [`ClientError::NotReady`] for another command, or before a hello
+    /// or without a binding.
+    pub fn send_behind_hello<B: Body>(
+        &mut self,
+        body: &B,
+        now_ms: u64,
+    ) -> Result<RequestId, ClientError> {
+        let community = self.community_id();
+        if self.state == SessionState::Ready {
+            return self.send(body, community, None, now_ms);
+        }
+        let read_only = [
+            <crate::command::sync::Snapshot as Body>::NAME,
+            <crate::command::sync::Resume as Body>::NAME,
+            <crate::command::sync::Events as Body>::NAME,
+        ];
+        if self.state != SessionState::AwaitingWelcome
+            || self.binding.is_none()
+            || !read_only.contains(&B::NAME)
+        {
+            return Err(ClientError::NotReady);
+        }
+        let id = self.submit(body, community, None, Origin::User, now_ms)?;
+        if let Some(p) = self.pending.get_mut(&id) {
+            p.early = true;
+        }
+        Ok(id)
     }
 
     /// Sends an ephemeral signal (`signal.*`): `request_id: null`, no response, no retry
@@ -149,6 +196,7 @@ impl Session {
             attempt: 1,
             next_ms: self.config.retry.next_at(now_ms, 1, None),
             refused: false,
+            early: false,
         };
         self.pending.insert(id, pending);
         Ok(id)

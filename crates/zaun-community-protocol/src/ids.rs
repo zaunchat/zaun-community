@@ -126,6 +126,11 @@ byte_id!(
     /// `SHA3-256("zaun/host-id/v1" ‖ 0x00 ‖ host public key)`.
     HostId, 32
 );
+byte_id!(
+    /// `SHA3-256` of a signed descriptor's bytes (§3.2). The descriptor names its delegation's
+    /// hash, so this identifies the descriptor/delegation pair.
+    DescriptorHash, 32
+);
 random_id!(
     /// A community-scoped member identity, host-assigned.
     MemberId, 16

@@ -142,8 +142,8 @@ fn join_by_link_verifies_and_binds() {
         community_id: g.community_id(),
         member_id: member_id(),
         state: MembershipState::Active,
-        descriptor: g.descriptor.to_json(),
-        delegation: g.delegation.to_json(),
+        descriptor: None,
+        delegation: None,
         cursors: Cursors {
             member: 4,
             channels: vec![ChannelCursor {

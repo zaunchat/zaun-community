@@ -132,12 +132,13 @@ impl Client {
             .into_iter()
             .map(|(c, s)| json!({ "channel_id": c, "seq": s }))
             .collect();
-        self.call(
-            net,
-            "sync.ack",
-            None,
-            json!({ "member": member, "channels": channels }),
-        )
+        // A successful ack is not answered (§10.5): no response is `{ok: true}`.
+        let rid = RequestId::random().unwrap();
+        let body = json!({ "member": member, "channels": channels });
+        let text = self.envelope("sync.ack", rid, self.community, None, &body);
+        self.send_text(net, &text);
+        self.take_response(rid)
+            .unwrap_or_else(|| json!({ "ok": true, "body": {} }))
     }
 }
 

@@ -7,8 +7,10 @@ use super::{Session, SessionState};
 use crate::client::welcome::{Expectation, verify};
 use crate::client::{ClientEvent, ProtocolError, Response, WelcomeError, decode_response};
 use crate::command::{Body, session};
+use crate::crypto;
 use crate::envelope::ErrorBody;
 use crate::ids::{Nonce, RequestId};
+use crate::json::SignedJson;
 
 impl Session {
     pub(super) fn on_welcome(
@@ -29,6 +31,8 @@ impl Session {
                 self.binding = verified.binding;
                 if let Some(pair) = &verified.community {
                     self.config.accepted = Some(pair.state().clone());
+                    self.config.held_pair =
+                        Some((pair.descriptor().to_json(), pair.delegation().to_json()));
                 }
                 out.push(ClientEvent::Welcome(Box::new(verified.clone())));
                 self.welcome = Some(verified);
@@ -64,6 +68,7 @@ impl Session {
             .map_err(|_| WelcomeError::Malformed)
             .and_then(|welcome| {
                 let exp = Expectation {
+                    held: self.held_named(),
                     nonce,
                     offered: self.config.versions,
                     host: &self.config.host,
@@ -74,6 +79,15 @@ impl Session {
                 };
                 verify(welcome, &exp)
             })
+    }
+
+    /// The held pair, when the latest hello named it (§6.2).
+    fn held_named(&self) -> Option<&(SignedJson, SignedJson)> {
+        let named = self.held_sent?;
+        self.config
+            .held_pair
+            .as_ref()
+            .filter(|(descriptor, _)| crypto::content_hash(&descriptor.bytes) == *named.as_bytes())
     }
 
     /// Another answer to the latest hello, after its first one: the host answered a resend.

@@ -10,6 +10,7 @@ use crate::command::session::{HostAttachments, Welcome};
 use crate::crypto;
 use crate::envelope::VersionRange;
 use crate::ids::{Challenge, CommunityId, HostId, Nonce};
+use crate::json::SignedJson;
 use crate::keys::PublicKey;
 use crate::signed::{
     AcceptedState, HostSessionProof, Scopes, SignedRootRotation, ValidPair, validate_pair,
@@ -43,6 +44,8 @@ pub struct VerifiedWelcome {
 /// What the welcome is checked against.
 #[derive(Debug)]
 pub(super) struct Expectation<'a> {
+    /// The pair the hello named as held, used when the welcome leaves it out.
+    pub(super) held: Option<&'a (SignedJson, SignedJson)>,
     pub(super) nonce: &'a Nonce,
     pub(super) offered: VersionRange,
     pub(super) host: &'a ExpectedHost,
@@ -112,8 +115,13 @@ fn verify_pair(
     community: CommunityId,
     exp: &Expectation<'_>,
 ) -> Result<ValidPair, WelcomeError> {
-    let (Some(descriptor), Some(delegation)) = (&welcome.descriptor, &welcome.delegation) else {
-        return Err(WelcomeError::MissingCommunity);
+    // §6.2: a welcome without the pair the hello named means that pair, which is then checked
+    // exactly as if the host had sent it; the proof below still has to name this community
+    // and the pair's delegation epoch.
+    let (descriptor, delegation) = match (&welcome.descriptor, &welcome.delegation, exp.held) {
+        (Some(d), Some(g), _) => (d, g),
+        (None, None, Some((d, g))) => (d, g),
+        _ => return Err(WelcomeError::MissingCommunity),
     };
     let rotations = chain::complete(&descriptor.bytes, exp.rotations)?;
     let pair = validate_pair(

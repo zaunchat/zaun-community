@@ -40,6 +40,7 @@ impl Engine {
             challenge: conn.valid_challenge(now),
             retried_hello: hello_hash.and_then(|h| conn.retried_hello(request_id, &h, now)),
             binding: conn.binding,
+            held_pair: conn.held_pair,
         };
         if session.binding.is_none() && mutating {
             let hash = *env.body_hash().as_bytes();

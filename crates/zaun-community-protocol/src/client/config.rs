@@ -6,6 +6,7 @@ use crate::command::object::Binding;
 use crate::crypto;
 use crate::envelope::VersionRange;
 use crate::ids::{CommunityId, HostId};
+use crate::json::SignedJson;
 use crate::keys::PublicKey;
 use crate::signed::{AcceptedState, SignedRootRotation};
 
@@ -43,6 +44,10 @@ pub struct SessionConfig {
     pub accepted: Option<AcceptedState>,
     /// The full rotation chain from the genesis key, if the caller has it (§4.6).
     pub rotations: Vec<SignedRootRotation>,
+    /// The signed descriptor and delegation of the community, as verified before (a stored
+    /// [`crate::signed::ValidPair`]): the hello names it and the host may leave it out of the
+    /// welcome; it is then verified again as if the host had sent it (§6.2).
+    pub held_pair: Option<(SignedJson, SignedJson)>,
     /// The versions offered in `session.hello`.
     pub versions: VersionRange,
     /// The capabilities offered in `session.hello`.
@@ -68,6 +73,7 @@ impl SessionConfig {
             binding: None,
             accepted: None,
             rotations: Vec::new(),
+            held_pair: None,
             versions: VersionRange::CURRENT,
             capabilities: CLIENT_CAPABILITIES
                 .iter()

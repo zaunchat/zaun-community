@@ -5,7 +5,7 @@ use zaun_community_protocol::command::object::{
     self as wire, Channel, CommunityProfile, Member, Mentions, Message, ReactionCount, Retention,
     Role,
 };
-use zaun_community_protocol::ids::{CommunityId, MemberId};
+use zaun_community_protocol::ids::{CommunityId, DescriptorHash, MemberId};
 use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::model::DistributionMode;
 use zaun_community_protocol::permissions::{Override, OverrideTarget};
@@ -130,6 +130,27 @@ pub fn signed_pair(rec: &CommunityRecord) -> (SignedJson, SignedJson) {
             sig: rec.delegation_sig.clone(),
         },
     )
+}
+
+/// The stored pair, or nothing when the session's client holds it already (§6.2).
+#[must_use]
+pub fn pair_unless_held(
+    rec: &CommunityRecord,
+    held: Option<DescriptorHash>,
+) -> (Option<SignedJson>, Option<SignedJson>) {
+    if held == Some(descriptor_hash(rec)) {
+        return (None, None);
+    }
+    let (d, g) = signed_pair(rec);
+    (Some(d), Some(g))
+}
+
+/// `SHA3-256` of the stored descriptor's bytes.
+#[must_use]
+pub fn descriptor_hash(rec: &CommunityRecord) -> DescriptorHash {
+    DescriptorHash::from_bytes(zaun_community_protocol::crypto::content_hash(
+        &rec.descriptor,
+    ))
 }
 
 /// The message object as seen by `viewer`.

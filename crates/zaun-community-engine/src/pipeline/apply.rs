@@ -38,6 +38,9 @@ impl Engine {
         let removed = std::mem::take(&mut reply.changes.removed);
         let send_file = reply.changes.send_file.take();
         let end_community = reply.changes.end_community.take();
+        // §10.5: a successful `sync.ack` is not answered; the answer would tell the client
+        // nothing and cost it a message and a window slot.
+        let quiet = reply.changes.ack.is_some();
         if let Some(binding) = reply.changes.bind {
             self.conns.bind(tref, binding);
         }
@@ -52,6 +55,9 @@ impl Engine {
                     .map_or(now, |(_, at)| at);
                 conn.challenge = Some((challenge, issued));
                 conn.flow.start_session(now);
+                conn.held_pair = ch.held_pair;
+            } else if ch.held_pair.is_some() {
+                conn.held_pair = ch.held_pair;
             }
             if ch.consume_challenge {
                 conn.challenge = None;
@@ -71,7 +77,9 @@ impl Engine {
                 conn.flow.resync(now);
             }
         }
-        self.send_json(tref, &reply.json, out);
+        if !quiet {
+            self.send_json(tref, &reply.json, out);
+        }
         if let Some(file) = send_file {
             out.control.push(Control::SendFile {
                 to: tref.clone(),

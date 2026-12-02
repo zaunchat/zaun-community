@@ -2,6 +2,7 @@
 //! address requests, and a sender thread performing the engine's effects in order.
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
 use zaun_community_engine::transport::{Control, Effects, FileRef, Inbound, TransportRef};
@@ -300,6 +301,13 @@ fn remove(files: &Files, file: FileRef, log: Logger) {
     }
 }
 
+/// How long the sender waits for more effects after one, so that the frames the engine makes
+/// for one connection in a burst (the answers to commands that arrived together) share SimpleX
+/// messages (specification §5.4: never more than 100 ms in all).
+const GATHER: Duration = Duration::from_millis(3);
+/// The most effects one round waits for: 16 × 3 ms stays under the 100 ms of §5.4.
+const GATHER_ROUNDS: usize = 16;
+
 pub fn send(
     effects: &Receiver<Effects>,
     port: &impl Port,
@@ -307,21 +315,38 @@ pub fn send(
     inbound: &Sender<Inbound>,
     log: Logger,
 ) {
-    for batch in effects {
-        for out in batch.send {
+    while let Ok(first) = effects.recv() {
+        let mut round = vec![first];
+        // Bounded by count, not a clock: at most GATHER_ROUNDS waits of GATHER each.
+        for _ in 0..GATHER_ROUNDS {
+            match effects.recv_timeout(GATHER) {
+                Ok(more) => round.push(more),
+                Err(_) => break,
+            }
+        }
+        // Each connection's frames in order; connections are independent of each other.
+        let mut by_friend: Vec<(i64, Vec<String>)> = Vec::new();
+        for out in round.iter_mut().flat_map(|b| std::mem::take(&mut b.send)) {
             let Some(friend) = friend_id(&out.to) else {
                 log.warn(format_args!("dropping a text to a non-SimpleX connection"));
                 continue;
             };
-            match port.send(friend, &out.text) {
+            match by_friend.iter_mut().find(|(f, _)| *f == friend) {
+                Some((_, texts)) => texts.push(out.text),
+                None => by_friend.push((friend, vec![out.text])),
+            }
+        }
+        for (friend, texts) in by_friend {
+            let bytes: usize = texts.iter().map(String::len).sum();
+            match port.send_many(friend, &texts) {
                 Ok(handle) => log.debug(format_args!(
-                    "connection {friend}: {} bytes out as send {handle}",
-                    out.text.len()
+                    "connection {friend}: {} frames, {bytes} bytes out as send {handle}",
+                    texts.len()
                 )),
                 Err(e) => log.warn(format_args!("connection {friend}: send failed: {e}")),
             }
         }
-        for control in batch.control {
+        for control in round.into_iter().flat_map(|b| b.control) {
             match control {
                 Control::Close(to) => match friend_id(&to) {
                     Some(friend) => {

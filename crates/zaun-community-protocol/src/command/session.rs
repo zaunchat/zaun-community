@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 
 use super::object::Binding;
 use super::{BodyError, Validate, check};
-use crate::ids::{Challenge, CommunityId, HostId, Nonce};
+use crate::ids::{Challenge, CommunityId, DescriptorHash, HostId, Nonce};
 use crate::json::SignedJson;
 use crate::keys::PublicKey;
 use crate::limits::CAPABILITIES;
@@ -22,6 +22,11 @@ pub struct Hello {
     /// Unbound only: the community the client intends to join. Required, may be `null`.
     #[serde(deserialize_with = "check::nullable::deserialize")]
     pub community_id: Option<CommunityId>,
+    /// The hash of the verified descriptor the client holds for the bound or requested
+    /// community. A host whose current descriptor has this hash leaves the pair out of the
+    /// welcome. Absent when the client holds none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_descriptor: Option<DescriptorHash>,
 }
 
 /// `{min, max}` protocol versions (§1.1, §6.2).
@@ -72,7 +77,8 @@ pub struct Welcome {
     pub limits: Map<String, Value>,
     /// The connection's binding, if bound.
     pub binding: Option<Binding>,
-    /// The bound or requested community's signed descriptor.
+    /// The bound or requested community's signed descriptor; `null` also when it has the
+    /// hello's `held_descriptor` hash (the client uses its own).
     pub descriptor: Option<SignedJson>,
     /// Its signed delegation.
     pub delegation: Option<SignedJson>,

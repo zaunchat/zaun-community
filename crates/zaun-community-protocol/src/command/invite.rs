@@ -76,10 +76,13 @@ pub struct Admitted {
     pub member_id: MemberId,
     /// `pending`, `probation` or `active`.
     pub state: MembershipState,
-    /// Signed descriptor.
-    pub descriptor: SignedJson,
-    /// Signed delegation.
-    pub delegation: SignedJson,
+    /// Signed descriptor; absent when it is the one the session's welcome gave or confirmed
+    /// (§6.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub descriptor: Option<SignedJson>,
+    /// Signed delegation; absent with the descriptor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegation: Option<SignedJson>,
     /// Initial cursors.
     pub cursors: Cursors,
 }

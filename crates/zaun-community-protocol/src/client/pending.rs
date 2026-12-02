@@ -33,6 +33,9 @@ pub(super) struct Pending {
     /// `next_ms` is the retry time of a transient error (§7.3): the host answered, so the
     /// resend goes out then, however busy the host is.
     pub(super) refused: bool,
+    /// Sent right behind this session's hello (§6.3 "Pipelined resumption"): not resent after
+    /// the welcome, and its answer counts only once the welcome verified.
+    pub(super) early: bool,
 }
 
 impl fmt::Debug for Pending {
@@ -114,12 +117,25 @@ impl PendingTable {
         due
     }
 
-    /// Ids of every request except hellos, oldest first (for the resend after a welcome).
+    /// Ids of every request except hellos and those sent behind the latest one, oldest first
+    /// (for the resend after a welcome).
     pub(super) fn commands(&self) -> Vec<RequestId> {
         self.entries
             .iter()
-            .filter(|(_, p)| !matches!(p.origin, Origin::Hello(_)))
+            .filter(|(_, p)| !matches!(p.origin, Origin::Hello(_)) && !p.early)
             .map(|(id, _)| *id)
             .collect()
+    }
+
+    /// A new hello: what went behind the previous one is resent after the new welcome.
+    pub(super) fn clear_early(&mut self) {
+        for (_, p) in &mut self.entries {
+            p.early = false;
+        }
+    }
+
+    /// Whether `id` went behind the latest hello.
+    pub(super) fn is_early(&self, id: &RequestId) -> bool {
+        self.entries.iter().any(|(i, p)| i == id && p.early)
     }
 }

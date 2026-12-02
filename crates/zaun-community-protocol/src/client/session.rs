@@ -38,6 +38,8 @@ pub struct Session {
     welcome: Option<VerifiedWelcome>,
     /// The latest `session.hello`'s id and nonce, for later answers to its resends.
     hello_sent: Option<(RequestId, crate::ids::Nonce)>,
+    /// The `held_descriptor` the latest hello named (§6.2).
+    held_sent: Option<crate::ids::DescriptorHash>,
     binding: Option<Binding>,
     pending: PendingTable,
     reassembler: Reassembler,
@@ -85,6 +87,7 @@ impl Session {
             state: SessionState::Idle,
             welcome: None,
             hello_sent: None,
+            held_sent: None,
             pending: PendingTable::default(),
             reassembler: Reassembler::new(),
             cursors: CursorTable::default(),
@@ -115,6 +118,13 @@ impl Session {
     #[must_use]
     pub fn community(&self) -> Option<&ValidPair> {
         self.welcome.as_ref().and_then(|w| w.community.as_ref())
+    }
+
+    /// Holds `pair` (a verified signed descriptor and delegation) for this connection's
+    /// community: the next hello names it, so its welcome may leave it out (§6.2). For a
+    /// creator, whose welcome carried no pair.
+    pub fn hold_pair(&mut self, pair: (crate::json::SignedJson, crate::json::SignedJson)) {
+        self.config.held_pair = Some(pair);
     }
 
     /// The connection's binding, from the welcome or a successful create/redeem/request.

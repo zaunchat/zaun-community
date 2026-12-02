@@ -29,7 +29,7 @@ pub fn snapshot(ctx: &mut Ctx<'_>, body: &Snapshot) -> Handled {
     match body.part {
         SnapshotPart::Community => {
             let rec = communities::get(ctx.tx, c)?.ok_or_else(ErrorBody::not_found)?;
-            let (descriptor, delegation) = views::signed_pair(&rec);
+            let (descriptor, delegation) = views::pair_unless_held(&rec, ctx.session.held_pair);
             let item = CommunitySnapshot {
                 profile: views::profile(&rec),
                 descriptor,

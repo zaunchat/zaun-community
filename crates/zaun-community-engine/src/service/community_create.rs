@@ -4,7 +4,7 @@ use zaun_community_protocol::command::community::{Create, Created};
 use zaun_community_protocol::command::object::{ChannelCursor, CommunityProfile, Cursors};
 use zaun_community_protocol::crypto::content_hash;
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::ids::{ChannelId, MemberId};
+use zaun_community_protocol::ids::{ChannelId, DescriptorHash, MemberId};
 use zaun_community_protocol::model::MembershipState;
 use zaun_community_protocol::signed::{
     MemberKeyRegistration, Purpose, RegistrationExpectation, Scopes, ValidPair, validate_pair,
@@ -107,6 +107,10 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
     connections::bind(ctx.tx, ctx.session.conn_id, c, owner, now)?;
     ctx.changes.bind = Some((c, owner));
     ctx.changes.consume_challenge = true;
+    // The creator sent the pair: later responses leave it out (§6.2).
+    ctx.changes.held_pair = Some(DescriptorHash::from_bytes(content_hash(
+        &body.descriptor.bytes,
+    )));
     ok(&Created {
         community_id: c,
         member_id: owner,

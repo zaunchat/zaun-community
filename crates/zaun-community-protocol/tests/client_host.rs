@@ -81,6 +81,30 @@ impl FakeHost {
         binding: Option<Binding>,
         nonce: Option<Nonce>,
     ) -> Vec<String> {
+        let welcome = self.welcome_body(hello, pair, binding, nonce);
+        self.ok(hello.request_id.unwrap(), &welcome)
+    }
+
+    /// A welcome proving `pair` without carrying it, as for a hello that named it (§6.2).
+    pub fn welcome_leaving_out(
+        &self,
+        hello: &CommandEnvelope,
+        pair: &Genesis,
+        binding: Option<Binding>,
+    ) -> Vec<String> {
+        let mut welcome = self.welcome_body(hello, Some(pair), binding, None);
+        welcome.descriptor = None;
+        welcome.delegation = None;
+        self.ok(hello.request_id.unwrap(), &welcome)
+    }
+
+    fn welcome_body(
+        &self,
+        hello: &CommandEnvelope,
+        pair: Option<&Genesis>,
+        binding: Option<Binding>,
+        nonce: Option<Nonce>,
+    ) -> Welcome {
         let body = hello_body(hello);
         let host_public_key = self.key.public_key();
         let host_id = crypto::host_id(&host_public_key);
@@ -92,7 +116,7 @@ impl FakeHost {
             delegation_epoch: pair.map(|g| g.delegation.object().epoch),
             issued_at: NOW,
         };
-        let welcome = Welcome {
+        Welcome {
             version: 1,
             host_public_key,
             host_id,
@@ -107,8 +131,7 @@ impl FakeHost {
             descriptor: pair.map(|g| g.descriptor.to_json()),
             delegation: pair.map(|g| g.delegation.to_json()),
             attachments: self.attachments.clone(),
-        };
-        self.ok(hello.request_id.unwrap(), &welcome)
+        }
     }
 
     pub fn ok(&self, id: RequestId, body: &impl Serialize) -> Vec<String> {

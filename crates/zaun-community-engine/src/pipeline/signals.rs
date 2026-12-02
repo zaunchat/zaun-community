@@ -104,6 +104,7 @@ impl Engine {
             challenge: None,
             retried_hello: None,
             binding: Some((c, m)),
+            held_pair: None,
         };
         let mut ctx = Ctx::new(db, now, &self.host, &info, &session, Some(actor));
         dispatch(cmd, &mut ctx).ok()

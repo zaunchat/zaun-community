@@ -124,6 +124,19 @@ pub trait Port: Send + Sync + 'static {
     /// [`TransportError`] when the client refuses at once (closed, too long).
     fn send(&self, friend: i64, frame: &str) -> Result<u64, TransportError>;
 
+    /// Sends the frame messages `frames` to `friend`, in order with earlier sends, in as few
+    /// SimpleX messages as they fit (specification §5.4). Returns the handle of the send.
+    ///
+    /// # Errors
+    /// As [`Port::send`].
+    fn send_many(&self, friend: i64, frames: &[String]) -> Result<u64, TransportError> {
+        let mut last = 0;
+        for frame in frames {
+            last = self.send(friend, frame)?;
+        }
+        Ok(last)
+    }
+
     /// Removes the connection to `friend`, after the sends queued before it.
     ///
     /// # Errors

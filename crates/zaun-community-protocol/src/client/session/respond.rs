@@ -43,6 +43,11 @@ impl Session {
         {
             return;
         }
+        // §6.3: an answer to a command sent behind the hello counts only once the welcome
+        // verified; one before it (a host out of order) is dropped and the command resent.
+        if self.state != SessionState::Ready && self.pending.is_early(&id) {
+            return;
+        }
         // An unknown id is a duplicate of an answered request (§7.3 retries): drop it, except
         // a later welcome, whose challenge may be the one the host now expects.
         let Some(pending) = self.pending.remove(&id) else {

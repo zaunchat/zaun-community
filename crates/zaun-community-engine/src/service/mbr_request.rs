@@ -124,7 +124,7 @@ pub fn request(ctx: &mut Ctx<'_>, body: &Request) -> Handled {
     } else {
         joined(ctx, c, member_id)?;
     }
-    let (descriptor, delegation) = views::signed_pair(&rec);
+    let (descriptor, delegation) = views::pair_unless_held(&rec, ctx.session.held_pair);
     let cursors = cursors(ctx, c, member_id)?;
     ok(&Admitted {
         community_id: c,
