@@ -1215,7 +1215,7 @@ dependencies = [
 [[package]]
 name = "simplex-client"
 version = "0.6.0"
-source = "git+https://github.com/zaunchat/zaun-client?rev=4f9b580c50a304b38346c5560d734959af27da84#4f9b580c50a304b38346c5560d734959af27da84"
+source = "git+https://github.com/zaunchat/zaun-client?rev=cbf7b0488ef4413d518875b10261f2645df26eb5#cbf7b0488ef4413d518875b10261f2645df26eb5"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -1572,7 +1572,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-bench"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -1582,7 +1582,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-community-engine"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "proptest",
  "rusqlite",
@@ -1595,7 +1595,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-community-protocol"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "aes-gcm",
  "base64",
@@ -1617,7 +1617,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-host"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "argon2",
  "chacha20poly1305",
