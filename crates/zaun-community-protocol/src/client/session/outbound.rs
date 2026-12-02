@@ -187,6 +187,14 @@ impl Session {
         let id = RequestId::random()?;
         let text = envelope_text(body, Some(id), community, channel)?;
         self.transmit.extend(frame(&text, self.config.text_budget)?);
+        // A due ack goes with the command, in the same flush (§10.5).
+        if self.state == SessionState::Ready
+            && !matches!(origin, Origin::Hello(_))
+            && self.ack_retry_ms.is_none()
+            && self.ack.due(now_ms)
+        {
+            self.send_acks()?;
+        }
         let pending = Pending {
             kind: B::NAME,
             community,

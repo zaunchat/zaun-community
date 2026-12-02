@@ -73,6 +73,7 @@ impl Session {
             self.ack_ids.push_back((id, channels));
         }
         self.ack.reset();
+        self.ack_ripe_ms = None;
         self.ack_retry_ms = None;
         Ok(())
     }

@@ -128,10 +128,14 @@ impl Session {
                 out.push(ClientEvent::ProtocolError(ProtocolError::AutoSend(e)));
             }
         }
-        if self.ack_due(now_ms)
-            && let Err(e) = self.send_acks()
-        {
-            out.push(ClientEvent::ProtocolError(ProtocolError::AutoSend(e)));
+        if self.ack_due(now_ms) {
+            // A retry goes when its time comes; the cadence waits a moment for a command.
+            let ripe = *self.ack_ripe_ms.get_or_insert(now_ms);
+            let go =
+                self.ack_retry_ms.is_some() || now_ms >= ripe.saturating_add(super::ACK_LINGER_MS);
+            if go && let Err(e) = self.send_acks() {
+                out.push(ClientEvent::ProtocolError(ProtocolError::AutoSend(e)));
+            }
         }
     }
 }

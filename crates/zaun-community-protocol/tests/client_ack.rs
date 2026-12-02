@@ -6,7 +6,7 @@ mod fixture;
 
 use fixture::*;
 use serde_json::json;
-use zaun_community_protocol::client::{ClientEvent, Session};
+use zaun_community_protocol::client::{ACK_LINGER_MS, ClientEvent, Session};
 use zaun_community_protocol::command::object::{ChannelCursor, Empty};
 use zaun_community_protocol::command::{Command, sync};
 use zaun_community_protocol::envelope::{CommandEnvelope, ErrorBody, RateCategory, RateScope};
@@ -33,21 +33,26 @@ fn ack_after_eight_frames() {
     }
     assert!(acks(&mut host, &mut s).is_empty());
     feed(&mut s, whole(&member_event(c, 7)), NOW);
+    // Due now, it waits a moment for a command to go with.
+    assert!(acks(&mut host, &mut s).is_empty());
+    s.poll_timeouts(NOW + ACK_LINGER_MS);
     let sent = acks(&mut host, &mut s);
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].1.member, 7);
     // The next ack comes after eight more frames.
+    let t = NOW + 1_000;
     for seq in 8..=14 {
-        feed(&mut s, whole(&member_event(c, seq)), NOW);
+        feed(&mut s, whole(&member_event(c, seq)), t);
     }
     assert!(acks(&mut host, &mut s).is_empty());
-    feed(&mut s, whole(&member_event(c, 15)), NOW);
+    feed(&mut s, whole(&member_event(c, 15)), t);
+    s.poll_timeouts(t + ACK_LINGER_MS);
     let sent = acks(&mut host, &mut s);
     assert_eq!(sent[0].1.member, 15);
     assert_eq!(sent[0].0.community_id, Some(c));
     // The ack's own response is not a frame to ack.
     let id = sent[0].0.request_id.unwrap();
-    assert!(feed(&mut s, host.ok(id, &Empty {}), NOW + 1).is_empty());
+    assert!(feed(&mut s, host.ok(id, &Empty {}), t + ACK_LINGER_MS + 1).is_empty());
     s.poll_timeouts(NOW + 60_000);
     assert!(acks(&mut host, &mut s).is_empty());
 }
@@ -59,9 +64,27 @@ fn ack_after_thirty_seconds_while_frames_arrive() {
     s.poll_timeouts(NOW + 29_999);
     assert!(acks(&mut host, &mut s).is_empty());
     s.poll_timeouts(NOW + 30_000);
+    assert!(acks(&mut host, &mut s).is_empty());
+    s.poll_timeouts(NOW + 30_000 + ACK_LINGER_MS);
     let sent = acks(&mut host, &mut s);
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].1.member, 1);
+}
+
+/// A due ack goes with the next command, in the same flush, instead of on its own before it.
+#[test]
+fn a_due_ack_rides_with_the_next_command() {
+    let (mut host, mut s, c) = bound_setup();
+    for seq in 1..=7 {
+        feed(&mut s, whole(&member_event(c, seq)), NOW);
+    }
+    assert!(acks(&mut host, &mut s).is_empty());
+    send_message(&mut s, c, NOW + 10);
+    let sent = host.take(&mut s);
+    let kinds: Vec<&str> = sent.iter().map(|e| e.kind.as_str()).collect();
+    assert_eq!(kinds, ["message.send", "sync.ack"]);
+    s.poll_timeouts(NOW + 10_000);
+    assert!(acks(&mut host, &mut s).is_empty(), "acked once");
 }
 
 #[test]
@@ -127,6 +150,7 @@ fn a_rate_limited_ack_is_resent_after_retry_after_with_the_latest_cursors() {
     for seq in 1..=6 {
         feed(&mut s, whole(&member_event(c, seq)), NOW);
     }
+    s.poll_timeouts(NOW + ACK_LINGER_MS);
     let sent = acks(&mut host, &mut s);
     assert_eq!(sent.len(), 1);
     let at_1 = ChannelCursor {
@@ -164,6 +188,7 @@ fn a_refused_ack_is_retried_without_new_frames_and_only_one_retry_is_pending() {
     for seq in 1..=7 {
         feed(&mut s, whole(&member_event(c, seq)), NOW);
     }
+    s.poll_timeouts(NOW + ACK_LINGER_MS);
     let first = acks(&mut host, &mut s)[0].0.request_id.unwrap();
     let events = feed(&mut s, refused(&host, first, 2_000), NOW);
     assert_eq!(ack_retry_at(&events, first), NOW + 2_000);

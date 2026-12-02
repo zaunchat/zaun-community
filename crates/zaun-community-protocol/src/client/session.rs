@@ -31,6 +31,11 @@ pub enum SessionState {
     Failed(WelcomeError),
 }
 
+/// How long a due `sync.ack` waits for a command to go with (§10.5). A SimpleX connection
+/// sends one message at a time, so a command sent right after a lone ack would wait a relay
+/// round trip behind it; the cadence (8 frames or 30 s) has room for this.
+pub const ACK_LINGER_MS: u64 = 250;
+
 /// A sans-IO client session. See the [module documentation](super).
 pub struct Session {
     config: SessionConfig,
@@ -50,6 +55,9 @@ pub struct Session {
     ack_ids: VecDeque<(RequestId, Vec<ChannelId>)>,
     /// When a new `sync.ack` replaces one the host refused (§10.5); at most one at a time.
     ack_retry_ms: Option<u64>,
+    /// When the cadence first made an ack due: it waits [`ACK_LINGER_MS`] for a command to go
+    /// with, so the two share a SimpleX message instead of the command queueing behind it.
+    ack_ripe_ms: Option<u64>,
     /// `sync.resume` requests awaiting their response.
     resumes_in_flight: usize,
     gap_pending: bool,
@@ -94,6 +102,7 @@ impl Session {
             ack,
             ack_ids: VecDeque::new(),
             ack_retry_ms: None,
+            ack_ripe_ms: None,
             resumes_in_flight: 0,
             gap_pending: false,
             follow_ups: Vec::new(),

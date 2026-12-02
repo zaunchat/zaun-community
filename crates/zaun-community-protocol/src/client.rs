@@ -39,7 +39,7 @@ pub use decode::decode_response;
 pub use error::{BuildError, ClientError, WelcomeError};
 pub use event::{ClientEvent, Gap, ProtocolError, ReceivedEvent, Response};
 pub use retry::RetryPolicy;
-pub use session::{Session, SessionState};
+pub use session::{ACK_LINGER_MS, Session, SessionState};
 pub use welcome::VerifiedWelcome;
 
 /// Default per-message text budget in UTF-8 bytes (§5.1). The real value is fixed by the
