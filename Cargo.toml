@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/zaun-community-protocol", "crates/zaun-community-engine", "crates/zaun-host", "crates/zaun-bench"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 rust-version = "1.95"
 repository = "https://github.com/zaunchat/zaun-community"
@@ -45,7 +45,7 @@ zaun-community-engine = { path = "crates/zaun-community-engine" }
 # (a file put up once for many members). Pinned to a pushed revision so in-progress edits never
 # break the host build. For local co-development, override with
 # `[patch."https://github.com/zaunchat/zaun-client"]`.
-simplex-client = { git = "https://github.com/zaunchat/zaun-client", rev = "bb8e9d626993ed010d67c097d55bf8c032283994", default-features = false, features = ["native"] }
+simplex-client = { git = "https://github.com/zaunchat/zaun-client", rev = "4f9b580c50a304b38346c5560d734959af27da84", default-features = false, features = ["native"] }
 toml = "0.9"
 # Bundle encryption at rest (ADR-0013): the versions and features simplex-client already
 # builds, so no crate is compiled twice.
