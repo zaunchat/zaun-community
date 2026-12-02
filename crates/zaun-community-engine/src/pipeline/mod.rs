@@ -19,7 +19,7 @@ use zaun_community_protocol::envelope::{ErrorBody, ResponseEnvelope, VersionRang
 use zaun_community_protocol::framing::{Inbound as Frame, Pushed, classify};
 
 use crate::Engine;
-use crate::conn::ConnState;
+use crate::conn::{Answered, ConnState};
 use crate::repo::connections;
 use crate::transport::{Control, Effects, Outbound, TransportRef};
 
@@ -33,12 +33,14 @@ impl Engine {
     ///
     /// A known reference is re-announced (the SimpleX adapter re-announces every existing
     /// contact after a restart): its row and binding are kept; only the in-memory transport
-    /// state is reset (reassembler, an empty in-flight window, not stalled). The client is
-    /// expected to send `session.hello` again.
+    /// state is reset (reassembler, an empty in-flight window, not stalled, no recent
+    /// answers). The client is expected to send `session.hello` again.
     pub(crate) fn on_opened(&mut self, tref: &TransportRef, now: u64, out: &mut Effects) {
         if let Some(conn) = self.conns.get_mut(tref) {
             conn.reassembler = zaun_community_protocol::framing::Reassembler::new();
             conn.flow.start_session(now);
+            // What was sent before the transport restarted may not have reached the client.
+            conn.answered.clear();
             return;
         }
         if self.conns.unbound_count() >= UNBOUND_CAP {
@@ -130,6 +132,16 @@ impl Engine {
         if conn.binding.is_some() {
             conn.flow.last_active_ms = now;
         }
+        // §7.3: a resend whose answer is still on its way is neither answered nor charged
+        // again; the answer it would get queues behind the first one anyway.
+        let body_hash = *env.body_hash().as_bytes();
+        if conn.answer_on_its_way(request_id, &body_hash, now) {
+            return;
+        }
+        if env.kind == "session.hello" {
+            // A new session: the client may have dropped what it was sent before.
+            conn.answered.clear();
+        }
         let negotiated = conn.version.is_some();
         if let Err(e) = self.charge_commands(tref, &env.kind, now) {
             self.respond(tref, &ResponseEnvelope::error(Some(request_id), e), out);
@@ -141,7 +153,18 @@ impl Engine {
             return;
         }
         let reply = self.execute(tref, &env, request_id, now);
+        // Acks are never resent with the same id (§10.5); they would only crowd the list.
+        let answered = (!reply.transient && env.kind != "sync.ack").then_some(Answered {
+            request_id,
+            body_hash,
+            at: now,
+        });
         self.finish(tref, reply, now, out);
+        if let Some(answered) = answered
+            && let Some(conn) = self.conns.get_mut(tref)
+        {
+            conn.note_answered(answered);
+        }
         let community = self.conns.get(tref).and_then(|s| s.binding).map(|b| b.0);
         self.voice_after(&env.kind, community, now);
     }

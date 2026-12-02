@@ -16,6 +16,9 @@ pub(super) struct Reply {
     pub(super) json: String,
     pub(super) changes: SessionChanges,
     pub(super) live: Vec<LiveEvent>,
+    /// A transient error (§7.3: not recorded), which the client may retry with the same
+    /// `request_id`.
+    pub(super) transient: bool,
 }
 
 impl Engine {
@@ -50,6 +53,7 @@ impl Engine {
                         json: rec.response.clone(),
                         changes: SessionChanges::default(),
                         live: Vec::new(),
+                        transient: false,
                     };
                 }
                 return error_reply(
@@ -81,6 +85,7 @@ impl Engine {
                     json,
                     changes: SessionChanges::default(),
                     live: Vec::new(),
+                    transient: false,
                 };
             }
             Ok(Step::Done {
@@ -101,6 +106,7 @@ impl Engine {
                     json,
                     changes: *changes,
                     live,
+                    transient: false,
                 };
             }
             Err(TxErr::Early(e)) => return error_reply(request_id, e),
@@ -138,11 +144,13 @@ impl Engine {
 }
 
 pub(super) fn error_reply(request_id: RequestId, e: ErrorBody) -> Reply {
+    let transient = !e.is_recorded();
     let json =
         serde_json::to_string(&ResponseEnvelope::error(Some(request_id), e)).unwrap_or_default();
     Reply {
         json,
         changes: SessionChanges::default(),
         live: Vec::new(),
+        transient,
     }
 }

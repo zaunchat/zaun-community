@@ -30,6 +30,9 @@ pub(super) struct Pending {
     pub(super) first_ms: u64,
     pub(super) attempt: u32,
     pub(super) next_ms: u64,
+    /// `next_ms` is the retry time of a transient error (§7.3): the host answered, so the
+    /// resend goes out then, however busy the host is.
+    pub(super) refused: bool,
 }
 
 impl fmt::Debug for Pending {
@@ -85,9 +88,16 @@ impl PendingTable {
         self.entries.len()
     }
 
-    /// Expired requests, and those due at `now_ms`. When `ready` is false only the hello may
-    /// be resent: commands wait for a verified welcome (§6.2, §6.3).
-    pub(super) fn due(&mut self, now_ms: u64, policy: &RetryPolicy, ready: bool) -> Due {
+    /// Expired requests, and those due at `now_ms` ([`RetryPolicy::resend_now`], the host
+    /// last heard at `heard_ms`). When `ready` is false only the hello may be resent:
+    /// commands wait for a verified welcome (§6.2, §6.3).
+    pub(super) fn due(
+        &mut self,
+        now_ms: u64,
+        policy: &RetryPolicy,
+        ready: bool,
+        heard_ms: Option<u64>,
+    ) -> Due {
         let mut due = Due::default();
         let (expired, kept) = std::mem::take(&mut self.entries)
             .into_iter()
@@ -96,7 +106,8 @@ impl PendingTable {
         self.entries = kept;
         for (id, p) in &self.entries {
             let allowed = ready || matches!(p.origin, Origin::Hello(_));
-            if allowed && p.next_ms <= now_ms {
+            let heard = if p.refused { None } else { heard_ms };
+            if allowed && policy.resend_now(p.next_ms, heard, now_ms) {
                 due.resend.push(*id);
             }
         }

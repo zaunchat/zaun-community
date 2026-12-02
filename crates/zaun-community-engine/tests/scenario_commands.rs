@@ -5,6 +5,7 @@ mod support;
 
 use serde_json::json;
 use support::{Net, code, community, ok};
+use zaun_community_engine::conn::REPEAT_QUIET_MS;
 use zaun_community_protocol::ids::{ChannelId, RequestId};
 
 #[test]
@@ -65,6 +66,8 @@ fn a_retry_is_replayed_once_and_a_reused_id_conflicts() {
     let rid = RequestId::random().unwrap();
     let body = json!({ "content": "only once" });
     let first = f.members[0].call_with(&mut net, "message.send", rid, community_id, general, &body);
+    // Past the time a resend is left unanswered while the first answer is on its way.
+    net.advance(REPEAT_QUIET_MS);
     let again = f.members[0].call_with(&mut net, "message.send", rid, community_id, general, &body);
     assert_eq!(ok(&first), ok(&again));
     f.owner.pull(&mut net);
@@ -96,6 +99,7 @@ fn a_retry_is_replayed_once_and_a_reused_id_conflicts() {
         &body,
     );
     assert_eq!(code(&nf), "NOT_FOUND");
+    net.advance(REPEAT_QUIET_MS);
     let nf2 = f.members[0].call_with(
         &mut net,
         "message.send",

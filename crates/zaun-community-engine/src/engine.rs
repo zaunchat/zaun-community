@@ -133,8 +133,9 @@ pub enum CreationPolicy {
 impl Default for EngineConfig {
     fn default() -> Self {
         Self {
-            // Measured against simplex-client's encoder (worst-case JSON escaping).
-            text_budget: 7_673,
+            // zaun-host's budget, measured against simplex-client's encoder (bytes as written
+            // inside a JSON string, `framing::escaped_len`).
+            text_budget: 13_124,
             in_flight_window: limits::IN_FLIGHT_DEFAULT,
             unbound_deadline_ms: limits::UNBOUND_DEADLINE_MS,
             creation: CreationPolicy::Closed,

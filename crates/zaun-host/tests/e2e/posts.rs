@@ -1,5 +1,6 @@
 //! Steps 6 and 7: A posts and everyone hears it (timed, counted); a duplicate is replayed.
 
+use zaun_community_engine::conn::REPEAT_QUIET_MS;
 use zaun_community_protocol::ids::{ChannelId, CommunityId};
 
 use super::flow::{post, sent_ok};
@@ -88,8 +89,9 @@ pub fn measure(c: &mut Community, report: &Report, n: usize) {
     ));
 }
 
-/// Step 7: the same `message.send` frames again are answered with the stored response, and
-/// create no second message.
+/// Step 7: the same `message.send` frames again, right away, are not answered (the first answer
+/// is still taken as on its way, §7.3); once the quiet window has passed they are answered
+/// with the stored response. Neither creates a second message.
 pub fn duplicate(c: &mut Community, report: &Report) {
     let probe = "duplicate probe";
     let s = post(&mut c.a, c.id, c.general, probe);
@@ -97,6 +99,21 @@ pub fn duplicate(c: &mut Community, report: &Report) {
         response(p[1], s.id).is_some()
     });
     let first = sent_ok(&response(&c.a, s.id).unwrap().1);
+    let answered = now_ms();
+    for text in &s.texts {
+        c.a.send_raw(text);
+    }
+    let soon = now_ms() + 3_000;
+    wait(&mut c.all(), 10, "a quiet moment", |_| now_ms() >= soon);
+    assert_eq!(
+        raw_responses(&c.a, s.id).len(),
+        1,
+        "a resend while the answer is on its way is not answered again"
+    );
+    let quiet_until = answered + REPEAT_QUIET_MS;
+    wait(&mut c.all(), 40, "the end of the quiet window", |_| {
+        now_ms() >= quiet_until
+    });
     let t_dup = now_ms();
     for text in &s.texts {
         c.a.send_raw(text);

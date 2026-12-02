@@ -171,13 +171,13 @@ fn a_later_welcome_to_a_resent_hello_updates_the_challenge() {
     let mut s = Session::new(invite.session_config());
     s.hello(NOW).unwrap();
     let first = host.take(&mut s).remove(0);
-    s.poll_timeouts(NOW + 2_001);
+    s.poll_timeouts(NOW + 5_001);
     let resent = host.take(&mut s).remove(0);
     assert_eq!(first.request_id, resent.request_id);
     let e = feed(
         &mut s,
         host.welcome(&first, Some(&g), None, None),
-        NOW + 2_500,
+        NOW + 5_500,
     );
     assert!(matches!(&e[..], [ClientEvent::Welcome(_)]), "{e:?}");
     let old = host.challenge;
@@ -188,7 +188,7 @@ fn a_later_welcome_to_a_resent_hello_updates_the_challenge() {
     let e = feed(
         &mut s,
         host.welcome(&resent, Some(&g), None, Some(forged)),
-        NOW + 2_600,
+        NOW + 5_600,
     );
     assert!(e.is_empty(), "{e:?}");
     assert_eq!(s.host_challenge(), Some(old));
@@ -196,7 +196,7 @@ fn a_later_welcome_to_a_resent_hello_updates_the_challenge() {
     let e = feed(
         &mut s,
         host.welcome(&resent, Some(&g), None, None),
-        NOW + 2_700,
+        NOW + 5_700,
     );
     assert!(
         e.is_empty(),

@@ -21,6 +21,13 @@ pub use table::ConnTable;
 pub const UNBOUND_RECORDS: usize = 32;
 /// A host challenge is valid for 10 minutes (§6.2).
 pub const CHALLENGE_MS: u64 = 10 * 60_000;
+/// Most recent answers remembered per connection ([`ConnState::answered`]).
+pub const ANSWERED_MAX: usize = 32;
+/// How long a resend of a request already answered on the same connection is left
+/// unanswered (§7.3). SimpleX delivers in order, so the first answer reaches the client
+/// before anything sent after it; a second copy would only queue behind it. Past this, a
+/// resend is answered again, in case the client lost the first answer.
+pub const REPEAT_QUIET_MS: u64 = 30_000;
 
 /// The `session.hello` that issued the current challenge: a resend with the same
 /// `request_id` and body hash gets that challenge again (§7.3).
@@ -32,6 +39,17 @@ pub struct IssuedHello {
     pub body_hash: [u8; 32],
     /// The challenge it was given.
     pub challenge: Challenge,
+}
+
+/// A request this connection answered, and when.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Answered {
+    /// The request's id.
+    pub request_id: RequestId,
+    /// Its body hash.
+    pub body_hash: [u8; 32],
+    /// When it was answered.
+    pub at: u64,
 }
 
 /// An idempotency record of an unbound connection.
@@ -72,6 +90,8 @@ pub struct ConnState {
     pub notice_sent: bool,
     /// Idempotency records while unbound.
     pub unbound_records: VecDeque<UnboundRecord>,
+    /// Requests answered lately, newest last (at most [`ANSWERED_MAX`]).
+    pub answered: VecDeque<Answered>,
     /// Flow control.
     pub flow: Flow,
 }
@@ -92,6 +112,7 @@ impl ConnState {
             closing: false,
             notice_sent: false,
             unbound_records: VecDeque::new(),
+            answered: VecDeque::new(),
             flow: Flow::new(window),
         }
     }
@@ -127,6 +148,27 @@ impl ConnState {
         (h.request_id == request_id && h.body_hash == *body_hash)
             .then_some(h.challenge)
             .filter(|c| self.valid_challenge(now) == Some(*c))
+    }
+
+    /// Whether this same request (id and body) was answered here less than
+    /// [`REPEAT_QUIET_MS`] before `now`: its answer is still on its way.
+    #[must_use]
+    pub fn answer_on_its_way(&self, request_id: RequestId, body_hash: &[u8; 32], now: u64) -> bool {
+        self.answered.iter().any(|a| {
+            a.request_id == request_id
+                && a.body_hash == *body_hash
+                && now.saturating_sub(a.at) < REPEAT_QUIET_MS
+        })
+    }
+
+    /// Notes an answer sent at `at`, evicting the oldest beyond the cap.
+    pub fn note_answered(&mut self, answered: Answered) {
+        self.answered
+            .retain(|a| a.request_id != answered.request_id);
+        if self.answered.len() >= ANSWERED_MAX {
+            self.answered.pop_front();
+        }
+        self.answered.push_back(answered);
     }
 
     /// Stores an unbound idempotency record, evicting the oldest beyond the cap.

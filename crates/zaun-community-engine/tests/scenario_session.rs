@@ -5,6 +5,7 @@ mod support;
 
 use serde_json::json;
 use support::{Net, code, community, genesis, ok, registration};
+use zaun_community_engine::conn::REPEAT_QUIET_MS;
 use zaun_community_engine::transport::Control;
 use zaun_community_protocol::crypto::SecretKey;
 use zaun_community_protocol::ids::RequestId;
@@ -176,7 +177,17 @@ fn a_retried_hello_keeps_its_challenge() {
     });
     let rid = RequestId::random().unwrap();
     let first = ok(&m.call_with(&mut net, "session.hello", rid, Some(c), None, &hello));
+    // A resend while the welcome is still on its way is not answered again.
     net.advance(2_000);
+    let text = m.envelope("session.hello", rid, Some(c), None, &hello);
+    let before = m.messages;
+    m.send_text(&mut net, &text);
+    assert_eq!(
+        m.messages, before,
+        "a second welcome while the first is on its way"
+    );
+    // A later one is, with the same challenge.
+    net.advance(REPEAT_QUIET_MS);
     let again = ok(&m.call_with(&mut net, "session.hello", rid, Some(c), None, &hello));
     assert_eq!(again["host_challenge"], first["host_challenge"]);
 

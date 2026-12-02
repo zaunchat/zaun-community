@@ -22,7 +22,9 @@ impl Session {
         let mut out = Vec::new();
         self.reassembler.expire(now_ms);
         let ready = self.state == SessionState::Ready;
-        let due = self.pending.due(now_ms, &self.config.retry, ready);
+        let due = self
+            .pending
+            .due(now_ms, &self.config.retry, ready, self.heard_ms);
         for (request_id, pending) in due.expired {
             if pending.origin == Origin::Resume {
                 self.resumes_in_flight = self.resumes_in_flight.saturating_sub(1);
@@ -51,6 +53,7 @@ impl Session {
         let messages = frame(&p.text, budget)?;
         p.attempt = p.attempt.saturating_add(1);
         p.next_ms = retry.next_at(now_ms, p.attempt, None);
+        p.refused = false;
         self.transmit.extend(messages);
         Ok(())
     }
@@ -105,7 +108,7 @@ impl Session {
         let wait = error
             .extras
             .retry_after_ms
-            .unwrap_or(self.config.retry.initial_ms);
+            .unwrap_or_else(|| self.config.retry.refused_delay(1));
         let at = now_ms.saturating_add(wait);
         let at = self.ack_retry_ms.map_or(at, |pending| pending.max(at));
         self.ack_retry_ms = Some(at);

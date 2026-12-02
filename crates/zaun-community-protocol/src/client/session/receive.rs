@@ -21,6 +21,7 @@ impl Session {
     /// the texts it drains next.
     pub fn receive(&mut self, text: &str, now_ms: u64) -> Vec<ClientEvent> {
         let mut out = Vec::new();
+        self.heard_ms = Some(self.heard_ms.map_or(now_ms, |h| h.max(now_ms)));
         let json = match inbound::reassemble(&mut self.reassembler, text, now_ms) {
             Ok(Some(json)) => json,
             Ok(None) => return out,

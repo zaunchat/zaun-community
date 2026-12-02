@@ -16,7 +16,7 @@ mod reassembly;
 
 use std::fmt;
 
-pub use encode::{EncodeError, EncodedFrame, MIN_BUDGET, encode};
+pub use encode::{EncodeError, EncodedFrame, MIN_BUDGET, encode, escaped_len};
 pub use parse::{Fragment, Inbound, classify};
 pub use reassembly::{DiscardReason, Pushed, Reassembler};
 

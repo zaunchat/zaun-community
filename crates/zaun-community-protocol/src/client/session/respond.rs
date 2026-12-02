@@ -83,6 +83,7 @@ impl Session {
         let is_hello = matches!(p.origin, Origin::Hello(_));
         if is_transient(error) {
             p.next_ms = retry.next_at(now_ms, p.attempt, Some(error));
+            p.refused = true;
             out.push(ClientEvent::Retrying {
                 request_id: *id,
                 kind: p.kind,

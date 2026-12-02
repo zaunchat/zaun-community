@@ -66,7 +66,7 @@ fn bindings_and_state_survive_a_restart() {
 fn a_re_announced_connection_keeps_its_binding_after_a_restart() {
     let mut net = Net::new();
     assert_eq!(
-        net.config.text_budget, 7_673,
+        net.config.text_budget, 13_124,
         "the default budget fragments create/welcome"
     );
     let mut f = community(&mut net, "Reannounce", 1);

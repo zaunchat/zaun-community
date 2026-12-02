@@ -5,6 +5,7 @@
 use proptest::prelude::*;
 use zaun_community_protocol::framing::{
     EncodeError, FragId, Fragment, Inbound, MIN_BUDGET, Pushed, Reassembler, classify, encode,
+    escaped_len,
 };
 use zaun_community_protocol::limits::{MAX_FRAGMENTS, MAX_FRAME, MAX_OPEN_REASSEMBLIES};
 
@@ -34,15 +35,16 @@ proptest! {
                    id in any::<[u8; 8]>()) {
         match encode(&json, budget, FragId::from_bytes(id)) {
             Err(EncodeError::TooManyFragments { .. }) => {
-                // Every chunk but the last holds at least `cap − 3` bytes (one char short of cap).
-                let cap = budget - (MIN_BUDGET - 4);
-                prop_assert!(json.len() > MAX_FRAGMENTS * (cap - 3));
+                // Every chunk but the last costs at least `cap − 5` escaped bytes (one
+                // character, at most six, short of cap).
+                let cap = budget - (MIN_BUDGET - 6);
+                prop_assert!(escaped_len(&json) > MAX_FRAGMENTS * (cap - 5));
             }
             Err(e) => prop_assert!(false, "unexpected {e:?}"),
             Ok(frame) => {
                 prop_assert!(frame.smp_messages() >= 1);
                 prop_assert!(frame.smp_messages() <= MAX_FRAGMENTS);
-                prop_assert!(frame.messages().iter().all(|m| m.len() <= budget));
+                prop_assert!(frame.messages().iter().all(|m| escaped_len(m) <= budget));
                 if let [whole] = frame.messages() {
                     prop_assert_eq!(classify(whole), Inbound::Whole(json.as_str()));
                     return Ok(());

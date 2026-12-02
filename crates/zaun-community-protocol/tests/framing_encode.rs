@@ -30,7 +30,7 @@ fn whole_boundary_is_inclusive() {
 #[test]
 fn fragments_follow_the_exact_syntax() {
     let json = "a".repeat(40);
-    let frame = encode(&json, MIN_BUDGET + 10, ID).unwrap();
+    let frame = encode(&json, MIN_BUDGET + 8, ID).unwrap();
     assert_eq!(frame.smp_messages(), 3);
     let id = ID.to_b64();
     assert_eq!(id.len(), 11);

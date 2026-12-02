@@ -1,6 +1,6 @@
 //! Coalescing queued events into `events` batches (specification §10.5) within the window.
 
-use zaun_community_protocol::framing::WHOLE_PREFIX;
+use zaun_community_protocol::framing::{WHOLE_PREFIX, escaped_len};
 
 use crate::Engine;
 use crate::conn::{ConnState, Queued};
@@ -19,8 +19,9 @@ impl Engine {
 }
 
 /// Sends batches while the window has room: each batch takes queued events in order while its
-/// JSON fits one transport message (at least one event, which may then be fragmented). A
-/// batch that does not fit the remaining window waits; a full window stalls the member.
+/// JSON fits one transport message, measured as the frame encoder does ([`escaped_len`]); at
+/// least one event, which may then be fragmented. A batch that does not fit the remaining
+/// window waits; a full window stalls the member.
 // SPEC: §10.5 coalesces "for up to 100 ms"; the engine is sans-IO and drains after every
 // input, so a batch holds what is queued at that moment.
 fn flush(conn: &mut ConnState, budget: usize, now: u64, out: &mut Effects) {
@@ -33,12 +34,12 @@ fn flush(conn: &mut ConnState, budget: usize, now: u64, out: &mut Effects) {
         community.to_b64()
     );
     let tail = "]}}";
-    let room = budget.saturating_sub(WHOLE_PREFIX.len() + head.len() + tail.len());
+    let room = budget.saturating_sub(WHOLE_PREFIX.len() + escaped_len(&head) + tail.len());
     while conn.pushable(now) && !conn.flow.queue.is_empty() {
         let mut taken: Vec<Queued> = Vec::new();
         let mut size = 0;
         while let Some(next) = conn.flow.queue.front() {
-            let extra = next.json.len() + usize::from(!taken.is_empty());
+            let extra = escaped_len(&next.json) + usize::from(!taken.is_empty());
             if !taken.is_empty() && size + extra > room {
                 break;
             }

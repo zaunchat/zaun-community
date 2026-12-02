@@ -148,6 +148,7 @@ impl Session {
             first_ms: now_ms,
             attempt: 1,
             next_ms: self.config.retry.next_at(now_ms, 1, None),
+            refused: false,
         };
         self.pending.insert(id, pending);
         Ok(id)

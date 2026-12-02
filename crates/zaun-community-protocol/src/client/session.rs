@@ -55,6 +55,9 @@ pub struct Session {
     /// with `has_more`, sent on the next input.
     follow_ups: Vec<crate::command::sync::Events>,
     transmit: VecDeque<String>,
+    /// When the host last sent anything (a whole frame or a fragment): resends wait while
+    /// it is still sending (§7.3).
+    heard_ms: Option<u64>,
 }
 
 impl fmt::Debug for Session {
@@ -92,6 +95,7 @@ impl Session {
             gap_pending: false,
             follow_ups: Vec::new(),
             transmit: VecDeque::new(),
+            heard_ms: None,
         }
     }
 
