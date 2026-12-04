@@ -32,6 +32,7 @@ pub(super) struct Bridge {
     conns: HashMap<BotId, BotConn>,
     /// Voice notices from bots' voice threads (ADR-0020), for `on-voice-event`.
     notices: (Sender<Notice>, Receiver<Notice>),
+    logs: std::sync::Arc<super::BotLogs>,
     log: Logger,
 }
 
@@ -40,6 +41,7 @@ impl Bridge {
         setup: BotsSetup,
         runtime: Runtime,
         req_tx: Sender<Request>,
+        logs: std::sync::Arc<super::BotLogs>,
         log: Logger,
     ) -> Self {
         Self {
@@ -48,6 +50,7 @@ impl Bridge {
             req_tx,
             conns: HashMap::new(),
             notices: crossbeam_channel::bounded(1_024),
+            logs,
             log,
         }
     }
@@ -110,6 +113,24 @@ impl Bridge {
     }
 
     fn report(&mut self, report: RuntimeReport) {
+        let now = self.setup.clock.now_ms();
+        match &report {
+            RuntimeReport::Log {
+                bot_id,
+                level,
+                line,
+            } => {
+                let level = format!("{level:?}").to_lowercase();
+                self.logs.push(bot_id, format!("{now} {level} {line}"));
+            }
+            RuntimeReport::Trapped { bot_id, error } => {
+                self.logs.push(bot_id, format!("{now} trap {error}"));
+            }
+            RuntimeReport::Disabled { bot_id, reason } => {
+                self.logs.push(bot_id, format!("{now} disabled {reason}"));
+            }
+            _ => {}
+        }
         match report {
             RuntimeReport::Disabled { bot_id, .. } => {
                 self.log.warn(format_args!(

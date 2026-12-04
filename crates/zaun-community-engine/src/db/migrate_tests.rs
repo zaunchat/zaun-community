@@ -103,7 +103,11 @@ fn migration_0011_gives_everyone_bot_commands_unless_an_owner_took_them_away() {
     let m = MIGRATIONS.iter().find(|m| m.version == 11).unwrap();
     conn.execute_batch(m.sql).unwrap();
     let perms = |c: u8, everyone: bool| -> i64 {
-        let role = if everyone { [0u8; 16] } else { 1u128.to_be_bytes() };
+        let role = if everyone {
+            [0u8; 16]
+        } else {
+            1u128.to_be_bytes()
+        };
         conn.query_row(
             "SELECT permissions FROM roles WHERE community_id = ?1 AND role_id = ?2",
             rusqlite::params![[c], role],

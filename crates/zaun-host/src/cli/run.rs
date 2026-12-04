@@ -51,6 +51,7 @@ pub(super) fn run(config: &FileConfig) -> Result<(), HostError> {
             let handler = EngineBotControl {
                 admin,
                 allow_unsigned: config.bots.allow_unsigned,
+                logs: host.bot_logs(),
             };
             Some(ControlServer::start(&socket, Arc::new(handler), log)?)
         }

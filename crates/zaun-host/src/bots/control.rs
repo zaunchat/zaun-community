@@ -25,6 +25,8 @@ pub struct EngineBotControl {
     pub admin: Sender<AdminJob>,
     /// `[bots] allow_unsigned`, for `inspect`.
     pub allow_unsigned: bool,
+    /// Bots' recent log lines.
+    pub logs: Option<std::sync::Arc<super::BotLogs>>,
 }
 
 fn refuse(msg: impl std::fmt::Display) -> Value {
@@ -37,15 +39,6 @@ fn read_source(source: &str) -> Result<Vec<u8>, Value> {
         return Err(refuse("download the package first and give its path"));
     }
     std::fs::read(source).map_err(|e| refuse(format!("{source}: {e}")))
-}
-
-fn ids(community: &str, bot: Option<&str>) -> Result<(CommunityId, Option<BotId>), Value> {
-    let c = CommunityId::from_b64(community).map_err(|_| refuse("not a community id"))?;
-    let b = match bot {
-        Some(b) => Some(BotId::from_b64(b).map_err(|_| refuse("not a bot id"))?),
-        None => None,
-    };
-    Ok((c, b))
 }
 
 /// The engine's refusal with its details (`field`, `reason`, ...), so the operator sees what
@@ -77,6 +70,37 @@ impl EngineBotControl {
             .and_then(|p| verify_package(p, self.allow_unsigned))
             .map_err(|e| refuse(format!("not a valid package: {e}")))?;
         Ok(bytes)
+    }
+
+    /// The community, and the bot named by its base64url id or its `app_id`.
+    fn ids(
+        &self,
+        community: &str,
+        bot: Option<&str>,
+    ) -> Result<(CommunityId, Option<BotId>), Value> {
+        let c = CommunityId::from_b64(community).map_err(|_| refuse("not a community id"))?;
+        let Some(name) = bot else {
+            return Ok((c, None));
+        };
+        if let Ok(b) = BotId::from_b64(name) {
+            return Ok((c, Some(b)));
+        }
+        let list = self.run(c, OperatorBotOp::List);
+        if list.get("error").is_some() {
+            return Err(list);
+        }
+        let cards = list
+            .get("bots")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        cards
+            .iter()
+            .find(|card| card.get("app_id").and_then(Value::as_str) == Some(name))
+            .and_then(|card| card.get("bot_id").and_then(Value::as_str))
+            .and_then(|id| BotId::from_b64(id).ok())
+            .map(|b| (c, Some(b)))
+            .ok_or_else(|| refuse(format!("no bot {name:?} (give its id or app_id)")))
     }
 
     fn run(&self, community: CommunityId, op: OperatorBotOp) -> Value {
@@ -172,7 +196,7 @@ impl BotControl for EngineBotControl {
                     source,
                     grant,
                 } => {
-                    let (c, _) = ids(&community, None)?;
+                    let (c, _) = self.ids(&community, None)?;
                     let package = self.package(&source)?;
                     let grants = grant
                         .map(|n| names::choice(&n))
@@ -188,11 +212,11 @@ impl BotControl for EngineBotControl {
                     )
                 }
                 BotRequest::List { community: Some(c) } => {
-                    self.run(ids(&c, None)?.0, OperatorBotOp::List)
+                    self.run(self.ids(&c, None)?.0, OperatorBotOp::List)
                 }
                 BotRequest::List { community: None } => refuse("name the community (--community)"),
                 BotRequest::Info { community, bot } => {
-                    let (c, b) = ids(&community, Some(&bot))?;
+                    let (c, b) = self.ids(&community, Some(&bot))?;
                     self.run(c, OperatorBotOp::Info(b.ok_or_else(|| refuse("bot"))?))
                 }
                 BotRequest::Update {
@@ -200,7 +224,7 @@ impl BotControl for EngineBotControl {
                     bot: Some(bot),
                     source: Some(source),
                 } => {
-                    let (c, b) = ids(&community, Some(&bot))?;
+                    let (c, b) = self.ids(&community, Some(&bot))?;
                     let package = self.package(&source)?;
                     self.run(
                         c,
@@ -219,7 +243,7 @@ impl BotControl for EngineBotControl {
                     permissions,
                     capabilities,
                 } => {
-                    let (c, b) = ids(&community, Some(&bot))?;
+                    let (c, b) = self.ids(&community, Some(&bot))?;
                     self.grant(
                         c,
                         b.ok_or_else(|| refuse("bot"))?,
@@ -228,15 +252,15 @@ impl BotControl for EngineBotControl {
                     )
                 }
                 BotRequest::Enable { community, bot } => {
-                    let (c, b) = ids(&community, Some(&bot))?;
+                    let (c, b) = self.ids(&community, Some(&bot))?;
                     self.run(c, OperatorBotOp::Enable(b.ok_or_else(|| refuse("bot"))?))
                 }
                 BotRequest::Disable { community, bot } => {
-                    let (c, b) = ids(&community, Some(&bot))?;
+                    let (c, b) = self.ids(&community, Some(&bot))?;
                     self.run(c, OperatorBotOp::Disable(b.ok_or_else(|| refuse("bot"))?))
                 }
                 BotRequest::Remove { community, bot } => {
-                    let (c, b) = ids(&community, Some(&bot))?;
+                    let (c, b) = self.ids(&community, Some(&bot))?;
                     self.run(
                         c,
                         OperatorBotOp::Remove {
@@ -245,7 +269,19 @@ impl BotControl for EngineBotControl {
                         },
                     )
                 }
-                BotRequest::Logs { .. } => refuse("bot logs are in the host log for now (planned)"),
+                BotRequest::Logs {
+                    community,
+                    bot,
+                    after,
+                } => {
+                    let (_, b) = self.ids(&community, Some(&bot))?;
+                    let b = b.ok_or_else(|| refuse("bot"))?;
+                    let Some(logs) = &self.logs else {
+                        return Err(refuse("bots are not running"));
+                    };
+                    let (lines, next) = logs.after(&b.to_b64(), after);
+                    json!({ "lines": lines, "next": next })
+                }
             })
         })();
         result.unwrap_or_else(|e| e)

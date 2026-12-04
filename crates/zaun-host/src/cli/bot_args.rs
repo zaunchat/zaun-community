@@ -44,6 +44,25 @@ fn list(value: &str) -> Result<Vec<String>, ArgError> {
         .collect()
 }
 
+/// A base64url bot (22 characters) or community (43) id, which may start with `-`: one in
+/// 64 does, and no option is that long without a second `-`.
+fn looks_like_id(arg: &str) -> bool {
+    matches!(arg.len(), 22 | 43)
+        && !arg.starts_with("--")
+        && arg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// A package path made absolute, since the host resolves it from its own directory; URLs
+/// stay as they are.
+fn source_path(source: String) -> String {
+    if source.contains("://") {
+        return source;
+    }
+    std::path::absolute(&source).map_or(source, |p| p.to_string_lossy().into_owned())
+}
+
 #[derive(Default)]
 struct BotOpts {
     config: Option<PathBuf>,
@@ -69,6 +88,11 @@ pub(super) fn parse(rest: &[String]) -> Result<Command, ArgError> {
     let mut o = BotOpts::default();
     let mut it = rest.iter();
     while let Some(flag) = it.next() {
+        if flag == "--" {
+            // Everything after `--` is positional, even when it starts with `-`.
+            o.positional.extend(it.by_ref().cloned());
+            break;
+        }
         let mut value = || match it.next() {
             Some(v) if !v.starts_with("--") => Ok(v.clone()),
             _ => err(format!("{flag} needs a value")),
@@ -77,6 +101,7 @@ pub(super) fn parse(rest: &[String]) -> Result<Command, ArgError> {
             "--config" | "-c" => o.config = Some(value()?.into()),
             "--data-dir" | "-d" => o.data_dir = Some(value()?.into()),
             "--community" => o.community = Some(value()?),
+            "--bot" => o.positional.push(value()?),
             "--grant" => o.grant = Some(list(&value()?)?),
             "--grant-all" => o.grant_all = true,
             "--yes" | "-y" => o.yes = true,
@@ -91,7 +116,9 @@ pub(super) fn parse(rest: &[String]) -> Result<Command, ArgError> {
             "--all" => o.all = true,
             "--follow" | "-f" => o.follow = true,
             "-h" | "--help" => return Ok(Command::Help),
-            other if !other.starts_with('-') => o.positional.push(other.to_owned()),
+            other if !other.starts_with('-') || looks_like_id(other) => {
+                o.positional.push(other.to_owned());
+            }
             other => return err(format!("unknown option {other:?} for bot {sub}")),
         }
     }
@@ -122,7 +149,7 @@ impl BotOpts {
                     return err("give --grant or --grant-all, not both");
                 }
                 let community = self.community(sub)?;
-                let source = self.one(sub, "FILE or https:// URL")?;
+                let source = source_path(self.one(sub, "FILE or https:// URL")?);
                 BotRequest::Install {
                     community,
                     source,
@@ -146,7 +173,7 @@ impl BotOpts {
                 BotRequest::Update {
                     community,
                     bot,
-                    source,
+                    source: source.map(source_path),
                 }
             }
             "grant" => {

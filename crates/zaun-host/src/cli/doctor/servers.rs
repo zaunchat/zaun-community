@@ -180,7 +180,10 @@ mod tests {
     #[test]
     fn bots_in_voice_without_turn_warn() {
         use super::super::Level;
-        assert!(voice_check("[voice]\nenabled = false\n").is_none(), "voice off");
+        assert!(
+            voice_check("[voice]\nenabled = false\n").is_none(),
+            "voice off"
+        );
         let (level, detail) = voice_check("").unwrap();
         assert_eq!(level, Level::Warn);
         assert!(detail.contains("cannot join"), "{detail}");

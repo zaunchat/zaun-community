@@ -213,6 +213,12 @@ impl Host {
         self.pipeline.local_link()
     }
 
+    /// Hosted bots' recent log lines, while bots run.
+    #[must_use]
+    pub fn bot_logs(&self) -> Option<Arc<crate::bots::BotLogs>> {
+        self.bots.as_ref().map(crate::bots::Bots::logs)
+    }
+
     /// The engine's admin queue, for the operator's bot commands (`zaun-host bot …`). `None`
     /// after [`Host::shutdown`].
     #[must_use]

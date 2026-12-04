@@ -27,7 +27,7 @@ fn install_takes_a_community_a_source_and_grants() {
         "--grant",
         "SEND_MESSAGES,message_content,network:api.example.org,storage:8",
         "--yes",
-        "poll.zbot",
+        "/srv/poll.zbot",
     ])
     .unwrap();
     assert_eq!(
@@ -36,7 +36,7 @@ fn install_takes_a_community_a_source_and_grants() {
             source: ConfigSource::DataDir(PathBuf::from("/d")),
             request: BotRequest::Install {
                 community: "C".into(),
-                source: "poll.zbot".into(),
+                source: "/srv/poll.zbot".into(),
                 grant: Some(vec![
                     "SEND_MESSAGES".into(),
                     "message_content".into(),
@@ -85,7 +85,13 @@ fn every_subcommand_parses() {
         BotRequest::Update {
             community: "C".into(),
             bot: Some("b".into()),
-            source: Some("new.zbot".into())
+            source: Some(
+                std::env::current_dir()
+                    .unwrap()
+                    .join("new.zbot")
+                    .to_string_lossy()
+                    .into_owned()
+            )
         }
     );
     assert_eq!(
@@ -167,4 +173,24 @@ fn bad_bot_invocations_are_refused() {
     ] {
         assert!(p(args).is_err(), "{args:?}");
     }
+}
+
+#[test]
+fn bot_ids_may_start_with_a_dash() {
+    let id = "-Bonj1URCKUlBjgdP0bkqw";
+    let remove = |args: &[&str]| match request(args) {
+        BotRequest::Remove { bot, .. } => bot,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(remove(&["bot", "remove", "--community", "C", id]), id);
+    assert_eq!(remove(&["bot", "remove", "--community", "C", "--", id]), id);
+    assert_eq!(
+        remove(&["bot", "remove", "--community", "C", "--bot", id]),
+        id
+    );
+    assert_eq!(
+        remove(&["bot", "remove", "--community", "C", "org.example.dj"]),
+        "org.example.dj"
+    );
+    assert!(p(&["bot", "remove", "--community", "C", "-x"]).is_err());
 }

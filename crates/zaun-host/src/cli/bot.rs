@@ -60,6 +60,14 @@ pub(super) fn bot(
         }
     }
     let answer = answered(request(&socket, &req)?)?;
+    if let (BotRequest::Logs { .. }, Some(lines)) =
+        (&req, answer.get("lines").and_then(Value::as_array))
+    {
+        for line in lines {
+            say!("{}", line.as_str().unwrap_or_default());
+        }
+        return Ok(());
+    }
     say!(
         "{}",
         serde_json::to_string_pretty(&answer).unwrap_or_default()
