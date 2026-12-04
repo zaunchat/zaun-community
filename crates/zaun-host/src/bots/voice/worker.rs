@@ -4,6 +4,8 @@
 mod audio;
 mod ops;
 mod rejoin;
+#[cfg(test)]
+mod tests;
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -58,6 +60,12 @@ pub(super) struct Worker {
     participants: Vec<MemberId>,
     /// The rejoin pending after a stay ended that nobody asked to end.
     recovery: Recovery,
+    /// The resource handed to the player and not started yet: its position is 0 and its
+    /// length unknown until the player's `TrackStart`, whatever the player still reports.
+    starting: Option<u64>,
+    /// A track `skip` ended ahead of the player, with the queue left empty: its `TrackEnd`
+    /// (the bot hears `track-end` then) also owes `queue-ended`.
+    skipped_last: Option<u64>,
 }
 
 /// An error object, as the runtime reads it.
@@ -84,6 +92,8 @@ impl Worker {
             last_stream: None,
             participants: Vec::new(),
             recovery: Recovery::default(),
+            starting: None,
+            skipped_last: None,
         })
     }
 
@@ -151,11 +161,18 @@ impl Worker {
                     self.stream_closed(true);
                 }
             }
-            AudioPlayerEvent::TrackStart { title, .. } => {
+            AudioPlayerEvent::TrackStart { title, id } => {
+                if self.starting == Some(id) {
+                    self.starting = None;
+                }
                 self.notify(VoiceNotice::TrackStart(title));
             }
             AudioPlayerEvent::TrackEnd { title, id, reason } => {
                 self.notify(VoiceNotice::TrackEnd(title));
+                if self.skipped_last == Some(id) {
+                    self.skipped_last = None;
+                    self.notify(VoiceNotice::QueueEnded);
+                }
                 match self.queue.ended(id, reason) {
                     Some(Next::Play(entry)) => {
                         if let Err(e) = self.start(entry) {
@@ -212,6 +229,8 @@ impl Worker {
         self.stream_closed(false);
         self.queue = Queue::default();
         self.pushed = None;
+        self.starting = None;
+        self.skipped_last = None;
         self.channel = None;
         self.participants.clear();
         self.recovery.cancel();

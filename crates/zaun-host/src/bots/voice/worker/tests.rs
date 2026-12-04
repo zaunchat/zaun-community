@@ -1,0 +1,147 @@
+#![allow(clippy::unwrap_used)]
+
+use std::sync::{Arc, Mutex};
+
+use crossbeam_channel::{Receiver, unbounded};
+use zaun_bot_runtime::{
+    Capabilities, HttpConfig, VoiceNotice, VoiceOp, VoiceReply, VoiceSource, VoiceState,
+    VoiceStatus, VoiceTrack,
+};
+use zaun_community_engine::clock::SystemClock;
+use zaun_community_protocol::crypto::SecretKey;
+use zaun_community_protocol::ids::{BotId, ChannelId, CommunityId, MemberId};
+use zaun_voice::{AudioPlayerEvent, TrackEndReason};
+
+use super::super::link::SessionLink;
+use super::{VoiceSetup, Worker};
+
+/// A worker in a channel (no stay: the calls under test never reach the host), and the
+/// notices it gives the bot. Tracks are Ogg bytes, so nothing is fetched.
+fn worker() -> (Worker, Receiver<(BotId, VoiceNotice)>) {
+    let bot = BotId::from_bytes([1; 16]);
+    let (notices, heard) = unbounded();
+    let setup = VoiceSetup {
+        bot,
+        community: CommunityId::from_bytes([2; 32]),
+        me: MemberId::from_bytes([3; 16]),
+        key: SecretKey::generate().unwrap(),
+        http: Arc::new(HttpConfig::default()),
+        caps: Capabilities::default(),
+        clock: Arc::new(SystemClock),
+        direct: false,
+        notices,
+    };
+    let link = Arc::new(SessionLink {
+        bot,
+        tx: unbounded().0,
+    });
+    let mut w = Worker::new(setup, link, Arc::new(Mutex::new(None))).unwrap();
+    w.channel = Some(ChannelId::from_bytes([4; 16]));
+    (w, heard)
+}
+
+fn track(title: &str) -> VoiceTrack {
+    VoiceTrack {
+        source: VoiceSource::Ogg(Vec::new()),
+        title: Some(title.to_owned()),
+    }
+}
+
+fn state(w: &mut Worker) -> VoiceState {
+    match w.op(VoiceOp::State).unwrap() {
+        VoiceReply::State(s) => s,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn current_id(w: &Worker) -> u64 {
+    w.queue.current.as_ref().unwrap().0
+}
+
+fn heard(rx: &Receiver<(BotId, VoiceNotice)>) -> Vec<VoiceNotice> {
+    rx.try_iter().map(|(_, n)| n).collect()
+}
+
+#[test]
+fn skip_and_stop_show_in_the_same_call() {
+    let (mut w, _) = worker();
+    w.op(VoiceOp::Play(track("a"))).unwrap();
+    w.op(VoiceOp::Enqueue(track("b"))).unwrap();
+    w.op(VoiceOp::Enqueue(track("c"))).unwrap();
+    // A track handed to the player has not started: no position or length yet.
+    let s = state(&mut w);
+    assert_eq!(s.current.as_deref(), Some("a"));
+    assert_eq!((s.position_ms, s.duration_ms), (0, None));
+
+    w.op(VoiceOp::Skip).unwrap();
+    let s = state(&mut w);
+    assert_eq!(
+        s.current.as_deref(),
+        Some("b"),
+        "skip shows the next track at once"
+    );
+    assert_eq!(s.queued, [Some("c".to_owned())]);
+    assert_eq!(s.position_ms, 0);
+
+    w.op(VoiceOp::Stop).unwrap();
+    let s = state(&mut w);
+    assert_eq!(s.status, VoiceStatus::Idle);
+    assert_eq!(s.current, None);
+    assert!(s.queued.is_empty());
+}
+
+#[test]
+fn skipping_the_last_track_ends_the_queue_after_its_track_end() {
+    let (mut w, rx) = worker();
+    w.op(VoiceOp::Play(track("a"))).unwrap();
+    let id = current_id(&w);
+    w.op(VoiceOp::Skip).unwrap();
+    let s = state(&mut w);
+    assert_eq!((s.status, s.current), (VoiceStatus::Idle, None));
+    assert!(
+        heard(&rx).is_empty(),
+        "the bot hears it when the player ends the track"
+    );
+    // The player then reports the skip: track-end, then queue-ended, once.
+    w.player_event(AudioPlayerEvent::TrackEnd {
+        title: Some("a".to_owned()),
+        id,
+        reason: TrackEndReason::Skipped,
+    });
+    assert_eq!(
+        heard(&rx),
+        [
+            VoiceNotice::TrackEnd(Some("a".to_owned())),
+            VoiceNotice::QueueEnded
+        ]
+    );
+}
+
+#[test]
+fn a_skip_to_the_next_track_tells_the_bot_one_track_end() {
+    let (mut w, rx) = worker();
+    w.op(VoiceOp::Play(track("a"))).unwrap();
+    let a = current_id(&w);
+    w.op(VoiceOp::Enqueue(track("b"))).unwrap();
+    w.op(VoiceOp::Skip).unwrap();
+    let b = current_id(&w);
+    // The player replaces a with b.
+    w.player_event(AudioPlayerEvent::TrackEnd {
+        title: Some("a".to_owned()),
+        id: a,
+        reason: TrackEndReason::Replaced,
+    });
+    w.player_event(AudioPlayerEvent::TrackStart {
+        title: Some("b".to_owned()),
+        id: b,
+    });
+    assert_eq!(
+        heard(&rx),
+        [
+            VoiceNotice::TrackEnd(Some("a".to_owned())),
+            VoiceNotice::TrackStart(Some("b".to_owned()))
+        ]
+    );
+    assert_eq!(current_id(&w), b, "the stale end changes nothing");
+    assert_eq!(w.starting, None);
+}

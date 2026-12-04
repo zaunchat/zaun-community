@@ -2,11 +2,13 @@
 
 use std::sync::Arc;
 
-use zaun_bot_runtime::{VoiceOp, VoiceReply, VoiceSource, VoiceState, VoiceStatus, VoiceTrack};
+use zaun_bot_runtime::{
+    VoiceNotice, VoiceOp, VoiceReply, VoiceSource, VoiceState, VoiceStatus, VoiceTrack,
+};
 use zaun_community_protocol::ids::ChannelId;
-use zaun_voice::{AudioPlayerStatus, AudioResource, SeekError};
+use zaun_voice::{AudioPlayerStatus, AudioResource, SeekError, TrackEndReason};
 
-use super::super::queue::{Entry, Src};
+use super::super::queue::{Entry, Next, Src};
 use super::super::source::{self, Pushed};
 use super::{Worker, refuse};
 
@@ -56,13 +58,14 @@ impl Worker {
                 Ok(VoiceReply::Count(n))
             }
             VoiceOp::Skip => {
-                self.player.skip();
+                self.skip();
                 Ok(VoiceReply::Done)
             }
             VoiceOp::Stop => {
                 self.queue.clear();
                 self.queue.current = None;
                 self.pushed = None;
+                self.starting = None;
                 self.player.stop();
                 self.stream_closed(false);
                 Ok(VoiceReply::Done)
@@ -136,6 +139,33 @@ impl Worker {
         }
     }
 
+    /// Ends the current track and moves the queue on now, by the loop rules, so a `state`
+    /// in the same bot call already shows the next track (or idle). The player's `TrackEnd`
+    /// for the skipped track still tells the bot `track-end`.
+    fn skip(&mut self) {
+        let Some(id) = self.queue.current.as_ref().map(|(id, _)| *id) else {
+            self.player.skip();
+            return;
+        };
+        match self.queue.ended(id, TrackEndReason::Skipped) {
+            // `play` replaces the skipped track at once.
+            Some(Next::Play(entry)) => {
+                if let Err(e) = self.start(entry) {
+                    self.notify(VoiceNotice::TrackError(e));
+                }
+            }
+            Some(Next::Idle { queue_ended }) => {
+                self.pushed = None;
+                self.starting = None;
+                self.player.skip();
+                if queue_ended {
+                    self.skipped_last = Some(id);
+                }
+            }
+            None => self.player.skip(),
+        }
+    }
+
     fn state(&self) -> VoiceState {
         let status = match self.player.status() {
             _ if self.queue.current.is_none() && self.stream.is_none() => VoiceStatus::Idle,
@@ -157,12 +187,12 @@ impl Worker {
             },
             queued: self.queue.titles(),
             loop_mode: self.queue.mode,
-            position_ms: if status == VoiceStatus::Idle {
+            position_ms: if status == VoiceStatus::Idle || self.starting.is_some() {
                 0
             } else {
                 self.player.position_ms()
             },
-            duration_ms: if status == VoiceStatus::Idle {
+            duration_ms: if status == VoiceStatus::Idle || self.starting.is_some() {
                 None
             } else {
                 self.player.duration_ms()
@@ -211,6 +241,7 @@ impl Worker {
             None => r,
         };
         self.queue.current = Some((r.id(), entry));
+        self.starting = Some(r.id());
         self.player.play(r);
         Ok(())
     }
