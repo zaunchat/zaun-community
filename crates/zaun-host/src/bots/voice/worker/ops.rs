@@ -5,7 +5,7 @@ use std::sync::{Arc, PoisonError};
 use zaun_bot_runtime::{VoiceOp, VoiceReply, VoiceSource, VoiceState, VoiceStatus, VoiceTrack};
 use zaun_community_protocol::ids::ChannelId;
 use zaun_voice::{
-    AudioPlayerStatus, AudioResource, JoinConfig, TrustHost, VoiceOptions, VoiceSession,
+    AudioPlayerStatus, AudioResource, JoinConfig, SeekError, TrustHost, VoiceOptions, VoiceSession,
 };
 
 use super::super::queue::{Entry, Src};
@@ -108,6 +108,19 @@ impl Worker {
                 self.queue.mode = mode;
                 Ok(VoiceReply::Done)
             }
+            VoiceOp::Seek(ms) => {
+                if self.queue.current.is_none() {
+                    return Err(refuse("CONFLICT", Some("invalid_state")));
+                }
+                self.player
+                    .seek(ms)
+                    .map(|()| VoiceReply::Done)
+                    .map_err(|e| match e {
+                        SeekError::NothingPlays => refuse("CONFLICT", Some("invalid_state")),
+                        SeekError::Unsupported => refuse("UNSUPPORTED", None),
+                        SeekError::Failed(why) => refuse("INTERNAL", Some(&why)),
+                    })
+            }
             VoiceOp::SetVolume(p) if p > VOLUME_MAX => Err(refuse("BAD_REQUEST", Some("percent"))),
             // Not carried out by this host yet: the bot falls back to 0.1.0 behaviour.
             _ => Err(refuse("UNSUPPORTED", None)),
@@ -132,8 +145,16 @@ impl Worker {
                 .and_then(|(_, e)| e.title.clone()),
             queued: self.queue.titles(),
             loop_mode: self.queue.mode,
-            position_ms: 0,
-            duration_ms: None,
+            position_ms: if status == VoiceStatus::Idle {
+                0
+            } else {
+                self.player.position_ms()
+            },
+            duration_ms: if status == VoiceStatus::Idle {
+                None
+            } else {
+                self.player.duration_ms()
+            },
             participants: self.participants.iter().map(|m| m.to_b64()).collect(),
         }
     }

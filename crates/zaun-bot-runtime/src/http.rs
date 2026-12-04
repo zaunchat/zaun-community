@@ -2,8 +2,10 @@
 //! connecting to the very addresses that were checked, with no redirects.
 
 pub mod addr;
+mod range;
 mod stream;
 
+pub use range::{HttpSource, http_source};
 pub use stream::open_stream;
 
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};

@@ -34,7 +34,7 @@ pub(crate) fn packet_samples(packet: &[u8]) -> Option<u32> {
 }
 
 /// Ogg's CRC-32 (polynomial 0x04c11db7, not reflected, initial value 0).
-fn crc32(bytes: &[u8]) -> u32 {
+pub(crate) fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = 0u32;
     for &b in bytes {
         crc ^= u32::from(b) << 24;
@@ -77,6 +77,11 @@ pub(crate) struct OggOpus<R> {
     ended: bool,
     /// An Opus stream was found at all.
     found: bool,
+    /// Samples to drop at the start (the OpusHead pre-skip), once known.
+    pre_skip: u64,
+    /// Reading starts mid-stream (after a seek): a packet continued from an earlier page is
+    /// dropped, not glued to nothing.
+    resync: bool,
 }
 
 impl<R: Read> OggOpus<R> {
@@ -90,7 +95,35 @@ impl<R: Read> OggOpus<R> {
             ready: VecDeque::new(),
             ended: false,
             found: false,
+            pre_skip: 0,
+            resync: false,
         }
+    }
+
+    /// Reads audio packets of stream `serial` from a page boundary in its middle (a seek).
+    pub(crate) const fn resume(r: R, serial: u32, pre_skip: u64) -> Self {
+        Self {
+            r,
+            serial: Some(serial),
+            stage: Stage::Audio,
+            partial: Vec::new(),
+            skipping: false,
+            ready: VecDeque::new(),
+            ended: false,
+            found: true,
+            pre_skip,
+            resync: true,
+        }
+    }
+
+    /// The logical stream being read, once its first page was.
+    pub(crate) const fn serial(&self) -> Option<u32> {
+        self.serial
+    }
+
+    /// The stream's pre-skip in samples (0 until its OpusHead was read).
+    pub(crate) const fn pre_skip(&self) -> u64 {
+        self.pre_skip
     }
 
     /// The next audio packet, or `None` at the end of the input.
@@ -159,7 +192,11 @@ impl<R: Read> OggOpus<R> {
         if !continued {
             self.partial.clear();
             self.skipping = false;
+        } else if std::mem::take(&mut self.resync) {
+            // The rest of a packet whose start was before the seek point.
+            self.skipping = true;
         }
+        self.resync = false;
         let mut at = 0;
         for &l in &lacing {
             let seg = &body[at..at + usize::from(l)];
@@ -198,6 +235,7 @@ impl<R: Read> OggOpus<R> {
                 if !packet.starts_with(b"OpusHead") || packet.len() < 19 {
                     return Err(bad("not an Ogg Opus stream (no OpusHead)"));
                 }
+                self.pre_skip = u64::from(u16::from_le_bytes([packet[10], packet[11]]));
                 self.stage = Stage::Tags;
             }
             Stage::Tags => self.stage = Stage::Audio,

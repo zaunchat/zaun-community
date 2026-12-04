@@ -6,21 +6,21 @@ use std::io::{self, Read};
 use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
-use zaun_bot_runtime::http::{HttpError, open_stream};
+use zaun_bot_runtime::http::{HttpError, HttpSource, http_source};
 use zaun_bot_runtime::{Capabilities, HttpConfig};
-use zaun_voice::{AudioResource, OPUS_PACKET_MAX};
+use zaun_voice::{AudioResource, OPUS_PACKET_MAX, RangeSource};
 
 /// Largest track fetched from a URL: about two hours of 128 kbit/s Opus.
 pub(super) const URL_MAX_BYTES: u64 = 128 << 20;
 /// Packets a pushed track buffers: 3 s of 20 ms packets.
 pub(super) const PUSH_BUFFER: usize = 150;
 
-/// An `https://` stream opened on first read, so a slow server delays only its own track.
-struct LazyUrl {
+/// A URL read by ranges: checked and resolved once, at most [`URL_MAX_BYTES`] in all.
+struct UrlRange {
     url: String,
     http: Arc<HttpConfig>,
     caps: Capabilities,
-    body: Option<Box<dyn Read + Send>>,
+    source: Option<HttpSource>,
 }
 
 fn http_error(e: &HttpError) -> io::Error {
@@ -36,31 +36,59 @@ fn http_error(e: &HttpError) -> io::Error {
     io::Error::other(what)
 }
 
-impl Read for LazyUrl {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if self.body.is_none() {
-            let body = open_stream(&self.http, &self.caps, &self.url, URL_MAX_BYTES)
+impl RangeSource for UrlRange {
+    fn open_at(&mut self, offset: u64) -> io::Result<Box<dyn Read + Send>> {
+        if self.source.is_none() {
+            let s = http_source(&self.http, &self.caps, &self.url, URL_MAX_BYTES)
                 .map_err(|e| http_error(&e))?;
-            self.body = Some(body);
+            self.source = Some(s);
         }
-        match &mut self.body {
-            Some(b) => b.read(buf),
-            None => Ok(0),
+        match &mut self.source {
+            Some(s) => s.open_at(offset).map_err(|e| http_error(&e)),
+            None => Err(io::Error::other("the download failed")),
         }
+    }
+
+    fn size(&self) -> Option<u64> {
+        self.source.as_ref().and_then(HttpSource::size)
+    }
+
+    fn seekable(&self) -> bool {
+        self.source.as_ref().is_some_and(HttpSource::ranges)
     }
 }
 
-/// A track from a URL; checked again by the host when it opens.
+/// A track from a URL, fetched by the player thread when it starts (so a slow server delays
+/// only its own track), checked again by the host when it opens.
 pub(super) fn url(url: String, http: Arc<HttpConfig>, caps: Capabilities) -> AudioResource {
-    AudioResource::ogg(io::BufReader::new(LazyUrl {
+    AudioResource::file(Box::new(UrlRange {
         url,
         http,
         caps,
-        body: None,
+        source: None,
     }))
 }
 
-/// Shared bytes, read as a slice (so a looped track is not copied).
+/// Bytes the bot holds, shared (a looped track is not copied).
+struct Bytes(Arc<Vec<u8>>);
+
+impl RangeSource for Bytes {
+    fn open_at(&mut self, offset: u64) -> io::Result<Box<dyn Read + Send>> {
+        let mut c = io::Cursor::new(Shared(Arc::clone(&self.0)));
+        c.set_position(offset);
+        Ok(Box::new(c))
+    }
+
+    fn size(&self) -> Option<u64> {
+        u64::try_from(self.0.len()).ok()
+    }
+
+    fn seekable(&self) -> bool {
+        true
+    }
+}
+
+/// Shared bytes, read as a slice.
 struct Shared(Arc<Vec<u8>>);
 
 impl AsRef<[u8]> for Shared {
@@ -71,7 +99,7 @@ impl AsRef<[u8]> for Shared {
 
 /// A track from bytes the bot holds.
 pub(super) fn ogg(bytes: Arc<Vec<u8>>) -> AudioResource {
-    AudioResource::ogg(io::Cursor::new(Shared(bytes)))
+    AudioResource::file(Box::new(Bytes(bytes)))
 }
 
 /// The bot's side of a pushed track.

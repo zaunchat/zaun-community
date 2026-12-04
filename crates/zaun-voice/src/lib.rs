@@ -23,6 +23,7 @@ mod error;
 mod keys;
 mod media;
 mod ogg;
+mod ogg_seek;
 mod pins;
 mod player;
 mod policy;
@@ -30,6 +31,7 @@ mod relay;
 mod session;
 mod signal;
 mod stay;
+mod track;
 mod worker;
 
 pub use error::{Error, Result};
@@ -40,3 +42,4 @@ pub use player::{
 };
 pub use session::{JoinConfig, VoiceLink, VoiceOptions, VoiceSession};
 pub use stay::VoiceEvent;
+pub use track::{RangeSource, SeekError};

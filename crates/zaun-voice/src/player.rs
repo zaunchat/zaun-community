@@ -27,7 +27,7 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::io::{self, Read};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -37,6 +37,7 @@ use zaun_community_protocol::ids::VoiceSessionId;
 
 use super::media::Input;
 use super::ogg::{OggOpus, packet_samples};
+use super::track::{FileTrack, RangeSource, SeekError};
 use crate::error::{Error, Result};
 
 /// The largest Opus packet sent: str0m would split a larger one over several RTP packets,
@@ -51,6 +52,8 @@ const SILENCE: [u8; 3] = [0xf8, 0xff, 0xfe];
 const SILENCE_FRAMES: u8 = 5;
 /// Samples per second (Opus in WebRTC is always 48 kHz).
 const RATE: u64 = 48_000;
+/// How long [`AudioPlayer::seek`] waits for the player thread (a seek may fetch twice).
+const SEEK_WAIT: Duration = Duration::from_secs(25);
 
 #[allow(
     clippy::disallowed_methods,
@@ -136,6 +139,7 @@ pub enum AudioPlayerEvent {
 enum Source {
     Ogg(OggOpus<Box<dyn Read + Send>>),
     Packets(Box<dyn Iterator<Item = Vec<u8>> + Send>),
+    File(Box<FileTrack>),
 }
 
 /// Something to play: Opus packets, from an Ogg Opus file or stream, or from the application.
@@ -148,7 +152,7 @@ pub struct AudioResource {
 
 /// A new resource id: unique in this process.
 fn next_id() -> u64 {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
@@ -157,6 +161,7 @@ impl fmt::Debug for AudioResource {
         let kind = match self.source {
             Source::Ogg(_) => "ogg",
             Source::Packets(_) => "packets",
+            Source::File(_) => "file",
         };
         f.debug_struct("AudioResource")
             .field("title", &self.title)
@@ -184,6 +189,18 @@ impl AudioResource {
         let file = std::fs::File::open(path)
             .map_err(|e| Error::Audio(format!("cannot open the file: {}", e.kind())))?;
         Ok(Self::ogg(io::BufReader::new(file)).titled_from(path))
+    }
+
+    /// An Ogg Opus file read through `src`, which can open it at any offset: its length is
+    /// known when the file says, and it can [`seek`](AudioPlayer::seek) when `src` takes
+    /// ranges. Ogg or WebM is told from the first bytes; a format it cannot read fails the
+    /// track with "unsupported audio format".
+    pub fn file(src: Box<dyn RangeSource>) -> Self {
+        Self {
+            id: next_id(),
+            title: None,
+            source: Source::File(Box::new(FileTrack::new(src))),
+        }
     }
 
     /// Opus packets the application made (each one 2.5 to 120 ms, as its TOC byte says).
@@ -226,6 +243,23 @@ impl AudioResource {
         match &mut self.source {
             Source::Ogg(o) => o.next_packet(),
             Source::Packets(p) => Ok(p.next()),
+            Source::File(f) => f.next_packet(),
+        }
+    }
+
+    /// Its length, when known.
+    fn duration_ms(&self) -> Option<u64> {
+        match &self.source {
+            Source::File(f) => f.duration_ms(),
+            _ => None,
+        }
+    }
+
+    /// Moves to `ms`; where playback now is.
+    fn seek(&mut self, ms: u64) -> std::result::Result<u64, SeekError> {
+        match &mut self.source {
+            Source::File(f) => f.seek(ms),
+            _ => Err(SeekError::Unsupported),
         }
     }
 }
@@ -241,12 +275,21 @@ struct State {
     end_current: Option<TrackEndReason>,
     subs: Vec<Sink>,
     quit: bool,
+    /// A seek the player thread carries out, and where its answer goes.
+    seek: Option<(u64, Sender<std::result::Result<(), SeekError>>)>,
 }
+
+/// "Not known" in [`Shared::duration_ms`].
+const UNKNOWN: u64 = u64::MAX;
 
 struct Shared {
     state: Mutex<State>,
     wake: Condvar,
     events: Sender<AudioPlayerEvent>,
+    /// Media time of the current resource sent so far, ms (0 when idle).
+    position_ms: AtomicU64,
+    /// The current resource's length, ms, or [`UNKNOWN`].
+    duration_ms: AtomicU64,
 }
 
 impl Shared {
@@ -286,8 +329,11 @@ impl AudioPlayer {
                 end_current: None,
                 subs: Vec::new(),
                 quit: false,
+                seek: None,
             }),
             wake: Condvar::new(),
+            position_ms: AtomicU64::new(0),
+            duration_ms: AtomicU64::new(UNKNOWN),
             events: tx,
         });
         let run = Arc::clone(&shared);
@@ -358,6 +404,32 @@ impl AudioPlayer {
         was
     }
 
+    /// How far into the current resource playback is: the media time sent to listeners, ms.
+    /// Pauses do not advance it; 0 when idle.
+    #[must_use]
+    pub fn position_ms(&self) -> u64 {
+        self.shared.position_ms.load(Ordering::Relaxed)
+    }
+
+    /// The current resource's length, ms, when known (a file that says it).
+    #[must_use]
+    pub fn duration_ms(&self) -> Option<u64> {
+        let d = self.shared.duration_ms.load(Ordering::Relaxed);
+        (d != UNKNOWN).then_some(d)
+    }
+
+    /// Moves the current resource to `ms` (past its end, it ends as if played out).
+    ///
+    /// # Errors
+    /// [`SeekError::NothingPlays`]; [`SeekError::Unsupported`] for a resource that cannot
+    /// seek; [`SeekError::Failed`] when reading failed.
+    pub fn seek(&self, ms: u64) -> std::result::Result<(), SeekError> {
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        self.with(|s| s.seek = Some((ms, tx)));
+        rx.recv_timeout(SEEK_WAIT)
+            .unwrap_or_else(|_| Err(SeekError::Failed("the seek took too long".into())))
+    }
+
     /// What the player is doing.
     #[must_use]
     pub fn status(&self) -> AudioPlayerStatus {
@@ -415,6 +487,10 @@ struct Playback {
     next_at: Instant,
     silence: u8,
     warned_large: bool,
+    /// Where the current resource started (0, or a seek's point), ms.
+    base_ms: u64,
+    /// Samples of it sent since.
+    played: u64,
 }
 
 impl Playback {
@@ -425,7 +501,33 @@ impl Playback {
             next_at: now(),
             silence: 0,
             warned_large: false,
+            base_ms: 0,
+            played: 0,
         }
+    }
+
+    /// Publishes the position and length.
+    fn publish(&self) {
+        let (pos, dur) = match &self.current {
+            Some(r) => (
+                self.base_ms + self.played / (RATE / 1_000),
+                r.duration_ms().unwrap_or(UNKNOWN),
+            ),
+            None => (0, UNKNOWN),
+        };
+        self.shared.position_ms.store(pos, Ordering::Relaxed);
+        self.shared.duration_ms.store(dur, Ordering::Relaxed);
+    }
+
+    /// Carries out a seek on the current resource.
+    fn seek(&mut self, ms: u64) -> std::result::Result<(), SeekError> {
+        let r = self.current.as_mut().ok_or(SeekError::NothingPlays)?;
+        let at = r.seek(ms)?;
+        self.base_ms = at;
+        self.played = 0;
+        self.next_at = now();
+        self.publish();
+        Ok(())
     }
 
     fn emit(&self, e: AudioPlayerEvent) {
@@ -444,6 +546,7 @@ impl Playback {
             self.silence = SILENCE_FRAMES;
             let (title, id) = (r.title.clone(), r.id);
             drop(r);
+            self.publish();
             self.emit(AudioPlayerEvent::TrackEnd { title, id, reason });
         }
     }
@@ -456,11 +559,20 @@ impl Playback {
             id: r.id,
         });
         self.current = Some(r);
+        self.base_ms = 0;
+        self.played = 0;
+        self.publish();
         self.next_at = now();
     }
 
     fn run(mut self) {
         loop {
+            // A seek is done here, outside the state lock: it may read from the network.
+            let seek = self.shared.lock().seek.take();
+            if let Some((ms, reply)) = seek {
+                let _ = reply.send(self.seek(ms));
+                continue;
+            }
             let subs = {
                 let shared = Arc::clone(&self.shared);
                 let mut s = shared.lock();
@@ -507,16 +619,20 @@ impl Playback {
                 }
                 s.subs.clone()
             };
-            let packet = if self.silence > 0 {
+            let (packet, media) = if self.silence > 0 {
                 self.silence -= 1;
-                Some(SILENCE.to_vec())
+                (Some(SILENCE.to_vec()), false)
             } else {
-                self.read()
+                (self.read(), true)
             };
             let Some(packet) = packet else {
                 continue;
             };
             let samples = packet_samples(&packet).unwrap_or(960);
+            if media {
+                self.played += u64::from(samples);
+                self.publish();
+            }
             let mut gone = Vec::new();
             for sub in &subs {
                 if sub.can_send.load(Ordering::Relaxed)
@@ -785,5 +901,28 @@ mod tests {
         assert_eq!(ends(&player, 1), [(ids.2, TrackEndReason::Stopped)]);
         player.play(d);
         assert_eq!(ends(&player, 1), [(ids.3, TrackEndReason::Finished)]);
+    }
+
+    #[test]
+    fn a_file_reports_position_and_length_and_seeks() {
+        use crate::track::tests::{Mem, file};
+        let player = AudioPlayer::new().unwrap();
+        let (s, rx, _) = sink(1);
+        player.subscribe(s);
+        assert_eq!(player.seek(10), Err(SeekError::NothingPlays));
+        // 50 pages of 100 ms: 5 s.
+        player.play(AudioResource::file(Box::new(Mem(file(50), true))));
+        let _ = frames(&rx, Duration::from_millis(300));
+        let at = player.position_ms();
+        assert!((100..=600).contains(&at), "{at}");
+        assert_eq!(player.duration_ms(), Some(5_000));
+        player.seek(3_000).unwrap();
+        let after = player.position_ms();
+        assert!((3_000..3_200).contains(&after), "{after}");
+        // Pushed packets cannot seek.
+        player.play(numbered(100));
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(player.seek(10), Err(SeekError::Unsupported));
+        assert_eq!(player.duration_ms(), None);
     }
 }
