@@ -85,3 +85,34 @@ fn negative_user_version_is_refused() {
     assert!(check_supported(5, 5).is_ok());
     assert!(check_supported(6, 5).is_err());
 }
+
+#[test]
+fn migration_0011_gives_everyone_bot_commands_unless_an_owner_took_them_away() {
+    let conn = conn();
+    conn.execute_batch(
+        "CREATE TABLE roles (community_id BLOB, role_id BLOB, permissions INTEGER);
+         CREATE TABLE audit_log (community_id BLOB, action TEXT, target_id BLOB, changes TEXT);
+         INSERT INTO roles VALUES (x'01', zeroblob(16), 1), (x'02', zeroblob(16), 1),
+             (x'03', zeroblob(16), 134217729), (x'01', x'00000000000000000000000000000001', 1);
+         -- Community 2's owner removed the bit from @everyone after 0.3.0 added it.
+         INSERT INTO audit_log VALUES
+             (x'02', 'role.update', zeroblob(16), '{\"permissions\":[\"134217729\",\"1\"]}'),
+             (x'01', 'role.update', zeroblob(16), '{\"name\":[\"a\",\"b\"]}');",
+    )
+    .unwrap();
+    let m = MIGRATIONS.iter().find(|m| m.version == 11).unwrap();
+    conn.execute_batch(m.sql).unwrap();
+    let perms = |c: u8, everyone: bool| -> i64 {
+        let role = if everyone { [0u8; 16] } else { 1u128.to_be_bytes() };
+        conn.query_row(
+            "SELECT permissions FROM roles WHERE community_id = ?1 AND role_id = ?2",
+            rusqlite::params![[c], role],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(perms(1, true), 134_217_729, "added");
+    assert_eq!(perms(1, false), 1, "other roles untouched");
+    assert_eq!(perms(2, true), 1, "the owner's choice stays");
+    assert_eq!(perms(3, true), 134_217_729, "already there");
+}
