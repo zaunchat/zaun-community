@@ -51,6 +51,8 @@ pub fn body(event: &Event) -> serde_json::Result<Value> {
         E::InteractionModal(b) => v(b),
         E::InteractionAutocomplete(b) => v(b),
         E::InteractionFailed(b) => v(b),
+        E::DmCreated(b) => v(b),
+        E::DmClosed(b) => v(b),
         E::SignalPresence(b) => v(b),
     }
 }

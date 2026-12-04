@@ -14,6 +14,7 @@ pub(crate) mod convert;
 mod link;
 mod packages;
 mod upload;
+mod voice;
 
 use std::sync::Arc;
 use std::thread::JoinHandle;

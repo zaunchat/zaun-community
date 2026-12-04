@@ -80,6 +80,12 @@ impl Validate for Manifest {
         check::known_bits("manifest.permissions", self.permissions)?;
         self.capabilities.check("manifest.capabilities")?;
         check::count("manifest.events", self.events.len(), 64)?;
+        if let Some(e) = self.events.iter().find(|e| !super::events::known(e)) {
+            return Err(BodyError::bad(
+                "manifest.events",
+                format!("{e} is not an event type or group"),
+            ));
+        }
         if let Some(url) = &self.update_url {
             link("manifest.update_url", url)?;
         }

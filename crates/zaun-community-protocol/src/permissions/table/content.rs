@@ -173,4 +173,11 @@ pub(super) const ROWS: &[(&str, R)] = &[
     ("interaction.followup", MEMBER),
     ("interaction.original.edit", MEMBER),
     ("interaction.original.delete", MEMBER),
+    // Direct messages (§8.15): the engine checks the pair, the bot's `dms` capability and the
+    // member's setting; inside a DM the resolver gives both participants a fixed set.
+    ("dm.open", MEMBER),
+    ("dm.close", MEMBER),
+    ("dm.list", MEMBER),
+    ("member.settings.get", MEMBER),
+    ("member.settings.update", MEMBER),
 ];

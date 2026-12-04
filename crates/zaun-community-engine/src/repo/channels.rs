@@ -2,7 +2,7 @@
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use zaun_community_protocol::ids::{ChannelId, CommunityId};
-use zaun_community_protocol::model::{ChannelKind, HistoryAccess};
+use zaun_community_protocol::model::{ChannelKind, HistoryAccess, TypingMode};
 
 use super::channel_text::parse_kind;
 pub use super::channel_text::{history_text, kind_text, parse_history};
@@ -29,6 +29,8 @@ pub struct ChannelRecord {
     pub slowmode_s: u32,
     /// The `locked` flag (permissions §3.3, 7d).
     pub locked: bool,
+    /// Who sees typing (§10.5).
+    pub typing: TypingMode,
     /// Retention in seconds; `None` keeps messages.
     pub retention_s: Option<u64>,
     /// The current history policy.
@@ -42,11 +44,12 @@ pub struct ChannelRecord {
 }
 
 const COLUMNS: &str = "channel_id, kind, name, topic, parent_id, position, sync_with_parent, \
-    slowmode_s, locked, retention_s, history_access, history_last_n, history_policy_rev, created_at";
+    slowmode_s, locked, retention_s, history_access, history_last_n, history_policy_rev, created_at, \
+    typing";
 /// [`COLUMNS`] plus the kind-specific settings kept in `config`.
 const SELECT: &str = "channel_id, kind, name, topic, parent_id, position, sync_with_parent, \
     slowmode_s, locked, retention_s, history_access, history_last_n, history_policy_rev, \
-    created_at, json_extract(config, '$.user_limit')";
+    created_at, json_extract(config, '$.user_limit'), typing";
 
 /// The `config` JSON of `rec`: its kind-specific settings.
 #[must_use]
@@ -69,7 +72,7 @@ pub fn insert(
     let (access, last_n) = history_text(rec.history);
     conn.prepare_cached(&format!(
         "INSERT INTO channels (community_id, {COLUMNS}, config) VALUES \
-             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"
+             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)"
     ))?
     .execute(params![
         community.as_bytes(),
@@ -87,6 +90,7 @@ pub fn insert(
         last_n,
         sql::int(rec.history_rev)?,
         sql::int(rec.created_at)?,
+        typing_text(rec.typing),
         config_json(rec),
     ])?;
     conn.prepare_cached(
@@ -120,13 +124,14 @@ pub fn get(
     .optional()
 }
 
-/// Every channel of `community`, ordered by id (the snapshot page order).
+/// Every channel of `community` except DMs, ordered by id (the snapshot page order).
 ///
 /// # Errors
 /// SQLite errors, or a stored value that does not decode.
 pub fn list(conn: &Connection, community: CommunityId) -> rusqlite::Result<Vec<ChannelRecord>> {
     let mut stmt = conn.prepare_cached(&format!(
-        "SELECT {SELECT} FROM channels WHERE community_id = ?1 ORDER BY channel_id"
+        "SELECT {SELECT} FROM channels WHERE community_id = ?1 AND channel_id NOT IN \
+         (SELECT channel_id FROM dm_channels WHERE community_id = ?1) ORDER BY channel_id"
     ))?;
     stmt.query_map([community.as_bytes()], decode)?.collect()
 }
@@ -174,5 +179,22 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<ChannelRecord> {
         history_rev: sql::uint(row, 12)?,
         created_at: sql::uint(row, 13)?,
         user_limit: row.get(14)?,
+        typing: sql::text(row, 15, parse_typing)?,
     })
+}
+
+/// The stored text of a typing mode.
+#[must_use]
+pub const fn typing_text(mode: TypingMode) -> &'static str {
+    match mode {
+        TypingMode::Named => "named",
+        TypingMode::Anonymous => "anonymous",
+        TypingMode::Off => "off",
+    }
+}
+
+fn parse_typing(text: &str) -> Option<TypingMode> {
+    [TypingMode::Named, TypingMode::Anonymous, TypingMode::Off]
+        .into_iter()
+        .find(|m| typing_text(*m) == text)
 }

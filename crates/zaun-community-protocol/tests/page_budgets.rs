@@ -336,6 +336,7 @@ fn largest_lists() -> Vec<(&'static str, Box<RawValue>)> {
         position: u32::MAX,
         slowmode_s: u32::MAX,
         locked: false,
+        typing: zaun_community_protocol::model::TypingMode::Anonymous,
         retention: Retention {
             max_age_s: Some(JSON_SAFE_MAX),
             max_count: Some(JSON_SAFE_MAX),
@@ -355,6 +356,7 @@ fn largest_lists() -> Vec<(&'static str, Box<RawValue>)> {
         head_seq: Some(JSON_SAFE_MAX),
         user_limit: Some(u32::MAX),
         voice_participants: None,
+        participants: Vec::new(),
     };
     vec![
         (

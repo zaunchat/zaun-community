@@ -82,6 +82,7 @@ fn channel(
         sync_with_parent: parent.is_some(),
         slowmode_s: 0,
         locked: false,
+        typing: zaun_community_protocol::model::TypingMode::Named,
         retention_s: None,
         history: HistoryAccess::Full,
         history_rev: 1,

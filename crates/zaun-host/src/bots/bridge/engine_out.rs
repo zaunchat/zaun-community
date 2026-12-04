@@ -1,11 +1,14 @@
 //! Engine output for `bot:` connections: frames, bot loads and stops, file transfers.
 
+use std::sync::Arc;
+
 use zaun_community_engine::bot_policy::{BotEffect, BotLoad};
 use zaun_community_engine::transport::{Control, FileRef, Inbound, TransportRef};
 use zaun_community_protocol::ids::BotId;
 
 use super::super::conn::BotConn;
 use super::super::link::Link;
+use super::super::voice::{BotVoice, VoiceSetup};
 use super::super::{convert, upload};
 use super::Bridge;
 use crate::runtime::LocalOutbound;
@@ -66,10 +69,13 @@ impl Bridge {
             self.transmit(bot);
         } else if let Some(conn) = self.conns.get_mut(&bot) {
             conn.events.clone_from(&load.events);
+            conn.caps.clone_from(&load.grants.capabilities);
         }
+        let voice = self.voice_for(&load);
         let link = Box::new(Link {
             bot,
             tx: self.req_tx.clone(),
+            voice,
         });
         let loaded = self.runtime.load(
             &key,
@@ -85,6 +91,33 @@ impl Bridge {
                 .info(format_args!("bot {} ({key}) loaded", load.app_id)),
             Err(e) => self.log.warn(format_args!("bot {key}: {e}")),
         }
+    }
+
+    /// The bot's voice thread when it may join voice (ADR-0020): kept across reloads, dropped
+    /// (leaving the channel) when the grant goes.
+    fn voice_for(&mut self, load: &BotLoad) -> Option<Arc<BotVoice>> {
+        let conn = self.conns.get_mut(&load.bot_id)?;
+        let Some(key) = &load.voice_key else {
+            conn.voice = None;
+            return None;
+        };
+        if conn.voice.is_none() {
+            let setup = VoiceSetup {
+                bot: load.bot_id,
+                community: load.community,
+                me: load.member_id,
+                key: (*key.0).clone(),
+                http: Arc::new(self.setup.runtime.http.clone()),
+                caps: convert::grants(load).capabilities,
+                clock: Arc::clone(&self.setup.clock),
+                notices: self.notices.0.clone(),
+            };
+            match BotVoice::start(setup, self.req_tx.clone()) {
+                Ok(v) => conn.voice = Some(v),
+                Err(e) => self.log.warn(format_args!("bot voice: {e}")),
+            }
+        }
+        conn.voice.clone()
     }
 
     pub(super) fn stop(&mut self, bot: BotId) {

@@ -14,16 +14,18 @@ use crate::service::chan::grant_floors;
 use crate::service::member::mr_roles;
 use crate::service::{Actor, Audience, Ctx, ServiceError, views};
 
-/// Inserts an active bot member named `name` with a fresh public key whose secret is
-/// dropped: a hosted bot binds through its local connection, never with this key.
+/// Inserts an active bot member named `name` with a fresh key. A hosted bot binds through its
+/// local connection, never with this key; the caller keeps the secret only to sign the bot's
+/// voice keys (ADR-0020).
 pub(super) fn insert_member(
     ctx: &mut Ctx<'_>,
     c: CommunityId,
     bot: BotId,
     name: &str,
-) -> Result<MemberId, ServiceError> {
+) -> Result<(MemberId, SecretKey), ServiceError> {
     let member_id = ctx.new_id(MemberId::random)?;
-    let key = SecretKey::generate()?.public_key().as_bytes().to_vec();
+    let secret = SecretKey::generate()?;
+    let key = secret.public_key().as_bytes().to_vec();
     let hash = content_hash(&key);
     let mut rec = MemberRecord::pending(member_id, key, hash, ctx.now_ms);
     rec.state = MembershipState::Active;
@@ -33,7 +35,7 @@ pub(super) fn insert_member(
     members::insert(ctx.tx, c, &rec)?;
     counters::create_member(ctx.tx, c, member_id)?;
     delivery::create(ctx.tx, c, member_id)?;
-    Ok(member_id)
+    Ok((member_id, secret))
 }
 
 /// Creates the managed role at `position` (default 1, directly above `@everyone`), assigns

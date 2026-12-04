@@ -89,3 +89,10 @@ pub struct InteractionFailed {
     /// Why.
     pub reason: FailReason,
 }
+
+/// `dm.closed`: to the closer's own stream (§8.15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DmClosed {
+    /// The DM.
+    pub channel_id: crate::ids::ChannelId,
+}

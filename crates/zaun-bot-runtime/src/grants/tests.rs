@@ -7,6 +7,8 @@ fn caps(network: &[&str]) -> Capabilities {
         presence: false,
         timers: true,
         attachments: false,
+        voice: false,
+        dms: false,
         storage_bytes: 10,
         network: network.iter().map(|s| (*s).to_owned()).collect(),
     }

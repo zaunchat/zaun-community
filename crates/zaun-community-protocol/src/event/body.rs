@@ -6,7 +6,7 @@ mod message;
 mod structure;
 
 pub use bot::{
-    BotRemoved, CommandsUpdated, EphemeralOp, FailReason, InteractionAutocomplete,
+    BotRemoved, CommandsUpdated, DmClosed, EphemeralOp, FailReason, InteractionAutocomplete,
     InteractionFailed, InteractionMessage, InteractionModal,
 };
 pub use member::{

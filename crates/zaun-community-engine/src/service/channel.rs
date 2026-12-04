@@ -68,6 +68,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
         sync_with_parent: body.parent_id.is_some() && list.is_empty(),
         slowmode_s: body.slowmode_s.unwrap_or(0),
         locked: false,
+        typing: body.typing.unwrap_or_default(),
         retention_s: body.retention.and_then(|r| r.max_age_s),
         history: HistoryAccess::Full,
         history_rev: 1,

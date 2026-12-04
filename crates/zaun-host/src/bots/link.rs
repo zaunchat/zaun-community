@@ -50,6 +50,8 @@ pub enum Request {
 pub(super) struct Link {
     pub(super) bot: BotId,
     pub(super) tx: Sender<Request>,
+    /// The bot's voice thread, when it may join voice (ADR-0020).
+    pub(super) voice: Option<std::sync::Arc<super::voice::BotVoice>>,
 }
 
 fn error(code: &str, message: &str) -> String {
@@ -88,5 +90,14 @@ impl HostLink for Link {
             bytes,
             reply,
         })
+    }
+
+    fn voice(&self, op: zaun_bot_runtime::VoiceOp) -> Result<zaun_bot_runtime::VoiceReply, String> {
+        match &self.voice {
+            Some(v) => v.call(op),
+            None => {
+                Err(serde_json::json!({ "code": "NOT_GRANTED", "reason": "voice" }).to_string())
+            }
+        }
     }
 }

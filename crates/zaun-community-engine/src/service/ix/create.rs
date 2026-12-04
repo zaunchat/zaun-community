@@ -68,6 +68,13 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
             components,
         } => submit::modal(ctx, &invoker, &view, *modal_id, custom_id, components)?,
     };
+    // In a DM only its own bot answers, and the person invoking it has spoken there (§8.15).
+    if let Some(pair) = view.dm {
+        if !pair.contains(&prepared.bot.member_id) {
+            return Err(ErrorBody::not_found().into());
+        }
+        crate::service::dm::rules::note_interaction(ctx, &view)?;
+    }
     let id = ctx.new_id(InteractionId::random)?;
     deliver::deliver(ctx, &invoker, &view, id, body.kind, prepared)?;
     ok(&Created { interaction_id: id })

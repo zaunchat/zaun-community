@@ -7,7 +7,8 @@ use zaun_community_engine::bot_policy::{BotLoad, bot_ref};
 use zaun_community_engine::transport::TransportRef;
 use zaun_community_protocol::client::{ExpectedHost, Session, SessionConfig};
 use zaun_community_protocol::command::object::Binding;
-use zaun_community_protocol::ids::{BotId, CommunityId, RequestId};
+use zaun_community_protocol::command::object::Capabilities;
+use zaun_community_protocol::ids::{BotId, CommunityId, MemberId, RequestId};
 use zaun_community_protocol::keys::PublicKey;
 
 use super::link::{Answer, Request};
@@ -19,12 +20,16 @@ pub(super) struct BotConn {
     pub(super) bot: BotId,
     pub(super) tref: TransportRef,
     pub(super) community: CommunityId,
+    pub(super) member: MemberId,
     pub(super) events: Vec<String>,
+    pub(super) caps: Capabilities,
     pub(super) session: Session,
     pub(super) ready: bool,
     pub(super) waiting: HashMap<RequestId, Waiter>,
     pub(super) queued: Vec<Request>,
     pub(super) uploads: HashMap<String, PendingUpload>,
+    /// The bot's voice thread, when it may join voice (ADR-0020).
+    pub(super) voice: Option<std::sync::Arc<super::voice::BotVoice>>,
 }
 
 /// Who waits for a response.
@@ -50,12 +55,15 @@ impl BotConn {
             bot: load.bot_id,
             tref: TransportRef(bot_ref(load.bot_id)),
             community: load.community,
+            member: load.member_id,
             events: load.events.clone(),
+            caps: load.grants.capabilities.clone(),
             session: Session::new(config),
             ready: false,
             waiting: HashMap::new(),
             queued: Vec::new(),
             uploads: HashMap::new(),
+            voice: None,
         }
     }
 

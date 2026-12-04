@@ -95,4 +95,22 @@ impl Host for State {
             .upload(&channel_id, &name, &mime, bytes)
             .map_err(|e| parse_error(&e))
     }
+
+    fn dm(&mut self, member_id: String, b: MessageBody) -> Result<(String, String), HostError> {
+        let dm = self.open_dm(&member_id)?;
+        let channel_id = dm
+            .get("channel_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| host_error("INTERNAL", Some("no channel id")))?;
+        let answer = State::send(
+            self,
+            "message.send",
+            Some(&channel_id),
+            &Value::from(body(&b)),
+        )?;
+        let id =
+            message_id(&answer).ok_or_else(|| host_error("INTERNAL", Some("no message id")))?;
+        Ok((channel_id, id))
+    }
 }

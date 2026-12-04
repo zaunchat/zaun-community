@@ -83,6 +83,31 @@ pub enum ChannelKind {
     Voice,
     /// Reserved: stage (future); has text chat.
     Stage,
+    /// A direct-message channel between one bot and one member (§8.15); only its two
+    /// participants can see it, whatever their roles.
+    Dm,
+}
+
+/// Who sees that someone is typing in a channel (`typing`, specification §8.2, §10.5).
+/// A plain JSON string, as the specification writes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TypingMode {
+    /// `signal.typing` names the members typing (the default).
+    #[default]
+    Named,
+    /// `signal.typing` carries only how many are typing (1, 2, or 3 for "several"), never who.
+    Anonymous,
+    /// The host drops typing signals in the channel; clients do not send them.
+    Off,
+}
+
+impl TypingMode {
+    /// Whether this is the default, [`TypingMode::Named`].
+    #[must_use]
+    pub const fn is_named(&self) -> bool {
+        matches!(self, Self::Named)
+    }
 }
 
 #[cfg(test)]
@@ -125,5 +150,10 @@ mod tests {
             HistoryAccess::LastN(7)
         );
         assert!(serde_json::from_str::<MembershipState>(r#"{"t":"owner"}"#).is_err());
+        assert_eq!(
+            serde_json::to_string(&TypingMode::Anonymous).unwrap(),
+            r#""anonymous""#
+        );
+        assert!(serde_json::from_str::<TypingMode>(r#""secret""#).is_err());
     }
 }

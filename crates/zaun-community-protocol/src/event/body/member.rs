@@ -69,16 +69,19 @@ pub struct MembershipUpdated {
     pub until: Option<u64>,
 }
 
-/// `signal.typing` live event (§10.5).
-///
-/// SPEC: the body is never defined ("ephemeral signals"); since the host coalesces a
-/// channel's typing signals, this crate uses `{channel_id, member_ids}`.
+/// `signal.typing` live event (§10.5): `{channel_id, member_ids}` in a `named` channel,
+/// `{channel_id, count}` in an `anonymous` one (who is typing is never sent there).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TypingSignal {
     /// The channel.
     pub channel_id: ChannelId,
-    /// Members typing in it.
+    /// Members typing in it (`named` channels); absent in `anonymous` ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub member_ids: Vec<MemberId>,
+    /// How many others are typing (`anonymous` channels): 1, 2, or 3 meaning "three or
+    /// more" ([`TYPING_COUNT_CAP`](crate::limits::TYPING_COUNT_CAP)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
 }
 
 /// `signal.presence` live event (§10.5).

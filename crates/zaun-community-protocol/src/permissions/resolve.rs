@@ -33,7 +33,7 @@ const CONNECT_DEPENDANTS: Permissions = Permissions::VOICE.difference(Permission
 pub const fn applicable(kind: ChannelKind) -> Permissions {
     match kind {
         ChannelKind::Category => Permissions::CATEGORY_APPLICABLE,
-        ChannelKind::Text | ChannelKind::Announcement | ChannelKind::Forum => {
+        ChannelKind::Text | ChannelKind::Announcement | ChannelKind::Forum | ChannelKind::Dm => {
             Permissions::CHANNEL_SCOPED.difference(Permissions::VOICE)
         }
         ChannelKind::Voice | ChannelKind::Stage => Permissions::CHANNEL_SCOPED,

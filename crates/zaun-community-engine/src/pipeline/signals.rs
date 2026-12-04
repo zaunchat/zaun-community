@@ -8,6 +8,7 @@ use serde_json::Value;
 use zaun_community_protocol::command::Command;
 use zaun_community_protocol::envelope::CommandEnvelope;
 use zaun_community_protocol::ids::ChannelId;
+use zaun_community_protocol::model::TypingMode;
 use zaun_community_protocol::permissions::gate;
 
 use super::guard::rl_plan::{Sender, commands};
@@ -57,6 +58,14 @@ impl Engine {
                 else {
                     return;
                 };
+                // `off`: the channel takes no typing signals at all (§10.5).
+                let off = crate::repo::channels::get(self.db.conn(), c, ch)
+                    .ok()
+                    .flatten()
+                    .is_none_or(|r| r.typing == TypingMode::Off);
+                if off {
+                    return;
+                }
                 if self.authorize(sender, env, &cmd, Some(ch), now).is_some() {
                     self.guard.signals.typed(c, ch, m);
                     self.flush_typing(now, out);

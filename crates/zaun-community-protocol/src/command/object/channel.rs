@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 use crate::bits::Permissions;
 use crate::command::{BodyError, check};
 use crate::ids::{ChannelId, MemberId, RoleId};
-use crate::model::{ChannelKind, DistributionMode, HistoryAccess};
+use crate::model::{ChannelKind, DistributionMode, HistoryAccess, TypingMode};
 
 /// A channel or category as members see it (§8.2).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -27,6 +27,10 @@ pub struct Channel {
     pub slowmode_s: u32,
     /// The `locked` flag (permissions §3.3, step 7d).
     pub locked: bool,
+    /// Who sees typing in the channel (§10.5); absent means `named`, and `named` is written
+    /// absent.
+    #[serde(default, skip_serializing_if = "TypingMode::is_named")]
+    pub typing: TypingMode,
     /// Retention settings.
     pub retention: Retention,
     /// Whether the effective overrides are the parent's (permissions §2.4).
@@ -51,6 +55,9 @@ pub struct Channel {
     /// `sync.snapshot` of a voice channel: who is in it now, without key packages (§8.12).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_participants: Option<Vec<super::VoiceParticipant>>,
+    /// A `dm` channel's two members, sorted by id bytes (§8.15); absent otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub participants: Vec<MemberId>,
 }
 
 /// Message retention of a channel (§8.2).

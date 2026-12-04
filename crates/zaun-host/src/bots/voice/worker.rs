@@ -1,0 +1,159 @@
+//! One hosted bot's voice thread: it runs the bot's voice calls in order, and turns the stay's
+//! and the player's events into notices for the bot. Joining blocks this thread only.
+
+mod ops;
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use crossbeam_channel::{Receiver, Sender, never, select};
+use zaun_bot_runtime::{Capabilities, HttpConfig, VoiceNotice, VoiceOp, VoiceReply};
+use zaun_community_engine::clock::Clock;
+use zaun_community_protocol::crypto::SecretKey;
+use zaun_community_protocol::ids::{BotId, ChannelId, CommunityId, MemberId};
+use zaun_voice::{AudioPlayer, AudioPlayerEvent, VoiceEvent, VoiceSession};
+
+use super::link::SessionLink;
+use super::source::Pushed;
+
+/// A voice call and where its answer goes.
+pub(super) type Job = (VoiceOp, Sender<Result<VoiceReply, String>>);
+
+/// The stay the bridge hands host events to.
+pub(super) type Slot = Arc<Mutex<Option<VoiceSession>>>;
+
+/// What a bot's voice thread needs.
+pub(crate) struct VoiceSetup {
+    pub(crate) bot: BotId,
+    pub(crate) community: CommunityId,
+    pub(crate) me: MemberId,
+    pub(crate) key: SecretKey,
+    pub(crate) http: Arc<HttpConfig>,
+    pub(crate) caps: Capabilities,
+    pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) notices: Sender<(BotId, VoiceNotice)>,
+}
+
+pub(super) struct Worker {
+    setup: VoiceSetup,
+    link: Arc<SessionLink>,
+    slot: Slot,
+    player: AudioPlayer,
+    channel: Option<ChannelId>,
+    current: Option<Option<String>>,
+    queued: VecDeque<Option<String>>,
+    /// The next track to start was played directly, not taken from the queue.
+    direct: bool,
+    pushed: Option<Pushed>,
+}
+
+/// An error object, as the runtime reads it.
+pub(super) fn refuse(code: &str, reason: Option<&str>) -> String {
+    serde_json::json!({ "code": code, "reason": reason }).to_string()
+}
+
+impl Worker {
+    pub(super) fn new(
+        setup: VoiceSetup,
+        link: Arc<SessionLink>,
+        slot: Slot,
+    ) -> Result<Self, String> {
+        let player = AudioPlayer::new().map_err(|e| e.to_string())?;
+        Ok(Self {
+            setup,
+            link,
+            slot,
+            player,
+            channel: None,
+            current: None,
+            queued: VecDeque::new(),
+            direct: false,
+            pushed: None,
+        })
+    }
+
+    fn notify(&self, n: VoiceNotice) {
+        let _ = self.setup.notices.try_send((self.setup.bot, n));
+    }
+
+    fn session_events(&self) -> Receiver<VoiceEvent> {
+        let slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        slot.as_ref()
+            .map_or_else(never, VoiceSession::event_receiver)
+    }
+
+    /// Runs until the bot's voice handle is dropped.
+    pub(super) fn run(mut self, jobs: &Receiver<Job>) {
+        let player_events = self.player.event_receiver();
+        loop {
+            let stay = self.session_events();
+            select! {
+                recv(jobs) -> job => match job {
+                    Ok((op, reply)) => {
+                        let answer = self.op(op);
+                        let _ = reply.send(answer);
+                    }
+                    Err(_) => break,
+                },
+                recv(stay) -> e => if let Ok(e) = e { self.stay_event(e) },
+                recv(player_events) -> e => if let Ok(e) = e { self.player_event(e) },
+                default(Duration::from_millis(500)) => {}
+            }
+        }
+        self.end_stay();
+    }
+
+    fn stay_event(&mut self, e: VoiceEvent) {
+        match e {
+            VoiceEvent::Joined(p) if p.member_id != self.setup.me => {
+                self.notify(VoiceNotice::MemberJoined(p.member_id.to_b64()));
+            }
+            VoiceEvent::Left { member, .. } if member != self.setup.me => {
+                self.notify(VoiceNotice::MemberLeft(member.to_b64()));
+            }
+            VoiceEvent::Ended { reason, .. } => {
+                let why = reason.map(|r| format!("{r:?}").to_lowercase());
+                self.end_stay();
+                self.notify(VoiceNotice::Ended(why));
+            }
+            _ => {}
+        }
+    }
+
+    fn player_event(&mut self, e: AudioPlayerEvent) {
+        match e {
+            AudioPlayerEvent::TrackStart { title } => {
+                if !std::mem::take(&mut self.direct) {
+                    self.queued.pop_front();
+                }
+                self.current = Some(title.clone());
+                self.notify(VoiceNotice::TrackStart(title));
+            }
+            AudioPlayerEvent::TrackEnd { title } => {
+                self.current = None;
+                self.notify(VoiceNotice::TrackEnd(title));
+            }
+            AudioPlayerEvent::Error { error, .. } => self.notify(VoiceNotice::TrackError(error)),
+            AudioPlayerEvent::StateChange { .. } => {}
+        }
+    }
+
+    /// Leaves the channel (if in one) and stops playing.
+    fn end_stay(&mut self) {
+        let session = self
+            .slot
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(s) = session {
+            s.unsubscribe(&self.player);
+            s.leave();
+        }
+        self.player.stop();
+        self.queued.clear();
+        self.current = None;
+        self.pushed = None;
+        self.channel = None;
+    }
+}

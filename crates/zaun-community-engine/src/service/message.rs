@@ -57,6 +57,7 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
         cond |= Permissions::EMBED_LINKS;
     }
     let chp = ctx.require(Some(&view), false, cond)?;
+    super::dm::rules::before_send(ctx, &view)?;
     let actor = ctx.actor()?.clone();
     let wire_flags = body.flags.unwrap_or(0);
     // Components and the V2 layout are for bots only (§8.14).

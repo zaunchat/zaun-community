@@ -40,6 +40,8 @@ struct Supervisor {
     timers: Timers,
     watch: Sender<Watch>,
     disabled: bool,
+    /// The bot's DM channels, for `is-dm` on message events (§8.15).
+    dms: std::collections::HashSet<String>,
 }
 
 /// Runs a bot until it is stopped or disabled.
@@ -60,6 +62,7 @@ pub(crate) fn run(parts: Parts, rx: &Receiver<Msg>) {
         timers: Timers::default(),
         watch,
         disabled: false,
+        dms: std::collections::HashSet::new(),
     };
     if watchdog.is_err() {
         s.disable("could not start the watchdog thread");
@@ -197,20 +200,50 @@ impl Supervisor {
     }
 
     fn handle(&mut self, input: BotInput) {
-        let (BotInput::Event(json) | BotInput::Interaction(json)) = &input;
+        let json = match &input {
+            BotInput::Event(json) | BotInput::Interaction(json) => json,
+            BotInput::Voice(notice) => {
+                let e = crate::imports::voice_event(notice);
+                self.with(|i| i.on_voice_event(&e));
+                return;
+            }
+        };
         let Ok(v) = serde_json::from_str::<Value>(json) else {
             self.log("unreadable input");
             return;
         };
         match input {
             BotInput::Event(_) => {
-                let e = event(&v);
+                self.track_dms(&v);
+                let e = event(&v, &self.dms);
                 self.with(|i| i.on_event(&e));
             }
             BotInput::Interaction(_) if v.get("type").and_then(Value::as_u64) == Some(4) => {
                 self.autocomplete(&v)
             }
             BotInput::Interaction(_) => self.interaction(&v),
+            BotInput::Voice(_) => {}
+        }
+    }
+
+    /// Keeps the DM set current: everything open at `bot.ready`, then each `dm.created`.
+    fn track_dms(&mut self, v: &Value) {
+        match v.get("type").and_then(Value::as_str) {
+            Some("bot.ready") => {
+                if let Ok(answer) = self.parts.link.command("dm.list", None, "{}".to_owned()) {
+                    let list: Value = serde_json::from_str(&answer).unwrap_or_default();
+                    let ids = list["channels"].as_array().into_iter().flatten();
+                    self.dms = ids
+                        .filter_map(|c| c["channel_id"].as_str().map(str::to_owned))
+                        .collect();
+                }
+            }
+            Some("dm.created") => {
+                if let Some(id) = v["body"]["channel_id"].as_str() {
+                    self.dms.insert(id.to_owned());
+                }
+            }
+            _ => {}
         }
     }
 

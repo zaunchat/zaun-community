@@ -1,6 +1,7 @@
 //! Bot manifests, grants and the public bot card (specification §8.13).
 
 mod check;
+pub mod events;
 
 pub use check::host_pattern_ok;
 
@@ -27,6 +28,12 @@ pub struct Capabilities {
     /// Upload files for its messages.
     #[serde(default)]
     pub attachments: bool,
+    /// Join voice channels and play audio (ADR-0020); `CONNECT` and `SPEAK` still apply.
+    #[serde(default)]
+    pub voice: bool,
+    /// Open direct messages with members and take theirs (§8.15).
+    #[serde(default)]
+    pub dms: bool,
     /// Key-value storage quota, bytes (≤ 1 GiB).
     #[serde(default)]
     pub storage_bytes: u64,
@@ -45,6 +52,8 @@ impl Capabilities {
             && flag(self.presence, other.presence)
             && flag(self.timers, other.timers)
             && flag(self.attachments, other.attachments)
+            && flag(self.voice, other.voice)
+            && flag(self.dms, other.dms)
             && self.storage_bytes <= other.storage_bytes
             && self.network.iter().all(|h| other.network.contains(h))
     }
@@ -58,6 +67,8 @@ impl Capabilities {
             presence: self.presence && other.presence,
             timers: self.timers && other.timers,
             attachments: self.attachments && other.attachments,
+            voice: self.voice && other.voice,
+            dms: self.dms && other.dms,
             storage_bytes: self.storage_bytes.min(other.storage_bytes),
             network: self
                 .network

@@ -17,6 +17,7 @@ impl Validate for Update {
             && self.parent_id.is_keep()
             && self.slowmode_s.is_keep()
             && self.locked.is_keep()
+            && self.typing.is_keep()
             && self.retention.is_keep()
             && self.sync_with_parent.is_keep()
             && self.history.is_keep()
@@ -28,6 +29,7 @@ impl Validate for Update {
         check::not_null("name", &self.name)?;
         check::not_null("slowmode_s", &self.slowmode_s)?;
         check::not_null("locked", &self.locked)?;
+        check::not_null("typing", &self.typing)?;
         check::not_null("retention", &self.retention)?;
         check::not_null("sync_with_parent", &self.sync_with_parent)?;
         check::not_null("history", &self.history)?;

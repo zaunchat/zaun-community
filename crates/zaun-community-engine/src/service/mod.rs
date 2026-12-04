@@ -21,6 +21,7 @@ mod community_create;
 mod community_setup;
 mod ctx;
 mod defaults;
+mod dm;
 mod emit;
 mod error;
 mod event_json;
@@ -197,5 +198,11 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         | C::InteractionFollowup(_)
         | C::InteractionOriginalEdit(_)
         | C::InteractionOriginalDelete(_) => ix::route(ctx, command),
+        // direct messages (§8.15)
+        C::DmOpen(_)
+        | C::DmClose(_)
+        | C::DmList(_)
+        | C::MemberSettingsGet(_)
+        | C::MemberSettingsUpdate(_) => dm::route(ctx, command),
     }
 }

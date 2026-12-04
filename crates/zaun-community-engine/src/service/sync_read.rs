@@ -97,8 +97,9 @@ pub fn events(ctx: &mut Ctx<'_>, body: &Events) -> Handled {
                 .channel_id
                 .or(ctx.envelope.channel_id)
                 .ok_or_else(|| ErrorBody::bad_request(Some("channel_id")))?;
-            let view =
-                ChannelView::load(ctx.tx, actor.community, ch)?.ok_or_else(ErrorBody::not_found)?;
+            let view = ChannelView::load(ctx.tx, actor.community, ch)?
+                .filter(|v| !v.hides_from(actor.id()))
+                .ok_or_else(ErrorBody::not_found)?;
             ctx.require(
                 Some(&view),
                 false,

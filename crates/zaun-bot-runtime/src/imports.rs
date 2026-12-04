@@ -3,11 +3,14 @@
 //! any member's; the runtime adds only the capability checks that are not permission bits.
 
 mod community;
+mod dms;
 mod interactions;
 mod local;
 mod messages;
+mod voice;
 
 pub(crate) use interactions::set_commands;
+pub(crate) use voice::voice_event;
 
 use serde_json::Value;
 

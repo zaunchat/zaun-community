@@ -1,0 +1,243 @@
+//! One stay in a voice channel over a [`VoiceLink`].
+
+mod join;
+
+use std::net::IpAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use crossbeam_channel::{Receiver, Sender};
+use zaun_community_protocol::command::voice::{Join, Joined, Keys, Signal, Update};
+use zaun_community_protocol::crypto::SecretKey;
+use zaun_community_protocol::event::Event as Catalogue;
+use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, VoiceSessionId};
+
+use crate::error::Result;
+use crate::media::Input;
+use crate::ogg;
+use crate::pins::Pins;
+use crate::player::{self, AudioPlayer};
+use crate::stay::VoiceEvent;
+
+/// How a stay talks to its host: the member's (or bot's) connection. Calls may block until
+/// the host answers; they are made from the stay's own threads, never the media thread.
+pub trait VoiceLink: Send + Sync + 'static {
+    /// `voice.join` in the join's channel.
+    ///
+    /// # Errors
+    /// The host's refusal, as text.
+    fn join(&self, body: Join) -> std::result::Result<Joined, String>;
+    /// `voice.signal`.
+    ///
+    /// # Errors
+    /// The host's refusal.
+    fn signal(&self, body: Signal) -> std::result::Result<(), String>;
+    /// `voice.keys`.
+    ///
+    /// # Errors
+    /// The host's refusal.
+    fn keys(&self, body: Keys) -> std::result::Result<(), String>;
+    /// `voice.update`.
+    ///
+    /// # Errors
+    /// The host's refusal.
+    fn update(&self, body: Update) -> std::result::Result<(), String>;
+    /// `voice.leave` (best effort).
+    fn leave(&self);
+}
+
+/// How a voice session connects. By default media goes through the host's TURN relay.
+#[derive(Debug, Clone, Default)]
+pub struct VoiceOptions {
+    /// Also offer peers a direct path, when the host allows it.
+    pub allow_direct: bool,
+    /// The address the socket binds to; `None` takes the one that reaches the relay.
+    pub host_ip: Option<IpAddr>,
+    /// Join muted.
+    pub self_mute: bool,
+    /// Join deafened (incoming audio dropped; a music bot listens to nobody).
+    pub self_deaf: bool,
+    /// Extra certificate authorities (DER) for `turns:` relays.
+    pub turn_tls_roots: Vec<Vec<u8>>,
+}
+
+/// What a stay needs besides its link.
+pub struct JoinConfig {
+    /// The member's signing key: key packages and sender keys are signed with it.
+    pub member_key: SecretKey,
+    /// The community.
+    pub community: CommunityId,
+    /// The voice channel.
+    pub channel: ChannelId,
+    /// This member.
+    pub me: MemberId,
+    /// Connection choices.
+    pub options: VoiceOptions,
+    /// How peers' member keys are trusted.
+    pub pins: Box<dyn Pins>,
+    /// Wall time in ms (key packages are stamped with it).
+    pub wall: Box<dyn Fn() -> u64 + Send>,
+}
+
+impl std::fmt::Debug for JoinConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JoinConfig")
+            .field("community", &self.community)
+            .field("channel", &self.channel)
+            .field("me", &self.me)
+            .finish_non_exhaustive()
+    }
+}
+
+/// One stay in a voice channel. Dropping it leaves the channel.
+pub struct VoiceSession {
+    community: CommunityId,
+    channel: ChannelId,
+    session: VoiceSessionId,
+    input: Sender<Input>,
+    events: Receiver<VoiceEvent>,
+    can_send: Arc<AtomicBool>,
+    refused: Arc<AtomicU64>,
+    link: Arc<dyn VoiceLink>,
+    threads: Vec<JoinHandle<()>>,
+    left: bool,
+}
+
+impl std::fmt::Debug for VoiceSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VoiceSession")
+            .field("community", &self.community)
+            .field("channel", &self.channel)
+            .field("session", &self.session)
+            .finish_non_exhaustive()
+    }
+}
+
+impl VoiceSession {
+    /// The community.
+    #[must_use]
+    pub const fn community(&self) -> CommunityId {
+        self.community
+    }
+
+    /// The voice channel.
+    #[must_use]
+    pub const fn channel(&self) -> ChannelId {
+        self.channel
+    }
+
+    /// This stay's voice session, as the host named it.
+    #[must_use]
+    pub const fn voice_session(&self) -> VoiceSessionId {
+        self.session
+    }
+
+    /// Hands the stay a host event. Returns whether it was the stay's alone (`voice.signal`,
+    /// `voice.keys`), so nothing else needs it.
+    pub fn host_event(&self, event: &Catalogue) -> bool {
+        let input = match event {
+            Catalogue::VoiceJoined(j) => Input::Joined(j.participant.clone()),
+            Catalogue::VoiceUpdated(u) => Input::Updated(u.participant.clone()),
+            Catalogue::VoiceLeft(l) => Input::Left(*l),
+            Catalogue::VoiceSignal(s) => Input::Signal(s.clone()),
+            Catalogue::VoiceKeys(k) => Input::Keys(k.clone()),
+            _ => return false,
+        };
+        let private = matches!(input, Input::Signal(_) | Input::Keys(_));
+        let _ = self.input.send(input);
+        private
+    }
+
+    /// The host connection is gone: the stay ends.
+    pub fn host_gone(&self) {
+        let _ = self.input.send(Input::HostGone);
+    }
+
+    /// Sends one Opus packet now; the caller keeps the time.
+    pub fn send_audio(&self, frame: &[u8]) {
+        if self.can_send.load(Ordering::Relaxed) {
+            let samples = ogg::packet_samples(frame).unwrap_or(960);
+            let _ = self.input.send(Input::Audio {
+                frame: frame.to_vec(),
+                samples,
+            });
+        }
+    }
+
+    /// Sends what `player` plays, instead of any player subscribed before.
+    pub fn subscribe(&self, player: &AudioPlayer) {
+        player.subscribe(player::Sink {
+            session: self.session,
+            input: self.input.clone(),
+            can_send: Arc::clone(&self.can_send),
+        });
+    }
+
+    /// Stops sending what `player` plays.
+    pub fn unsubscribe(&self, player: &AudioPlayer) {
+        player.unsubscribe(self.session);
+    }
+
+    /// Frames from participants that did not open.
+    #[must_use]
+    pub fn frames_refused(&self) -> u64 {
+        self.refused.load(Ordering::Relaxed)
+    }
+
+    /// Whether frames are sent now (not muted, allowed to speak).
+    #[must_use]
+    pub fn can_send(&self) -> bool {
+        self.can_send.load(Ordering::Relaxed)
+    }
+
+    /// The next event, or `None` within `timeout` or after the session ended.
+    #[must_use]
+    pub fn next_event(&self, timeout: Duration) -> Option<VoiceEvent> {
+        self.events.recv_timeout(timeout).ok()
+    }
+
+    /// The event queue itself, to `select!` on with other channels.
+    #[must_use]
+    pub fn event_receiver(&self) -> Receiver<VoiceEvent> {
+        self.events.clone()
+    }
+
+    /// Mutes or deafens this member (`voice.update`).
+    ///
+    /// # Errors
+    /// The host refused.
+    pub fn set_self(&self, mute: Option<bool>, deaf: Option<bool>) -> Result<()> {
+        let body = Update {
+            self_mute: mute,
+            self_deaf: deaf,
+        };
+        self.link.update(body).map_err(crate::Error::Host)?;
+        let _ = self.input.send(Input::SetSelf { mute, deaf });
+        Ok(())
+    }
+
+    /// Leaves the channel and closes every media connection.
+    pub fn leave(mut self) {
+        self.left = true;
+        self.stop();
+        self.link.leave();
+    }
+
+    fn stop(&mut self) {
+        let _ = self.input.send(Input::Stop);
+        for t in self.threads.drain(..) {
+            let _ = t.join();
+        }
+    }
+}
+
+impl Drop for VoiceSession {
+    fn drop(&mut self) {
+        if !self.left {
+            self.stop();
+            self.link.leave();
+        }
+    }
+}

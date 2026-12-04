@@ -13,6 +13,7 @@ use wasmtime_wasi::p2::pipe::{MemoryOutputPipe, SinkOutputStream};
 
 use crate::bindings::Bot;
 use crate::bindings::zaun::bot::types::{Choice, Event, Interaction, Registration};
+use crate::bindings::zaun::bot::voice::VoiceEvent;
 use crate::grants::Grants;
 use crate::http::HttpConfig;
 use crate::kv::Kv;
@@ -140,6 +141,10 @@ impl Instance {
 
     pub(crate) fn on_timer(&mut self, id: u64, tag: &str) -> wasmtime::Result<()> {
         self.call(|bot, store| bot.call_on_timer(store, id, tag))
+    }
+
+    pub(crate) fn on_voice_event(&mut self, e: &VoiceEvent) -> wasmtime::Result<()> {
+        self.call(|bot, store| bot.call_on_voice_event(store, e))
     }
 
     /// The timer requests made since the last call.

@@ -65,7 +65,7 @@ pub fn resume(ctx: &mut Ctx<'_>, body: &Resume) -> Handled {
             channel_id: None,
         }),
     }
-    let all = ChannelView::all(ctx.tx, actor.community)?;
+    let all = ChannelView::all_for(ctx.tx, &actor)?;
     for listed in &body.channels {
         let view = all.iter().find(|v| v.id() == listed.channel_id);
         let Some(view) = view.filter(|v| v.visible_to(&actor, ctx.now_ms)) else {

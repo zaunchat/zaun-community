@@ -7,7 +7,7 @@ use zaun_community_protocol::command::object::{
 };
 use zaun_community_protocol::ids::{CommunityId, DescriptorHash, MemberId};
 use zaun_community_protocol::json::SignedJson;
-use zaun_community_protocol::model::DistributionMode;
+use zaun_community_protocol::model::{ChannelKind, DistributionMode};
 use zaun_community_protocol::permissions::{Override, OverrideTarget};
 
 use super::ChannelView;
@@ -49,13 +49,19 @@ pub fn channel(view: &ChannelView, head: Option<u64>) -> Channel {
     let r = &view.rec;
     Channel {
         channel_id: r.channel_id,
-        kind: r.kind,
+        // A DM is stored as a text channel and marked by its participants (§8.15).
+        kind: if view.dm.is_some() {
+            ChannelKind::Dm
+        } else {
+            r.kind
+        },
         name: r.name.clone(),
         topic: r.topic.clone(),
         parent_id: r.parent_id,
         position: r.position,
         slowmode_s: r.slowmode_s,
         locked: r.locked,
+        typing: r.typing,
         retention: Retention {
             max_age_s: r.retention_s,
             max_count: None,
@@ -69,6 +75,7 @@ pub fn channel(view: &ChannelView, head: Option<u64>) -> Channel {
         head_seq: head,
         user_limit: r.user_limit,
         voice_participants: None,
+        participants: view.dm.map(Vec::from).unwrap_or_default(),
     }
 }
 

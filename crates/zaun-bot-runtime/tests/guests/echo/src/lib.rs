@@ -42,7 +42,7 @@ impl Guest for Echo {
 
     fn on_event(event: Event) {
         if let Event::MessageCreated(m) = event {
-            log::write(log::Level::Info, &format!("saw {}", m.content));
+            log::write(log::Level::Info, &format!("saw {} (dm: {})", m.message.content, m.is_dm));
         }
     }
 
@@ -92,6 +92,11 @@ impl Guest for Echo {
                 Ok(_) => "scheduled".to_owned(),
                 Err(e) => e.code,
             },
+            // Without the `voice` capability the runtime refuses before the host sees it.
+            "voice" => match zaun::bot::voice::join("AAAAAAAAAAAAAAAAAAAAAA") {
+                Ok(()) => "joined".to_owned(),
+                Err(e) => e.code,
+            },
             other => other.to_owned(),
         };
         let _ = interactions::respond(id, &say(&text));
@@ -103,6 +108,12 @@ impl Guest for Echo {
 
     fn on_timer(_id: u64, tag: String) {
         log::write(log::Level::Info, &format!("timer {tag}"));
+    }
+
+    fn on_voice_event(event: zaun::bot::voice::VoiceEvent) {
+        if let zaun::bot::voice::VoiceEvent::TrackStart(title) = event {
+            log::write(log::Level::Info, &format!("track {}", title.unwrap_or_default()));
+        }
     }
 }
 

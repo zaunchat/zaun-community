@@ -10,11 +10,11 @@ mod voice;
 
 pub use body::{
     BotRemoved, ChannelCreated, ChannelDeleted, ChannelsReordered, CommandsUpdated,
-    DescriptorUpdated, EphemeralOp, FailReason, InteractionAutocomplete, InteractionFailed,
-    InteractionMessage, InteractionModal, MemberLeft, MemberRemoved, MemberRolesUpdated,
-    MemberTimedOut, MembershipUpdated, MessageCreated, MessageDeleted, MessageUpdated,
-    MessagesBulkDeleted, PresenceSignal, ReactionChanged, RemovalReason, RoleDeleted,
-    RolesReordered, TypingSignal, VisibilityReason,
+    DescriptorUpdated, DmClosed, EphemeralOp, FailReason, InteractionAutocomplete,
+    InteractionFailed, InteractionMessage, InteractionModal, MemberLeft, MemberRemoved,
+    MemberRolesUpdated, MemberTimedOut, MembershipUpdated, MessageCreated, MessageDeleted,
+    MessageUpdated, MessagesBulkDeleted, PresenceSignal, ReactionChanged, RemovalReason,
+    RoleDeleted, RolesReordered, TypingSignal, VisibilityReason,
 };
 
 use crate::command::BodyError;
@@ -74,6 +74,9 @@ macros::events! {
     "interaction.modal" => InteractionModal(InteractionModal) [Live];
     "interaction.autocomplete" => InteractionAutocomplete(InteractionAutocomplete) [Live];
     "interaction.failed" => InteractionFailed(InteractionFailed) [Live];
+    // Direct messages (§8.15).
+    "dm.created" => DmCreated(Box<Channel>) [Member];
+    "dm.closed" => DmClosed(DmClosed) [Member];
 }
 
 /// The result of decoding an event: known, or an unknown `type` that the client ignores

@@ -9,6 +9,8 @@ pub enum BotInput {
     /// The body of `interaction.created` (§8.14). Autocomplete interactions (type 4) call
     /// `on-autocomplete` and are answered with its choices.
     Interaction(String),
+    /// Something in the bot's voice stay or player (`on-voice-event`, ADR-0020).
+    Voice(crate::voice::VoiceNotice),
 }
 
 /// Severity of a log line.

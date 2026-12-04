@@ -8,7 +8,7 @@ use rusqlite::{Connection, params};
 use zaun_community_protocol::ids::{ChannelId, CommunityId};
 use zaun_community_protocol::model::HistoryAccess;
 
-use crate::repo::channels::{ChannelRecord, history_text};
+use crate::repo::channels::{ChannelRecord, history_text, typing_text};
 
 /// A `u64` as SQLite's `i64`.
 fn int(v: u64) -> rusqlite::Result<i64> {
@@ -29,7 +29,7 @@ pub(super) fn update(
         "UPDATE channels SET name = ?3, topic = ?4, parent_id = ?5, position = ?6, \
          sync_with_parent = ?7, slowmode_s = ?8, locked = ?9, retention_s = ?10, \
          history_access = ?11, history_last_n = ?12, history_policy_rev = ?13, \
-         config = json_patch(config, ?14) \
+         config = json_patch(config, ?14), typing = ?15 \
          WHERE community_id = ?1 AND channel_id = ?2",
         params![
             c.as_bytes(),
@@ -46,6 +46,7 @@ pub(super) fn update(
             last_n,
             int(rec.history_rev)?,
             serde_json::json!({ "user_limit": rec.user_limit }).to_string(),
+            typing_text(rec.typing),
         ],
     )?;
     Ok(())

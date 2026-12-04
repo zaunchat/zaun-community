@@ -17,7 +17,7 @@ use crate::json::Patch;
 use crate::limits::{
     CHANNEL_NAME, CHANNEL_TOPIC_MAX, OVERRIDES_PER_CHANNEL, SLOWMODE_MAX_S, VOICE_USER_LIMIT,
 };
-use crate::model::{ChannelKind, HistoryAccess};
+use crate::model::{ChannelKind, HistoryAccess, TypingMode};
 
 /// `channel.create` (§8.2).
 ///
@@ -47,6 +47,9 @@ pub struct Create {
     /// Retention.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retention: Option<Retention>,
+    /// Who sees typing (§10.5); absent: `named`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typing: Option<TypingMode>,
     /// Voice channels only: the most participants, 1–99 (also capped by the host's
     /// `mesh_max`); absent = the host's cap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -74,6 +77,9 @@ pub struct Update {
     /// Lock or unlock.
     #[serde(default, skip_serializing_if = "Patch::is_keep")]
     pub locked: Patch<bool>,
+    /// Who sees typing (§10.5): `named`, `anonymous` or `off`.
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub typing: Patch<TypingMode>,
     /// New retention.
     #[serde(default, skip_serializing_if = "Patch::is_keep")]
     pub retention: Patch<Retention>,
@@ -126,6 +132,8 @@ pub(crate) fn check_kind(kind: ChannelKind) -> Result<(), BodyError> {
         | ChannelKind::Voice => Ok(()),
         ChannelKind::Forum => Err(BodyError::unsupported("kind.forum")),
         ChannelKind::Stage => Err(BodyError::unsupported("kind.stage")),
+        // DMs are opened with `dm.open` (§8.15), never created as channels.
+        ChannelKind::Dm => Err(BodyError::bad("kind", "a dm is opened with dm.open")),
     }
 }
 

@@ -4,7 +4,7 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
-use zaun_community_protocol::ids::{CommunityId, MemberId, MessageId};
+use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, MessageId};
 
 use crate::repo::bots;
 
@@ -46,6 +46,14 @@ pub(crate) fn message_author(
     .map(|b| b.and_then(|b| MemberId::from_slice(&b)))
 }
 
+/// Whether the envelope's channel is a DM: a DM to a bot is always whole (§8.15).
+fn in_dm(conn: &Connection, c: CommunityId, ch: &Value) -> rusqlite::Result<bool> {
+    match ch.as_str().and_then(|s| ChannelId::from_b64(s).ok()) {
+        Some(ch) => Ok(crate::repo::dms::get(conn, c, ch)?.is_some()),
+        None => Ok(false),
+    }
+}
+
 /// `json` (an event envelope) as bot `bot` may see it.
 ///
 /// # Errors
@@ -70,7 +78,8 @@ pub(crate) fn for_bot(
             .as_array()
             .is_some_and(|l| l.contains(&me))
         || author(conn, c, &body["reply_to"])? == Some(bot)
-        || (kind == "message.updated" && author(conn, c, &body["message_id"])? == Some(bot));
+        || (kind == "message.updated" && author(conn, c, &body["message_id"])? == Some(bot))
+        || in_dm(conn, c, &env["channel_id"])?;
     if keep {
         return Ok(json.to_owned());
     }

@@ -45,6 +45,9 @@ pub(super) fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
     if let Patch::Set(locked) = body.locked {
         rec.locked = locked;
     }
+    if let Patch::Set(typing) = body.typing {
+        rec.typing = typing;
+    }
     if !body.user_limit.is_keep() && rec.kind != ChannelKind::Voice {
         return Err(ErrorBody::bad_request(Some("user_limit")).into());
     }

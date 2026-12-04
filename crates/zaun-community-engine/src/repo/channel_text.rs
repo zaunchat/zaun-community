@@ -12,6 +12,8 @@ pub const fn kind_text(kind: ChannelKind) -> &'static str {
         ChannelKind::Forum => "forum",
         ChannelKind::Voice => "voice",
         ChannelKind::Stage => "stage",
+        // A DM is stored as text; `dm_channels` marks it (§8.15).
+        ChannelKind::Dm => "text",
     }
 }
 

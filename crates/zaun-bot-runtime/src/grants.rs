@@ -14,6 +14,10 @@ pub struct Capabilities {
     pub timers: bool,
     /// Upload files for messages.
     pub attachments: bool,
+    /// Join voice channels and play audio (ADR-0020).
+    pub voice: bool,
+    /// Direct messages with members (§8.15).
+    pub dms: bool,
     /// Key-value storage quota, bytes.
     pub storage_bytes: u64,
     /// Host patterns for outbound HTTPS: an exact DNS name, `*.example.org` (subdomains
@@ -46,6 +50,8 @@ impl Capabilities {
             presence: self.presence && other.presence,
             timers: self.timers && other.timers,
             attachments: self.attachments && other.attachments,
+            voice: self.voice && other.voice,
+            dms: self.dms && other.dms,
             storage_bytes: self.storage_bytes.min(other.storage_bytes),
             network,
         }

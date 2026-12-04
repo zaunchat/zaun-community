@@ -31,6 +31,16 @@ pub trait HostLink: Send + Sync {
         mime: &str,
         bytes: Vec<u8>,
     ) -> Result<String, String>;
+
+    /// A voice call (capability `voice`, already checked): the host's voice participant for
+    /// this bot carries it out (ADR-0020).
+    ///
+    /// # Errors
+    /// The error object, as JSON (`{code, message, reason?}`).
+    fn voice(&self, op: crate::voice::VoiceOp) -> Result<crate::voice::VoiceReply, String> {
+        let _ = op;
+        Err(r#"{"code":"UNSUPPORTED_FEATURE","feature":"voice"}"#.to_owned())
+    }
 }
 
 /// A host error with `code` and an optional detail.

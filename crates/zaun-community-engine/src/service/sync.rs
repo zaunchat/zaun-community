@@ -49,7 +49,7 @@ pub fn snapshot(ctx: &mut Ctx<'_>, body: &Snapshot) -> Handled {
             }
         }
         SnapshotPart::Channels => {
-            for view in ChannelView::all(ctx.tx, c)? {
+            for view in ChannelView::all_for(ctx.tx, &actor)? {
                 let id = *view.id().as_bytes();
                 if (id > after || body.after.is_none()) && view.visible_to(&actor, ctx.now_ms) {
                     let head = counters::channel(ctx.tx, c, view.id())?.head;

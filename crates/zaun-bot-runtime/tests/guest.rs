@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use zaun_bot_runtime::{
     BotInput, Capabilities, Grants, HostLink, Limits, Runtime, RuntimeConfig, RuntimeReport,
+    VoiceNotice,
 };
 
 /// Every command the bot sent: (type, body).
@@ -165,6 +166,15 @@ fn guest_end_to_end() {
     assert_eq!(bot.reply("i4", "fetch"), "not-granted");
     assert_eq!(bot.reply("i5", "timer"), "scheduled");
     bot.wait_report(|r| matches!(r, RuntimeReport::Log { line, .. } if line == "timer t"));
+    // Voice (ADR-0020): refused without the capability; notices reach on-voice-event.
+    assert_eq!(bot.reply("i5v", "voice"), "NOT_GRANTED");
+    bot.runtime
+        .deliver(
+            "bot1",
+            BotInput::Voice(VoiceNotice::TrackStart(Some("intro".to_owned()))),
+        )
+        .unwrap();
+    bot.wait_report(|r| matches!(r, RuntimeReport::Log { line, .. } if line == "track intro"));
     // Autocomplete is answered with on-autocomplete's choices (type 8).
     bot.runtime
         .deliver("bot1", interaction("i6", 4, "ping"))

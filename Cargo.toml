@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/zaun-community-protocol", "crates/zaun-community-engine", "crates/zaun-host", "crates/zaun-bench", "crates/zaun-bot-runtime"]
+members = ["crates/zaun-community-protocol", "crates/zaun-community-engine", "crates/zaun-host", "crates/zaun-bench", "crates/zaun-bot-runtime", "crates/zaun-voice"]
 
 [workspace.package]
 version = "0.2.5"
@@ -41,6 +41,7 @@ tempfile = "3"
 zaun-community-protocol = { path = "crates/zaun-community-protocol" }
 zaun-community-engine = { path = "crates/zaun-community-engine" }
 zaun-bot-runtime = { path = "crates/zaun-bot-runtime" }
+zaun-voice = { path = "crates/zaun-voice" }
 # The SimpleX client (AGPL-3.0-only); only zaun-host depends on it (ADR-0001, ADR-0012).
 # Zaun's fork, zaun-client, whose root package is simplex-client 0.6.0 plus what the host needs
 # (a file put up once for many members). Pinned to a pushed revision so in-progress edits never

@@ -22,6 +22,7 @@ pub mod audit;
 pub mod bot;
 pub mod channel;
 pub mod community;
+pub mod dm;
 pub mod interaction;
 pub mod invite;
 pub mod lockdown;
@@ -154,6 +155,11 @@ macros::commands! {
     "interaction.followup" => InteractionFollowup(interaction::Followup) -> interaction::Replied;
     "interaction.original.edit" => InteractionOriginalEdit(interaction::OriginalEdit) -> Empty;
     "interaction.original.delete" => InteractionOriginalDelete(interaction::OriginalDelete) -> Empty;
+    "dm.open" => DmOpen(dm::Open) -> Channel;
+    "dm.close" => DmClose(dm::Close) -> Empty;
+    "dm.list" => DmList(dm::List) -> dm::Channels;
+    "member.settings.get" => MemberSettingsGet(dm::SettingsGet) -> dm::Settings;
+    "member.settings.update" => MemberSettingsUpdate(dm::SettingsUpdate) -> dm::Settings;
 }
 
 impl Command {

@@ -65,6 +65,11 @@ fn capabilities(caps: &Value) -> Vec<String> {
     if on("attachments") {
         out.push("can upload files to its messages".to_owned());
     }
+    if on("dms") {
+        out.push(
+            "can send direct messages to members who allow them, and receives theirs".to_owned(),
+        );
+    }
     let storage = caps
         .get("storage_bytes")
         .and_then(Value::as_u64)

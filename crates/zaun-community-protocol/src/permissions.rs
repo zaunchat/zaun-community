@@ -48,6 +48,6 @@ pub use resolve::{
     dependencies, with_dependants,
 };
 pub use resolved::{Resolved, Steps};
-pub use restrict::{Resolver, WAITING_MASK};
+pub use restrict::{DM_GRANTS, DM_IF_GRANTED, Resolver, WAITING_MASK};
 pub use safety::ActiveLockdown;
 pub use table::{TABLE, commands, required};

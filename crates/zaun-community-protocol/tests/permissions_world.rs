@@ -153,6 +153,7 @@ impl World {
             parent_overrides: Some(&self.parent),
             sync_with_parent: self.sync,
             locked: self.locked,
+            participants: None,
         }
     }
 

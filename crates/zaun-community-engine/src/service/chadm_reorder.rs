@@ -27,7 +27,7 @@ pub(super) fn reorder(ctx: &mut Ctx<'_>, body: &Reorder) -> Handled {
     let c = ctx.community()?;
     let mut moved = Vec::new();
     for p in &body.positions {
-        let view = ctx.visible_channel(p.channel_id)?;
+        let view = super::not_dm(ctx.visible_channel(p.channel_id)?)?;
         if view.rec.position == p.position && view.rec.parent_id == p.parent_id {
             continue;
         }

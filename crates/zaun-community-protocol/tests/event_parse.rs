@@ -167,6 +167,13 @@ fn samples() -> Vec<(&'static str, Value)> {
             "interaction.failed",
             json!({"interaction_id": A, "reason": "timeout"}),
         ),
+        ("dm.created", {
+            let mut dm = channel();
+            dm["kind"] = json!({"t": "dm"});
+            dm["participants"] = json!([A, A]);
+            dm
+        }),
+        ("dm.closed", json!({"channel_id": A})),
     ]
 }
 

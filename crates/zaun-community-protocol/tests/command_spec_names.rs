@@ -56,8 +56,8 @@ fn every_section_8_command_is_known_and_vice_versa() {
     listed.extend(first_cell_names(voice));
     assert_eq!(
         listed.len(),
-        83,
-        "§8.1–§8.10 and §8.12–§8.14 command rows changed: {listed:?}"
+        88,
+        "§8.1–§8.10 and §8.12–§8.15 command rows changed: {listed:?}"
     );
     for name in &listed {
         assert_eq!(classify(name), TypeClass::Known, "{name}");
@@ -95,7 +95,7 @@ fn every_section_9_2_event_is_known_and_vice_versa() {
     assert_eq!(set.len(), listed.len());
     let known: BTreeSet<&str> = Event::NAMES.iter().copied().collect();
     assert_eq!(set, known);
-    assert_eq!(known.len(), 44);
+    assert_eq!(known.len(), 46);
     // The stream column agrees with the crate's primary stream.
     for line in catalogue.lines().filter(|l| l.starts_with("| `")) {
         let column = line.split('|').nth(2).unwrap().trim();

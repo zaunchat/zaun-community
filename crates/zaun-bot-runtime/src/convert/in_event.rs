@@ -1,15 +1,21 @@
 //! Incoming events (§9.2). The host hands the runtime the event envelope:
-//! `{"type", "channel_id"?, "sequence"?, "timestamp"?, "body"}`.
+//! `{"type", "channel_id"?, "sequence"?, "timestamp"?, "body"}`; `bot.ready` is the host's own.
+
+use std::collections::HashSet;
 
 use serde_json::Value;
 
 use super::Read;
 use super::in_message::message;
-use super::in_objects::member;
-use crate::bindings::zaun::bot::types::{Event, MessageDeleted, RawEvent, Reaction};
+use super::in_objects::{channel, ids, member, role};
+use crate::bindings::zaun::bot::types::{
+    CommunityProfile, Event, MemberRoles, MemberTimeout, MessageDeleted, MessageEvent,
+    MessagesDeleted, Presence, RawEvent, Reaction, Ready, Typing,
+};
 
-/// The WIT event for an envelope; types without a typed case arrive as `other`.
-pub(crate) fn event(v: &Value) -> Event {
+/// The WIT event for an envelope; types without a typed case arrive as `other`. `dms` holds
+/// the bot's DM channel ids, for `is-dm`.
+pub(crate) fn event(v: &Value, dms: &HashSet<String>) -> Event {
     let empty = Value::Null;
     let body = v.get("body").unwrap_or(&empty);
     let kind = v.str_of("type");
@@ -20,29 +26,110 @@ pub(crate) fn event(v: &Value) -> Event {
         emoji: body.str_of("emoji"),
         member_id: body.str_of("member_id"),
     };
-    let msg = || {
-        message(
+    let msg = || MessageEvent {
+        message: message(
             body,
             &channel_id,
             v.u64_of("sequence"),
             v.u64_of("timestamp"),
-        )
+        ),
+        is_dm: dms.contains(&channel_id),
     };
+    let channel_body = || channel(body.get("channel").unwrap_or(body));
     match kind.as_str() {
+        "bot.ready" => Event::Ready(Ready {
+            bot_id: body.str_of("bot_id"),
+            member_id: body.str_of("member_id"),
+            community_id: body.str_of("community_id"),
+        }),
         "message.created" => Event::MessageCreated(msg()),
         "message.updated" => Event::MessageUpdated(msg()),
         "message.deleted" => Event::MessageDeleted(MessageDeleted {
             channel_id: channel_id.clone(),
             message_id: body.str_of("message_id"),
         }),
+        "messages.bulk_deleted" => Event::MessagesBulkDeleted(MessagesDeleted {
+            channel_id: channel_id.clone(),
+            message_ids: ids(body, "message_ids"),
+        }),
         "reaction.added" => Event::ReactionAdded(reaction()),
         "reaction.removed" => Event::ReactionRemoved(reaction()),
         "member.joined" => Event::MemberJoined(member(body)),
         "member.updated" => Event::MemberUpdated(member(body)),
         "member.left" => Event::MemberLeft(body.str_of("member_id")),
+        "member.removed" => Event::MemberRemoved(
+            body.get("reason")
+                .map(|r| r.str_of("t"))
+                .unwrap_or_default(),
+        ),
+        "member.roles_updated" => Event::MemberRolesUpdated(MemberRoles {
+            member_id: body.str_of("member_id"),
+            role_ids: ids(body, "role_ids"),
+        }),
+        "member.timed_out" => Event::MemberTimedOut(MemberTimeout {
+            member_id: body.str_of("member_id"),
+            until: body.opt_u64("until"),
+        }),
+        "channel.created" => Event::ChannelCreated(channel_body()),
+        "channel.updated" => Event::ChannelUpdated(channel_body()),
+        "channel.deleted" => Event::ChannelDeleted(body.str_of("channel_id")),
+        "role.created" => Event::RoleCreated(role(body)),
+        "role.updated" => Event::RoleUpdated(role(body)),
+        "role.deleted" => Event::RoleDeleted(body.str_of("role_id")),
+        "signal.typing" => Event::TypingStarted(Typing {
+            channel_id: body.str_of("channel_id"),
+            member_ids: ids(body, "member_ids"),
+        }),
+        "signal.presence" => Event::PresenceUpdated(Presence {
+            member_id: body.str_of("member_id"),
+            status: body
+                .get("status")
+                .map(|s| s.str_of("t"))
+                .unwrap_or_default(),
+            activity: body.opt_str("activity"),
+        }),
+        "community.updated" => Event::CommunityUpdated(CommunityProfile {
+            system_channel_id: body.opt_str("system_channel_id"),
+            default_slowmode_s: u32::try_from(body.u64_of("default_slowmode_s")).unwrap_or(0),
+        }),
+        "command.updated" => Event::CommandUpdated(body.str_of("bot_id")),
+        "dm.created" => Event::DmCreated(channel(body)),
+        "dm.closed" => Event::DmClosed(body.str_of("channel_id")),
         _ => Event::Other(RawEvent {
             kind,
             json: body.to_string(),
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn typed_cases_and_dm_flag() {
+        let dms: HashSet<String> = ["D".to_owned()].into_iter().collect();
+        let msg = |ch: &str| {
+            json!({"type": "message.created", "channel_id": ch, "sequence": 1, "timestamp": 2,
+                "body": {"message_id": "M", "author_id": "A", "content": "hi"}})
+        };
+        assert!(matches!(event(&msg("D"), &dms), Event::MessageCreated(m) if m.is_dm));
+        assert!(matches!(event(&msg("C"), &dms), Event::MessageCreated(m) if !m.is_dm));
+        let ready = json!({"type": "bot.ready",
+            "body": {"bot_id": "B", "member_id": "X", "community_id": "Y"}});
+        assert!(matches!(event(&ready, &dms), Event::Ready(r) if r.member_id == "X"));
+        let typing = json!({"type": "signal.typing",
+            "body": {"channel_id": "C", "member_ids": ["A"]}});
+        assert!(matches!(event(&typing, &dms), Event::TypingStarted(t) if t.member_ids == ["A"]));
+        let dm = json!({"type": "dm.created", "body": {"channel_id": "D", "name": "dm",
+            "kind": {"t": "dm"}, "participants": ["A", "B"], "position": 0}});
+        assert!(matches!(
+            event(&dm, &dms),
+            Event::DmCreated(c) if c.kind == "dm" && c.participants.len() == 2
+        ));
+        let unknown = json!({"type": "voice.joined", "body": {}});
+        assert!(matches!(event(&unknown, &dms), Event::Other(r) if r.kind == "voice.joined"));
     }
 }

@@ -61,7 +61,7 @@ pub(crate) fn install_package(
     let grants = chosen(choice, &request);
     check_grants(&grants, &request, policy)?;
     let bot_id = ctx.new_id(BotId::random)?;
-    let member_id = insert_member(ctx, c, bot_id, &m.name)?;
+    let (member_id, secret) = insert_member(ctx, c, bot_id, &m.name)?;
     let role_id = managed_role(
         ctx,
         c,
@@ -96,6 +96,7 @@ pub(crate) fn install_package(
         granted_at: ctx.now_ms,
     };
     bots::save(ctx.tx, c, &row)?;
+    bots::set_secret(ctx.tx, c, bot_id, &secret)?;
     welcome(ctx, c, member_id)?;
     announce(ctx, &row)?;
     ctx.audit(

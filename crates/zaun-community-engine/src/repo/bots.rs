@@ -3,10 +3,14 @@
 mod packages;
 mod queries;
 mod row;
+mod secret;
+mod wants;
 
 pub use packages::{delete_package_if_unused, package, put_package};
 pub use queries::{commands_of, mark_member, runs};
 pub use row::BotRow;
+pub use secret::{secret, set_secret};
+pub use wants::wants_event;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::ids::{BotId, CommunityId, MemberId};

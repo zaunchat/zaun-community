@@ -45,7 +45,7 @@ const S7_4: &str = r#"{
 
 const S8_2: &str = r#"{
   "channel_id": "…", "kind": { "t": "text" }, "name": "general", "topic": null,
-  "parent_id": null, "position": 0, "slowmode_s": 0, "locked": false,
+  "parent_id": null, "position": 0, "slowmode_s": 0, "locked": false, "typing": "anonymous",
   "retention": { "max_age_s": null, "max_count": null }, "sync_with_parent": true,
   "history": { "t": "full" }, "history_rev": 1,
   "distribution": { "t": "direct_simplex" },

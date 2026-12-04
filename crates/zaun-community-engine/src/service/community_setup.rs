@@ -59,6 +59,7 @@ pub(super) fn general_channel(id: ChannelId, now: u64) -> ChannelRecord {
         sync_with_parent: false,
         slowmode_s: 0,
         locked: false,
+        typing: zaun_community_protocol::model::TypingMode::Named,
         retention_s: None,
         history: HistoryAccess::Full,
         history_rev: 1,

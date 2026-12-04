@@ -46,11 +46,13 @@ interface types {
     record channel {
         channel-id: id,
         name: string,
-        /// `text`, `announcement`, `voice`, `category`, ...
+        /// `text`, `announcement`, `voice`, `category`, `dm`, ...
         kind: string,
         topic: option<string>,
         parent-id: option<id>,
         position: u32,
+        /// A `dm` channel's two members (the bot and the person); empty otherwise.
+        participants: list<id>,
     }
 
     record attachment {
@@ -442,20 +444,56 @@ interface types {
 
     // ---- events (§9.2) ----------------------------------------------------------------
 
+    /// The bot's own identity, once its connection is up.
+    record ready { bot-id: id, member-id: id, community-id: id }
+    /// A message, and whether it is in a direct-message channel with the bot.
+    record message-event { message: message, is-dm: bool }
     record message-deleted { channel-id: id, message-id: id }
+    record messages-deleted { channel-id: id, message-ids: list<id> }
     record reaction { channel-id: id, message-id: id, emoji: string, member-id: id }
+    record member-roles { member-id: id, role-ids: list<id> }
+    /// `until` is `none` when the timeout was cleared.
+    record member-timeout { member-id: id, until: option<timestamp> }
+    record typing { channel-id: id, member-ids: list<id> }
+    /// `status`: `online`, `idle`, `dnd` or `offline`.
+    record presence { member-id: id, status: string, activity: option<string> }
+    record community-profile { system-channel-id: option<id>, default-slowmode-s: u32 }
 
-    /// The events a bot asked for in its manifest. Anything without a typed case arrives
-    /// as `other` with the event's JSON body.
+    /// The events a bot asked for in its manifest (`events`: wire types, groups such as
+    /// `messages`, `members`, `dms`, or `*`). Anything without a typed case arrives as
+    /// `other` with the event's JSON body.
     variant event {
-        message-created(message),
-        message-updated(message),
+        /// Always delivered first, once the bot's connection is up.
+        ready(ready),
+        message-created(message-event),
+        message-updated(message-event),
         message-deleted(message-deleted),
+        messages-bulk-deleted(messages-deleted),
         reaction-added(reaction),
         reaction-removed(reaction),
+        /// Group `members` (capability `members`).
         member-joined(member),
         member-updated(member),
         member-left(id),
+        /// The bot itself was removed; `reason` is `kicked`, `banned`, ...
+        member-removed(string),
+        member-roles-updated(member-roles),
+        member-timed-out(member-timeout),
+        channel-created(channel),
+        channel-updated(channel),
+        channel-deleted(id),
+        role-created(role),
+        role-updated(role),
+        role-deleted(id),
+        typing-started(typing),
+        /// Group `presence` (capability `presence`).
+        presence-updated(presence),
+        community-updated(community-profile),
+        /// A bot's command list changed; the bot's id.
+        command-updated(id),
+        /// Group `dms` (capability `dms`): a DM with the bot was opened, or the bot closed one.
+        dm-created(channel),
+        dm-closed(id),
         other(raw-event),
     }
 

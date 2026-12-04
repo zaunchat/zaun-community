@@ -91,7 +91,9 @@ pub fn download(ctx: &mut Ctx<'_>, body: &Download) -> Handled {
     let limits = limits(ctx)?;
     let ch = channel_of(ctx)?;
     let actor = ctx.actor()?.clone();
-    let view = ChannelView::load(ctx.tx, actor.community, ch)?.ok_or_else(ErrorBody::not_found)?;
+    let view = ChannelView::load(ctx.tx, actor.community, ch)?
+        .filter(|v| !v.hides_from(actor.id()))
+        .ok_or_else(ErrorBody::not_found)?;
     ctx.require(Some(&view), false, Permissions::empty())?;
     let not_found = || ServiceError::from(ErrorBody::not_found());
     let rec = attachments::get(ctx.tx, actor.community, body.attachment_id)?

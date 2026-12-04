@@ -72,7 +72,9 @@ pub fn readable(
 pub fn history(ctx: &mut Ctx<'_>, body: &History) -> Handled {
     let ch = channel_of(ctx)?;
     let actor = ctx.actor()?.clone();
-    let view = ChannelView::load(ctx.tx, actor.community, ch)?.ok_or_else(ErrorBody::not_found)?;
+    let view = ChannelView::load(ctx.tx, actor.community, ch)?
+        .filter(|v| !v.hides_from(actor.id()))
+        .ok_or_else(ErrorBody::not_found)?;
     ctx.require(Some(&view), false, Permissions::empty())?;
     let head = counters::channel(ctx.tx, actor.community, ch)?.head;
     let floor = floor_of(ctx.tx, &actor, ch)?.max(policy_low(view.rec.history, head));
@@ -116,7 +118,9 @@ pub fn history(ctx: &mut Ctx<'_>, body: &History) -> Handled {
     let mut out = Vec::with_capacity(page.len());
     let mut budget = Budget::new(PAGE_BYTES);
     // A bot without `message_content` reads only what concerns it (§8.13).
+    // A DM to the bot is always whole (§8.15).
     let strip = actor.member.bot_id.is_some()
+        && view.dm.is_none()
         && crate::distrib::strip::needs_stripping(ctx.tx, actor.community, actor.id())?;
     for m in &page {
         let stamped = if m.policy_rev == view.rec.history_rev {

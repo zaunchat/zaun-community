@@ -14,6 +14,8 @@ pub(super) fn grants(load: &BotLoad) -> Grants {
             presence: c.presence,
             timers: c.timers,
             attachments: c.attachments,
+            voice: c.voice,
+            dms: c.dms,
             storage_bytes: c.storage_bytes,
             network: c.network.clone(),
         },
@@ -33,9 +35,30 @@ pub(super) fn limits(load: &BotLoad) -> Limits {
     limits
 }
 
-/// Whether the bot asked for events of `kind`; interactions always go.
-pub(super) fn wants(load_events: &[String], kind: &str) -> bool {
-    load_events.iter().any(|e| e == kind || e == "*")
+/// Whether the bot gets events of `kind`: its manifest names the type, its group or `*`, and
+/// its capabilities allow it (specification §8.13). Interactions always go.
+pub(super) fn wants(
+    events: &[String],
+    caps: &zaun_community_protocol::command::object::Capabilities,
+    kind: &str,
+) -> bool {
+    zaun_community_protocol::command::object::bot_events::wants(events, caps, kind)
+}
+
+/// The first event a bot gets once its connection is up: who and where it is.
+pub(super) fn ready(
+    bot: zaun_community_protocol::ids::BotId,
+    conn: &super::conn::BotConn,
+) -> String {
+    serde_json::json!({
+        "type": "bot.ready",
+        "body": {
+            "bot_id": bot,
+            "member_id": conn.member,
+            "community_id": conn.community,
+        },
+    })
+    .to_string()
 }
 
 /// The engine's ceiling from `[bots]`. With `allow_network` and an empty allow list any host
@@ -57,6 +80,8 @@ pub(crate) fn policy(
         ..BotPolicy::default()
     };
     p.ceiling.capabilities.storage_bytes = c.max_storage_mb << 20;
+    p.ceiling.capabilities.voice = c.allow_voice;
+    p.ceiling.capabilities.dms = c.allow_dms;
     p.ceiling.capabilities.network = if c.allow_network {
         c.network_allow_list.clone()
     } else {

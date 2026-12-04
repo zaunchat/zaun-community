@@ -42,6 +42,8 @@ impl Default for BotPolicy {
                     presence: true,
                     timers: true,
                     attachments: true,
+                    voice: true,
+                    dms: true,
                     storage_bytes: 64 << 20,
                     network: Vec::new(),
                 },
@@ -105,7 +107,28 @@ pub struct BotLoad {
     pub limits: ManifestLimits,
     /// Event types to deliver.
     pub events: Vec<String>,
+    /// The bot member's secret, when it may join voice (ADR-0020): it signs the bot's voice
+    /// key packages and sender keys, nothing else.
+    pub voice_key: Option<VoiceKey>,
 }
+
+/// A hosted bot's member secret, for its voice stays only. `Debug` shows nothing of it.
+#[derive(Clone)]
+pub struct VoiceKey(pub Arc<zaun_community_protocol::crypto::SecretKey>);
+
+impl fmt::Debug for VoiceKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("VoiceKey(..)")
+    }
+}
+
+impl PartialEq for VoiceKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.expose_secret() == other.0.expose_secret()
+    }
+}
+
+impl Eq for VoiceKey {}
 
 /// An engine decision about a hosted bot that the adapter's runtime carries out.
 #[derive(Debug, Clone, PartialEq, Eq)]

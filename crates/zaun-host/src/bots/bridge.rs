@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, select};
-use zaun_bot_runtime::{Runtime, RuntimeReport};
+use zaun_bot_runtime::{BotInput, Runtime, RuntimeReport, VoiceNotice};
 use zaun_community_engine::transport::Inbound;
 use zaun_community_protocol::client::ClientEvent;
 use zaun_community_protocol::ids::BotId;
@@ -18,6 +18,9 @@ use super::link::Request;
 use crate::log::Logger;
 use crate::runtime::LocalOutbound;
 
+/// A bot's voice notice.
+type Notice = (BotId, VoiceNotice);
+
 /// How often sessions' retry and ack timers run.
 const TIMER_MS: u64 = 100;
 
@@ -26,6 +29,8 @@ pub(super) struct Bridge {
     runtime: Runtime,
     req_tx: Sender<Request>,
     conns: HashMap<BotId, BotConn>,
+    /// Voice notices from bots' voice threads (ADR-0020), for `on-voice-event`.
+    notices: (Sender<Notice>, Receiver<Notice>),
     log: Logger,
 }
 
@@ -41,6 +46,7 @@ impl Bridge {
             runtime,
             req_tx,
             conns: HashMap::new(),
+            notices: crossbeam_channel::bounded(1_024),
             log,
         }
     }
@@ -52,6 +58,7 @@ impl Bridge {
         stop: &Receiver<()>,
     ) {
         let reports = self.runtime.reports();
+        let notices = self.notices.1.clone();
         loop {
             select! {
                 recv(stop) -> _ => break,
@@ -61,6 +68,9 @@ impl Bridge {
                 },
                 recv(reqs) -> msg => if let Ok(req) = msg { self.request(req) },
                 recv(reports) -> msg => if let Ok(report) = msg { self.report(report) },
+                recv(notices) -> msg => if let Ok((bot, n)) = msg {
+                    let _ = self.runtime.deliver(&bot.to_b64(), BotInput::Voice(n));
+                },
                 default(Duration::from_millis(TIMER_MS)) => self.timers(),
             }
         }

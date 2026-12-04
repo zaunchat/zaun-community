@@ -62,6 +62,7 @@ pub fn chan(kind: ChannelKind, overrides: &[Override]) -> Channel<'_> {
         parent_overrides: None,
         sync_with_parent: false,
         locked: false,
+        participants: None,
     }
 }
 

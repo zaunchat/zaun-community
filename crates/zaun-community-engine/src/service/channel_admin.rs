@@ -50,7 +50,20 @@ fn target(ctx: &Ctx<'_>, body: Option<ChannelId>) -> Result<ChannelView, Service
     let ch = body
         .or(ctx.envelope.channel_id)
         .ok_or_else(|| ErrorBody::bad_request(Some("channel_id")))?;
-    ctx.visible_channel(ch)
+    not_dm(ctx.visible_channel(ch)?)
+}
+
+/// A DM has no name, structure or overrides to manage (§8.15).
+///
+/// # Errors
+/// `CONFLICT{invalid_state}` for a DM.
+fn not_dm(view: ChannelView) -> Result<ChannelView, ServiceError> {
+    if view.dm.is_some() {
+        return Err(
+            ErrorBody::conflict(zaun_community_protocol::envelope::Reason::InvalidState).into(),
+        );
+    }
+    Ok(view)
 }
 
 /// Channel `ch` as stored now.

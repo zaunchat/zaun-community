@@ -194,6 +194,11 @@ fn samples() -> Vec<(&'static str, Value)> {
             json!({"interaction_id": A, "content": "edited"}),
         ),
         ("interaction.original.delete", json!({"interaction_id": A})),
+        ("dm.open", json!({"member_id": A})),
+        ("dm.close", json!({"channel_id": A})),
+        ("dm.list", json!({})),
+        ("member.settings.get", json!({})),
+        ("member.settings.update", json!({"dms_from_bots": false})),
     ]
 }
 
@@ -307,7 +312,12 @@ fn reserialize(command: &Command) -> Value {
         InteractionRespond,
         InteractionFollowup,
         InteractionOriginalEdit,
-        InteractionOriginalDelete
+        InteractionOriginalDelete,
+        DmOpen,
+        DmClose,
+        DmList,
+        MemberSettingsGet,
+        MemberSettingsUpdate
     )
 }
 

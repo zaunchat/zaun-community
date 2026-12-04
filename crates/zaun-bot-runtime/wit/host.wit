@@ -20,6 +20,22 @@ interface messages {
     /// Uploads a file for the bot's next message (capability `attachments`). Returns the
     /// attachment id to put in `message-body.attachments`.
     upload: func(channel-id: id, name: string, mime: string, bytes: list<u8>) -> result<id, host-error>;
+    /// A direct message to member `member-id` (capability `dms`): opens the DM when needed,
+    /// then sends. Returns the DM's channel id and the message id.
+    dm: func(member-id: id, body: message-body) -> result<tuple<id, id>, host-error>;
+}
+
+/// Direct-message channels with members (capability `dms`, specification §8.15). The member
+/// decides: `FORBIDDEN` (`dms_closed`) when they turned DMs from bots off or closed this one.
+interface dms {
+    use types.{id, host-error, channel};
+
+    /// `dm.open`: the DM with `member-id`, created when there is none.
+    open: func(member-id: id) -> result<channel, host-error>;
+    /// `dm.close`: hides it from the bot's list.
+    close: func(channel-id: id) -> result<_, host-error>;
+    /// `dm.list`: the DMs the bot has open.
+    list-open: func() -> result<list<channel>, host-error>;
 }
 
 /// Answers to interactions (§8.14). Only the bot that received an interaction may answer it.
@@ -116,6 +132,84 @@ interface timers {
     cancel: func(id: u64);
 }
 
+/// Voice channels (capability `voice`, ADR-0020). The host joins as the bot, end-to-end
+/// encrypted like any member, and plays audio for it in real time: the bot only says what to
+/// play. One stay per bot; `CONNECT` and `SPEAK` apply as for members. Nothing is transcoded,
+/// so audio is Opus: Ogg Opus files and streams (`.opus`, `.ogg` holding Opus), or Opus
+/// packets the bot makes.
+interface voice {
+    use types.{id, host-error};
+
+    /// Where a track's audio comes from.
+    variant source {
+        /// An `https://` Ogg Opus file or stream, fetched by the host under the bot's
+        /// `network` grant (the server learns the host's address) and played as it arrives.
+        url(string),
+        /// Ogg Opus bytes the bot already holds (≤ 16 MiB).
+        ogg(list<u8>),
+        /// Opus packets the bot pushes with `push`, until `end-stream`.
+        pushed,
+    }
+
+    /// Something to play.
+    record track {
+        source: source,
+        /// Shown in events and `state`.
+        title: option<string>,
+    }
+
+    enum player-status { idle, playing, paused, auto-paused }
+
+    record voice-state {
+        /// The voice channel the bot is in.
+        channel: option<id>,
+        status: player-status,
+        /// The current track's title.
+        current: option<string>,
+        /// The queued tracks' titles, in order.
+        queued: list<option<string>>,
+    }
+
+    /// What happened, for `on-voice-event`.
+    variant voice-event {
+        /// A track started (its title).
+        track-start(option<string>),
+        /// A track ended: played out, skipped, stopped or failed.
+        track-end(option<string>),
+        /// A track could not be read (the text names no URL).
+        track-error(string),
+        /// A member joined the bot's voice channel.
+        member-joined(id),
+        /// A member left it.
+        member-left(id),
+        /// The bot's stay ended (left, moved, disconnected, the host or relay went away).
+        ended(option<string>),
+    }
+
+    /// Joins voice channel `channel` (leaving another one first). Returns once media can
+    /// flow (at most about 10 s). `FORBIDDEN` without `voice`, `CONNECT` or `SPEAK`.
+    join: func(channel: id) -> result<_, host-error>;
+    /// Leaves; playback stops and the queue is cleared.
+    leave: func();
+    /// Plays `track` now, replacing the current one; the queue stays.
+    play: func(track: track) -> result<_, host-error>;
+    /// Adds `track` to the queue (≤ 100); returns the queue's length.
+    enqueue: func(track: track) -> result<u32, host-error>;
+    /// Ends the current track; the next one starts.
+    skip: func();
+    /// Ends the current track and clears the queue.
+    stop: func();
+    pause: func();
+    resume: func();
+    /// Opus packets (2.5 to 120 ms each, ≤ 1000 bytes) for the current `pushed` track.
+    /// Returns the audio buffered, in ms; `BUSY` past 3 s, so push about as fast as it plays.
+    push: func(packets: list<list<u8>>) -> result<u32, host-error>;
+    /// The `pushed` track ends once its buffered packets have played.
+    end-stream: func();
+    /// Where the bot is and what it plays.
+    state: func() -> voice-state;
+}
+
 /// Bot output for the operator (`zaun-host bot logs`); rate-limited.
 interface log {
     enum level { trace, debug, info, warn, error }
@@ -128,13 +222,16 @@ world bot {
     import messages;
     import interactions;
     import commands;
+    import dms;
     import community;
     import storage;
     import http;
     import timers;
+    import voice;
     import log;
 
     use types.{event, interaction, choice, registration};
+    use voice.{voice-event};
 
     /// Called once per instance start with the operator's per-bot configuration.
     export init: func(config: list<tuple<string, string>>) -> registration;
@@ -146,4 +243,6 @@ world bot {
     export on-autocomplete: func(interaction: interaction) -> list<choice>;
     /// A timer fired.
     export on-timer: func(id: u64, tag: string);
+    /// Something happened in the bot's voice stay or player.
+    export on-voice-event: func(event: voice-event);
 }

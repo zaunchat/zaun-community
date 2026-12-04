@@ -193,6 +193,10 @@ pub const ICE_SERVERS_MAX: usize = 8;
 /// Longest ICE server URL, username or credential, in bytes.
 pub const ICE_FIELD_MAX: usize = 256;
 
+/// The largest `count` of an anonymous `signal.typing` (§10.5): 3 means "three or more", so
+/// a larger channel never learns exactly how many are typing.
+pub const TYPING_COUNT_CAP: u32 = 3;
+
 /// Bot package header, manifest and component sizes, bytes (§4.9).
 pub const BOT_HEADER_MAX: usize = 4_096;
 /// The manifest JSON inside a bot package, bytes.
@@ -274,6 +278,11 @@ pub const FILE_UPLOAD_MAX: u32 = 10;
 pub const RADIO_OPTIONS: (usize, usize) = (2, 10);
 /// Checkbox group options.
 pub const CHECKBOX_OPTIONS: (usize, usize) = (1, 10);
+
+/// New DMs one bot may open per minute (§8.15).
+pub const DM_OPENS_PER_MINUTE: usize = 10;
+/// Messages a bot may write into a DM per hour while the member has never written in it.
+pub const DM_UNANSWERED_PER_HOUR: usize = 5;
 
 /// Whether `text` has between `min` and `max` Unicode scalar values and at most 4× `max` bytes.
 #[must_use]

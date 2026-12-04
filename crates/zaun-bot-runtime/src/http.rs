@@ -2,6 +2,9 @@
 //! connecting to the very addresses that were checked, with no redirects.
 
 pub mod addr;
+mod stream;
+
+pub use stream::open_stream;
 
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::time::Duration;

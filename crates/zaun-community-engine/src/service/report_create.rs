@@ -55,7 +55,8 @@ fn readable(ctx: &Ctx<'_>, actor: &Actor, id: MessageId) -> Result<MessageRecord
     let c = actor.community;
     let msg = messages::get(ctx.tx, c, id)?.filter(|m| m.content.is_some());
     let view = match &msg {
-        Some(m) => ChannelView::load(ctx.tx, c, m.channel_id)?,
+        Some(m) => ChannelView::load(ctx.tx, c, m.channel_id)?
+            .filter(|v| !v.hides_from(ctx.actor().map(|a| a.id()).unwrap_or(m.author))),
         None => None,
     };
     let (Some(msg), Some(view)) = (msg, view) else {

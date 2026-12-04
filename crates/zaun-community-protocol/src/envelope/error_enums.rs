@@ -35,6 +35,9 @@ pub enum Reason {
     Publisher,
     /// `CONFLICT`: the bot's `app_id` is installed already (§8.13).
     AlreadyInstalled,
+    /// `FORBIDDEN`: the member does not take direct messages from bots, or closed this one
+    /// (§8.15).
+    DmsClosed,
 }
 
 /// `RATE_LIMITED` scope (§11).
@@ -83,4 +86,6 @@ pub enum RateCategory {
     CommunityCreate,
     /// `reports`.
     Reports,
+    /// `dms`: opening direct messages, and a bot writing into one nobody answered (§8.15).
+    Dms,
 }

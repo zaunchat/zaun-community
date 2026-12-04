@@ -3,7 +3,9 @@
 
 use zaun_community_protocol::command::signal::PresenceStatus;
 use zaun_community_protocol::event::{Event, PresenceSignal, TypingSignal};
-use zaun_community_protocol::ids::{CommunityId, MemberId};
+use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
+use zaun_community_protocol::limits::TYPING_COUNT_CAP;
+use zaun_community_protocol::model::TypingMode;
 
 use super::frame;
 use crate::Engine;
@@ -40,19 +42,25 @@ impl Engine {
             let Some(view) = view else {
                 continue;
             };
+            // Members looking at the channel, and bots that asked for typing (§8.13).
+            let db = self.db.conn();
             let viewing = |id: MemberId, a: &Actor| {
-                self.guard.signals.viewing(c, id) == Some(ch) && view.visible_to(a, now)
+                let looking = self.guard.signals.viewing(c, id) == Some(ch)
+                    || (a.member.bot_id.is_some()
+                        && crate::repo::bots::wants_event(db, c, id, "signal.typing")
+                            .unwrap_or(false));
+                looking && view.visible_to(a, now)
             };
+            let mode = view.rec.typing;
+            if mode == TypingMode::Off {
+                continue;
+            }
             for (tref, id) in self.signal_targets(c, now, viewing) {
                 let member_ids: Vec<MemberId> =
                     typers.iter().copied().filter(|t| *t != id).collect();
-                if member_ids.is_empty() {
+                let Some(event) = typing_event(ch, mode, member_ids) else {
                     continue;
-                }
-                let event = Event::SignalTyping(TypingSignal {
-                    channel_id: ch,
-                    member_ids,
-                });
+                };
                 if let Ok(json) = event_envelope(&event, c, Some(ch), "live", now, None) {
                     self.send_signal(&tref, &json, out);
                 }
@@ -100,4 +108,26 @@ impl Engine {
             text,
         }));
     }
+}
+
+/// The `signal.typing` a viewer gets for the `others` typing (never themselves): their ids in a
+/// `named` channel, only how many (1, 2, or 3 for "three or more") in an `anonymous` one;
+/// nothing when nobody else types or the channel is `off`.
+fn typing_event(ch: ChannelId, mode: TypingMode, others: Vec<MemberId>) -> Option<Event> {
+    if others.is_empty() {
+        return None;
+    }
+    let (member_ids, count) = match mode {
+        TypingMode::Named => (others, None),
+        TypingMode::Anonymous => {
+            let n = u32::try_from(others.len()).unwrap_or(u32::MAX);
+            (Vec::new(), Some(n.min(TYPING_COUNT_CAP)))
+        }
+        TypingMode::Off => return None,
+    };
+    Some(Event::SignalTyping(TypingSignal {
+        channel_id: ch,
+        member_ids,
+        count,
+    }))
 }

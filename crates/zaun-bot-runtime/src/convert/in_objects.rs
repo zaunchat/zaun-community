@@ -7,7 +7,7 @@ use crate::bindings::zaun::bot::types::{
     Attachment, Channel, Embed, EmbedAuthor, EmbedField, EmbedFooter, Member, Mentions, Role,
 };
 
-fn ids(v: &Value, key: &str) -> Vec<String> {
+pub(crate) fn ids(v: &Value, key: &str) -> Vec<String> {
     v.list_of(key)
         .iter()
         .filter_map(|x| x.as_str().map(str::to_owned))
@@ -47,6 +47,7 @@ pub(crate) fn channel(v: &Value) -> Channel {
         topic: v.opt_str("topic"),
         parent_id: v.opt_str("parent_id"),
         position: u32_of(v, "position").unwrap_or_default(),
+        participants: ids(v, "participants"),
     }
 }
 

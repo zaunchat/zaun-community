@@ -7,7 +7,7 @@ use zaun_community_protocol::command::object::{BotCard, Manifest, ManifestLimits
 use zaun_community_protocol::ids::CommunityId;
 use zaun_community_protocol::signed::parse_package;
 
-use crate::bot_policy::{BotEffect, BotLoad, BotPolicy, ComponentBytes};
+use crate::bot_policy::{BotEffect, BotLoad, BotPolicy, ComponentBytes, VoiceKey};
 use crate::repo::bots::{self, BotRow};
 use crate::service::ServiceError;
 use crate::transport::Control;
@@ -96,6 +96,11 @@ pub(crate) fn load_effect(
         .ok_or_else(|| ServiceError::Internal("bot package missing".into()))?;
     let parsed = parse_package(&bytes).map_err(|e| ServiceError::Internal(e.to_string()))?;
     let m = manifest(row);
+    let voice_key = if row.grants.capabilities.voice {
+        bots::secret(tx, c, row.bot_id)?.map(|k| VoiceKey(Arc::new(k)))
+    } else {
+        None
+    };
     Ok(Some(Control::Bot(BotEffect::Load(Box::new(BotLoad {
         community: c,
         bot_id: row.bot_id,
@@ -105,6 +110,7 @@ pub(crate) fn load_effect(
         grants: row.grants.clone(),
         limits: limits(m.as_ref().and_then(|m| m.limits), policy),
         events: m.map(|m| m.events).unwrap_or_default(),
+        voice_key,
     })))))
 }
 

@@ -53,6 +53,9 @@ pub struct Channel<'a> {
     pub sync_with_parent: bool,
     /// The channel `locked` flag (§3.3, 7d).
     pub locked: bool,
+    /// A `dm` channel's two members (§8.15): only they get anything in it, owner and
+    /// administrators included.
+    pub participants: Option<[MemberId; 2]>,
 }
 
 impl<'a> Channel<'a> {

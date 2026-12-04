@@ -194,6 +194,10 @@ pub fn join(ctx: &mut Ctx<'_>, body: &Join) -> Handled {
     let resolved = ctx.require(Some(&view), false, P::empty())?;
     let actor = ctx.actor()?.clone();
     let (c, me, now) = (actor.community, actor.id(), ctx.now_ms);
+    // A bot joins voice only with the `voice` capability (ADR-0020), on top of CONNECT.
+    if crate::repo::bots::of_member(ctx.tx, c, me)?.is_some_and(|b| !b.grants.capabilities.voice) {
+        return Err(ErrorBody::forbidden(None, Some(Reason::Ceiling)).into());
+    }
     let others: Vec<ParticipantRecord> = voice::in_channel(ctx.tx, c, ch)?
         .into_iter()
         .filter(|p| p.member != me)

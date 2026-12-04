@@ -71,4 +71,6 @@ max_memory_mb = 64          # per bot, 8..=4096
 cpu_ms_per_call = 500       # per handler call, 10..=60000
 max_storage_mb = 64         # per bot's key-value store, 1..=1024
 allow_update_checks = false # let the host fetch bots' update_url to look for updates
+allow_voice = true          # bots may be granted voice: join voice channels and play audio
+allow_dms = true            # may any bot be granted direct messages with members
 # http_proxy = "socks5h://127.0.0.1:9050"   # route bot requests through a proxy (e.g. Tor)

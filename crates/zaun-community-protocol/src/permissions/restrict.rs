@@ -3,6 +3,7 @@
 mod accessors;
 
 use crate::bits::Permissions;
+use crate::ids::MemberId;
 use crate::model::MembershipState;
 
 use super::input::{Channel, Context, Subject};
@@ -21,6 +22,16 @@ pub const WAITING_MASK: Permissions = Permissions::SEND_MESSAGES
     .union(Permissions::CREATE_THREADS)
     .union(Permissions::ADD_REACTIONS)
     .union(Permissions::CREATE_INVITE);
+
+/// What both participants of a `dm` channel may always do (specification §8.15).
+pub const DM_GRANTS: Permissions = Permissions::VIEW_CHANNEL
+    .union(Permissions::SEND_MESSAGES)
+    .union(Permissions::READ_MESSAGE_HISTORY)
+    .union(Permissions::ADD_REACTIONS)
+    .union(Permissions::USE_APPLICATION_COMMANDS);
+
+/// What a participant may do in a `dm` channel only when its roles grant it in the community.
+pub const DM_IF_GRANTED: Permissions = Permissions::EMBED_LINKS.union(Permissions::ATTACH_FILES);
 
 /// Per-member state computed once; then [`Resolver::community`] and [`Resolver::channel`]
 /// are cheap enough to call for every channel of a snapshot.
@@ -97,6 +108,9 @@ impl<'a> Resolver<'a> {
     /// `channel_permissions(m, ch, ctx)`: `chp(A, ch)` of §4.
     #[must_use]
     pub fn channel(&self, ch: &Channel<'_>) -> Resolved {
+        if let Some(pair) = ch.participants {
+            return self.dm(pair);
+        }
         if self.owner {
             return Resolved::unrestricted(all_in(ch.kind));
         }
@@ -109,6 +123,22 @@ impl<'a> Resolver<'a> {
             channel_grants(self.base, self.subject.id, self.subject.roles, ch)
         };
         self.restrict(grants, Some(ch.locked))
+    }
+
+    /// A `dm` channel (specification §8.15): nothing for anyone but its two participants,
+    /// whatever their roles (the owner and administrators included); for them, a fixed set
+    /// plus links and files when their roles allow those, then the usual restrictions
+    /// (timeout, newcomer restrictions, lockdown). The owner's own grants are never
+    /// restricted.
+    fn dm(&self, pair: [MemberId; 2]) -> Resolved {
+        if !self.admitted || !pair.contains(&self.subject.id) {
+            return Resolved::unrestricted(Permissions::empty());
+        }
+        let grants = DM_GRANTS | (self.base & DM_IF_GRANTED);
+        if self.owner {
+            return Resolved::unrestricted(dependencies(grants));
+        }
+        self.restrict(grants, Some(false))
     }
 
     /// Step 7 on a non-owner, admitted member's grants; `locked` is `None` at community level,

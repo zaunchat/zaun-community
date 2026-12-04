@@ -30,6 +30,7 @@ mod report;
 mod runtime;
 mod state;
 mod supervisor;
+pub mod voice;
 
 pub use grants::{Capabilities, Grants};
 pub use http::HttpConfig;
@@ -37,3 +38,6 @@ pub use limits::Limits;
 pub use link::HostLink;
 pub use report::{BotInput, LogLevel, RuntimeReport};
 pub use runtime::{Runtime, RuntimeConfig, RuntimeError};
+pub use voice::{
+    VoiceNotice, VoiceOp, VoiceReply, VoiceSource, VoiceState, VoiceStatus, VoiceTrack,
+};

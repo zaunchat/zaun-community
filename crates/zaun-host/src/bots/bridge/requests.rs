@@ -133,6 +133,15 @@ impl Bridge {
                 for req in queued {
                     self.request(req);
                 }
+                if let Some(conn) = self.conns.get(&bot) {
+                    let ready = BotInput::Event(convert::ready(bot, conn));
+                    if let Err(e) = self.runtime.deliver(&bot.to_b64(), ready) {
+                        self.log.debug(format_args!(
+                            "bot {}: ready not delivered: {e}",
+                            bot.to_b64()
+                        ));
+                    }
+                }
             }
             ClientEvent::WelcomeRejected(e) => {
                 self.log.warn(format_args!(
@@ -155,10 +164,14 @@ impl Bridge {
                 let Some(conn) = self.conns.get(&bot) else {
                     return;
                 };
+                // The bot's voice stay takes the voice events; signals and keys are its alone.
+                if conn.voice.as_ref().is_some_and(|v| v.host_event(&ev.event)) {
+                    return;
+                }
                 let kind = ev.envelope.kind.as_str();
                 let input = if kind == "interaction.created" {
                     BotInput::Interaction(ev.envelope.body.get().to_owned())
-                } else if convert::wants(&conn.events, kind) {
+                } else if convert::wants(&conn.events, &conn.caps, kind) {
                     match serde_json::to_string(&ev.envelope) {
                         Ok(json) => BotInput::Event(json),
                         Err(_) => return,

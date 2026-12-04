@@ -19,6 +19,7 @@ pub mod communities;
 pub mod connections;
 pub mod counters;
 pub mod delivery;
+pub mod dms;
 pub mod events;
 pub mod idempotency;
 pub mod interactions;

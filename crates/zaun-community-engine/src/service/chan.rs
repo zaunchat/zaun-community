@@ -2,13 +2,13 @@
 
 use rusqlite::Connection;
 use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::ids::{ChannelId, CommunityId};
+use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 use zaun_community_protocol::model::HistoryAccess;
 use zaun_community_protocol::permissions::{Channel, Override};
 
 use super::Actor;
 use crate::repo::channels::{self, ChannelRecord};
-use crate::repo::{counters, delivery, overrides};
+use crate::repo::{counters, delivery, dms, overrides};
 
 /// A channel row, its own overrides and its parent's.
 #[derive(Debug, Clone)]
@@ -19,6 +19,8 @@ pub struct ChannelView {
     pub overrides: Vec<Override>,
     /// The parent category's overrides.
     pub parent: Option<Vec<Override>>,
+    /// A DM's two participants, sorted (§8.15); `None` for every other channel.
+    pub dm: Option<[MemberId; 2]>,
 }
 
 impl ChannelView {
@@ -38,14 +40,16 @@ impl ChannelView {
             Some(p) => Some(overrides::list(conn, c, p)?),
             None => None,
         };
+        let dm = dms::get(conn, c, ch)?.map(|d| d.participants());
         Ok(Some(Self {
             overrides: overrides::list(conn, c, ch)?,
             rec,
             parent,
+            dm,
         }))
     }
 
-    /// Every channel of `c`.
+    /// Every channel of `c` that is not a DM (the community's structure).
     ///
     /// # Errors
     /// SQLite errors.
@@ -56,6 +60,22 @@ impl ChannelView {
                 out.push(view);
             }
         }
+        Ok(out)
+    }
+
+    /// [`ChannelView::all`] plus the DMs `actor` has open, by channel id: what its snapshot
+    /// and resumption cover.
+    ///
+    /// # Errors
+    /// SQLite errors.
+    pub fn all_for(conn: &Connection, actor: &Actor) -> rusqlite::Result<Vec<Self>> {
+        let mut out = Self::all(conn, actor.community)?;
+        for d in dms::open_of(conn, actor.community, actor.id())? {
+            if let Some(view) = Self::load(conn, actor.community, d.channel_id)? {
+                out.push(view);
+            }
+        }
+        out.sort_by_key(|v| *v.id().as_bytes());
         Ok(out)
     }
 
@@ -74,7 +94,14 @@ impl ChannelView {
             parent_overrides: self.parent.as_deref(),
             sync_with_parent: self.rec.sync_with_parent,
             locked: self.rec.locked,
+            participants: self.dm,
         }
+    }
+
+    /// Whether this is a DM `m` is not in: such a channel does not exist for `m` (§8.15).
+    #[must_use]
+    pub fn hides_from(&self, m: MemberId) -> bool {
+        self.dm.is_some_and(|pair| !pair.contains(&m))
     }
 
     /// Whether `actor` can view the channel at `now`.
