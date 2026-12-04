@@ -188,3 +188,40 @@ fn a_removed_members_connection_is_not_kept_forever() {
             .contains(&Control::Close(f.members[0].tref.clone()))
     );
 }
+
+/// Kept connections count against the host's connection cap: past 100 waiting, a removed
+/// member's connection closes after the usual grace period.
+#[test]
+fn at_most_a_hundred_removed_connections_wait() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Wave", 0);
+    let link = invite(&mut net, &mut f.owner);
+    for i in 0..101 {
+        let mut m = net.connect(&format!("raider-{i}"));
+        loop {
+            let r = m.redeem(&mut net, f.genesis.community_id, &link, "raider");
+            if r["error"]["code"] != "RATE_LIMITED" {
+                ok(&r);
+                break;
+            }
+            net.advance(r["error"]["retry_after_ms"].as_u64().unwrap());
+        }
+        f.members.push(m);
+    }
+    for i in 0..101 {
+        let body = json!({ "member_id": f.members[i].member, "reason": "raid" });
+        ok(&f.owner.call(&mut net, "member.kick", None, body));
+    }
+    net.advance(60_000);
+    let closed: Vec<bool> = f
+        .members
+        .iter()
+        .map(|m| {
+            net.transport
+                .controls
+                .contains(&Control::Close(m.tref.clone()))
+        })
+        .collect();
+    assert_eq!(closed.iter().filter(|c| **c).count(), 1, "the 101st");
+    assert!(closed[100]);
+}

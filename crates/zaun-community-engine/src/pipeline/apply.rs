@@ -1,10 +1,13 @@
 //! After the transaction: framing, connection changes, the response and live events.
 
 use zaun_community_protocol::envelope::{ErrorBody, ResponseEnvelope};
-use zaun_community_protocol::event::{Event, MemberRemoved};
+use zaun_community_protocol::event::{Event, MemberRemoved, RemovalReason};
 use zaun_community_protocol::framing::{FragId, encode};
 
 use super::reply::Reply;
+
+/// Most removed members' connections kept at once for their client's next hello.
+pub(crate) const REMOVED_KEEP_MAX: usize = 100;
 use crate::Engine;
 use crate::transport::{Control, Effects, TransportRef};
 
@@ -26,6 +29,31 @@ pub(crate) fn frame(json: &str, budget: usize) -> Vec<String> {
 }
 
 impl Engine {
+    /// Closes a removed member's connection. A client away now gets the removal before its
+    /// next welcome and drops it, so the connection waits for that hello to say it again
+    /// (`removal_after_hello`), unless [`REMOVED_KEEP_MAX`] already wait: kept connections
+    /// count against `max_connections`, and a ban wave must not hold them for a week.
+    pub(crate) fn keep_removed(&mut self, tref: &TransportRef, reason: RemovalReason, now: u64) {
+        let kept = self.conns.iter().filter(|c| c.removed.is_some()).count();
+        let Some(conn) = self.conns.get_mut(tref) else {
+            return;
+        };
+        conn.closing = true;
+        if kept < REMOVED_KEEP_MAX {
+            conn.removed = Some(reason);
+            conn.deadline = Some(now.saturating_add(crate::service::REMOVED_KEEP_MS));
+            return;
+        }
+        let (id, at) = (
+            conn.conn_id,
+            now.saturating_add(crate::service::END_GRACE_MS),
+        );
+        conn.deadline = Some(at);
+        if let Err(e) = crate::repo::connections::close_at(self.db.conn(), id, at) {
+            self.note(format!("removed connection: {e}"));
+        }
+    }
+
     /// After the welcome on a removed member's connection: `member.removed` again, now that
     /// the client applies events (the one sent at the removal reached a client that was away
     /// before this welcome, and was dropped), then the grace period before the connection
@@ -126,13 +154,7 @@ impl Engine {
             for json in &texts {
                 self.send_json(&other, json, out);
             }
-            // A client away now gets these before its next welcome and drops them: the
-            // connection waits for that hello to say it again (`removal_after_hello`).
-            if let Some(conn) = self.conns.get_mut(&other) {
-                conn.closing = true;
-                conn.removed = Some(reason);
-                conn.deadline = Some(now.saturating_add(crate::service::REMOVED_KEEP_MS));
-            }
+            self.keep_removed(&other, reason, now);
         }
         if let Some(c) = end_community {
             // The journaled `community.descriptor_updated` goes out first, the publisher

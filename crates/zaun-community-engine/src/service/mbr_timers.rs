@@ -16,7 +16,7 @@ use zaun_community_protocol::event::{Event, MemberRemoved, RemovalReason};
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 
 use crate::Engine;
-use crate::service::{REMOVED_KEEP_MS, ServiceError, event_envelope};
+use crate::service::{ServiceError, event_envelope};
 use crate::transport::Effects;
 
 /// Items per kind and pass.
@@ -102,11 +102,7 @@ impl Engine {
         if let Ok(json) = event_envelope(&event, c, None, "live", now, None) {
             self.send_json(&tref, &json, out);
         }
-        if let Some(conn) = self.conns.get_mut(&tref) {
-            conn.closing = true;
-            conn.removed = Some(RemovalReason::Expired);
-            conn.deadline = Some(now.saturating_add(REMOVED_KEEP_MS));
-        }
+        self.keep_removed(&tref, RemovalReason::Expired, now);
     }
 }
 
