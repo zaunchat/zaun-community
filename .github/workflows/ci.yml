@@ -25,6 +25,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: cargo fmt --all --check
 
   clippy:
@@ -32,6 +34,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
@@ -46,6 +50,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --workspace --locked
 
@@ -58,6 +64,8 @@ jobs:
       ZAUN_BOT_GUEST_TESTS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: rustup target add wasm32-wasip2
       - run: cargo test -p zaun-bot-runtime --locked
@@ -75,6 +83,8 @@ jobs:
       LOCAL_SIMPLEX_DIR: ${{ github.workspace }}/.local-simplex
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Fetch the official relay binaries
         run: scripts/local-smp/download.sh "$SIMPLEXMQ_VERSION" x86_64 "$RUNNER_TEMP/simplex-bin"
@@ -82,10 +92,12 @@ jobs:
         run: |
           export SMP_SERVER_BIN="$RUNNER_TEMP/simplex-bin/smp-server"
           export XFTP_SERVER_BIN="$RUNNER_TEMP/simplex-bin/xftp-server"
-          echo "ZAUN_LIVE_SMP=$(scripts/local-smp/smp-server.sh start | tail -n 1)" >> "$GITHUB_ENV"
-          echo "ZAUN_LIVE_XFTP=$(scripts/local-smp/xftp-server.sh start | tail -n 1)" >> "$GITHUB_ENV"
-          # The xftp-server's storage (its default port), where live_files counts chunk files.
-          echo "ZAUN_LIVE_XFTP_FILES=$LOCAL_SIMPLEX_DIR/xftp-15443/files" >> "$GITHUB_ENV"
+          {
+            echo "ZAUN_LIVE_SMP=$(scripts/local-smp/smp-server.sh start | tail -n 1)"
+            echo "ZAUN_LIVE_XFTP=$(scripts/local-smp/xftp-server.sh start | tail -n 1)"
+            # The xftp-server's storage (its default port), where live_files counts chunk files.
+            echo "ZAUN_LIVE_XFTP_FILES=$LOCAL_SIMPLEX_DIR/xftp-15443/files"
+          } >> "$GITHUB_ENV"
       - run: cargo test -p zaun-host --locked --test live_local --test live_e2e --test live_voice --test live_files -- --ignored --test-threads 1
       - name: Stop the relays
         if: always()
@@ -98,6 +110,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check advisories bans licenses sources
@@ -109,6 +123,8 @@ jobs:
       RUSTDOCFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo doc --workspace --no-deps --locked
 
@@ -117,4 +133,6 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: shellcheck -x deploy/docker-entrypoint.sh scripts/local-smp/*.sh
