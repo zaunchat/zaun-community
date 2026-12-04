@@ -29,6 +29,12 @@ pub enum Reason {
     /// `CONFLICT`: the subject is in a state the command does not apply to (suspending a
     /// `pending` member, restoring one that is not `suspended`, reviewing a closed report).
     InvalidState,
+    /// `FORBIDDEN`: grants beyond the operator's ceiling or the manifest's request (§8.13).
+    Ceiling,
+    /// `FORBIDDEN`: a bot update signed by another publisher (§8.13).
+    Publisher,
+    /// `CONFLICT`: the bot's `app_id` is installed already (§8.13).
+    AlreadyInstalled,
 }
 
 /// `RATE_LIMITED` scope (§11).

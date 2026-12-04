@@ -9,8 +9,10 @@
 //! for writes.
 
 pub mod admission;
+pub mod app_commands;
 pub mod attachments;
 pub mod audit;
+pub mod bots;
 mod channel_text;
 pub mod channels;
 pub mod communities;
@@ -19,6 +21,7 @@ pub mod counters;
 pub mod delivery;
 pub mod events;
 pub mod idempotency;
+pub mod interactions;
 mod invite_ops;
 pub mod invites;
 mod member_record;

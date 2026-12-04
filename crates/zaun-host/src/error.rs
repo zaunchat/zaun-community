@@ -15,6 +15,9 @@ use crate::transport::TransportError;
 /// A host failure. Messages carry paths, ids and codes, never secrets or links.
 #[derive(Debug, thiserror::Error)]
 pub enum HostError {
+    /// The bot runtime failed (ADR-0019).
+    #[error("bots: {0}")]
+    Bots(String),
     /// The configuration is invalid.
     #[error(transparent)]
     Config(#[from] ConfigError),
@@ -57,6 +60,9 @@ pub enum HostError {
     /// The import failed; nothing was written.
     #[error("import: {0}")]
     Import(#[from] ImportError),
+    /// The running host refused a `zaun-host bot` request.
+    #[error("bot control: {0}")]
+    Control(String),
     /// A file in the data directory could not be read or written.
     #[error("{path}: {source}")]
     Io {

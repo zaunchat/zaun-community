@@ -5,9 +5,10 @@
 use zaun_community_protocol::crypto::{self, SECRET_KEY_LEN, SecretKey};
 use zaun_community_protocol::ids::{Challenge, CommunityId, Nonce};
 use zaun_community_protocol::signed::{
-    AdmissionMode, AdmissionSummary, CommunityDescriptor, DelegationRef, Discovery, ExportManifest,
-    HostDelegation, HostSessionProof, ManifestEntry, MemberKeyRegistration, MemberReauth, Purpose,
-    RootRotation, Scopes, SignedObject, SignedRootRotation, VerificationLevel,
+    AdmissionMode, AdmissionSummary, BotPackage, CommunityDescriptor, DelegationRef, Discovery,
+    ExportManifest, HostDelegation, HostSessionProof, ManifestEntry, MemberKeyRegistration,
+    MemberReauth, Purpose, RootRotation, Scopes, SignedObject, SignedRootRotation,
+    VerificationLevel,
 };
 
 /// Fixed test seeds (published test keys, not secrets).
@@ -128,6 +129,20 @@ pub fn reauth(challenge: [u8; 32], epoch: u64) -> MemberReauth {
         host_challenge: Challenge::from_bytes(challenge),
         member_public_key: key(MEMBER).public_key(),
         issued_at: NOW,
+    }
+}
+
+pub const PUBLISHER: u8 = 0x40;
+
+pub fn bot_package() -> BotPackage {
+    BotPackage {
+        app_id: "chat.zaun.ping".to_owned(),
+        version: "1.2.3-beta.1".to_owned(),
+        publisher_key: key(PUBLISHER).public_key(),
+        world: "zaun:bot/bot@0.1.0".to_owned(),
+        manifest_sha3: [0x51; 32],
+        component_sha3: [0x52; 32],
+        created_at: NOW,
     }
 }
 

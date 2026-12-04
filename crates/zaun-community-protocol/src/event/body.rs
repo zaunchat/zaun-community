@@ -1,9 +1,14 @@
 //! Typed event bodies that are not plain shared objects (§9.2).
 
+mod bot;
 mod member;
 mod message;
 mod structure;
 
+pub use bot::{
+    BotRemoved, CommandsUpdated, EphemeralOp, FailReason, InteractionAutocomplete,
+    InteractionFailed, InteractionMessage, InteractionModal,
+};
 pub use member::{
     MemberLeft, MemberRemoved, MemberRolesUpdated, MemberTimedOut, MembershipUpdated,
     PresenceSignal, RemovalReason, TypingSignal,

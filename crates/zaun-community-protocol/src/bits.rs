@@ -39,6 +39,7 @@ bitflags! {
         const MANAGE_THREADS = 1 << 24;
         const SEND_MESSAGES_IN_THREADS = 1 << 25;
         const BYPASS_SLOWMODE = 1 << 26;
+        const USE_APPLICATION_COMMANDS = 1 << 27;
         const CONNECT = 1 << 32;
         const SPEAK = 1 << 33;
         const STREAM = 1 << 34;
@@ -81,6 +82,7 @@ impl Permissions {
         .union(Self::MANAGE_THREADS)
         .union(Self::SEND_MESSAGES_IN_THREADS)
         .union(Self::BYPASS_SLOWMODE)
+        .union(Self::USE_APPLICATION_COMMANDS)
         .union(Self::VOICE);
 
     /// Every known bit that is not channel-scoped.
@@ -129,7 +131,8 @@ mod tests {
         assert_eq!(Permissions::BYPASS_SLOWMODE.bits(), 1 << 26);
         assert_eq!(Permissions::MANAGE_REPORTS.bits(), 1 << 48);
         assert_eq!(Permissions::MANAGE_SAFETY.bits(), 1 << 49);
-        assert_eq!(Permissions::KNOWN.bits().count_ones(), 36);
+        assert_eq!(Permissions::USE_APPLICATION_COMMANDS.bits(), 1 << 27);
+        assert_eq!(Permissions::KNOWN.bits().count_ones(), 37);
         assert!(
             Permissions::CHANNEL_SCOPED
                 .intersection(Permissions::COMMUNITY_SCOPED)

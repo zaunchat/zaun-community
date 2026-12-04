@@ -43,6 +43,7 @@ pub(super) fn everyone(now: u64) -> RoleRecord {
         hoist: false,
         mentionable: false,
         created_at: now,
+        managed_by: None,
     }
 }
 

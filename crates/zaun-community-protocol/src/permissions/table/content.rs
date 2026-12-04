@@ -151,4 +151,26 @@ pub(super) const ROWS: &[(&str, R)] = &[
     ),
     ("signal.typing", ch(VIEW.union(P::SEND_MESSAGES))),
     ("signal.presence", MEMBER),
+    // Bots (specification §8.13): the owner alone manages them; no bit substitutes.
+    ("bot.install", R::access(Access::Owner)),
+    ("bot.update", R::access(Access::Owner)),
+    ("bot.grant", R::access(Access::Owner)),
+    ("bot.enable", R::access(Access::Owner)),
+    ("bot.disable", R::access(Access::Owner)),
+    ("bot.remove", R::access(Access::Owner)),
+    ("bot.register", R::access(Access::Owner)),
+    ("bot.list", MEMBER),
+    ("bot.get", MEMBER),
+    // §8.14. The bot side is checked by the engine (the actor must be a bot, and the
+    // interaction its own); a response needs no SEND_MESSAGES, as on Discord.
+    ("command.set", MEMBER),
+    ("command.list", MEMBER),
+    (
+        "interaction.create",
+        ch(VIEW.union(P::USE_APPLICATION_COMMANDS)),
+    ),
+    ("interaction.respond", MEMBER),
+    ("interaction.followup", MEMBER),
+    ("interaction.original.edit", MEMBER),
+    ("interaction.original.delete", MEMBER),
 ];

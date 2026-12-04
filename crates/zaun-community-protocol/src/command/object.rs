@@ -8,10 +8,14 @@
 //! every enum inside a body is tagged; the two rules disagree for these fields.
 
 mod admission;
+mod app_command;
 mod audit;
+mod bot;
 mod channel;
 mod community;
+mod component;
 mod embed;
+mod interaction;
 mod invite;
 mod lockdown;
 mod member;
@@ -25,11 +29,29 @@ pub(crate) use admission::check_newcomer_mask as admission_mask;
 pub use admission::{
     AdmissionPolicy, InviteCreation, JoinRate, PolicyLevel, PolicySummary, PolicyView,
 };
+pub use app_command::{
+    ApplicationCommand, Choice, ChoiceValue, CommandOption, CommandType, OptionType, check_commands,
+};
 pub use audit::{AUDIT_ACTIONS, AuditChange, AuditEntry, AuditTarget};
+pub use bot::{
+    BotCard, BotKind, BotState, Capabilities, Grants, Manifest, ManifestLimits, host_pattern_ok,
+};
 pub use channel::{Channel, ChannelPosition, Override, OverrideTarget, Retention};
 pub use community::{Binding, CommunityProfile, Empty, NewProfile, SignedRotation};
+pub use component::{
+    ActionRow, Button, ButtonStyle, Checkbox, CheckboxGroup, Component, Container, DefaultValue,
+    DefaultValueKind, EntitySelect, FileComponent, FileUpload, Label, MediaGallery, MediaItem,
+    RadioGroup, Section, SelectOption, Separator, StringSelect, TextDisplay, TextInput,
+    TextInputStyle, Thumbnail, check_message_components, check_modal, component_attachments,
+    find_interactive, modal_inputs,
+};
 pub use embed::{
     Embed, EmbedAuthor, EmbedField, EmbedFooter, check_embeds, check_pictures, message_json_len,
+    message_json_len_with,
+};
+pub use interaction::{
+    Interaction, InteractionData, InteractionMetadata, InteractionType, MessageBody, OptionValue,
+    OptionValueKind, Resolved, SubmittedInput, flags,
 };
 pub use invite::{AdmissionOverrides, InviteLink, InviteSummary, InviteUse};
 pub use lockdown::{Lockdown, LockdownPublic, LockdownView, Restriction};

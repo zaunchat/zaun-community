@@ -3,15 +3,18 @@
 use serde_json::json;
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::{Delete, Edit, Sequenced};
+use zaun_community_protocol::command::object::{check_message_components, flags};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{Event, MessageDeleted, MessageUpdated};
 use zaun_community_protocol::ids::MessageId;
 use zaun_community_protocol::permissions::members as checks;
 
+use super::error::body_error;
+use super::ix::post::component_files;
 use super::message::{channel_of, embed_pictures, within_json_max};
 use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
-use crate::repo::attachments;
 use crate::repo::messages::{self, MessageRecord};
+use crate::repo::{attachments, interactions};
 
 /// Loads a live message of the envelope's channel; `NOT_FOUND` otherwise.
 fn live_message(
@@ -47,11 +50,21 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
     if let Some(new) = &body.embeds {
         embed_pictures(new, &files)?;
     }
+    if let Some(new) = &body.components {
+        components_of_bot(ctx, &msg, new)?;
+        component_files(new, &files)?;
+    }
     let embeds = body.embeds.as_deref().unwrap_or(&msg.embeds);
-    if body.content.is_empty() && embeds.is_empty() && files.is_empty() {
+    let components = body.components.as_deref().unwrap_or(&msg.components);
+    let v2 = msg.wire_flags & flags::IS_COMPONENTS_V2 != 0;
+    if v2 && (!body.content.is_empty() || !embeds.is_empty()) {
         return Err(ErrorBody::bad_request(Some("content")).into());
     }
-    within_json_max(&body.content, embeds)?;
+    let shows = !embeds.is_empty() || !files.is_empty() || !components.is_empty();
+    if body.content.is_empty() && !shows {
+        return Err(ErrorBody::bad_request(Some("content")).into());
+    }
+    within_json_max(&body.content, embeds, components)?;
     messages::edit(
         ctx.tx,
         c,
@@ -60,14 +73,32 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
         body.embeds.as_deref(),
         ctx.now_ms,
     )?;
+    messages::set_parts(ctx.tx, c, msg.message_id, body.components.as_deref(), None)?;
     let event = Event::MessageUpdated(MessageUpdated {
         message_id: msg.message_id,
         content: body.content.clone(),
         embeds: body.embeds.clone(),
+        components: body.components.clone(),
+        flags: None,
         edited_at: ctx.now_ms,
     });
     let sequence = ctx.emit_channel(view.id(), &event)?;
     ok(&Sequenced { sequence })
+}
+
+/// New components of an edit: the author is a bot, and they fit the message's layout (V1 or
+/// V2, from its stored flags).
+fn components_of_bot(
+    ctx: &Ctx<'_>,
+    msg: &MessageRecord,
+    new: &[zaun_community_protocol::command::object::Component],
+) -> Result<(), ServiceError> {
+    let c = ctx.community()?;
+    if !new.is_empty() && interactions::bot_of_member(ctx.tx, c, msg.author)?.is_none() {
+        return Err(ErrorBody::bad_request(Some("components")).into());
+    }
+    let v2 = msg.wire_flags & flags::IS_COMPONENTS_V2 != 0;
+    check_message_components(new, v2).map_err(|e| body_error(&e).into())
 }
 
 /// `message.delete`: the author, or `MANAGE_MESSAGES` with H1 (audited).

@@ -1,7 +1,7 @@
 //! The `members` table. Rows outlive membership (`left`, `banned`).
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use zaun_community_protocol::ids::{CommunityId, InviteId, MemberId};
+use zaun_community_protocol::ids::{BotId, CommunityId, InviteId, MemberId};
 
 use super::sql;
 
@@ -10,7 +10,7 @@ pub use super::member_record::{ExitReason, MemberRecord};
 const COLUMNS: &str = "member_id, member_key, member_key_hash, nickname, state, \
     state_before_suspension, exit_reason, requested_at, joined_at, approved_at, approved_by, \
     probation_until, suspended_until, left_at, timeout_until, invited_by_invite, \
-    sponsor_member_id";
+    sponsor_member_id, bot_id";
 
 /// Inserts `rec` into `community`.
 ///
@@ -24,7 +24,7 @@ pub fn insert(
 ) -> rusqlite::Result<()> {
     let sql = format!(
         "INSERT INTO members (community_id, {COLUMNS}) VALUES \
-         (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)"
+         (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)"
     );
     conn.prepare_cached(&sql)?.execute(params![
         community.as_bytes(),
@@ -45,6 +45,7 @@ pub fn insert(
         sql::opt_int(rec.timeout_until)?,
         rec.invited_by_invite.as_ref().map(InviteId::as_bytes),
         rec.sponsor_member_id.as_ref().map(MemberId::as_bytes),
+        rec.bot_id.as_ref().map(BotId::as_bytes),
     ])?;
     Ok(())
 }
@@ -86,5 +87,6 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<MemberRecord> {
         timeout_until: sql::opt_uint(row, 14)?,
         invited_by_invite: sql::opt_id(row, 15)?,
         sponsor_member_id: sql::opt_id(row, 16)?,
+        bot_id: sql::opt_id(row, 17)?,
     })
 }

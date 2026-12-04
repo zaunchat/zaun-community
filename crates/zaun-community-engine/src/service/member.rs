@@ -46,12 +46,27 @@ pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
         Command::MemberList(b) => read::list(ctx, b),
         Command::MemberGet(b) => read::get(ctx, b),
         Command::MemberUpdate(b) => edit::update(ctx, b),
-        Command::MemberRolesUpdate(b) => roles::update(ctx, b),
-        Command::MemberKick(b) => end::kick(ctx, b),
-        Command::MemberBan(b) => ban::ban(ctx, b),
+        Command::MemberRolesUpdate(b) => {
+            let ids: Vec<_> = b.add.iter().chain(&b.remove).copied().collect();
+            super::bot::unmanaged(ctx, &ids)?;
+            roles::update(ctx, b)
+        }
+        // A kicked or banned hosted bot is disabled and stopped (§8.13).
+        Command::MemberKick(b) => end::kick(ctx, b).and_then(|r| bot_gone(ctx, b.member_id, r)),
+        Command::MemberBan(b) => ban::ban(ctx, b).and_then(|r| bot_gone(ctx, b.member_id, r)),
         Command::MemberUnban(b) => bans::unban(ctx, b),
         Command::MemberBans(b) => bans::list(ctx, b),
         Command::MemberTimeout(b) => timeout::timeout(ctx, b),
         _ => super::not_yet(),
     }
+}
+
+fn bot_gone(
+    ctx: &mut Ctx<'_>,
+    m: zaun_community_protocol::ids::MemberId,
+    reply: serde_json::Value,
+) -> Handled {
+    let c = ctx.community()?;
+    super::bot::member_removed(ctx, c, m)?;
+    Ok(reply)
 }

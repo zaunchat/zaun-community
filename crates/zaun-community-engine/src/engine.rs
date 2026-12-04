@@ -42,6 +42,9 @@ pub struct EngineConfig {
     /// Voice channels, or `None` when the operator turned them off: then `voice.join`
     /// answers `UNSUPPORTED_FEATURE`.
     pub voice: Option<VoiceConfig>,
+    /// Bots (ADR-0019), or `None` when the operator turned them off: then `bot.*` answers
+    /// `UNSUPPORTED_FEATURE{feature:"bots"}` and no hosted bot loads.
+    pub bots: Option<crate::bot_policy::BotPolicy>,
 }
 
 /// What voice channels use (`hosting.md`, "Voice"). The host relays signalling and keys;
@@ -142,6 +145,7 @@ impl Default for EngineConfig {
             attachments: None,
             file_servers: Vec::new(),
             voice: None,
+            bots: None,
         }
     }
 }
@@ -214,6 +218,8 @@ impl Engine {
                 v.ice_servers.truncate(limits::ICE_SERVERS_MAX);
                 v
             }),
+            bots: config.bots.clone(),
+            packages: crate::bot_policy::PackageSlot::default(),
         };
         crate::repo::attachments::reset_sends(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
         // Every voice stay ended with the previous process (specification §8.12).

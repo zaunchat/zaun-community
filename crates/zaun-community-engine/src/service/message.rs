@@ -2,19 +2,21 @@
 
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::{Send, Sent};
-use zaun_community_protocol::command::object::{Embed, Mentions, check_pictures, message_json_len};
+use zaun_community_protocol::command::object::{
+    Component, Embed, Mentions, check_pictures, flags, message_json_len_with,
+};
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::event::{Event, MessageCreated};
-use zaun_community_protocol::ids::{AttachmentId, ChannelId, MessageId};
+use zaun_community_protocol::ids::{AttachmentId, ChannelId};
 use zaun_community_protocol::limits::MESSAGE_JSON_MAX;
 use zaun_community_protocol::model::{ChannelKind, MembershipState};
 use zaun_community_protocol::permissions::Resolved;
 
 use super::error::body_error;
+use super::ix::post::{Post, component_files, post};
 use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
 use crate::repo::attachments::{self, AttachmentRecord, State as AttachmentState};
-use crate::repo::messages::{self, FLAG_MENTION_EVERYONE, MessageRecord};
-use crate::repo::{delivery, member_state, roles};
+use crate::repo::messages;
+use crate::repo::{delivery, interactions, member_state, roles};
 
 /// The channel of a channel-scoped command: the envelope's `channel_id` (§7.1).
 ///
@@ -55,10 +57,18 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
         cond |= Permissions::EMBED_LINKS;
     }
     let chp = ctx.require(Some(&view), false, cond)?;
-    within_json_max(&body.content, &body.embeds)?;
     let actor = ctx.actor()?.clone();
+    let wire_flags = body.flags.unwrap_or(0);
+    // Components and the V2 layout are for bots only (§8.14).
+    if (!body.components.is_empty() || wire_flags & flags::IS_COMPONENTS_V2 != 0)
+        && interactions::bot_of_member(ctx.tx, actor.community, actor.id())?.is_none()
+    {
+        return Err(ErrorBody::bad_request(Some("components")).into());
+    }
+    within_json_max(&body.content, &body.embeds, &body.components)?;
     let files = own_uploads(ctx, &actor, ch, &body.attachments)?;
     embed_pictures(&body.embeds, &files)?;
+    component_files(&body.components, &files)?;
     check_slowmode(ctx, &actor, &view, &chp)?;
     if let Some(r) = body.reply_to {
         match messages::get(ctx.tx, actor.community, r)? {
@@ -67,38 +77,21 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
         }
     }
     let mentions = honoured_mentions(ctx, &actor, &chp, body.mentions.clone().unwrap_or_default())?;
-    let message_id = ctx.new_id(MessageId::random)?;
-    let event = Event::MessageCreated(MessageCreated {
-        message_id,
-        author_id: actor.id(),
-        content: body.content.clone(),
-        embeds: body.embeds.clone(),
-        reply_to: body.reply_to,
-        mentions: mentions.clone(),
-        attachments: files.iter().map(AttachmentRecord::object).collect(),
-    });
-    let sequence = ctx.emit_channel(ch, &event)?;
-    let rec = MessageRecord {
-        message_id,
-        channel_id: ch,
-        created_seq: sequence,
-        author: actor.id(),
-        content: Some(body.content.clone()),
-        reply_to: body.reply_to,
-        flags: if mentions.everyone {
-            FLAG_MENTION_EVERYONE
-        } else {
-            0
+    let (message_id, sequence) = post(
+        ctx,
+        &actor,
+        &view,
+        Post {
+            content: body.content.clone(),
+            embeds: body.embeds.clone(),
+            components: body.components.clone(),
+            wire_flags,
+            metadata: None,
+            reply_to: body.reply_to,
+            mentions,
+            files,
         },
-        policy_rev: view.rec.history_rev,
-        created_at: ctx.now_ms,
-        edited_at: None,
-        embeds: body.embeds.clone(),
-    };
-    messages::insert(ctx.tx, actor.community, &rec)?;
-    for (position, file) in files.iter().enumerate() {
-        attachments::attach(ctx.tx, actor.community, file.id, message_id, position)?;
-    }
+    )?;
     delivery::slowmode_touch(ctx.tx, actor.community, ch, actor.id(), ctx.now_ms)?;
     ok(&Sent {
         message_id,
@@ -114,7 +107,7 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
 /// `NOT_FOUND` for an id that is not the sender's upload to this channel;
 /// `CONFLICT{invalid_state}` for one still arriving or already on a message;
 /// `UNSUPPORTED_FEATURE` when the host has no attachments.
-fn own_uploads(
+pub(super) fn own_uploads(
     ctx: &Ctx<'_>,
     actor: &Actor,
     ch: ChannelId,
@@ -139,13 +132,17 @@ fn own_uploads(
     Ok(out)
 }
 
-/// A message's content and embeds together within [`MESSAGE_JSON_MAX`] bytes of JSON, so
-/// every stored message fits a `message.history` page (§12).
+/// A message's content, embeds and components together within [`MESSAGE_JSON_MAX`] bytes of
+/// JSON, so every stored message fits a `message.history` page (§12).
 ///
 /// # Errors
 /// `PAYLOAD_TOO_LARGE{limit}`.
-pub(super) fn within_json_max(content: &str, embeds: &[Embed]) -> Result<(), ServiceError> {
-    if message_json_len(content, embeds) > MESSAGE_JSON_MAX {
+pub(super) fn within_json_max(
+    content: &str,
+    embeds: &[Embed],
+    components: &[Component],
+) -> Result<(), ServiceError> {
+    if message_json_len_with(content, embeds, components) > MESSAGE_JSON_MAX {
         let limit = u64::try_from(MESSAGE_JSON_MAX).unwrap_or(u64::MAX);
         return Err(ErrorBody::payload_too_large(limit).into());
     }
@@ -210,7 +207,7 @@ fn check_slowmode(
 
 /// Mentions the host honours (§8.5): `everyone` and non-mentionable roles only with
 /// `MENTION_EVERYONE`; unknown members and roles are dropped silently.
-fn honoured_mentions(
+pub(super) fn honoured_mentions(
     ctx: &Ctx<'_>,
     actor: &Actor,
     chp: &Resolved,

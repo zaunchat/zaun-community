@@ -38,6 +38,7 @@ impl Engine {
         let removed = std::mem::take(&mut reply.changes.removed);
         let send_file = reply.changes.send_file.take();
         let end_community = reply.changes.end_community.take();
+        let controls = std::mem::take(&mut reply.changes.controls);
         // §10.5: a successful `sync.ack` is not answered; the answer would tell the client
         // nothing and cost it a message and a window slot.
         let quiet = reply.changes.ack.is_some();
@@ -87,6 +88,7 @@ impl Engine {
                 caption: zaun_community_protocol::command::attachment::caption(file.attachment),
             });
         }
+        out.control.extend(controls);
         for live in reply.live {
             self.push_live(&live, now);
         }

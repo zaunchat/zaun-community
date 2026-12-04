@@ -180,7 +180,7 @@ impl Embed {
 /// A link in an embed: `https://` (scheme in any case) and a host, at most
 /// [`EMBED_URL_MAX`] bytes, with no whitespace, control character or bidirectional
 /// formatting character (which could disguise where the link goes).
-fn link(field: &str, url: &str) -> Result<(), BodyError> {
+pub(crate) fn link(field: &str, url: &str) -> Result<(), BodyError> {
     if url.len() > EMBED_URL_MAX {
         return Err(BodyError::too_large(field, EMBED_URL_MAX));
     }
@@ -228,6 +228,22 @@ const fn is_bidi(c: char) -> bool {
 pub fn message_json_len(content: &str, embeds: &[Embed]) -> usize {
     let len = |r: serde_json::Result<String>| r.map_or(usize::MAX, |s| s.len());
     len(serde_json::to_string(content)).saturating_add(len(serde_json::to_string(embeds)))
+}
+
+/// [`message_json_len`] plus the message's components (§8.14), which count against the same
+/// [`MESSAGE_JSON_MAX`](crate::limits::MESSAGE_JSON_MAX).
+#[must_use]
+pub fn message_json_len_with(
+    content: &str,
+    embeds: &[Embed],
+    components: &[super::Component],
+) -> usize {
+    let extra = if components.is_empty() {
+        0
+    } else {
+        serde_json::to_string(components).map_or(usize::MAX, |s| s.len())
+    };
+    message_json_len(content, embeds).saturating_add(extra)
 }
 
 /// The state-free rules of a message's embeds (§8.5): at most 10, each valid and showing

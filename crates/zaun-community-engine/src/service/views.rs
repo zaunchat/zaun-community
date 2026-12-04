@@ -83,6 +83,7 @@ pub fn role(r: &RoleRecord) -> Role {
         mentionable: r.mentionable,
         position: u32::try_from(r.position).unwrap_or(0),
         permissions: r.permissions,
+        managed_by: r.managed_by,
     }
 }
 
@@ -105,6 +106,7 @@ pub fn member(
         state: own.then_some(r.state),
         admission: None,
         note: None,
+        bot_id: r.bot_id,
     })
 }
 
@@ -178,6 +180,9 @@ pub fn message(
         edited_at: r.edited_at,
         content: r.content.clone().unwrap_or_default(),
         embeds: r.embeds.clone(),
+        components: r.components.clone(),
+        flags: r.wire_flags,
+        interaction_metadata: r.interaction_metadata.clone(),
         reply_to: r.reply_to,
         mentions: Mentions {
             everyone: r.flags & FLAG_MENTION_EVERYONE != 0,

@@ -42,6 +42,14 @@ pub const AUDIT_ACTIONS: &[&str] = &[
     "report.resolve",
     "channel.public_distribution",
     "voice.moderate",
+    "bot.install",
+    "bot.update",
+    "bot.grant",
+    "bot.enable",
+    "bot.disable",
+    "bot.remove",
+    "bot.register",
+    "bot.crashed",
 ];
 
 /// An audit entry (§8.8).

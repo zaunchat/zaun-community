@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{BanId, InviteId, MemberId, RoleId};
+use crate::ids::{BanId, BotId, InviteId, MemberId, RoleId};
 use crate::model::MembershipState;
 
 /// A member as visible to the viewer (§8.3). Optional fields depend on the viewer's
@@ -32,6 +32,9 @@ pub struct Member {
     /// placing `note`; it is modelled as a member field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Present only for bots (§8.13).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot_id: Option<BotId>,
 }
 
 /// How a member was admitted (§8.3).

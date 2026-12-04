@@ -54,6 +54,12 @@ pub enum ConfigError {
     /// `ice_policy = "relay"` with no TURN server listed.
     #[error("voice.ice_policy is relay but voice.ice_servers lists no turn: or turns: server")]
     RelayWithoutTurn,
+    /// A `bots.network_allow_list` entry is not a DNS name (optionally `*.` first).
+    #[error("bots.network_allow_list[{0}] is not a host name (lower case, optionally *. first)")]
+    BadBotHost(usize),
+    /// `bots.http_proxy` is not `socks5h://host:port` or `http://host:port`.
+    #[error("bots.http_proxy must be socks5h://host:port or http://host:port, without credentials")]
+    BadBotProxy,
     /// A number is out of range.
     #[error("{0} must be in {1}")]
     Range(&'static str, &'static str),

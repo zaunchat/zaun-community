@@ -46,7 +46,13 @@ deny = [
     { crate = "async-std" },
     { crate = "reqwest" },
     { crate = "chrono" },
-    { crate = "tokio", reason = "no async runtime: threads and crossbeam channels (ADR-0002)" },
+    # No async runtime: threads and crossbeam channels (ADR-0002). The one exception is
+    # wasmtime-wasi, whose synchronous WASI bindings run on a private tokio runtime inside the
+    # bot runtime (ADR-0019 §6); nothing else may depend on tokio directly.
+    { crate = "tokio", wrappers = ["wasmtime-wasi"], reason = "no async runtime (ADR-0002); only wasmtime-wasi's private runtime (ADR-0019)" },
+    # wasmtime-wasi-http would give bots sockets past the host's allow-list (ADR-0019 §2).
+    { crate = "wasmtime-wasi-http" },
+    { crate = "hyper" },
 ]
 
 [sources]

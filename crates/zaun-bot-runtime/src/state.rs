@@ -1,0 +1,120 @@
+//! The per-instance store data: WASI context, limits, grants, the host link, storage, log
+//! sink, pending timer requests and the auto-defer guard.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use crossbeam_channel::Sender;
+use wasmtime::StoreLimits;
+use wasmtime::component::ResourceTable;
+use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
+
+use crate::grants::Grants;
+use crate::http::HttpConfig;
+use crate::kv::Kv;
+use crate::link::HostLink;
+use crate::report::{LogLevel, RuntimeReport};
+
+/// Longest log line, bytes.
+const LINE_MAX: usize = 2_048;
+/// Log lines per window, and the window.
+const LOG_BUDGET: (u32, Duration) = (200, Duration::from_secs(10));
+
+/// Rate-limited log output to the host.
+#[derive(Debug)]
+pub(crate) struct LogSink {
+    pub(crate) bot_id: String,
+    pub(crate) reports: Sender<RuntimeReport>,
+    window: Option<(Instant, u32)>,
+}
+
+impl LogSink {
+    pub(crate) fn new(bot_id: String, reports: Sender<RuntimeReport>) -> Self {
+        Self {
+            bot_id,
+            reports,
+            window: None,
+        }
+    }
+
+    /// Sends a line unless the budget for this window is spent.
+    pub(crate) fn line(&mut self, level: LogLevel, text: &str) {
+        let now = crate::clock::now();
+        let (start, used) = match self.window {
+            Some((start, used)) if now.duration_since(start) < LOG_BUDGET.1 => (start, used),
+            _ => (now, 0),
+        };
+        if used >= LOG_BUDGET.0 {
+            return;
+        }
+        self.window = Some((start, used + 1));
+        let mut end = text.len().min(LINE_MAX);
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        let _ = self.reports.try_send(RuntimeReport::Log {
+            bot_id: self.bot_id.clone(),
+            level,
+            line: text[..end].to_owned(),
+        });
+    }
+}
+
+/// A timer request made during a call; the supervisor applies them after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TimerCmd {
+    /// Fire `id` after `after`, then every `every` if set.
+    Add {
+        id: u64,
+        after: Duration,
+        every: Option<Duration>,
+        tag: String,
+    },
+    /// Stop `id`.
+    Cancel(u64),
+}
+
+/// The interaction an `on-interaction` call is handling, shared with the watchdog.
+#[derive(Debug, Default)]
+pub(crate) struct Guard {
+    /// Its id.
+    pub(crate) id: String,
+    /// A component click (auto-defer with `DEFERRED_UPDATE_MESSAGE`).
+    pub(crate) component: bool,
+    /// The bot (or the watchdog) has sent the initial response.
+    pub(crate) responded: bool,
+    /// The watchdog sent the deferred response.
+    pub(crate) deferred: bool,
+}
+
+/// Store data of one bot instance.
+pub(crate) struct State {
+    pub(crate) wasi: WasiCtx,
+    pub(crate) table: ResourceTable,
+    pub(crate) limits: StoreLimits,
+    pub(crate) link: Arc<dyn HostLink>,
+    pub(crate) grants: Arc<Grants>,
+    pub(crate) http: Arc<HttpConfig>,
+    pub(crate) kv: Option<Kv>,
+    pub(crate) log: LogSink,
+    pub(crate) timers: Vec<TimerCmd>,
+    pub(crate) next_timer: u64,
+    pub(crate) guard: Arc<Mutex<Option<Guard>>>,
+}
+
+impl std::fmt::Debug for State {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("State")
+            .field("bot", &self.log.bot_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl WasiView for State {
+    fn ctx(&mut self) -> WasiCtxView<'_> {
+        WasiCtxView {
+            ctx: &mut self.wasi,
+            table: &mut self.table,
+        }
+    }
+}

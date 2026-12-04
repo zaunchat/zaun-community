@@ -100,6 +100,13 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Patch<T> {
     }
 }
 
+/// `skip_serializing_if` for a `u32` that is absent when 0 (message `flags`, §8.14).
+#[must_use]
+#[allow(clippy::trivially_copy_pass_by_ref)]
+pub const fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

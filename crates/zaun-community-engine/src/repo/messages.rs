@@ -2,11 +2,14 @@
 
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use zaun_community_protocol::command::object::Embed;
+use zaun_community_protocol::command::object::{Component, Embed, InteractionMetadata};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, MessageId};
+
+mod parts;
 
 pub use super::message_read::{page, reactions};
 use super::sql;
+pub use parts::set_parts;
 
 /// `messages.flags` bit: the `@everyone` mention was honoured.
 pub const FLAG_MENTION_EVERYONE: i64 = 1;
@@ -36,10 +39,16 @@ pub struct MessageRecord {
     pub edited_at: Option<u64>,
     /// The embeds; empty when it has none or once deleted.
     pub embeds: Vec<Embed>,
+    /// Protocol message flags (§8.14), distinct from the host's own `flags`.
+    pub wire_flags: u32,
+    /// Components (bots only); empty when none or once deleted.
+    pub components: Vec<Component>,
+    /// The interaction this message answers.
+    pub interaction_metadata: Option<Box<InteractionMetadata>>,
 }
 
 pub(super) const COLUMNS: &str = "message_id, channel_id, created_seq, author_member_id, content, reply_to, \
-    flags, policy_rev, created_at, edited_at, embeds";
+    flags, policy_rev, created_at, edited_at, embeds, wire_flags, components, interaction_metadata";
 
 /// The `embeds` column: a JSON array, NULL when there are none.
 pub(crate) fn embeds_column(embeds: &[Embed]) -> rusqlite::Result<Option<String>> {
@@ -67,7 +76,7 @@ pub(crate) fn embeds_of(row: &Row<'_>, idx: usize) -> rusqlite::Result<Vec<Embed
 pub fn insert(conn: &Connection, c: CommunityId, rec: &MessageRecord) -> rusqlite::Result<()> {
     conn.prepare_cached(&format!(
         "INSERT INTO messages (community_id, {COLUMNS}) VALUES \
-             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"
+             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"
     ))?
     .execute(params![
         c.as_bytes(),
@@ -82,6 +91,9 @@ pub fn insert(conn: &Connection, c: CommunityId, rec: &MessageRecord) -> rusqlit
         sql::int(rec.created_at)?,
         sql::opt_int(rec.edited_at)?,
         embeds_column(&rec.embeds)?,
+        i64::from(rec.wire_flags),
+        parts::components_column(&rec.components)?,
+        parts::metadata_column(rec.interaction_metadata.as_deref())?,
     ])?;
     Ok(())
 }
@@ -140,7 +152,7 @@ pub fn tombstone(
     now: u64,
 ) -> rusqlite::Result<()> {
     conn.prepare_cached(
-        "UPDATE messages SET content = NULL, embeds = NULL, deleted_at = ?3 \
+        "UPDATE messages SET content = NULL, embeds = NULL, components = NULL, deleted_at = ?3 \
          WHERE community_id = ?1 AND message_id = ?2",
     )?
     .execute(params![c.as_bytes(), m.as_bytes(), sql::int(now)?])?;
@@ -160,5 +172,8 @@ pub(super) fn decode(row: &Row<'_>) -> rusqlite::Result<MessageRecord> {
         created_at: sql::uint(row, 8)?,
         edited_at: sql::opt_uint(row, 9)?,
         embeds: embeds_of(row, 10)?,
+        wire_flags: parts::flags_of(row, 11)?,
+        components: parts::components_of(row, 12)?,
+        interaction_metadata: parts::metadata_of(row, 13)?,
     })
 }

@@ -64,6 +64,12 @@ fn rows() -> Vec<(&'static str, Scope, P, Option<P>)> {
         ("attachment.download", Ch, VR, None),
         ("voice.join", Ch, V | P::CONNECT, None),
         ("voice.moderate", Cg, V, None),
+        (
+            "interaction.create",
+            Ch,
+            V | P::USE_APPLICATION_COMMANDS,
+            None,
+        ),
     ];
     for verb in ["create", "update", "delete", "reorder"] {
         let name: &'static str = Box::leak(format!("role.{verb}").into_boxed_str());

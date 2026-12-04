@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::Embed;
+use super::{Component, Embed, InteractionMetadata};
 use crate::command::{BodyError, check};
 use crate::ids::{AttachmentId, ChannelId, MemberId, MessageId, RoleId};
 use crate::limits::{MENTION_MEMBERS, MENTION_ROLES};
@@ -28,6 +28,15 @@ pub struct Message {
     /// Rich embeds, in the author's order; absent when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub embeds: Vec<Embed>,
+    /// Components (bots only, §8.14); absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<Component>,
+    /// Message flags (§8.14); absent when 0.
+    #[serde(default, skip_serializing_if = "crate::json::is_zero_u32")]
+    pub flags: u32,
+    /// The interaction this message answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interaction_metadata: Option<Box<InteractionMetadata>>,
     /// The message replied to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<MessageId>,

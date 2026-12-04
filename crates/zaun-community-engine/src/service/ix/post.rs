@@ -1,0 +1,102 @@
+//! Posting a channel message: shared by `message.send` and bots' interaction replies, so both
+//! store and announce messages the same way (§8.5, §8.14).
+
+use zaun_community_protocol::command::object::{
+    Component, Embed, InteractionMetadata, Mentions, component_attachments,
+};
+use zaun_community_protocol::envelope::ErrorBody;
+use zaun_community_protocol::event::{Event, MessageCreated};
+use zaun_community_protocol::ids::MessageId;
+
+use super::super::{Actor, ChannelView, Ctx, ServiceError};
+use crate::repo::attachments::{self, AttachmentRecord};
+use crate::repo::messages::{self, FLAG_MENTION_EVERYONE, MessageRecord};
+
+/// A message to post, already checked.
+#[derive(Debug)]
+pub(crate) struct Post {
+    pub content: String,
+    pub embeds: Vec<Embed>,
+    pub components: Vec<Component>,
+    pub wire_flags: u32,
+    pub metadata: Option<Box<InteractionMetadata>>,
+    pub reply_to: Option<MessageId>,
+    /// As honoured by the host.
+    pub mentions: Mentions,
+    pub files: Vec<AttachmentRecord>,
+}
+
+/// Emits `message.created`, stores the message and attaches its files; returns its id and
+/// sequence.
+///
+/// # Errors
+/// SQLite and serialisation errors.
+pub(crate) fn post(
+    ctx: &mut Ctx<'_>,
+    author: &Actor,
+    view: &ChannelView,
+    p: Post,
+) -> Result<(MessageId, u64), ServiceError> {
+    let message_id = ctx.new_id(MessageId::random)?;
+    let ch = view.id();
+    let event = Event::MessageCreated(MessageCreated {
+        message_id,
+        author_id: author.id(),
+        content: p.content.clone(),
+        embeds: p.embeds.clone(),
+        components: p.components.clone(),
+        flags: p.wire_flags,
+        interaction_metadata: p.metadata.clone(),
+        reply_to: p.reply_to,
+        mentions: p.mentions.clone(),
+        attachments: p.files.iter().map(AttachmentRecord::object).collect(),
+    });
+    let sequence = ctx.emit_channel(ch, &event)?;
+    let rec = MessageRecord {
+        message_id,
+        channel_id: ch,
+        created_seq: sequence,
+        author: author.id(),
+        content: Some(p.content),
+        reply_to: p.reply_to,
+        flags: if p.mentions.everyone {
+            FLAG_MENTION_EVERYONE
+        } else {
+            0
+        },
+        policy_rev: view.rec.history_rev,
+        created_at: ctx.now_ms,
+        edited_at: None,
+        embeds: p.embeds,
+        wire_flags: p.wire_flags,
+        components: p.components,
+        interaction_metadata: p.metadata,
+    };
+    messages::insert(ctx.tx, author.community, &rec)?;
+    for (position, file) in p.files.iter().enumerate() {
+        attachments::attach(ctx.tx, author.community, file.id, message_id, position)?;
+    }
+    Ok((message_id, sequence))
+}
+
+/// Every picture or file a component shows is one of `files`, and thumbnails and gallery
+/// pictures are images a client can show without loading anything else (not SVG).
+///
+/// # Errors
+/// `BAD_REQUEST` naming the component field.
+pub(crate) fn component_files(
+    components: &[Component],
+    files: &[AttachmentRecord],
+) -> Result<(), ServiceError> {
+    for (field, id) in component_attachments(components) {
+        let Some(file) = files.iter().find(|f| f.id == id) else {
+            return Err(ErrorBody::bad_request(Some(field)).into());
+        };
+        let mime = file.mime.to_ascii_lowercase();
+        let image = mime.starts_with("image/") && !mime.starts_with("image/svg");
+        if field != "components.file" && !image {
+            return Err(ErrorBody::bad_request(Some(field)).into());
+        }
+    }
+    Ok(())
+}

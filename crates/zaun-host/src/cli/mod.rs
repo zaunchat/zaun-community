@@ -16,6 +16,10 @@ macro_rules! say {
 pub mod args;
 #[cfg(test)]
 mod args_tests;
+mod bot;
+mod bot_args;
+#[cfg(test)]
+mod bot_args_tests;
 mod doctor;
 mod info;
 mod init;
@@ -100,6 +104,12 @@ pub fn main_with(args: &[String]) -> ExitCode {
         } => load(&source).and_then(|(_, c)| {
             migrate::import(&c, &bundle, &passphrase_file, descriptor.as_deref())
         }),
+        Command::Bot {
+            source,
+            request,
+            yes,
+            follow,
+        } => load(&source).and_then(|(_, c)| bot::bot(&c, request, yes, follow)),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

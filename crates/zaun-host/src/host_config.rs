@@ -8,7 +8,9 @@ use zaun_community_protocol::command::object::IceServer;
 use zaun_community_protocol::crypto::SecretKey;
 
 use crate::budget::TEXT_BUDGET;
-use crate::config::{DEFAULT_MAX_CONNECTIONS, FileConfig, IceCredentials, VoiceFile, is_turn};
+use crate::config::{
+    BotsConfig, DEFAULT_MAX_CONNECTIONS, FileConfig, IceCredentials, VoiceFile, is_turn,
+};
 use crate::error::HostError;
 use crate::keyfile;
 use crate::log::Level;
@@ -49,6 +51,8 @@ pub struct HostConfig {
     pub attachments: Option<AttachmentLimits>,
     /// Voice channels; `None` turns them off. `Debug` redacts TURN credentials.
     pub voice: Option<VoiceConfig>,
+    /// Bots (`[bots]`): the ceiling on every bot's grants.
+    pub bots: BotsConfig,
 }
 
 /// Largest TURN credentials file.
@@ -116,6 +120,7 @@ impl HostConfig {
             log_level: Level::Info,
             attachments: Some(AttachmentLimits::default()),
             voice: Some(VoiceConfig::default()),
+            bots: BotsConfig::default(),
         }
     }
 
@@ -142,6 +147,7 @@ impl HostConfig {
         config.log_level = file.log_level;
         config.attachments = file.attachments;
         config.voice = file.voice.as_ref().map(voice_config).transpose()?;
+        config.bots = file.bots.clone();
         Ok(config)
     }
 
@@ -159,6 +165,10 @@ impl HostConfig {
             },
             attachments,
             voice: self.voice.clone(),
+            bots: self
+                .bots
+                .enabled
+                .then(|| crate::bots::convert::policy(&self.bots)),
             ..EngineConfig::default()
         }
     }

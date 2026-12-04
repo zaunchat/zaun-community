@@ -172,6 +172,22 @@ random_id!(
     LockdownId, 16
 );
 random_id!(
+    /// An installed bot (specification §8.13).
+    BotId, 16
+);
+random_id!(
+    /// An application command of a bot (specification §8.14).
+    CommandId, 16
+);
+random_id!(
+    /// An interaction: one use of a command, component or modal (specification §8.14).
+    InteractionId, 16
+);
+byte_id!(
+    /// `SHA3-256("zaun/publisher-id/v1" ‖ 0x00 ‖ publisher public key)` (specification §4.9).
+    PublisherId, 32
+);
+random_id!(
     /// Correlates a command with its response; client-assigned.
     RequestId, 16
 );

@@ -161,6 +161,39 @@ fn samples() -> Vec<(&'static str, Value)> {
             "migration.reauth",
             json!({"member_public_key": key(), "reauth": signed}),
         ),
+        ("bot.install", json!({"package": A})),
+        ("bot.update", json!({"bot_id": A, "package": A})),
+        ("bot.grant", json!({"bot_id": A, "permissions": "65536"})),
+        ("bot.enable", json!({"bot_id": A})),
+        ("bot.disable", json!({"bot_id": A})),
+        ("bot.remove", json!({"bot_id": A, "delete_data": false})),
+        ("bot.register", json!({"member_id": A, "name": "Relay"})),
+        ("bot.list", json!({})),
+        ("bot.get", json!({"bot_id": A})),
+        (
+            "command.set",
+            json!({"commands": [{"name": "ping", "description": "Ping the bot", "options": [
+                {"type": 3, "name": "text", "description": "What to echo", "required": true}
+            ]}]}),
+        ),
+        ("command.list", json!({})),
+        (
+            "interaction.create",
+            json!({"type": 2, "data": {"command_id": A, "options": [{"name": "text", "type": 3, "value": "hi"}]}}),
+        ),
+        (
+            "interaction.respond",
+            json!({"interaction_id": A, "type": 4, "data": {"content": "pong", "flags": 64}}),
+        ),
+        (
+            "interaction.followup",
+            json!({"interaction_id": A, "content": "more"}),
+        ),
+        (
+            "interaction.original.edit",
+            json!({"interaction_id": A, "content": "edited"}),
+        ),
+        ("interaction.original.delete", json!({"interaction_id": A})),
     ]
 }
 
@@ -258,7 +291,23 @@ fn reserialize(command: &Command) -> Value {
         VoiceSignal,
         VoiceKeys,
         VoiceModerate,
-        MigrationReauth
+        MigrationReauth,
+        BotInstall,
+        BotUpdate,
+        BotGrant,
+        BotEnable,
+        BotDisable,
+        BotRemove,
+        BotRegister,
+        BotList,
+        BotGet,
+        CommandSet,
+        CommandList,
+        InteractionCreate,
+        InteractionRespond,
+        InteractionFollowup,
+        InteractionOriginalEdit,
+        InteractionOriginalDelete
     )
 }
 

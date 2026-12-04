@@ -1,0 +1,39 @@
+//! Hosted Zaun bots (ADR-0019): WebAssembly components the host runs in-process, in a
+//! sandbox.
+//!
+//! - [`Runtime`] loads a bot's component, runs it on its own thread, and feeds it events
+//!   and interactions ([`BotInput`]); [`RuntimeReport`]s tell the host what happened.
+//! - A bot can call only the `zaun:bot` imports (`wit/`, vendored from the `zaun-bot`
+//!   repository) and minimal WASI 0.2 (clocks, random, stderr to the log). It has no files,
+//!   environment, arguments or sockets.
+//! - Community actions go through [`HostLink`], the bot's in-process connection, so the
+//!   engine checks them like any member's commands. [`Grants`] add what permission bits
+//!   cannot express: message content, members, timers, attachments, storage, network.
+//! - [`Limits`] cap memory and per-call CPU time (epoch interruption); storage is a
+//!   per-bot SQLite file ([`kv`]); HTTPS goes only to granted hosts at public addresses
+//!   ([`http`]).
+//! - Threads and crossbeam only (ADR-0002). `wasmtime-wasi` runs its synchronous WASI
+//!   bindings on a private tokio runtime, the one exception (ADR-0019 §6).
+
+pub mod bindings;
+mod clock;
+mod convert;
+mod engine;
+pub mod grants;
+pub mod http;
+mod imports;
+mod instance;
+pub mod kv;
+pub mod limits;
+pub mod link;
+mod report;
+mod runtime;
+mod state;
+mod supervisor;
+
+pub use grants::{Capabilities, Grants};
+pub use http::HttpConfig;
+pub use limits::Limits;
+pub use link::HostLink;
+pub use report::{BotInput, LogLevel, RuntimeReport};
+pub use runtime::{Runtime, RuntimeConfig, RuntimeError};

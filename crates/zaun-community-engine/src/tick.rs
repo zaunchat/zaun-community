@@ -59,6 +59,7 @@ impl Engine {
             self.guard.limiter.sweep(now);
             self.guard.signals.sweep(now);
             self.voice_sweep(now);
+            self.interaction_timers(now);
         }
         self.flush_typing(now, out);
     }
@@ -71,6 +72,21 @@ impl Engine {
             .transaction(|tx| crate::service::moderation_tick(tx, now))
         {
             self.note(format!("moderation: {e:?}"));
+        }
+    }
+
+    /// Fails interactions not answered in time and forgets expired ones (§8.14).
+    fn interaction_timers(&mut self, now: u64) {
+        match self
+            .db
+            .transaction(|tx| crate::service::interaction_timers(tx, now))
+        {
+            Ok(events) => {
+                for e in &events {
+                    self.push_live(e, now);
+                }
+            }
+            Err(e) => self.note(format!("interactions: {e:?}")),
         }
     }
 

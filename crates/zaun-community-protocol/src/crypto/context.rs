@@ -37,11 +37,13 @@ pub enum Context {
     VoiceKeyPackage,
     /// `VoiceSenderKeys`, signed by the member key (ADR-0018). Experimental.
     VoiceSenderKeys,
+    /// `BotPackage`, signed by a publisher key (ADR-0019, §4.9).
+    BotPackage,
 }
 
 impl Context {
     /// Every context, in the order of the §3.5 table.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Descriptor,
         Self::Delegation,
         Self::RootRotation,
@@ -53,6 +55,7 @@ impl Context {
         Self::Verification,
         Self::VoiceKeyPackage,
         Self::VoiceSenderKeys,
+        Self::BotPackage,
     ];
 
     /// The ASCII `ctx` bytes.
@@ -70,6 +73,7 @@ impl Context {
             Self::Verification => b"zaun/v1/verification",
             Self::VoiceKeyPackage => b"zaun/v1/voice-key-package",
             Self::VoiceSenderKeys => b"zaun/v1/voice-sender-keys",
+            Self::BotPackage => b"zaun/v1/bot-package",
         }
     }
 
@@ -83,7 +87,8 @@ impl Context {
             | Self::MemberKey
             | Self::HostSession
             | Self::MemberReauth
-            | Self::ExportManifest => ContextStatus::V1,
+            | Self::ExportManifest
+            | Self::BotPackage => ContextStatus::V1,
             Self::Checkpoint | Self::VoiceKeyPackage | Self::VoiceSenderKeys => {
                 ContextStatus::Experimental
             }

@@ -1,0 +1,122 @@
+//! The bridge thread: engine output for `bot:` connections, bots' calls, runtime reports.
+
+mod engine_out;
+mod requests;
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use crossbeam_channel::{Receiver, Sender, select};
+use zaun_bot_runtime::{Runtime, RuntimeReport};
+use zaun_community_engine::transport::Inbound;
+use zaun_community_protocol::client::ClientEvent;
+use zaun_community_protocol::ids::BotId;
+
+use super::BotsSetup;
+use super::conn::BotConn;
+use super::link::Request;
+use crate::log::Logger;
+use crate::runtime::LocalOutbound;
+
+/// How often sessions' retry and ack timers run.
+const TIMER_MS: u64 = 100;
+
+pub(super) struct Bridge {
+    setup: BotsSetup,
+    runtime: Runtime,
+    req_tx: Sender<Request>,
+    conns: HashMap<BotId, BotConn>,
+    log: Logger,
+}
+
+impl Bridge {
+    pub(super) fn new(
+        setup: BotsSetup,
+        runtime: Runtime,
+        req_tx: Sender<Request>,
+        log: Logger,
+    ) -> Self {
+        Self {
+            setup,
+            runtime,
+            req_tx,
+            conns: HashMap::new(),
+            log,
+        }
+    }
+
+    pub(super) fn run(
+        mut self,
+        out: &Receiver<LocalOutbound>,
+        reqs: &Receiver<Request>,
+        stop: &Receiver<()>,
+    ) {
+        let reports = self.runtime.reports();
+        loop {
+            select! {
+                recv(stop) -> _ => break,
+                recv(out) -> msg => match msg {
+                    Ok(item) => self.engine_output(item),
+                    Err(_) => break,
+                },
+                recv(reqs) -> msg => if let Ok(req) = msg { self.request(req) },
+                recv(reports) -> msg => if let Ok(report) = msg { self.report(report) },
+                default(Duration::from_millis(TIMER_MS)) => self.timers(),
+            }
+        }
+        for (bot, mut conn) in self.conns.drain() {
+            conn.fail_all("host stopping");
+            self.runtime.unload(&bot.to_b64());
+        }
+    }
+
+    fn timers(&mut self) {
+        let now = self.setup.clock.now_ms();
+        let bots: Vec<BotId> = self.conns.keys().copied().collect();
+        for bot in bots {
+            let events = match self.conns.get_mut(&bot) {
+                Some(c) => c.session.poll_timeouts(now),
+                None => continue,
+            };
+            self.session_events(bot, events);
+            self.transmit(bot);
+        }
+    }
+
+    /// Drains the session's outbound texts into the engine.
+    fn transmit(&mut self, bot: BotId) {
+        let Some(conn) = self.conns.get_mut(&bot) else {
+            return;
+        };
+        let texts = conn.session.drain_transmit();
+        for text in texts {
+            let input = Inbound::Text(conn.tref.clone(), text);
+            if self.setup.link.inbound().send(input).is_err() {
+                return;
+            }
+        }
+    }
+
+    fn report(&mut self, report: RuntimeReport) {
+        match report {
+            RuntimeReport::Disabled { bot_id, .. } => {
+                self.log.warn(format_args!(
+                    "bot {bot_id}: disabled after repeated crashes"
+                ));
+                if let Ok(bot) = BotId::from_b64(&bot_id) {
+                    (self.setup.crashed)(bot);
+                }
+            }
+            RuntimeReport::Trapped { bot_id, error } => {
+                self.log.warn(format_args!("bot {bot_id}: {error}"));
+            }
+            other => self.log.debug(format_args!("bots: {other:?}")),
+        }
+    }
+
+    fn session_events(&mut self, bot: BotId, events: Vec<ClientEvent>) {
+        for event in events {
+            self.session_event(bot, event);
+        }
+    }
+}

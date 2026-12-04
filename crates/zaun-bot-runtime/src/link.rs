@@ -1,0 +1,102 @@
+//! How a bot's imports reach the engine. The host implements [`HostLink`] over the bot's
+//! in-process `bot:<id>` connection, so every call is an ordinary protocol command checked by
+//! the permission engine (ADR-0019 §1).
+
+use serde_json::Value;
+
+use crate::bindings::zaun::bot::types::HostError;
+
+/// The bot's connection to its community, as the runtime sees it. Calls block until the
+/// engine answers.
+pub trait HostLink: Send + Sync {
+    /// Sends the protocol command `kind` (`message.send`, `interaction.respond`, …) with
+    /// `body` (JSON) and the envelope's `channel_id` (base64url) when the command is
+    /// channel-scoped. Returns the response body JSON, or the error object JSON
+    /// (`{code, message, field?, reason?, retry_after_ms?, …}`, specification §7.2, §11).
+    ///
+    /// # Errors
+    /// The engine's error object, as JSON.
+    fn command(&self, kind: &str, channel_id: Option<&str>, body: String)
+    -> Result<String, String>;
+
+    /// Uploads a file for the bot's next message in `channel_id` (`attachment.upload` plus
+    /// the file transfer the host performs locally). Returns the attachment id.
+    ///
+    /// # Errors
+    /// The engine's error object, as JSON.
+    fn upload(
+        &self,
+        channel_id: &str,
+        name: &str,
+        mime: &str,
+        bytes: Vec<u8>,
+    ) -> Result<String, String>;
+}
+
+/// A host error with `code` and an optional detail.
+#[must_use]
+pub fn host_error(code: &str, detail: Option<&str>) -> HostError {
+    HostError {
+        code: code.to_owned(),
+        detail: detail.map(str::to_owned),
+        retry_after_ms: None,
+    }
+}
+
+/// The capability the bot lacks.
+#[must_use]
+pub fn not_granted(capability: &str) -> HostError {
+    host_error("NOT_GRANTED", Some(capability))
+}
+
+/// An engine error object (JSON) as a WIT host error.
+#[must_use]
+pub fn parse_error(json: &str) -> HostError {
+    let Ok(Value::Object(e)) = serde_json::from_str::<Value>(json) else {
+        return host_error("INTERNAL", None);
+    };
+    let text = |k: &str| e.get(k).and_then(Value::as_str);
+    let detail = ["reason", "field", "feature", "object", "category"]
+        .into_iter()
+        .find_map(&text)
+        .map(str::to_owned);
+    HostError {
+        code: text("code").unwrap_or("INTERNAL").to_owned(),
+        detail,
+        retry_after_ms: e.get("retry_after_ms").and_then(Value::as_u64),
+    }
+}
+
+/// Sends a command and parses its response body.
+///
+/// # Errors
+/// The engine's refusal, or `INTERNAL` for an unreadable answer.
+pub fn call(
+    link: &dyn HostLink,
+    kind: &str,
+    channel_id: Option<&str>,
+    body: &Value,
+) -> Result<Value, HostError> {
+    let answer = link
+        .command(kind, channel_id, body.to_string())
+        .map_err(|e| parse_error(&e))?;
+    serde_json::from_str(&answer).map_err(|_| host_error("INTERNAL", Some("unreadable response")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_objects_map_to_host_errors() {
+        let e = parse_error(
+            r#"{"code":"RATE_LIMITED","message":"x","retry_after_ms":250,"scope":"member","category":"messages"}"#,
+        );
+        assert_eq!(e.code, "RATE_LIMITED");
+        assert_eq!(e.retry_after_ms, Some(250));
+        assert_eq!(e.detail.as_deref(), Some("messages"));
+        let e = parse_error(r#"{"code":"FORBIDDEN","message":"x","reason":"hierarchy"}"#);
+        assert_eq!(e.detail.as_deref(), Some("hierarchy"));
+        assert_eq!(parse_error("garbage").code, "INTERNAL");
+    }
+}

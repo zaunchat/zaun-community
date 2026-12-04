@@ -5,7 +5,7 @@ mod validate;
 
 use serde::{Deserialize, Serialize};
 
-use super::object::{Embed, Mentions, Message};
+use super::object::{Component, Embed, Mentions, Message};
 use crate::ids::{AttachmentId, MemberId, MessageId};
 
 /// `message.send` (§8.5).
@@ -30,6 +30,12 @@ pub struct Send {
     /// to empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<AttachmentId>,
+    /// Components; bot members only (§8.14).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<Component>,
+    /// Message flags (§8.14); `EPHEMERAL` only in interaction replies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flags: Option<u32>,
 }
 
 /// `message.send` response (§7.2).
@@ -55,6 +61,9 @@ pub struct Edit {
     /// `[]` removes them all. Their pictures must be attachments already on the message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub embeds: Option<Vec<Embed>>,
+    /// New components (bots only): absent leaves them unchanged, `[]` removes them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub components: Option<Vec<Component>>,
 }
 
 /// `message.edit` and `message.delete` response: the event's `channel_seq`.

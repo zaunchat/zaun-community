@@ -103,6 +103,7 @@ pub fn seed_role(
         hoist: false,
         mentionable: false,
         created_at: T0,
+        managed_by: None,
     };
     roles::insert(&conn, c, &rec).unwrap();
     if let Some(m) = member {

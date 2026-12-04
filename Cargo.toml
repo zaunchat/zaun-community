@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/zaun-community-protocol", "crates/zaun-community-engine", "crates/zaun-host", "crates/zaun-bench"]
+members = ["crates/zaun-community-protocol", "crates/zaun-community-engine", "crates/zaun-host", "crates/zaun-bench", "crates/zaun-bot-runtime"]
 
 [workspace.package]
 version = "0.2.5"
@@ -40,6 +40,7 @@ crossbeam-channel = "0.5.17"
 tempfile = "3"
 zaun-community-protocol = { path = "crates/zaun-community-protocol" }
 zaun-community-engine = { path = "crates/zaun-community-engine" }
+zaun-bot-runtime = { path = "crates/zaun-bot-runtime" }
 # The SimpleX client (AGPL-3.0-only); only zaun-host depends on it (ADR-0001, ADR-0012).
 # Zaun's fork, zaun-client, whose root package is simplex-client 0.6.0 plus what the host needs
 # (a file put up once for many members). Pinned to a pushed revision so in-progress edits never
@@ -51,6 +52,12 @@ toml = "0.9"
 # builds, so no crate is compiled twice.
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
 chacha20poly1305 = "0.11.0"
+# Hosted bots (ADR-0019): the WebAssembly component runtime, synchronous only. `wasmtime-wasi`
+# runs its sync bindings on a private tokio runtime (the one tokio exception, deny.toml).
+wasmtime = { version = "51", default-features = false, features = ["runtime", "std", "component-model", "cranelift", "cache"] }
+wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }
+# Bots' outbound HTTPS (synchronous; reqwest is banned).
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -27,6 +27,9 @@ pub struct Ctx<'a> {
     pub changes: SessionChanges,
     pub(super) actor: Option<Actor>,
     pub(super) live: Vec<LiveEvent>,
+    /// The host operator acting on this community (`zaun-host bot …`): owner-equivalent for
+    /// bot management, with `actor_id` null on events and audit entries.
+    pub(super) operator: Option<CommunityId>,
 }
 
 impl<'a> Ctx<'a> {
@@ -49,7 +52,29 @@ impl<'a> Ctx<'a> {
             changes: SessionChanges::default(),
             actor,
             live: Vec::new(),
+            operator: None,
         }
+    }
+
+    /// A context for the host operator acting on community `c` (no bound member).
+    #[must_use]
+    pub fn for_operator(
+        tx: &'a Connection,
+        now_ms: u64,
+        host: &'a HostInfo,
+        envelope: &'a EnvelopeInfo,
+        session: &'a SessionInfo,
+        c: CommunityId,
+    ) -> Self {
+        let mut ctx = Self::new(tx, now_ms, host, envelope, session, None);
+        ctx.operator = Some(c);
+        ctx
+    }
+
+    /// The community the host operator acts on, if this context is the operator's.
+    #[must_use]
+    pub const fn operator(&self) -> Option<CommunityId> {
+        self.operator
     }
 
     /// Live events collected by [`Ctx::emit_live`].

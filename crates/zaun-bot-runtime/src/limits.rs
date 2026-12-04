@@ -1,0 +1,108 @@
+//! Per-bot resource limits (ADR-0019 §2).
+
+use std::time::Duration;
+
+use wasmtime::{StoreLimits, StoreLimitsBuilder};
+
+/// How often the shared engine advances its epoch; CPU deadlines are counted in these ticks.
+pub const EPOCH_TICK: Duration = Duration::from_millis(10);
+
+/// What one bot instance may use. The host lowers a manifest's request to the operator's
+/// ceiling before building this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Linear memory and tables, bytes (default 64 MiB).
+    pub memory_bytes: usize,
+    /// Wall time one export call may run, ms (default 500). Counts time spent in host
+    /// calls too, since it is measured by epoch ticks.
+    pub cpu_ms_per_call: u32,
+    /// Key-value storage, bytes (0: no storage).
+    pub storage_bytes: u64,
+    /// Inputs waiting for the bot; beyond it `deliver` reports the bot busy.
+    pub queue_len: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            memory_bytes: 64 << 20,
+            cpu_ms_per_call: 500,
+            storage_bytes: 0,
+            queue_len: 256,
+        }
+    }
+}
+
+impl Limits {
+    /// Each field the smaller of the two.
+    #[must_use]
+    pub fn min(self, ceiling: Self) -> Self {
+        Self {
+            memory_bytes: self.memory_bytes.min(ceiling.memory_bytes),
+            cpu_ms_per_call: self.cpu_ms_per_call.min(ceiling.cpu_ms_per_call),
+            storage_bytes: self.storage_bytes.min(ceiling.storage_bytes),
+            queue_len: self.queue_len.min(ceiling.queue_len),
+        }
+    }
+
+    /// The epoch ticks one call may run (at least one).
+    #[must_use]
+    pub fn deadline_ticks(self) -> u64 {
+        let tick = u64::try_from(EPOCH_TICK.as_millis()).unwrap_or(10).max(1);
+        (u64::from(self.cpu_ms_per_call) / tick).max(1)
+    }
+
+    /// The wasmtime store limiter: memory, and a small cap on instances and tables.
+    #[must_use]
+    pub fn store_limits(self) -> StoreLimits {
+        StoreLimitsBuilder::new()
+            .memory_size(self.memory_bytes)
+            .table_elements(1 << 20)
+            .instances(64)
+            .tables(64)
+            .memories(16)
+            .trap_on_grow_failure(false)
+            .build()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn min_takes_each_smaller_field() {
+        let a = Limits {
+            memory_bytes: 10,
+            cpu_ms_per_call: 900,
+            storage_bytes: 5,
+            queue_len: 3,
+        };
+        let b = Limits {
+            memory_bytes: 20,
+            cpu_ms_per_call: 100,
+            storage_bytes: 1,
+            queue_len: 9,
+        };
+        assert_eq!(
+            a.min(b),
+            Limits {
+                memory_bytes: 10,
+                cpu_ms_per_call: 100,
+                storage_bytes: 1,
+                queue_len: 3
+            }
+        );
+    }
+
+    #[test]
+    fn deadline_ticks_round_down_but_never_zero() {
+        let l = |ms| Limits {
+            cpu_ms_per_call: ms,
+            ..Limits::default()
+        };
+        assert_eq!(l(500).deadline_ticks(), 50);
+        assert_eq!(l(15).deadline_ticks(), 1);
+        assert_eq!(l(0).deadline_ticks(), 1);
+    }
+}

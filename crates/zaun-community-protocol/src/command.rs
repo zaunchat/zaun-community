@@ -16,10 +16,13 @@ mod macros;
 mod reserved;
 mod scope;
 
+pub mod app;
 pub mod attachment;
 pub mod audit;
+pub mod bot;
 pub mod channel;
 pub mod community;
+pub mod interaction;
 pub mod invite;
 pub mod lockdown;
 pub mod member;
@@ -37,7 +40,7 @@ pub mod voice;
 pub use error::BodyError;
 pub use reserved::{RESERVED_COMMANDS, RESERVED_NAMESPACES, TypeClass, classify, max_envelope};
 
-use object::{Channel, Empty, Lockdown, Member, Report, Role};
+use object::{BotCard, Channel, Empty, Lockdown, Member, Report, Role};
 
 /// State-free checks of one body.
 pub trait Validate {
@@ -46,6 +49,15 @@ pub trait Validate {
     /// # Errors
     /// The first violated rule.
     fn validate(&self) -> Result<(), BodyError>;
+}
+
+/// Something done with a command body of a type known only at run time
+/// ([`Command::visit`]).
+pub trait BodyVisitor {
+    /// The result.
+    type Output;
+    /// Called with the typed body.
+    fn visit<B: Body>(self, body: &B) -> Self::Output;
 }
 
 /// A command body type: its wire name and response body type.
@@ -126,6 +138,22 @@ macros::commands! {
     "signal.typing" => SignalTyping(signal::Typing) -> signal::NoResponse;
     "signal.presence" => SignalPresence(signal::Presence) -> signal::NoResponse;
     "migration.reauth" => MigrationReauth(migration::Reauth) -> invite::Admitted;
+    "bot.install" => BotInstall(bot::Install) -> BotCard;
+    "bot.update" => BotUpdate(bot::Update) -> BotCard;
+    "bot.grant" => BotGrant(bot::Grant) -> BotCard;
+    "bot.enable" => BotEnable(bot::Enable) -> BotCard;
+    "bot.disable" => BotDisable(bot::Disable) -> BotCard;
+    "bot.remove" => BotRemove(bot::Remove) -> Empty;
+    "bot.register" => BotRegister(bot::Register) -> BotCard;
+    "bot.list" => BotList(bot::List) -> bot::Bots;
+    "bot.get" => BotGet(bot::Target) -> BotCard;
+    "command.set" => CommandSet(app::Set) -> app::Commands;
+    "command.list" => CommandList(app::List) -> app::Commands;
+    "interaction.create" => InteractionCreate(interaction::Create) -> interaction::Created;
+    "interaction.respond" => InteractionRespond(interaction::Respond) -> interaction::Replied;
+    "interaction.followup" => InteractionFollowup(interaction::Followup) -> interaction::Replied;
+    "interaction.original.edit" => InteractionOriginalEdit(interaction::OriginalEdit) -> Empty;
+    "interaction.original.delete" => InteractionOriginalDelete(interaction::OriginalDelete) -> Empty;
 }
 
 impl Command {

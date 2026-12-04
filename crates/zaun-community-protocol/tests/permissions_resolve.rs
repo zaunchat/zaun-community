@@ -43,7 +43,7 @@ fn community_role_permissions_are_ored() {
 
 #[test]
 fn unknown_bits_never_grant() {
-    let roles = [role(1, P::from_bits_retain(1 << 60 | 1 << 27), 1)];
+    let roles = [role(1, P::from_bits_retain(1 << 60 | 1 << 28), 1)];
     let ovs = [ov_role(0, P::from_bits_retain(1 << 61), P::empty())];
     let c = ctx(P::VIEW_CHANNEL);
     assert_eq!(cp(subject(2, &roles), &c), P::VIEW_CHANNEL);

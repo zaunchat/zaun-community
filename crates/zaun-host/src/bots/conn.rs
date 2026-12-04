@@ -1,0 +1,82 @@
+//! One hosted bot's protocol session over the local link.
+
+use std::collections::HashMap;
+
+use crossbeam_channel::Sender;
+use zaun_community_engine::bot_policy::{BotLoad, bot_ref};
+use zaun_community_engine::transport::TransportRef;
+use zaun_community_protocol::client::{ExpectedHost, Session, SessionConfig};
+use zaun_community_protocol::command::object::Binding;
+use zaun_community_protocol::ids::{BotId, CommunityId, RequestId};
+use zaun_community_protocol::keys::PublicKey;
+
+use super::link::{Answer, Request};
+use super::upload::PendingUpload;
+
+/// A bot's connection: its session, the calls waiting for answers, and the calls that wait
+/// for the welcome.
+pub(super) struct BotConn {
+    pub(super) bot: BotId,
+    pub(super) tref: TransportRef,
+    pub(super) community: CommunityId,
+    pub(super) events: Vec<String>,
+    pub(super) session: Session,
+    pub(super) ready: bool,
+    pub(super) waiting: HashMap<RequestId, Waiter>,
+    pub(super) queued: Vec<Request>,
+    pub(super) uploads: HashMap<String, PendingUpload>,
+}
+
+/// Who waits for a response.
+pub(super) enum Waiter {
+    /// A bot's command.
+    Command(Sender<Answer>),
+    /// The `attachment.upload` of an upload, whose bytes go next.
+    Upload(PendingUpload),
+}
+
+impl BotConn {
+    /// A session for `load`, bound to its member, not yet greeted.
+    pub(super) fn new(load: &BotLoad, host_key: &PublicKey) -> Self {
+        let mut config =
+            SessionConfig::new(ExpectedHost::Key(host_key.clone()), Some(load.community));
+        config.binding = Some(Binding {
+            community_id: load.community,
+            member_id: load.member_id,
+        });
+        // Nothing is relayed: large frames are fine, and acks can wait for 32 frames.
+        config.ack_every_frames = 8;
+        Self {
+            bot: load.bot_id,
+            tref: TransportRef(bot_ref(load.bot_id)),
+            community: load.community,
+            events: load.events.clone(),
+            session: Session::new(config),
+            ready: false,
+            waiting: HashMap::new(),
+            queued: Vec::new(),
+            uploads: HashMap::new(),
+        }
+    }
+
+    /// Fails every waiting call (the bot is stopping).
+    pub(super) fn fail_all(&mut self, why: &str) {
+        let err = serde_json::json!({ "code": "INTERNAL", "message": why }).to_string();
+        for (_, w) in self.waiting.drain() {
+            match w {
+                Waiter::Command(reply) => drop(reply.send(Err(err.clone()))),
+                Waiter::Upload(up) => drop(up.reply.send(Err(err.clone()))),
+            }
+        }
+        for up in self.uploads.drain().map(|(_, u)| u) {
+            drop(up.reply.send(Err(err.clone())));
+        }
+        for req in self.queued.drain(..) {
+            match req {
+                Request::Command { reply, .. } | Request::Upload { reply, .. } => {
+                    drop(reply.send(Err(err.clone())));
+                }
+            }
+        }
+    }
+}

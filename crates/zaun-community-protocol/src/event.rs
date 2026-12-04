@@ -9,15 +9,18 @@ mod macros;
 mod voice;
 
 pub use body::{
-    ChannelCreated, ChannelDeleted, ChannelsReordered, DescriptorUpdated, MemberLeft,
-    MemberRemoved, MemberRolesUpdated, MemberTimedOut, MembershipUpdated, MessageCreated,
-    MessageDeleted, MessageUpdated, MessagesBulkDeleted, PresenceSignal, ReactionChanged,
-    RemovalReason, RoleDeleted, RolesReordered, TypingSignal, VisibilityReason,
+    BotRemoved, ChannelCreated, ChannelDeleted, ChannelsReordered, CommandsUpdated,
+    DescriptorUpdated, EphemeralOp, FailReason, InteractionAutocomplete, InteractionFailed,
+    InteractionMessage, InteractionModal, MemberLeft, MemberRemoved, MemberRolesUpdated,
+    MemberTimedOut, MembershipUpdated, MessageCreated, MessageDeleted, MessageUpdated,
+    MessagesBulkDeleted, PresenceSignal, ReactionChanged, RemovalReason, RoleDeleted,
+    RolesReordered, TypingSignal, VisibilityReason,
 };
 
 use crate::command::BodyError;
 use crate::command::object::{
-    Attachment, Channel, CommunityProfile, LockdownView, Member, PolicyView, Report, Role, Stream,
+    Attachment, BotCard, Channel, CommunityProfile, Interaction, LockdownView, Member, PolicyView,
+    Report, Role, Stream,
 };
 pub use crate::limits::BULK_DELETE_MAX;
 pub use voice::{VoiceJoined, VoiceKeys, VoiceLeft, VoiceLeftReason, VoiceSignal, VoiceUpdated};
@@ -62,11 +65,22 @@ macros::events! {
     "voice.keys" => VoiceKeys(VoiceKeys) [Live];
     "signal.typing" => SignalTyping(TypingSignal) [Live];
     "signal.presence" => SignalPresence(PresenceSignal) [Live];
+    // Bots (§8.13, §8.14).
+    "bot.updated" => BotUpdated(Box<BotCard>) [Member];
+    "bot.removed" => BotRemoved(BotRemoved) [Member];
+    "command.updated" => CommandUpdated(CommandsUpdated) [Member];
+    "interaction.created" => InteractionCreated(Box<Interaction>) [Live];
+    "interaction.message" => InteractionMessage(InteractionMessage) [Live];
+    "interaction.modal" => InteractionModal(InteractionModal) [Live];
+    "interaction.autocomplete" => InteractionAutocomplete(InteractionAutocomplete) [Live];
+    "interaction.failed" => InteractionFailed(InteractionFailed) [Live];
 }
 
 /// The result of decoding an event: known, or an unknown `type` that the client ignores
 /// while still advancing the stream's cursor by its `sequence` (§9.4). Events in reserved
 /// namespaces (§13) are unknown too.
+// `Unknown` is rare and carries nothing; boxing every known event would cost more.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Parsed {
     /// A catalogue event.

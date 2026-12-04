@@ -115,6 +115,9 @@ pub fn history(ctx: &mut Ctx<'_>, body: &History) -> Handled {
     // highest.
     let mut out = Vec::with_capacity(page.len());
     let mut budget = Budget::new(PAGE_BYTES);
+    // A bot without `message_content` reads only what concerns it (§8.13).
+    let strip = actor.member.bot_id.is_some()
+        && crate::distrib::strip::needs_stripping(ctx.tx, actor.community, actor.id())?;
     for m in &page {
         let stamped = if m.policy_rev == view.rec.history_rev {
             view.rec.history
@@ -124,7 +127,14 @@ pub fn history(ctx: &mut Ctx<'_>, body: &History) -> Handled {
                 .unwrap_or(HistoryAccess::LastN(0))
         };
         if m.created_seq > policy_low(stamped, head) {
-            let message = views::message(ctx.tx, actor.community, m, actor.id())?;
+            let mut message = views::message(ctx.tx, actor.community, m, actor.id())?;
+            if strip {
+                let replied = match message.reply_to {
+                    Some(r) => crate::distrib::strip::message_author(ctx.tx, actor.community, r)?,
+                    None => None,
+                };
+                crate::distrib::strip::strip_message(&mut message, actor.id(), replied);
+            }
             // The first message always goes: the limits make every message fit the budget on
             // its own (`MESSAGE_JSON_MAX`).
             if !budget.take(json_len(&message)) {

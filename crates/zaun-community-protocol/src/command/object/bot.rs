@@ -1,0 +1,216 @@
+//! Bot manifests, grants and the public bot card (specification §8.13).
+
+mod check;
+
+pub use check::host_pattern_ok;
+
+use serde::{Deserialize, Serialize};
+
+use crate::bits::Permissions;
+use crate::ids::{BotId, MemberId, PublisherId};
+
+/// What a bot may do beyond its permission bits. Every field defaults to "no".
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Capabilities {
+    /// Read the content of messages that do not mention it.
+    #[serde(default)]
+    pub message_content: bool,
+    /// List and read members beyond the authors it sees.
+    #[serde(default)]
+    pub members: bool,
+    /// Receive presence signals.
+    #[serde(default)]
+    pub presence: bool,
+    /// Schedule timers.
+    #[serde(default)]
+    pub timers: bool,
+    /// Upload files for its messages.
+    #[serde(default)]
+    pub attachments: bool,
+    /// Key-value storage quota, bytes (≤ 1 GiB).
+    #[serde(default)]
+    pub storage_bytes: u64,
+    /// DNS names it may request over https (≤ 32; a leading `*.` matches subdomains).
+    #[serde(default)]
+    pub network: Vec<String>,
+}
+
+impl Capabilities {
+    /// Whether every capability of `self` is also in `other`.
+    #[must_use]
+    pub fn within(&self, other: &Self) -> bool {
+        let flag = |a: bool, b: bool| !a || b;
+        flag(self.message_content, other.message_content)
+            && flag(self.members, other.members)
+            && flag(self.presence, other.presence)
+            && flag(self.timers, other.timers)
+            && flag(self.attachments, other.attachments)
+            && self.storage_bytes <= other.storage_bytes
+            && self.network.iter().all(|h| other.network.contains(h))
+    }
+
+    /// What both allow.
+    #[must_use]
+    pub fn intersect(&self, other: &Self) -> Self {
+        Self {
+            message_content: self.message_content && other.message_content,
+            members: self.members && other.members,
+            presence: self.presence && other.presence,
+            timers: self.timers && other.timers,
+            attachments: self.attachments && other.attachments,
+            storage_bytes: self.storage_bytes.min(other.storage_bytes),
+            network: self
+                .network
+                .iter()
+                .filter(|h| other.network.contains(h))
+                .cloned()
+                .collect(),
+        }
+    }
+}
+
+/// A bot's grants: permission bits (its managed role) and capabilities.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Grants {
+    /// The managed role's bits.
+    pub permissions: Permissions,
+    /// Capabilities.
+    pub capabilities: Capabilities,
+}
+
+impl Grants {
+    /// Whether `self` asks for nothing beyond `other`.
+    #[must_use]
+    pub fn within(&self, other: &Self) -> bool {
+        other.permissions.contains(self.permissions)
+            && self.capabilities.within(&other.capabilities)
+    }
+
+    /// What both allow.
+    #[must_use]
+    pub fn intersect(&self, other: &Self) -> Self {
+        Self {
+            permissions: self.permissions & other.permissions,
+            capabilities: self.capabilities.intersect(&other.capabilities),
+        }
+    }
+}
+
+/// Resource limits a manifest asks for; the host may lower them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ManifestLimits {
+    /// Memory, bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_bytes: Option<u64>,
+    /// CPU per call, ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_ms: Option<u32>,
+}
+
+/// The manifest inside a bot package (§8.13).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Manifest {
+    /// Lowercase reverse-DNS, equal to the signed header.
+    pub app_id: String,
+    /// Semantic version, equal to the signed header.
+    pub version: String,
+    /// The bot member's display name, 1–32 scalars.
+    pub name: String,
+    /// ≤ 400 scalars.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Permission bits it asks for.
+    #[serde(default)]
+    pub permissions: Permissions,
+    /// Capabilities it asks for.
+    #[serde(default)]
+    pub capabilities: Capabilities,
+    /// Event types it wants delivered.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<String>,
+    /// Requested limits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<ManifestLimits>,
+    /// Where newer packages are published.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_url: Option<String>,
+}
+
+impl Manifest {
+    /// What the manifest asks for.
+    #[must_use]
+    pub fn request(&self) -> Grants {
+        Grants {
+            permissions: self.permissions,
+            capabilities: self.capabilities.clone(),
+        }
+    }
+}
+
+/// `state` of an installed bot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BotState {
+    /// Running.
+    Enabled,
+    /// Stopped by the owner or the operator.
+    Disabled,
+    /// An update waits for the owner to grant more.
+    PendingApproval,
+    /// Stopped after repeated crashes.
+    Crashed,
+}
+
+/// `kind` of a bot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BotKind {
+    /// A WebAssembly component the host runs.
+    Hosted,
+    /// A member connecting over SimpleX that the owner marked as a bot.
+    External,
+}
+
+/// The public description of an installed bot, visible to every member (§8.13).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotCard {
+    /// The installation.
+    pub bot_id: BotId,
+    /// Its member.
+    pub member_id: MemberId,
+    /// From the package; for an external bot, its `name`.
+    pub app_id: String,
+    /// Display name.
+    pub name: String,
+    /// ≤ 400 scalars.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Package version; `""` for an external bot.
+    pub version: String,
+    /// The package signer; none for an external bot.
+    pub publisher: Option<PublisherId>,
+    /// False for an unsigned development package.
+    pub signed: bool,
+    /// Hosted or external.
+    pub kind: BotKind,
+    /// Running state.
+    pub state: BotState,
+    /// The managed role's bits.
+    pub permissions: Permissions,
+    /// Effective capabilities.
+    pub capabilities: Capabilities,
+    /// While `pending_approval`: what the waiting update asks for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested: Option<Grants>,
+    /// Event types delivered to it.
+    #[serde(default)]
+    pub events: Vec<String>,
+    /// Install time, ms.
+    pub installed_at: u64,
+    /// The owner who installed it; none when the operator did.
+    pub installed_by: Option<MemberId>,
+    /// Last package change, ms.
+    pub updated_at: u64,
+    /// Last grant change, ms.
+    pub granted_at: u64,
+}

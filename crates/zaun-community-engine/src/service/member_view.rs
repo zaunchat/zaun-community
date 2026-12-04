@@ -82,6 +82,7 @@ pub fn object(
         state: (own || viewer.states).then_some(r.state),
         admission,
         note: None,
+        bot_id: r.bot_id,
     })
 }
 

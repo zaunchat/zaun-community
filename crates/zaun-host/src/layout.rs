@@ -51,6 +51,19 @@ impl Layout {
         self.dir.join("address")
     }
 
+    /// `control.sock`: the local control socket for `zaun-host bot`, mode 0600, while `run`
+    /// is serving.
+    #[must_use]
+    pub fn control_socket(&self) -> PathBuf {
+        self.dir.join("control.sock")
+    }
+
+    /// `bots/`: installed packages, compiled code, and each bot's key, storage and log.
+    #[must_use]
+    pub fn bots_dir(&self) -> PathBuf {
+        self.dir.join("bots")
+    }
+
     /// `zaun-host.toml`: where `init` writes the configuration by default.
     #[must_use]
     pub fn config_file(&self) -> PathBuf {

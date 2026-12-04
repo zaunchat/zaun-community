@@ -130,6 +130,43 @@ fn samples() -> Vec<(&'static str, Value)> {
             "signal.presence",
             json!({"member_id": A, "status": {"t": "dnd"}}),
         ),
+        (
+            "bot.updated",
+            json!({"bot_id": A, "member_id": A, "app_id": "org.example.ping", "name": "Ping",
+                "version": "1.0.0", "publisher": null, "signed": false, "kind": "hosted",
+                "state": "enabled", "permissions": "65536", "capabilities": {},
+                "installed_at": 1, "installed_by": A, "updated_at": 1, "granted_at": 1}),
+        ),
+        ("bot.removed", json!({"bot_id": A, "member_id": A})),
+        (
+            "command.updated",
+            json!({"bot_id": A, "commands": [{"command_id": A, "name": "ping", "description": "Ping"}]}),
+        ),
+        (
+            "interaction.created",
+            json!({"interaction_id": A, "type": 2, "bot_id": A, "channel_id": A,
+                "member": {"member_id": A, "display_name": "x", "role_ids": [], "joined_at": 1},
+                "app_permissions": "65537",
+                "data": {"command_id": A, "name": "ping", "type": 1}, "created_at": 1}),
+        ),
+        (
+            "interaction.message",
+            json!({"interaction_id": A, "op": "deleted"}),
+        ),
+        (
+            "interaction.modal",
+            json!({"interaction_id": A, "custom_id": "m", "title": "Feedback", "components": [
+                {"type": 18, "label": "Text", "component": {"type": 4, "custom_id": "t", "style": 2}}
+            ]}),
+        ),
+        (
+            "interaction.autocomplete",
+            json!({"interaction_id": A, "choices": [{"name": "a", "value": "a"}]}),
+        ),
+        (
+            "interaction.failed",
+            json!({"interaction_id": A, "reason": "timeout"}),
+        ),
     ]
 }
 

@@ -1,0 +1,149 @@
+package zaun:bot@0.1.0;
+
+/// Messages and reactions. Every call is an ordinary command on the bot's member, checked
+/// by the host's permission engine exactly as for any member.
+interface messages {
+    use types.{id, host-error, message, message-body};
+
+    /// `message.send`. Returns the new message id.
+    send: func(channel-id: id, body: message-body, reply-to: option<id>) -> result<id, host-error>;
+    /// `message.edit` of one of the bot's messages.
+    edit: func(channel-id: id, message-id: id, body: message-body) -> result<_, host-error>;
+    /// `message.delete`.
+    delete: func(channel-id: id, message-id: id) -> result<_, host-error>;
+    /// `reaction.add`.
+    react: func(channel-id: id, message-id: id, emoji: string) -> result<_, host-error>;
+    /// `reaction.remove` of the bot's own reaction.
+    unreact: func(channel-id: id, message-id: id, emoji: string) -> result<_, host-error>;
+    /// `message.history`: up to `limit` (1-100) messages before `before`.
+    history: func(channel-id: id, before: option<u64>, limit: u32) -> result<list<message>, host-error>;
+    /// Uploads a file for the bot's next message (capability `attachments`). Returns the
+    /// attachment id to put in `message-body.attachments`.
+    upload: func(channel-id: id, name: string, mime: string, bytes: list<u8>) -> result<id, host-error>;
+}
+
+/// Answers to interactions (§8.14). Only the bot that received an interaction may answer it.
+interface interactions {
+    use types.{id, host-error, message-body, response};
+
+    /// The initial response, within 3 s (the runtime defers automatically at 2.5 s).
+    /// Returns the message id when the response created a channel message.
+    respond: func(interaction-id: id, response: response) -> result<option<id>, host-error>;
+    /// A follow-up message, within 15 minutes; at most 10.
+    followup: func(interaction-id: id, body: message-body) -> result<option<id>, host-error>;
+    /// Edits the original response (ends a deferred "thinking" state).
+    edit-original: func(interaction-id: id, body: message-body) -> result<_, host-error>;
+    /// Deletes the original response.
+    delete-original: func(interaction-id: id) -> result<_, host-error>;
+}
+
+/// The bot's application commands. `init`'s registration is applied at start; this replaces
+/// them at run time (`command.set`, bulk overwrite).
+interface commands {
+    use types.{host-error, application-command, registered-command};
+
+    set: func(commands: list<application-command>) -> result<list<registered-command>, host-error>;
+}
+
+/// Reads and moderation, all checked by the host against the bot's grants and permissions.
+interface community {
+    use types.{id, host-error, member, channel, role, timestamp};
+
+    /// Needs capability `members` for members the bot has not seen.
+    get-member: func(member-id: id) -> result<member, host-error>;
+    list-members: func(after: option<id>, limit: u32) -> result<list<member>, host-error>;
+    get-channel: func(channel-id: id) -> result<channel, host-error>;
+    list-channels: func() -> result<list<channel>, host-error>;
+    get-role: func(role-id: id) -> result<role, host-error>;
+    list-roles: func() -> result<list<role>, host-error>;
+    /// `member.roles.update`.
+    add-role: func(member-id: id, role-id: id) -> result<_, host-error>;
+    remove-role: func(member-id: id, role-id: id) -> result<_, host-error>;
+    /// `member.timeout`; `none` clears.
+    timeout: func(member-id: id, until: option<timestamp>, reason: option<string>) -> result<_, host-error>;
+    /// `member.kick`.
+    kick: func(member-id: id, reason: option<string>) -> result<_, host-error>;
+}
+
+/// Per-bot key-value storage, limited by the `storage_bytes` grant.
+interface storage {
+    use types.{host-error};
+
+    get: func(key: string) -> result<option<list<u8>>, host-error>;
+    /// `QUOTA_EXCEEDED` when the grant is used up.
+    set: func(key: string, value: list<u8>) -> result<_, host-error>;
+    delete: func(key: string) -> result<_, host-error>;
+    /// Keys starting with `prefix`, in order, after `after`, at most `limit` (≤ 1000).
+    list-keys: func(prefix: string, after: option<string>, limit: u32) -> result<list<string>, host-error>;
+}
+
+/// Outbound HTTPS to hosts in the bot's `network` grant. The request leaves from the host,
+/// so the remote server learns the host's address.
+interface http {
+    record request {
+        method: string,
+        url: string,
+        headers: list<tuple<string, string>>,
+        body: option<list<u8>>,
+        timeout-ms: option<u32>,
+    }
+
+    record response { status: u16, headers: list<tuple<string, string>>, body: list<u8> }
+
+    variant http-error {
+        /// The host is not in the bot's grant (or the operator's ceiling).
+        not-granted(string),
+        /// The name resolved to a loopback, private, link-local or reserved address.
+        refused-address,
+        /// Not an `https://` URL, or malformed.
+        invalid-url,
+        timeout,
+        too-large,
+        transport(string),
+    }
+
+    fetch: func(req: request) -> result<response, http-error>;
+}
+
+/// Timers (capability `timers`). Each fires `on-timer` with its id and tag.
+interface timers {
+    use types.{host-error};
+
+    /// Fires once after `ms`.
+    after: func(ms: u64, tag: string) -> result<u64, host-error>;
+    /// Fires every `ms` (≥ 1000).
+    every: func(ms: u64, tag: string) -> result<u64, host-error>;
+    cancel: func(id: u64);
+}
+
+/// Bot output for the operator (`zaun-host bot logs`); rate-limited.
+interface log {
+    enum level { trace, debug, info, warn, error }
+
+    write: func(level: level, message: string);
+}
+
+/// A Zaun bot. The host calls one export at a time.
+world bot {
+    import messages;
+    import interactions;
+    import commands;
+    import community;
+    import storage;
+    import http;
+    import timers;
+    import log;
+
+    use types.{event, interaction, choice, registration};
+
+    /// Called once per instance start with the operator's per-bot configuration.
+    export init: func(config: list<tuple<string, string>>) -> registration;
+    /// A subscribed event (§9.2).
+    export on-event: func(event: event);
+    /// An application command, component click or modal submit.
+    export on-interaction: func(interaction: interaction);
+    /// Autocomplete: return up to 25 choices for the focused option.
+    export on-autocomplete: func(interaction: interaction) -> list<choice>;
+    /// A timer fired.
+    export on-timer: func(id: u64, tag: string);
+}

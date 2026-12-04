@@ -46,6 +46,8 @@ pub fn post(sim: &mut Sim, poster: usize, p: usize) -> Result<()> {
 pub fn post_after(sim: &mut Sim, poster: usize, p: usize, gap_ms: u64) -> Result<()> {
     sim.clock.advance(gap_ms);
     let body = message::Send {
+        components: Vec::new(),
+        flags: None,
         content: format!(
             "bench {p:05}: the quick brown fox jumps over the lazy dog; \
              pack my box with five dozen liquor jugs."

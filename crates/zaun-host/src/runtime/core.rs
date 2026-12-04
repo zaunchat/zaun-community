@@ -1,7 +1,11 @@
 //! [`Core`]: the engine contract the runtime drives, and its implementation by [`Engine`].
 
-use zaun_community_engine::Engine;
+use serde_json::Value;
+use zaun_community_engine::bot_policy::BotLoad;
 use zaun_community_engine::transport::{Effects, Inbound};
+use zaun_community_engine::{Engine, OperatorBotOp};
+use zaun_community_protocol::envelope::ErrorBody;
+use zaun_community_protocol::ids::{BotId, CommunityId};
 
 /// The engine contract the host drives: [`Engine`] in production, a fake in tests.
 pub trait Core {
@@ -15,6 +19,25 @@ pub trait Core {
     /// members, specification §11).
     fn take_diagnostics(&mut self) -> Vec<String> {
         Vec::new()
+    }
+    /// The hosted bots to start with the host (ADR-0019).
+    fn hosted_bots(&self) -> Vec<BotLoad> {
+        Vec::new()
+    }
+    /// A hosted bot crashed too often.
+    fn bot_crashed(&mut self, _bot: BotId) -> Effects {
+        Effects::default()
+    }
+    /// An operator command on a community's bots.
+    fn operator_bot(
+        &mut self,
+        _community: CommunityId,
+        _op: OperatorBotOp,
+    ) -> (Result<Value, ErrorBody>, Effects) {
+        (
+            Err(ErrorBody::unsupported_feature("bots")),
+            Effects::default(),
+        )
     }
 }
 
@@ -33,5 +56,21 @@ impl Core for Engine {
 
     fn take_diagnostics(&mut self) -> Vec<String> {
         Engine::take_diagnostics(self)
+    }
+
+    fn hosted_bots(&self) -> Vec<BotLoad> {
+        Engine::hosted_bots(self)
+    }
+
+    fn bot_crashed(&mut self, bot: BotId) -> Effects {
+        Engine::bot_crashed(self, bot)
+    }
+
+    fn operator_bot(
+        &mut self,
+        community: CommunityId,
+        op: OperatorBotOp,
+    ) -> (Result<Value, ErrorBody>, Effects) {
+        Engine::operator_bot(self, community, op)
     }
 }

@@ -30,6 +30,10 @@ pub struct HostInfo {
     pub file_servers: Vec<String>,
     /// Voice; `None` when turned off.
     pub voice: Option<crate::VoiceConfig>,
+    /// Bots; `None` when turned off (ADR-0019).
+    pub bots: Option<crate::bot_policy::BotPolicy>,
+    /// Where `bot.install` and `bot.update` read package bytes from.
+    pub packages: crate::bot_policy::PackageSlot,
 }
 
 /// The envelope fields a handler may need.
@@ -89,6 +93,8 @@ pub struct SessionChanges {
     pub removed: Vec<(CommunityId, MemberId, Vec<String>)>,
     /// `attachment.download`: send this file on the connection after the response.
     pub send_file: Option<crate::transport::FileRef>,
+    /// Adapter controls to emit after the response (hosted bots load, stop, close).
+    pub controls: Vec<crate::transport::Control>,
 }
 
 /// A live event to push after commit (never stored).

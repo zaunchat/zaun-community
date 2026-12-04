@@ -1,10 +1,16 @@
 //! Threads joined by bounded channels (ADR-0002): `zaun-transport-rx` reads client events,
 //! `zaun-engine` owns the engine, `zaun-transport-tx` performs its effects.
 
+mod admin;
+#[cfg(test)]
+mod bot_e2e_tests;
 mod core;
 mod engine_loop;
 #[cfg(test)]
 mod fakes;
+mod local;
+#[cfg(test)]
+mod local_tests;
 #[cfg(test)]
 mod tests;
 mod transport_loops;
@@ -16,8 +22,12 @@ use crossbeam_channel::{Receiver, Sender, bounded};
 use zaun_community_engine::clock::Clock;
 use zaun_community_engine::transport::{Effects, Inbound};
 
+pub use admin::{ADMIN_CAPACITY, AdminJob};
 pub use core::Core;
 pub use engine_loop::TICK_MS;
+pub use local::{LOCAL_PREFIX, LocalLink, LocalOutbound, is_local};
+
+use local::LocalRoute;
 
 use crate::error::HostError;
 use crate::files::Files;
@@ -44,7 +54,11 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> Result<JoinHandle<()>
 pub(crate) struct Pipeline {
     stop: Option<Sender<()>>,
     inbound: Option<Sender<Inbound>>,
+    /// The inbound queue as local transports (hosted bots) see it.
+    local: Option<Sender<Inbound>>,
+    route: Arc<LocalRoute>,
     reports: Option<Sender<Inbound>>,
+    admin: Option<Sender<AdminJob>>,
     effects: Option<Receiver<Effects>>,
     engine: Option<JoinHandle<()>>,
     sender: Option<JoinHandle<()>>,
@@ -68,6 +82,7 @@ impl Pipeline {
         // still stops when the reader's `inbound` closes.
         let (reports_tx, reports_rx) = bounded(REPORTS_CAPACITY);
         let (effects_tx, effects_rx) = bounded(EFFECTS_CAPACITY);
+        let (admin_tx, admin_rx) = bounded(ADMIN_CAPACITY);
         let (ready_tx, ready_rx) = bounded(1);
         let engine = spawn("zaun-engine", move || {
             let core = match open() {
@@ -81,9 +96,12 @@ impl Pipeline {
             engine_loop::run(
                 core,
                 &clock,
-                &inbound_rx,
-                &reports_rx,
-                &stop_rx,
+                &engine_loop::Inputs {
+                    inbound: inbound_rx,
+                    reports: reports_rx,
+                    stop: stop_rx,
+                    admin: admin_rx,
+                },
                 &effects_tx,
                 log,
             );
@@ -91,8 +109,11 @@ impl Pipeline {
         let opened = ready_rx.recv().unwrap_or(Err(HostError::EngineStopped));
         let mut pipeline = Self {
             stop: Some(stop_tx),
+            local: Some(inbound_tx.clone()),
+            route: Arc::new(LocalRoute::default()),
             inbound: Some(inbound_tx),
             reports: Some(reports_tx),
+            admin: Some(admin_tx),
             effects: Some(effects_rx),
             engine: Some(engine),
             sender: None,
@@ -123,8 +144,14 @@ impl Pipeline {
         };
         let tx_port = Arc::clone(&port);
         let tx_files = Arc::clone(&files);
+        let route = Arc::clone(&self.route);
         self.sender = Some(spawn("zaun-transport-tx", move || {
-            transport_loops::send(&effects, &*tx_port, &tx_files, &reports, log);
+            let out = transport_loops::Out {
+                port: &*tx_port,
+                files: &tx_files,
+                route: &route,
+            };
+            transport_loops::send(&effects, &out, &reports, log);
         })?);
         self.reader = Some(spawn("zaun-transport-rx", move || {
             transport_loops::read(events, &*port, &files, &inbound, max_connections, log);
@@ -137,7 +164,9 @@ impl Pipeline {
     pub(crate) fn stop_engine(&mut self) {
         drop(self.stop.take());
         drop(self.inbound.take());
+        drop(self.local.take());
         drop(self.reports.take());
+        drop(self.admin.take());
         drop(self.effects.take());
         join(self.engine.take());
         join(self.sender.take());
@@ -153,7 +182,19 @@ impl Pipeline {
     /// `stop_engine` races the queued inputs (`select!` picks among ready channels at random).
     #[cfg(test)]
     pub(crate) fn drain_engine(&mut self) {
+        drop(self.local.take());
         join(self.engine.take());
+    }
+
+    /// The link for local transports (hosted bots); `None` once the engine stopped.
+    /// The engine's admin queue (operator bot commands, crash reports).
+    pub(crate) fn admin(&self) -> Option<Sender<AdminJob>> {
+        self.admin.clone()
+    }
+
+    pub(crate) fn local_link(&self) -> Option<LocalLink> {
+        let inbound = self.local.clone()?;
+        Some(LocalLink::new(inbound, Arc::clone(&self.route)))
     }
 }
 

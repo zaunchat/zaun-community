@@ -5,10 +5,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, never, select};
+use zaun_community_engine::bot_policy::BotEffect;
 use zaun_community_engine::clock::Clock;
-use zaun_community_engine::transport::{Effects, Inbound};
+use zaun_community_engine::transport::{Control, Effects, Inbound};
 
 use super::Core;
+use super::admin::AdminJob;
 use crate::log::Logger;
 
 /// The longest the engine goes without a tick, in milliseconds.
@@ -31,19 +33,36 @@ fn wait_ms(core: &impl Core, now: u64, last_tick: Option<u64>) -> u64 {
     due.saturating_sub(now)
 }
 
+/// What the engine thread listens to.
+pub struct Inputs {
+    /// The transport reader (and local transports).
+    pub inbound: Receiver<Inbound>,
+    /// The sender thread's transfer reports.
+    pub reports: Receiver<Inbound>,
+    /// Fires (or closes) to stop.
+    pub stop: Receiver<()>,
+    /// Operator jobs and bot crash reports.
+    pub admin: Receiver<AdminJob>,
+}
+
 /// Runs until `stop` fires or is dropped, the reader hangs up, or the sender goes away.
 /// Internal-failure notes from the core go to the log after every step.
 pub fn run<C: Core>(
     mut core: C,
     clock: &Arc<dyn Clock>,
-    inbound: &Receiver<Inbound>,
-    reports: &Receiver<Inbound>,
-    stop: &Receiver<()>,
+    inputs: &Inputs,
     effects: &Sender<Effects>,
     log: Logger,
 ) {
+    let Inputs {
+        inbound,
+        reports,
+        stop,
+        admin,
+    } = inputs;
     let mut last_tick = None;
     let mut reports = reports.clone();
+    let mut admin = admin.clone();
     loop {
         let wait = wait_ms(&core, clock.now_ms(), last_tick);
         let out = if wait == 0 {
@@ -55,6 +74,13 @@ pub fn run<C: Core>(
                 recv(inbound) -> msg => match msg {
                     Ok(input) => core.handle(input),
                     Err(_) => return,
+                },
+                recv(admin) -> msg => match msg {
+                    Ok(job) => run_job(&mut core, job),
+                    Err(_) => {
+                        admin = never();
+                        continue;
+                    }
                 },
                 recv(reports) -> msg => match msg {
                     Ok(input) => core.handle(input),
@@ -72,6 +98,31 @@ pub fn run<C: Core>(
         }
         if !out.is_empty() && effects.send(out).is_err() {
             return;
+        }
+    }
+}
+
+/// Runs one admin job; the operator gets the answer once the effects are queued.
+fn run_job<C: Core>(core: &mut C, job: AdminJob) -> Effects {
+    match job {
+        AdminJob::Crashed(bot) => core.bot_crashed(bot),
+        // The bot runtime is listening: start every hosted bot (ADR-0019).
+        AdminJob::LoadHosted => Effects {
+            send: Vec::new(),
+            control: core
+                .hosted_bots()
+                .into_iter()
+                .map(|l| Control::Bot(BotEffect::Load(Box::new(l))))
+                .collect(),
+        },
+        AdminJob::Operator {
+            community,
+            op,
+            reply,
+        } => {
+            let (answer, effects) = core.operator_bot(community, op);
+            let _ = reply.send(answer);
+            effects
         }
     }
 }

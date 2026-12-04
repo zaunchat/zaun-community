@@ -116,6 +116,8 @@ pub fn sequences(events: &[ClientEvent]) -> Vec<u64> {
 /// Sends a `message.send` in a fixed channel.
 pub fn send_message(s: &mut Session, genesis_id: CommunityId, now: u64) -> RequestId {
     let body = message::Send {
+        components: Vec::new(),
+        flags: None,
         content: "hello".into(),
         reply_to: None,
         mentions: None,

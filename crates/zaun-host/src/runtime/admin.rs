@@ -1,0 +1,29 @@
+//! Work for the engine thread that does not come from a connection: the operator's bot
+//! commands (`zaun-host bot …`) and the bot runtime's crash reports (ADR-0019).
+
+use crossbeam_channel::Sender;
+use serde_json::Value;
+use zaun_community_engine::OperatorBotOp;
+use zaun_community_protocol::envelope::ErrorBody;
+use zaun_community_protocol::ids::{BotId, CommunityId};
+
+/// One job for the engine thread.
+#[derive(Debug)]
+pub enum AdminJob {
+    /// The bot runtime attached to the local link: load the hosted bots.
+    LoadHosted,
+    /// A bot crashed too often: mark it so and tell the members.
+    Crashed(BotId),
+    /// An operator command on a community's bots.
+    Operator {
+        /// The community.
+        community: CommunityId,
+        /// What to do.
+        op: OperatorBotOp,
+        /// The answer.
+        reply: Sender<Result<Value, ErrorBody>>,
+    },
+}
+
+/// Admin jobs queued for the engine before senders wait.
+pub const ADMIN_CAPACITY: usize = 64;

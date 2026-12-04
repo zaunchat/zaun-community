@@ -53,6 +53,24 @@ That trade-off is what makes large communities work. One host sends each post to
 of members, instead of every phone sending to everyone. Search, moderation and catch-up also
 become simple.
 
+### Bots you own
+
+A Zaun bot is not someone else's service that you invite. It is a small, signed WebAssembly
+package that runs **inside your own host**, so it adds no new reader of your community and
+answers without any extra SimpleX round trips.
+
+- **Only whoever runs the host installs it**, and grants it exactly what it may do: which
+  permissions, whether it may read messages, which internet hosts it may reach (none by
+  default), how much storage. The operator sets a ceiling the owner can't exceed.
+- **It is sandboxed**: no files, no environment, no sockets, capped memory and CPU per call.
+- **Every member can see it**: bots carry a BOT badge, and anyone can read a bot's card with
+  its exact grants. Every change is announced.
+- **Discord-style interactions**: slash, user and message commands with options and
+  autocomplete, buttons, selects, Components V2 layouts, modals, and replies only you see.
+
+Bots are written with the SDKs in [zaun-bot](https://github.com/zaunchat/zaun-bot) and installed
+with `zaun-host bot install` (or by the community owner from the app).
+
 ## What's inside
 
 | Crate | What it does |
@@ -60,6 +78,7 @@ become simple.
 | `zaun-community-protocol` | The language apps and hosts speak: message formats, signatures, ids, permission rules and a ready-made client session. No networking, so it runs anywhere. |
 | `zaun-community-engine` | The host's brain: members, roles, channels, invites, bans, timeouts, lockdown, rate limits, history and sync, stored in SQLite. Also no networking. |
 | `zaun-host` | The program you run. It connects the engine to SimpleX through `simplex-client`, a SimpleX client written in pure Rust, built from the [zaun-client](https://github.com/zaunchat/zaun-client) fork. |
+| `zaun-bot-runtime` | Runs bots inside the host: WebAssembly components in a sandbox, with only the permissions and abilities the owner granted. |
 | `zaun-bench` | Load tests, from 10 to 10 000 members, on local infrastructure only. |
 
 What a community has today:

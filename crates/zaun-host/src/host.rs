@@ -15,7 +15,7 @@ use crate::files::Files;
 use crate::host_config::HostConfig;
 use crate::lock::StoreLock;
 use crate::log::Logger;
-use crate::runtime::{Core, Pipeline};
+use crate::runtime::{Core, LocalLink, Pipeline};
 use crate::transport::SimplexTransport;
 
 /// A running community host: the engine, its SimpleX client and the threads between them.
@@ -29,6 +29,8 @@ pub struct Host {
     public_key: PublicKey,
     log: Logger,
     stopped: bool,
+    /// Hosted bots (ADR-0019), when `[bots] enabled`.
+    bots: Option<crate::bots::Bots>,
     _lock: StoreLock,
 }
 
@@ -45,8 +47,11 @@ impl Host {
         let key = config.host_key.clone();
         let engine_config = config.engine_config();
         let engine_clock = Arc::clone(&clock);
+        let packages = Files::new(&config.simplex_dir);
         Self::start_with(config, clock, move || {
-            Ok(Engine::open(&db, key, engine_config, engine_clock)?)
+            let mut engine = Engine::open(&db, key, engine_config, engine_clock)?;
+            engine.set_package_files(Box::new(crate::bots::AttachmentPackages(packages)));
+            Ok(engine)
         })
     }
 
@@ -101,7 +106,7 @@ impl Host {
         let lock = StoreLock::acquire(&config.simplex_dir)?;
         let public_key = config.host_key.public_key();
         let host_id = host_id(&public_key);
-        let mut pipeline = Pipeline::start_engine(open, clock, log)?;
+        let mut pipeline = Pipeline::start_engine(open, Arc::clone(&clock), log)?;
         let builder = SimplexTransport::builder(
             &config.simplex_dir,
             &config.display_name,
@@ -154,6 +159,17 @@ impl Host {
                 None => "off".to_owned(),
             },
         ));
+        let bots = if config.bots.enabled {
+            match start_bots(&config, &pipeline, Arc::clone(&clock), log) {
+                Ok(b) => b,
+                Err(e) => {
+                    log.warn(format_args!("bots off: {e}"));
+                    None
+                }
+            }
+        } else {
+            None
+        };
         Ok(Self {
             transport,
             pipeline,
@@ -162,6 +178,7 @@ impl Host {
             public_key,
             log,
             stopped: false,
+            bots,
             _lock: lock,
         })
     }
@@ -185,6 +202,27 @@ impl Host {
         &self.public_key
     }
 
+    /// The link a local transport (the hosted-bot runtime, ADR-0019) uses: `bot:` connections
+    /// feed the engine through it and get their output on it, never over SimpleX. `None`
+    /// after [`Host::shutdown`].
+    #[must_use]
+    pub fn local_link(&self) -> Option<LocalLink> {
+        if self.stopped {
+            return None;
+        }
+        self.pipeline.local_link()
+    }
+
+    /// The engine's admin queue, for the operator's bot commands (`zaun-host bot …`). `None`
+    /// after [`Host::shutdown`].
+    #[must_use]
+    pub fn bot_admin(&self) -> Option<crossbeam_channel::Sender<crate::runtime::AdminJob>> {
+        if self.stopped {
+            return None;
+        }
+        self.pipeline.admin()
+    }
+
     /// Blocks until the SimpleX client stops on its own (its engine exited), then shuts down.
     pub fn wait(&mut self) {
         self.pipeline.join_reader();
@@ -198,6 +236,8 @@ impl Host {
         if std::mem::replace(&mut self.stopped, true) {
             return;
         }
+        // Bots first: their calls go through the engine, which stops next.
+        drop(self.bots.take());
         self.pipeline.stop_engine();
         self.transport.close();
         self.pipeline.join_reader();
@@ -223,4 +263,38 @@ fn smp_summary(servers: &[String]) -> String {
     } else {
         format!("{} SMP server(s)", servers.len())
     }
+}
+
+/// Starts the hosted-bot bridge on the local link and asks the engine for its bots.
+fn start_bots(
+    config: &HostConfig,
+    pipeline: &Pipeline,
+    clock: Arc<dyn Clock>,
+    log: Logger,
+) -> Result<Option<crate::bots::Bots>, HostError> {
+    use crate::runtime::AdminJob;
+    let (Some(link), Some(admin)) = (pipeline.local_link(), pipeline.admin()) else {
+        return Ok(None);
+    };
+    let dir = config.data_dir.join("bots");
+    let runtime = zaun_bot_runtime::RuntimeConfig {
+        cache_dir: Some(dir.join("cache")),
+        storage_dir: dir,
+        http: zaun_bot_runtime::HttpConfig {
+            proxy: config.bots.http_proxy.clone(),
+            ..zaun_bot_runtime::HttpConfig::default()
+        },
+    };
+    let crash_tx = admin.clone();
+    let setup = crate::bots::BotsSetup {
+        link,
+        runtime,
+        host_key: config.host_key.public_key(),
+        files: Arc::new(Files::new(&config.simplex_dir)),
+        clock,
+        crashed: Box::new(move |bot| drop(crash_tx.send(AdminJob::Crashed(bot)))),
+    };
+    let bots = crate::bots::Bots::start(setup, log)?;
+    drop(admin.send(AdminJob::LoadHosted));
+    Ok(Some(bots))
 }

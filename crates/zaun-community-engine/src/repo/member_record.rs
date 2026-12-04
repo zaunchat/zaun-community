@@ -1,6 +1,6 @@
 //! The `members` row type (`schema.md`; specification §6.4).
 
-use zaun_community_protocol::ids::{InviteId, MemberId};
+use zaun_community_protocol::ids::{BotId, InviteId, MemberId};
 use zaun_community_protocol::model::MembershipState;
 
 /// `members.exit_reason`: why a member is in state `left`.
@@ -78,6 +78,8 @@ pub struct MemberRecord {
     pub invited_by_invite: Option<InviteId>,
     /// Its sponsor (moderators only).
     pub sponsor_member_id: Option<MemberId>,
+    /// Set for a bot member (specification §8.13).
+    pub bot_id: Option<BotId>,
 }
 
 impl MemberRecord {
@@ -107,6 +109,7 @@ impl MemberRecord {
             timeout_until: None,
             invited_by_invite: None,
             sponsor_member_id: None,
+            bot_id: None,
         }
     }
 }

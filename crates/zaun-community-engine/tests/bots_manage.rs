@@ -1,0 +1,447 @@
+//! Bot management (specification §8.13): who may install and grant, the operator's ceiling,
+//! signatures, updates, managed roles, removal and the hosted bot's local connection.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod bot_kit;
+mod support;
+
+use bot_kit::{bot_id, connect_bot, dev_policy, install, manifest, net, package, upload};
+use serde_json::{Value, json};
+use support::{code, community, ok};
+use zaun_community_engine::OperatorBotOp;
+use zaun_community_engine::bot_policy::{BotEffect, BotPolicy};
+use zaun_community_engine::transport::Control;
+use zaun_community_protocol::bits::Permissions as P;
+use zaun_community_protocol::crypto::SecretKey;
+
+const SEND: u64 = 1 << 16 | 1;
+
+fn loads(net: &support::Net) -> usize {
+    net.transport
+        .controls
+        .iter()
+        .filter(|c| matches!(c, Control::Bot(BotEffect::Load(_))))
+        .count()
+}
+
+#[test]
+fn only_the_owner_installs_even_against_administrators() {
+    let (mut net, files) = net(dev_policy());
+    let mut f = community(&mut net, "bots", 1);
+    let admin = ok(&f.owner.call(
+        &mut net,
+        "role.create",
+        None,
+        json!({"name": "admin",
+        "permissions": P::ADMINISTRATOR.bits().to_string()}),
+    ));
+    let member = f.members[0].member.unwrap();
+    ok(&f.owner.call(
+        &mut net,
+        "member.roles.update",
+        None,
+        json!({"member_id": member,
+        "add": [admin["role_id"]], "remove": []}),
+    ));
+    let pkg = package(
+        "org.example.ping",
+        "1.0.0",
+        None,
+        &manifest("org.example.ping", "1.0.0", SEND, json!({})),
+    );
+    let (ch, m) = (f.general, &mut f.members[0]);
+    assert_eq!(
+        code(&install(&mut net, &files, m, ch, &pkg, json!({}))),
+        "FORBIDDEN"
+    );
+    let card = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        ch,
+        &pkg,
+        json!({}),
+    ));
+    assert_eq!(card["state"], "enabled");
+    assert_eq!(card["signed"], false);
+    assert_eq!(card["permissions"], SEND.to_string());
+    assert_eq!(loads(&net), 1);
+    let again = package(
+        "org.example.ping",
+        "1.0.1",
+        None,
+        &manifest("org.example.ping", "1.0.1", SEND, json!({})),
+    );
+    assert_eq!(
+        code(&install(
+            &mut net,
+            &files,
+            &mut f.owner,
+            ch,
+            &again,
+            json!({})
+        )),
+        "CONFLICT"
+    );
+    let grant = f.members[0].call(
+        &mut net,
+        "bot.grant",
+        None,
+        json!({"bot_id": card["bot_id"], "permissions": "1"}),
+    );
+    assert_eq!(code(&grant), "FORBIDDEN");
+}
+
+#[test]
+fn signatures_and_the_ceiling() {
+    let strict = BotPolicy {
+        ceiling: zaun_community_protocol::command::object::Grants {
+            permissions: P::VIEW_CHANNEL | P::SEND_MESSAGES,
+            ..BotPolicy::default().ceiling
+        },
+        ..BotPolicy::default()
+    };
+    let (mut net, files) = net(strict);
+    let mut f = community(&mut net, "bots", 0);
+    let ch = f.general;
+    let unsigned = package(
+        "org.example.a",
+        "1.0.0",
+        None,
+        &manifest("org.example.a", "1.0.0", SEND, json!({})),
+    );
+    assert_eq!(
+        code(&install(
+            &mut net,
+            &files,
+            &mut f.owner,
+            ch,
+            &unsigned,
+            json!({})
+        )),
+        "INVALID_SIGNATURE"
+    );
+    let key = SecretKey::generate().unwrap();
+    let greedy = package(
+        "org.example.b",
+        "1.0.0",
+        Some(&key),
+        &manifest("org.example.b", "1.0.0", P::BAN_MEMBERS.bits(), json!({})),
+    );
+    let resp = install(&mut net, &files, &mut f.owner, ch, &greedy, json!({}));
+    assert_eq!(code(&resp), "FORBIDDEN");
+    assert_eq!(resp["error"]["reason"], "ceiling");
+    let net_bot = package(
+        "org.example.c",
+        "1.0.0",
+        Some(&key),
+        &manifest(
+            "org.example.c",
+            "1.0.0",
+            SEND,
+            json!({"network": ["api.example.org"]}),
+        ),
+    );
+    assert_eq!(
+        code(&install(
+            &mut net,
+            &files,
+            &mut f.owner,
+            ch,
+            &net_bot,
+            json!({})
+        )),
+        "FORBIDDEN"
+    );
+    let narrowed = install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        ch,
+        &net_bot,
+        json!({"grants": {"capabilities": {}}}),
+    );
+    let card = ok(&narrowed);
+    assert_eq!(card["signed"], true);
+    assert!(card["publisher"].is_string());
+}
+
+#[test]
+fn updates_need_the_same_publisher_a_higher_version_and_new_grants_wait() {
+    let (mut net, files) = net(BotPolicy::default());
+    let mut f = community(&mut net, "bots", 0);
+    let ch = f.general;
+    let (key, other) = (
+        SecretKey::generate().unwrap(),
+        SecretKey::generate().unwrap(),
+    );
+    let app = "org.example.ping";
+    let v1 = package(
+        app,
+        "1.0.0",
+        Some(&key),
+        &manifest(app, "1.0.0", SEND, json!({})),
+    );
+    let card = ok(&install(&mut net, &files, &mut f.owner, ch, &v1, json!({})));
+    let update = |net: &mut support::Net, owner: &mut support::Client, bytes: &[u8]| -> Value {
+        let id = upload(net, &files, owner, ch, bytes);
+        owner.call(
+            net,
+            "bot.update",
+            None,
+            json!({"bot_id": card["bot_id"], "package": id}),
+        )
+    };
+    let forged = package(
+        app,
+        "2.0.0",
+        Some(&other),
+        &manifest(app, "2.0.0", SEND, json!({})),
+    );
+    assert_eq!(
+        update(&mut net, &mut f.owner, &forged)["error"]["reason"],
+        "publisher"
+    );
+    let older = package(
+        app,
+        "0.9.0",
+        Some(&key),
+        &manifest(app, "0.9.0", SEND, json!({})),
+    );
+    assert_eq!(
+        update(&mut net, &mut f.owner, &older)["error"]["reason"],
+        "stale_revision"
+    );
+    let same = package(
+        app,
+        "1.1.0",
+        Some(&key),
+        &manifest(app, "1.1.0", SEND, json!({})),
+    );
+    assert_eq!(
+        ok(&update(&mut net, &mut f.owner, &same))["version"],
+        "1.1.0"
+    );
+    let wider = package(
+        app,
+        "2.0.0",
+        Some(&key),
+        &manifest(app, "2.0.0", SEND, json!({"message_content": true})),
+    );
+    let pending = ok(&update(&mut net, &mut f.owner, &wider));
+    assert_eq!(pending["state"], "pending_approval");
+    assert_eq!(pending["version"], "1.1.0");
+    assert_eq!(
+        pending["requested"]["capabilities"]["message_content"],
+        true
+    );
+    let granted = ok(&f.owner.call(
+        &mut net,
+        "bot.grant",
+        None,
+        json!({"bot_id": card["bot_id"],
+        "capabilities": {"message_content": true}}),
+    ));
+    assert_eq!(granted["state"], "enabled");
+    assert_eq!(granted["version"], "2.0.0");
+}
+
+#[test]
+fn managed_roles_are_protected_and_removal_cleans_up() {
+    let (mut net, files) = net(dev_policy());
+    let mut f = community(&mut net, "bots", 1);
+    let ch = f.general;
+    let pkg = package(
+        "org.example.ping",
+        "1.0.0",
+        None,
+        &manifest("org.example.ping", "1.0.0", SEND, json!({})),
+    );
+    let card = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        ch,
+        &pkg,
+        json!({}),
+    ));
+    let roles = ok(&f.owner.call(
+        &mut net,
+        "sync.snapshot",
+        None,
+        json!({"part": "roles", "limit": 100}),
+    ));
+    let managed = roles.to_string();
+    assert!(
+        managed.contains("managed_by"),
+        "the managed role is visible"
+    );
+    let role_id = find_managed(&roles, &card);
+    assert_eq!(
+        code(
+            &f.owner
+                .call(&mut net, "role.delete", None, json!({"role_id": role_id}))
+        ),
+        "CONFLICT"
+    );
+    assert_eq!(
+        code(&f.owner.call(
+            &mut net,
+            "role.update",
+            None,
+            json!({"role_id": role_id, "name": "x"})
+        )),
+        "CONFLICT"
+    );
+    let member = f.members[0].member.unwrap();
+    assert_eq!(
+        code(&f.owner.call(
+            &mut net,
+            "member.roles.update",
+            None,
+            json!({"member_id": member, "add": [role_id], "remove": []})
+        )),
+        "CONFLICT"
+    );
+    net.transport.controls.clear();
+    ok(&f.owner.call(
+        &mut net,
+        "bot.remove",
+        None,
+        json!({"bot_id": card["bot_id"]}),
+    ));
+    assert!(
+        net.transport
+            .controls
+            .iter()
+            .any(|c| matches!(c, Control::Bot(BotEffect::Unload { .. })))
+    );
+    assert_eq!(
+        ok(&f.owner.call(&mut net, "bot.list", None, json!({})))["bots"],
+        json!([])
+    );
+    let again = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        ch,
+        &pkg,
+        json!({}),
+    ));
+    assert_ne!(again["bot_id"], card["bot_id"]);
+}
+
+fn find_managed(v: &Value, card: &Value) -> Value {
+    match v {
+        Value::Object(o) if o.get("managed_by") == Some(&card["bot_id"]) => o["role_id"].clone(),
+        Value::Object(o) => o
+            .values()
+            .map(|x| find_managed(x, card))
+            .find(|x| !x.is_null())
+            .unwrap_or(Value::Null),
+        Value::Array(a) => a
+            .iter()
+            .map(|x| find_managed(x, card))
+            .find(|x| !x.is_null())
+            .unwrap_or(Value::Null),
+        _ => Value::Null,
+    }
+}
+
+#[test]
+fn a_hosted_bot_binds_its_local_connection_and_posts() {
+    let (mut net, files) = net(dev_policy());
+    let mut f = community(&mut net, "bots", 1);
+    let ch = f.general;
+    let pkg = package(
+        "org.example.ping",
+        "1.0.0",
+        None,
+        &manifest("org.example.ping", "1.0.0", SEND, json!({})),
+    );
+    let card = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        ch,
+        &pkg,
+        json!({}),
+    ));
+    let c = f.owner.community.unwrap();
+    let mut bot = connect_bot(&mut net, &card, c);
+    let sent = bot.call(
+        &mut net,
+        "message.send",
+        Some(ch),
+        json!({"content": "pong"}),
+    );
+    ok(&sent);
+    f.members[0].pull(&mut net);
+    let created = f.members[0].events_of("message.created");
+    assert!(
+        created
+            .iter()
+            .any(|e| e["body"]["author_id"] == card["member_id"])
+    );
+    assert_eq!(net.engine.hosted_bots().len(), 1);
+    ok(&f.owner.call(
+        &mut net,
+        "bot.disable",
+        None,
+        json!({"bot_id": card["bot_id"]}),
+    ));
+    assert!(net.engine.hosted_bots().is_empty());
+    let mut stranger = support::Client::new("forged");
+    stranger.tref =
+        zaun_community_engine::transport::TransportRef("bot:AAAAAAAAAAAAAAAAAAAAAA".into());
+    net.feed(zaun_community_engine::transport::Inbound::Opened(
+        stranger.tref.clone(),
+    ));
+    assert!(
+        net.transport
+            .controls
+            .iter()
+            .any(|x| matches!(x, Control::Close(t) if *t == stranger.tref))
+    );
+}
+
+#[test]
+fn the_operator_installs_within_the_ceiling() {
+    let (mut net, _files) = net(dev_policy());
+    let f = community(&mut net, "bots", 0);
+    let c = f.owner.community.unwrap();
+    let pkg = package(
+        "org.example.op",
+        "1.0.0",
+        None,
+        &manifest("org.example.op", "1.0.0", SEND, json!({})),
+    );
+    let (card, effects) = net.engine.operator_bot(
+        c,
+        OperatorBotOp::Install {
+            package: pkg,
+            grants: None,
+            role_position: None,
+        },
+    );
+    let card = card.unwrap_or_else(|e| panic!("{e:?} {:?}", net.engine.take_diagnostics()));
+    assert_eq!(card["installed_by"], Value::Null);
+    assert!(
+        effects
+            .control
+            .iter()
+            .any(|x| matches!(x, Control::Bot(BotEffect::Load(_))))
+    );
+    let id = bot_id(&card);
+    let (list, _) = net.engine.operator_bot(c, OperatorBotOp::List);
+    assert_eq!(list.unwrap()["bots"].as_array().unwrap().len(), 1);
+    let crashed = net.engine.bot_crashed(id);
+    assert!(
+        crashed
+            .control
+            .iter()
+            .any(|x| matches!(x, Control::Bot(BotEffect::Unload { .. })))
+    );
+    let (info, _) = net.engine.operator_bot(c, OperatorBotOp::Info(id));
+    assert_eq!(info.unwrap()["state"], "crashed");
+}

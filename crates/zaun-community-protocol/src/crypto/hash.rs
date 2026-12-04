@@ -2,11 +2,12 @@
 
 use sha3::{Digest, Sha3_256};
 
-use crate::ids::{CommunityId, HostId};
+use crate::ids::{CommunityId, HostId, PublisherId};
 use crate::keys::PublicKey;
 
 const COMMUNITY_DOMAIN: &[u8] = b"zaun/community-id/v1";
 const HOST_DOMAIN: &[u8] = b"zaun/host-id/v1";
+const PUBLISHER_DOMAIN: &[u8] = b"zaun/publisher-id/v1";
 
 fn domain_hash(domain: &[u8], key: &PublicKey) -> [u8; 32] {
     let mut hasher = Sha3_256::new();
@@ -27,6 +28,12 @@ pub fn community_id(genesis_root: &PublicKey) -> CommunityId {
 #[must_use]
 pub fn host_id(host_public_key: &PublicKey) -> HostId {
     HostId::from_bytes(domain_hash(HOST_DOMAIN, host_public_key))
+}
+
+/// `PublisherId = SHA3-256("zaun/publisher-id/v1" ‖ 0x00 ‖ publisher key)` (§4.9).
+#[must_use]
+pub fn publisher_id(publisher_key: &PublicKey) -> PublisherId {
+    PublisherId::from_bytes(domain_hash(PUBLISHER_DOMAIN, publisher_key))
 }
 
 /// `SHA3-256(bytes)`: how signed objects are identified, deduplicated and chained (never by

@@ -121,6 +121,8 @@ pub enum Control {
     },
     /// Delete the file at the [`FileRef`] path (gone already is fine).
     RemoveFile(FileRef),
+    /// Load or stop a hosted bot (ADR-0019); the adapter's bot runtime carries it out.
+    Bot(crate::bot_policy::BotEffect),
 }
 
 /// Everything the engine wants the adapter to do after one input.

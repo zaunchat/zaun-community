@@ -18,6 +18,7 @@ impl Ctx<'_> {
             .as_ref()
             .map(|a| a.community)
             .or(self.changes.bind.map(|(c, _)| c))
+            .or(self.operator)
             .ok_or_else(|| ErrorBody::not_bound().into())
     }
 
@@ -84,8 +85,22 @@ impl Ctx<'_> {
     /// # Errors
     /// Serialisation errors (`INTERNAL`).
     pub fn emit_live(&mut self, audience: Audience, event: &Event) -> Result<(), ServiceError> {
-        let community = self.event_community()?;
         let ch = related_channel(event);
+        self.emit_live_at(audience, ch, event)
+    }
+
+    /// [`Ctx::emit_live`] with the envelope's `channel_id` given (interaction events to the
+    /// invoker carry the interaction's channel, §9.2).
+    ///
+    /// # Errors
+    /// Serialisation errors (`INTERNAL`).
+    pub fn emit_live_at(
+        &mut self,
+        audience: Audience,
+        ch: Option<ChannelId>,
+        event: &Event,
+    ) -> Result<(), ServiceError> {
+        let community = self.event_community()?;
         let json = envelope(
             event,
             community,
@@ -116,9 +131,15 @@ impl Ctx<'_> {
         changes: &Value,
     ) -> Result<AuditId, ServiceError> {
         let c = self.event_community()?;
-        let actor = self
-            .event_actor()
-            .ok_or_else(|| ServiceError::from(ErrorBody::not_bound()))?;
+        // The host operator acts for the owner: `audit_log` requires an actor for these
+        // actions, so the entry names the owner.
+        let actor = match (self.event_actor(), self.operator) {
+            (Some(a), _) => a,
+            (None, Some(oc)) => crate::repo::communities::get(self.tx, oc)?
+                .and_then(|r| r.owner_member_id)
+                .ok_or_else(|| ServiceError::from(ErrorBody::not_bound()))?,
+            (None, None) => return Err(ErrorBody::not_bound().into()),
+        };
         let audit_id = self.new_id(AuditId::random)?;
         let rec = AuditRecord {
             audit_id,

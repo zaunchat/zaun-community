@@ -87,6 +87,8 @@ fn a_full_embed_is_accepted_and_round_trips() {
 #[test]
 fn a_message_without_embeds_keeps_its_old_shape() {
     let send = message::Send {
+        components: Vec::new(),
+        flags: None,
         content: "hi".into(),
         embeds: Vec::new(),
         reply_to: None,
@@ -127,6 +129,8 @@ fn an_edit_tells_unchanged_from_removed() {
         message_id: clear.message_id,
         content: String::new(),
         embeds: Some(Vec::new()),
+        components: None,
+        flags: None,
         edited_at: 9,
     };
     let v = serde_json::to_value(&updated).unwrap();

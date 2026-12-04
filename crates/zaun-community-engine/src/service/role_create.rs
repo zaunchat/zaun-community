@@ -47,6 +47,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
         hoist: body.hoist.unwrap_or(false),
         mentionable: body.mentionable.unwrap_or(false),
         created_at: ctx.now_ms,
+        managed_by: None,
     };
     roles::insert(ctx.tx, c, &rec)?;
     let object = views::role(&rec);

@@ -3,6 +3,9 @@
 //! The file holds **no secrets**: unknown keys (`passphrase`, `key`, …) are refused, server
 //! addresses carrying a password are refused, and error messages never echo values.
 
+mod bots;
+#[cfg(test)]
+mod bots_tests;
 mod creation;
 mod error;
 mod servers;
@@ -16,6 +19,7 @@ use serde::Deserialize;
 use zaun_community_engine::{AttachmentLimits, CreationPolicy};
 use zaun_community_protocol::limits::{IN_FLIGHT_DEFAULT, IN_FLIGHT_MAX, IN_FLIGHT_MIN};
 
+pub use bots::{BotsConfig, valid_host};
 use creation::CreationMode;
 pub use error::ConfigError;
 pub use servers::render;
@@ -52,6 +56,8 @@ struct RawConfig {
     attachments: RawAttachments,
     #[serde(default)]
     voice: voice::RawVoice,
+    #[serde(default)]
+    bots: bots::RawBots,
 }
 
 /// `[attachments]`: what members may upload (`hosting.md`, "Attachments").
@@ -112,6 +118,8 @@ pub struct FileConfig {
     pub attachments: Option<AttachmentLimits>,
     /// Voice channels (`[voice]`); `None` when `enabled = false`.
     pub voice: Option<VoiceFile>,
+    /// Bots (`[bots]`): the ceiling on every bot's grants.
+    pub bots: BotsConfig,
 }
 
 impl FileConfig {
@@ -151,6 +159,7 @@ impl FileConfig {
             ..AttachmentLimits::default()
         });
         let voice = raw.voice.check()?;
+        let bots = raw.bots.check()?;
         let layout = Layout::new(raw.data_dir.clone());
         Ok(Self {
             passphrase_file: raw
@@ -165,6 +174,7 @@ impl FileConfig {
             log_level: raw.log_level,
             attachments,
             voice,
+            bots,
         })
     }
 

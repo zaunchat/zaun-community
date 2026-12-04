@@ -1,0 +1,198 @@
+//! `zaun-host bot <install|list|info|update|grant|enable|disable|remove|logs> …`.
+
+use std::path::PathBuf;
+
+use super::args::{ArgError, Command, ConfigSource};
+use crate::config::valid_host;
+use crate::control::BotRequest;
+
+fn err<T>(msg: impl Into<String>) -> Result<T, ArgError> {
+    Err(ArgError(msg.into()))
+}
+
+/// Capabilities `--grant` and `--capabilities` may name.
+const CAPABILITIES: &[&str] = &[
+    "message_content",
+    "members",
+    "presence",
+    "timers",
+    "attachments",
+];
+
+/// A permission name (`SEND_MESSAGES`), a capability name, `storage:<MiB>` or
+/// `network:<host>`.
+fn capability(cap: &str) -> Result<String, ArgError> {
+    let ok = CAPABILITIES.contains(&cap)
+        || zaun_community_protocol::bits::Permissions::from_name(cap).is_some()
+        || cap
+            .strip_prefix("storage:")
+            .is_some_and(|n| n.parse::<u32>().is_ok())
+        || cap.strip_prefix("network:").is_some_and(valid_host);
+    if ok {
+        Ok(cap.to_owned())
+    } else {
+        err(format!("unknown capability {cap:?}"))
+    }
+}
+
+fn list(value: &str) -> Result<Vec<String>, ArgError> {
+    value
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .map(capability)
+        .collect()
+}
+
+#[derive(Default)]
+struct BotOpts {
+    config: Option<PathBuf>,
+    data_dir: Option<PathBuf>,
+    community: Option<String>,
+    grant: Option<Vec<String>>,
+    grant_all: bool,
+    yes: bool,
+    permissions: Option<String>,
+    capabilities: Vec<String>,
+    all: bool,
+    follow: bool,
+    positional: Vec<String>,
+}
+
+/// Parses the arguments after `bot`.
+pub(super) fn parse(rest: &[String]) -> Result<Command, ArgError> {
+    let Some((sub, rest)) = rest.split_first() else {
+        return err(
+            "bot needs a subcommand: install, list, info, update, grant, enable, disable, remove, logs",
+        );
+    };
+    let mut o = BotOpts::default();
+    let mut it = rest.iter();
+    while let Some(flag) = it.next() {
+        let mut value = || match it.next() {
+            Some(v) if !v.starts_with("--") => Ok(v.clone()),
+            _ => err(format!("{flag} needs a value")),
+        };
+        match flag.as_str() {
+            "--config" | "-c" => o.config = Some(value()?.into()),
+            "--data-dir" | "-d" => o.data_dir = Some(value()?.into()),
+            "--community" => o.community = Some(value()?),
+            "--grant" => o.grant = Some(list(&value()?)?),
+            "--grant-all" => o.grant_all = true,
+            "--yes" | "-y" => o.yes = true,
+            "--permissions" => {
+                let v = value()?;
+                if v.parse::<u64>().is_err() {
+                    return err("--permissions takes the decimal permission bits");
+                }
+                o.permissions = Some(v);
+            }
+            "--capabilities" => o.capabilities = list(&value()?)?,
+            "--all" => o.all = true,
+            "--follow" | "-f" => o.follow = true,
+            "-h" | "--help" => return Ok(Command::Help),
+            other if !other.starts_with('-') => o.positional.push(other.to_owned()),
+            other => return err(format!("unknown option {other:?} for bot {sub}")),
+        }
+    }
+    o.build(sub)
+}
+
+impl BotOpts {
+    fn community(&mut self, sub: &str) -> Result<String, ArgError> {
+        self.community
+            .take()
+            .ok_or_else(|| ArgError(format!("bot {sub} needs --community ID")))
+    }
+
+    fn one(&mut self, sub: &str, what: &str) -> Result<String, ArgError> {
+        match self.positional.len() {
+            1 => Ok(self.positional.remove(0)),
+            _ => err(format!("bot {sub} takes one {what}")),
+        }
+    }
+
+    fn build(mut self, sub: &str) -> Result<Command, ArgError> {
+        let bot = |o: &mut Self| -> Result<(String, String), ArgError> {
+            Ok((o.community(sub)?, o.one(sub, "BOT")?))
+        };
+        let request = match sub {
+            "install" => {
+                if self.grant_all && self.grant.is_some() {
+                    return err("give --grant or --grant-all, not both");
+                }
+                let community = self.community(sub)?;
+                let source = self.one(sub, "FILE or https:// URL")?;
+                BotRequest::Install {
+                    community,
+                    source,
+                    grant: self.grant.take(),
+                }
+            }
+            "list" => BotRequest::List {
+                community: self.community.take(),
+            },
+            "info" => {
+                let (community, bot) = bot(&mut self)?;
+                BotRequest::Info { community, bot }
+            }
+            "update" => {
+                let community = self.community(sub)?;
+                let mut pos = std::mem::take(&mut self.positional).into_iter();
+                let (bot, source) = (pos.next(), pos.next());
+                if pos.next().is_some() || self.all == bot.is_some() {
+                    return err("bot update takes BOT [FILE|URL], or --all");
+                }
+                BotRequest::Update {
+                    community,
+                    bot,
+                    source,
+                }
+            }
+            "grant" => {
+                let (community, bot) = bot(&mut self)?;
+                if self.permissions.is_none() && self.capabilities.is_empty() {
+                    return err("bot grant needs --permissions and/or --capabilities");
+                }
+                let (permissions, capabilities) = (
+                    self.permissions.take(),
+                    std::mem::take(&mut self.capabilities),
+                );
+                BotRequest::Grant {
+                    community,
+                    bot,
+                    permissions,
+                    capabilities,
+                }
+            }
+            "enable" | "disable" | "remove" | "logs" => {
+                let (community, bot) = bot(&mut self)?;
+                match sub {
+                    "enable" => BotRequest::Enable { community, bot },
+                    "disable" => BotRequest::Disable { community, bot },
+                    "remove" => BotRequest::Remove { community, bot },
+                    _ => BotRequest::Logs {
+                        community,
+                        bot,
+                        after: None,
+                    },
+                }
+            }
+            other => return err(format!("unknown bot subcommand {other:?}")),
+        };
+        if !self.positional.is_empty() {
+            return err(format!("bot {sub}: unexpected {:?}", self.positional[0]));
+        }
+        let source = match (self.config, self.data_dir) {
+            (Some(_), Some(_)) => return err("give --config or --data-dir, not both"),
+            (Some(f), None) => ConfigSource::File(f),
+            (None, Some(d)) => ConfigSource::DataDir(d),
+            (None, None) => ConfigSource::Default,
+        };
+        Ok(Command::Bot {
+            source,
+            request,
+            yes: self.yes,
+            follow: self.follow,
+        })
+    }
+}

@@ -24,8 +24,14 @@ use crate::repo::roles::RoleRecord;
 pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
     match command {
         Command::RoleCreate(b) => create::create(ctx, b),
-        Command::RoleUpdate(b) => edit::update(ctx, b),
-        Command::RoleDelete(b) => edit::delete(ctx, b),
+        Command::RoleUpdate(b) => {
+            super::bot::unmanaged(ctx, &[b.role_id])?;
+            edit::update(ctx, b)
+        }
+        Command::RoleDelete(b) => {
+            super::bot::unmanaged(ctx, &[b.role_id])?;
+            edit::delete(ctx, b)
+        }
         Command::RoleReorder(b) => order::reorder(ctx, b),
         _ => super::not_yet(),
     }

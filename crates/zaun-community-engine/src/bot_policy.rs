@@ -1,0 +1,151 @@
+//! What the operator allows bots (ADR-0019, `hosting.md` `[bots]`), and the effects that ask
+//! the adapter's bot runtime to load or stop a hosted bot.
+
+use std::fmt;
+use std::sync::Arc;
+
+use zaun_community_protocol::command::object::{Grants, ManifestLimits};
+use zaun_community_protocol::ids::{BotId, CommunityId, MemberId};
+
+/// The operator's ceiling: the owner can grant a bot less, never more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BotPolicy {
+    /// The community owner may install, update and grant over the protocol.
+    pub allow_remote_install: bool,
+    /// Packages with an all-zero signature load (development only).
+    pub allow_unsigned: bool,
+    /// Bots per community (≤ 50).
+    pub max_bots: usize,
+    /// The most any bot may be granted: permission bits, capabilities, network hosts (a host
+    /// is allowed when it equals one of `ceiling.capabilities.network`, or when that list is
+    /// empty and `any_network` is set), storage.
+    pub ceiling: Grants,
+    /// Any network host may be granted (the operator set `allow_network` with an empty list).
+    pub any_network: bool,
+    /// Limits every bot runs under, whatever its manifest asks.
+    pub limits: ManifestLimits,
+}
+
+impl Default for BotPolicy {
+    fn default() -> Self {
+        use zaun_community_protocol::bits::Permissions;
+        use zaun_community_protocol::command::object::Capabilities;
+        Self {
+            allow_remote_install: true,
+            allow_unsigned: false,
+            max_bots: 20,
+            ceiling: Grants {
+                permissions: Permissions::KNOWN,
+                capabilities: Capabilities {
+                    message_content: true,
+                    members: true,
+                    presence: true,
+                    timers: true,
+                    attachments: true,
+                    storage_bytes: 64 << 20,
+                    network: Vec::new(),
+                },
+            },
+            any_network: false,
+            limits: ManifestLimits {
+                memory_bytes: Some(64 << 20),
+                cpu_ms: Some(500),
+            },
+        }
+    }
+}
+
+impl BotPolicy {
+    /// `grants` capped by the ceiling (network hosts outside it are dropped).
+    #[must_use]
+    pub fn cap(&self, grants: &Grants) -> Grants {
+        let mut capped = grants.intersect(&self.ceiling);
+        if self.any_network {
+            capped
+                .capabilities
+                .network
+                .clone_from(&grants.capabilities.network);
+        }
+        capped
+    }
+
+    /// Whether `grants` stays within the ceiling.
+    #[must_use]
+    pub fn allows(&self, grants: &Grants) -> bool {
+        self.cap(grants) == *grants
+    }
+}
+
+/// A WebAssembly component's bytes, shared without copying; `Debug` shows only the length.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ComponentBytes(pub Arc<[u8]>);
+
+impl fmt::Debug for ComponentBytes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "ComponentBytes({} bytes)", self.0.len())
+    }
+}
+
+/// Everything the bot runtime needs to run one hosted bot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BotLoad {
+    /// The community.
+    pub community: CommunityId,
+    /// The installation; its connection is `bot:<bot_id>`.
+    pub bot_id: BotId,
+    /// Its member.
+    pub member_id: MemberId,
+    /// From the package.
+    pub app_id: String,
+    /// The component to run.
+    pub component: ComponentBytes,
+    /// Effective grants.
+    pub grants: Grants,
+    /// Limits after the operator's ceiling.
+    pub limits: ManifestLimits,
+    /// Event types to deliver.
+    pub events: Vec<String>,
+}
+
+/// An engine decision about a hosted bot that the adapter's runtime carries out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BotEffect {
+    /// Start the bot, or replace its running instance (update, new grants).
+    Load(Box<BotLoad>),
+    /// Stop it (disabled, removed, crashed).
+    Unload {
+        /// The bot.
+        bot_id: BotId,
+    },
+}
+
+/// The transport reference of a hosted bot's local connection.
+#[must_use]
+pub fn bot_ref(bot: BotId) -> String {
+    format!("{}{}", BOT_REF_PREFIX, bot.to_b64())
+}
+
+/// Prefix of hosted bots' local connections. Only the host's own runtime opens these; a
+/// SimpleX adapter's references are numbers.
+pub const BOT_REF_PREFIX: &str = "bot:";
+
+/// Reads the bytes of a stored attachment for `bot.install` and `bot.update`. The engine does
+/// no file I/O itself; the host provides this over its attachment folder.
+pub trait PackageFiles: Send {
+    /// The bytes of `file`, or `None` when they cannot be read.
+    fn read(&self, file: crate::transport::FileRef) -> Option<Vec<u8>>;
+}
+
+/// The engine's [`PackageFiles`], if the host set one.
+#[derive(Default)]
+pub struct PackageSlot(pub Option<Box<dyn PackageFiles>>);
+
+impl fmt::Debug for PackageSlot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "PackageSlot(set)"
+        } else {
+            "PackageSlot(none)"
+        })
+    }
+}

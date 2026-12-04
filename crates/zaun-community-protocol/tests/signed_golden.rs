@@ -14,8 +14,8 @@ use zaun_community_protocol::ids::{CommunityId, HostId};
 use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::keys::{PublicKey, Signature};
 use zaun_community_protocol::signed::{
-    CommunityDescriptor, ExportManifest, HostDelegation, HostSessionProof, MemberKeyRegistration,
-    MemberReauth, RootRotation, Signed, SignedObject,
+    BotPackage, CommunityDescriptor, ExportManifest, HostDelegation, HostSessionProof,
+    MemberKeyRegistration, MemberReauth, RootRotation, Signed, SignedObject,
 };
 
 const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/signed-golden.json");
@@ -60,6 +60,7 @@ fn computed() -> Vec<Vector> {
         ),
         vector("member-reauth", MEMBER, reauth([0xc4; 32], 2)),
         vector("export-manifest", HOST, manifest(2)),
+        vector("bot-package", PUBLISHER, bot_package()),
     ]
 }
 
@@ -139,6 +140,7 @@ fn decoding_then_reencoding_yields_the_original_bytes() {
             Context::HostSession => reencodes::<HostSessionProof>(v),
             Context::MemberReauth => reencodes::<MemberReauth>(v),
             Context::ExportManifest => reencodes::<ExportManifest>(v),
+            Context::BotPackage => reencodes::<BotPackage>(v),
             other => panic!("unexpected {other:?}"),
         }
     }

@@ -21,10 +21,12 @@
 //! Threads, not async (ADR-0002): see [`runtime`]. The SimpleX adapter and its prototype
 //! limitations (ADR-0003): see [`transport`].
 
+pub mod bots;
 pub mod budget;
 pub mod bundle;
 pub mod cli;
 pub mod config;
+pub mod control;
 mod error;
 pub mod files;
 mod host;

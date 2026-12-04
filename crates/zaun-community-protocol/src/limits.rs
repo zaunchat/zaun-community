@@ -193,6 +193,88 @@ pub const ICE_SERVERS_MAX: usize = 8;
 /// Longest ICE server URL, username or credential, in bytes.
 pub const ICE_FIELD_MAX: usize = 256;
 
+/// Bot package header, manifest and component sizes, bytes (§4.9).
+pub const BOT_HEADER_MAX: usize = 4_096;
+/// The manifest JSON inside a bot package, bytes.
+pub const BOT_MANIFEST_MAX: usize = 65_536;
+/// The WebAssembly component inside a bot package, bytes.
+pub const BOT_COMPONENT_MAX: usize = 64 << 20;
+/// A bot's `description`, scalars.
+pub const BOT_DESCRIPTION_MAX: usize = 400;
+/// Network hosts a bot may ask for.
+pub const BOT_NETWORK_HOSTS: usize = 32;
+/// A bot's key-value storage quota, bytes.
+pub const BOT_STORAGE_MAX: u64 = 1 << 30;
+/// Bots per community.
+pub const BOTS_PER_COMMUNITY: usize = 50;
+
+/// Application commands per bot: `CHAT_INPUT`, `USER`, `MESSAGE` (§8.14).
+pub const APP_COMMANDS: (usize, usize, usize) = (100, 15, 15);
+/// Command and option `name`, scalars.
+pub const APP_COMMAND_NAME: (usize, usize) = (1, 32);
+/// Command and option `description` (`CHAT_INPUT`), scalars.
+pub const APP_COMMAND_DESCRIPTION: (usize, usize) = (1, 100);
+/// Options per command or subcommand, and choices per option.
+pub const APP_COMMAND_OPTIONS: usize = 25;
+/// Choice `name` and string `value`, scalars.
+pub const APP_CHOICE_TEXT: (usize, usize) = (1, 100);
+/// All names, descriptions, choice names and values of one command, scalars.
+pub const APP_COMMAND_TEXT_TOTAL: usize = 8_000;
+/// String option `min_length` / `max_length` bound.
+pub const APP_OPTION_LENGTH_MAX: u32 = 6_000;
+/// Localized names per field.
+pub const APP_LOCALIZATIONS: usize = 50;
+
+/// Interaction answer deadline, ms (§8.14).
+pub const INTERACTION_ANSWER_MS: u64 = 3_000;
+/// Follow-ups, edits and modal submits are accepted this long after the interaction, ms.
+pub const INTERACTION_LIFETIME_MS: u64 = 15 * 60_000;
+/// Follow-ups per interaction.
+pub const INTERACTION_FOLLOWUPS: usize = 10;
+/// Autocomplete choices.
+pub const AUTOCOMPLETE_CHOICES: usize = 25;
+
+/// Component `custom_id`, bytes.
+pub const COMPONENT_CUSTOM_ID: (usize, usize) = (1, 100);
+/// Top-level action rows of a message without `IS_COMPONENTS_V2`.
+pub const COMPONENT_ROWS: usize = 5;
+/// Buttons per action row.
+pub const COMPONENT_ROW_BUTTONS: usize = 5;
+/// Components in one message, counting nested ones.
+pub const COMPONENTS_TOTAL: usize = 40;
+/// Button `label`, scalars.
+pub const BUTTON_LABEL_MAX: usize = 80;
+/// Select options.
+pub const SELECT_OPTIONS: usize = 25;
+/// Select option `label`, `value`, `description`, scalars.
+pub const SELECT_OPTION_TEXT: usize = 100;
+/// Select `placeholder`, scalars.
+pub const SELECT_PLACEHOLDER_MAX: usize = 150;
+/// Text input value and length bounds, scalars.
+pub const TEXT_INPUT_MAX: u32 = 4_000;
+/// Text input `placeholder`, scalars.
+pub const TEXT_INPUT_PLACEHOLDER_MAX: usize = 100;
+/// All text displays of one message or modal together, scalars.
+pub const TEXT_DISPLAY_TOTAL: usize = 4_000;
+/// Section text displays.
+pub const SECTION_TEXTS: (usize, usize) = (1, 3);
+/// Media description, scalars.
+pub const MEDIA_DESCRIPTION_MAX: usize = 1_024;
+/// Media gallery items.
+pub const MEDIA_GALLERY_ITEMS: (usize, usize) = (1, 10);
+/// Modal `title`, scalars.
+pub const MODAL_TITLE: (usize, usize) = (1, 45);
+/// Top-level modal items.
+pub const MODAL_ITEMS: (usize, usize) = (1, 5);
+/// Label `label` and `description`, scalars.
+pub const LABEL_TEXT: (usize, usize) = (45, 100);
+/// Files in one file upload.
+pub const FILE_UPLOAD_MAX: u32 = 10;
+/// Radio group options.
+pub const RADIO_OPTIONS: (usize, usize) = (2, 10);
+/// Checkbox group options.
+pub const CHECKBOX_OPTIONS: (usize, usize) = (1, 10);
+
 /// Whether `text` has between `min` and `max` Unicode scalar values and at most 4× `max` bytes.
 #[must_use]
 pub fn text_within(text: &str, (min, max): (usize, usize)) -> bool {

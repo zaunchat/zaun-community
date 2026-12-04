@@ -210,3 +210,49 @@ impl Session {
         Ok(id)
     }
 }
+
+/// Sends a [`Command`](crate::command::Command) through [`Session::send`] or
+/// [`Session::send_signal`] by its type.
+struct SendVisitor<'a> {
+    session: &'a mut Session,
+    community: Option<CommunityId>,
+    channel: Option<ChannelId>,
+    now_ms: u64,
+}
+
+impl crate::command::BodyVisitor for SendVisitor<'_> {
+    type Output = Result<Option<RequestId>, ClientError>;
+    fn visit<B: Body>(self, body: &B) -> Self::Output {
+        if B::NAME.starts_with(SIGNAL_PREFIX) {
+            self.session
+                .send_signal(body, self.community, self.channel)
+                .map(|()| None)
+        } else {
+            self.session
+                .send(body, self.community, self.channel, self.now_ms)
+                .map(Some)
+        }
+    }
+}
+
+impl Session {
+    /// Sends a command known only at run time (a bot's, an application's raw command):
+    /// [`Session::send`], or [`Session::send_signal`] for a `signal.*` (no request id).
+    ///
+    /// # Errors
+    /// As [`Session::send`].
+    pub fn send_command(
+        &mut self,
+        command: &crate::command::Command,
+        community: Option<CommunityId>,
+        channel: Option<ChannelId>,
+        now_ms: u64,
+    ) -> Result<Option<RequestId>, ClientError> {
+        command.visit(SendVisitor {
+            session: self,
+            community,
+            channel,
+            now_ms,
+        })
+    }
+}

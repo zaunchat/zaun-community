@@ -55,6 +55,10 @@ pub const TABLES: &[(&str, Kind)] = &[
     ("reports", Kind::Plain),
     ("report_evidence", Kind::Plain),
     ("audit_log", Kind::Audit),
+    // Bots (ADR-0019): packages before the bots that name them, commands after.
+    ("bot_packages", Kind::Plain),
+    ("bots", Kind::Plain),
+    ("app_commands", Kind::Plain),
 ];
 
 /// Tables that never leave the host.
@@ -70,6 +74,8 @@ pub const HOST_LOCAL: &[&str] = &[
     "attachment_sends",
     // Stays in voice channels end with the connection (and on every restart).
     "voice_participants",
+    // Interactions live 15 minutes and end with the host they started on (§8.14).
+    "interactions",
 ];
 
 /// The position of `table` in [`TABLES`].

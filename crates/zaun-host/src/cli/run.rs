@@ -7,7 +7,11 @@
 //! restart, and messages that arrive while the host is down wait on the SMP relays. The
 //! library's [`Host::shutdown`](crate::Host::shutdown) is the clean path for embedders.
 
+use std::sync::Arc;
+
+use crate::bots::EngineBotControl;
 use crate::config::FileConfig;
+use crate::control::ControlServer;
 use crate::error::HostError;
 use crate::host::Host;
 use crate::host_config::HostConfig;
@@ -40,6 +44,19 @@ pub(super) fn run(config: &FileConfig) -> Result<(), HostError> {
         "address written to {} (zaun-host address)",
         config.layout().address_file().display()
     ));
+    // `zaun-host bot …` while serving (ADR-0019).
+    let control = match (config.bots.enabled, host.bot_admin()) {
+        (true, Some(admin)) => {
+            let socket = config.layout().control_socket();
+            let handler = EngineBotControl {
+                admin,
+                allow_unsigned: config.bots.allow_unsigned,
+            };
+            Some(ControlServer::start(&socket, Arc::new(handler), log)?)
+        }
+        _ => None,
+    };
     host.wait();
+    drop(control);
     Err(HostError::Invalid("the SimpleX client stopped"))
 }

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::command::object::{Attachment, Embed, Mentions};
+use crate::command::object::{Attachment, Component, Embed, InteractionMetadata, Mentions};
 use crate::ids::{MemberId, MessageId};
 
 /// `message.created` (§7.4, §9.2).
@@ -23,6 +23,15 @@ pub struct MessageCreated {
     /// Rich embeds; absent when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub embeds: Vec<Embed>,
+    /// Components (bots only); absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<Component>,
+    /// Message flags; absent when 0.
+    #[serde(default, skip_serializing_if = "crate::json::is_zero_u32")]
+    pub flags: u32,
+    /// The interaction this message answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interaction_metadata: Option<Box<InteractionMetadata>>,
     /// The message replied to.
     #[serde(default)]
     pub reply_to: Option<MessageId>,
@@ -45,6 +54,12 @@ pub struct MessageUpdated {
     /// message's new embeds (`[]` when the edit removed them all).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub embeds: Option<Vec<Embed>>,
+    /// As `embeds`, for components.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub components: Option<Vec<Component>>,
+    /// The new flags, when they changed (a deferred reply loses `LOADING`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flags: Option<u32>,
     /// Edit time, ms.
     pub edited_at: u64,
 }

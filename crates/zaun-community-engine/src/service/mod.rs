@@ -10,6 +10,7 @@ mod actor;
 mod attachment;
 mod audience;
 mod audit;
+pub(crate) mod bot;
 mod budget;
 mod chan;
 mod channel;
@@ -28,6 +29,7 @@ mod invite_join;
 mod invite_link;
 mod invite_redeem;
 mod invite_uses;
+mod ix;
 mod member;
 mod membership;
 mod message;
@@ -58,6 +60,7 @@ pub use community_admin::{AdoptError, Adopted};
 pub use ctx::Ctx;
 pub use error::{ServiceError, body_error, denial, refusal};
 pub use event_json::{envelope as event_envelope, render as render_event};
+pub(crate) use ix::timers::interaction_timers;
 pub(crate) use moderation::lock_expire::moderation_tick;
 pub use types::{EnvelopeInfo, HostInfo, LiveEvent, SessionChanges, SessionInfo};
 pub use voice::{reconcile as voice_reconcile, roster as voice_roster};
@@ -176,5 +179,23 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         C::SignalTyping(_) | C::SignalPresence(_) => signal::route(ctx, command),
         // host migration
         C::MigrationReauth(b) => migration::reauth(ctx, b),
+        // bots (§8.13): BOTS-X
+        C::BotInstall(_)
+        | C::BotUpdate(_)
+        | C::BotGrant(_)
+        | C::BotEnable(_)
+        | C::BotDisable(_)
+        | C::BotRemove(_)
+        | C::BotRegister(_)
+        | C::BotList(_)
+        | C::BotGet(_) => bot::route(ctx, command),
+        // application commands and interactions (§8.14): BOTS-Y
+        C::CommandSet(_)
+        | C::CommandList(_)
+        | C::InteractionCreate(_)
+        | C::InteractionRespond(_)
+        | C::InteractionFollowup(_)
+        | C::InteractionOriginalEdit(_)
+        | C::InteractionOriginalDelete(_) => ix::route(ctx, command),
     }
 }

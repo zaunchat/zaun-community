@@ -9,6 +9,7 @@ use zaun_community_engine::transport::{Control, Effects, FileRef, Inbound, Trans
 use zaun_community_protocol::command::attachment::parse_caption;
 use zaun_community_protocol::command::object::UploadFailure;
 
+use super::local::LocalRoute;
 use crate::files::{Files, upload_name};
 use crate::log::Logger;
 use crate::transport::{Port, ReceiveError, TransportEvent};
@@ -291,7 +292,8 @@ fn file_control(
             port.drop_upload(&upload_name(file));
             remove(files, file, log);
         }
-        Control::Close(_) => {}
+        // Routed to the local bot runtime before this point.
+        Control::Close(_) | Control::Bot(_) => {}
     }
 }
 
@@ -308,19 +310,51 @@ const GATHER: Duration = Duration::from_millis(3);
 /// The most effects one round waits for: 16 × 3 ms stays under the 100 ms of §5.4.
 const GATHER_ROUNDS: usize = 16;
 
-pub fn send(
+/// Where the sender thread performs effects: SimpleX for numeric refs, the local route for
+/// `bot:` refs.
+pub(crate) struct Out<'a, P> {
+    /// The SimpleX client.
+    pub(crate) port: &'a P,
+    /// The attachment folder.
+    pub(crate) files: &'a Files,
+    /// Hosted bots' connections (ADR-0019).
+    pub(crate) route: &'a LocalRoute,
+}
+
+impl<P> Out<'_, P> {
+    /// Hands `batch`'s local items to the route at once, so a bot never waits for the
+    /// SimpleX gather; whether anything is left for SimpleX.
+    fn local_first(&self, batch: &mut Effects, log: Logger) -> bool {
+        let dropped = self.route.take_local(batch);
+        if dropped > 0 {
+            log.debug(format_args!(
+                "{dropped} local item(s) dropped: no bot runtime"
+            ));
+        }
+        !batch.is_empty()
+    }
+}
+
+pub fn send<P: Port>(
     effects: &Receiver<Effects>,
-    port: &impl Port,
-    files: &Files,
+    out: &Out<'_, P>,
     inbound: &Sender<Inbound>,
     log: Logger,
 ) {
-    while let Ok(first) = effects.recv() {
+    let (port, files) = (out.port, out.files);
+    while let Ok(mut first) = effects.recv() {
+        if !out.local_first(&mut first, log) {
+            continue;
+        }
         let mut round = vec![first];
         // Bounded by count, not a clock: at most GATHER_ROUNDS waits of GATHER each.
         for _ in 0..GATHER_ROUNDS {
             match effects.recv_timeout(GATHER) {
-                Ok(more) => round.push(more),
+                Ok(mut more) => {
+                    if out.local_first(&mut more, log) {
+                        round.push(more);
+                    }
+                }
                 Err(_) => break,
             }
         }

@@ -1,0 +1,5 @@
+These WIT files are vendored from github.com/zaunchat/zaun-bot (wit/), package zaun:bot@0.1.0,
+which is the source of truth. They must match the version the SDKs build against: when the
+zaun-bot WIT changes, copy host.wit and types.wit here unchanged and rebuild this crate
+(`cargo test -p zaun-bot-runtime`, and with ZAUN_BOT_GUEST_TESTS=1 for the guest tests).
+They are copied rather than referenced so this repository builds on its own (CI, Docker).

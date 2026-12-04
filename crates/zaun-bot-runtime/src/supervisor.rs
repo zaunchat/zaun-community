@@ -1,0 +1,261 @@
+//! One thread per bot: a bounded input queue, one export call at a time, timers, restart
+//! with backoff after a trap, and disabling after 5 traps in 10 minutes.
+
+mod timers;
+mod watchdog;
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
+use serde_json::{Value, json};
+
+use crate::convert::in_event::event;
+use crate::convert::in_interaction::{interaction, is_component};
+use crate::convert::out_command::choice;
+use crate::imports::set_commands;
+use crate::instance::{Instance, Parts};
+use crate::report::{BotInput, LogLevel, RuntimeReport};
+use crate::state::Guard;
+use timers::Timers;
+use watchdog::{AUTO_DEFER, Watch};
+
+/// Traps within [`TRAP_WINDOW`] that disable a bot.
+const TRAPS_TO_DISABLE: usize = 5;
+const TRAP_WINDOW: Duration = Duration::from_secs(600);
+
+/// What the bot thread receives.
+#[derive(Debug)]
+pub(crate) enum Msg {
+    Input(BotInput),
+    Stop,
+}
+
+struct Supervisor {
+    parts: Parts,
+    instance: Option<Instance>,
+    traps: VecDeque<Instant>,
+    retry_at: Option<Instant>,
+    timers: Timers,
+    watch: Sender<Watch>,
+    disabled: bool,
+}
+
+/// Runs a bot until it is stopped or disabled.
+pub(crate) fn run(parts: Parts, rx: &Receiver<Msg>) {
+    let (watch, watch_rx) = crossbeam_channel::bounded(4);
+    let watchdog = {
+        let (guard, link) = (Arc::clone(&parts.guard), Arc::clone(&parts.link));
+        let (reports, bot_id) = (parts.reports.clone(), parts.bot_id.clone());
+        std::thread::Builder::new()
+            .name("zaun-bot-watch".to_owned())
+            .spawn(move || watchdog::run(&watch_rx, &guard, &link, &reports, &bot_id))
+    };
+    let mut s = Supervisor {
+        parts,
+        instance: None,
+        traps: VecDeque::new(),
+        retry_at: None,
+        timers: Timers::default(),
+        watch,
+        disabled: false,
+    };
+    if watchdog.is_err() {
+        s.disable("could not start the watchdog thread");
+    }
+    s.ensure();
+    while !s.disabled {
+        let wait = s
+            .timers
+            .next_due()
+            .map(|at| at.saturating_duration_since(crate::clock::now()));
+        let msg = match wait {
+            Some(w) => rx.recv_timeout(w),
+            None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        match msg {
+            Ok(Msg::Input(input)) => s.handle(input),
+            Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Timeout) => s.fire_timers(),
+        }
+    }
+    drop(s);
+    if let Ok(w) = watchdog {
+        let _ = w.join();
+    }
+}
+
+impl Supervisor {
+    fn report(&self, r: RuntimeReport) {
+        let _ = self.parts.reports.try_send(r);
+    }
+
+    fn disable(&mut self, reason: &str) {
+        self.disabled = true;
+        self.instance = None;
+        self.report(RuntimeReport::Disabled {
+            bot_id: self.parts.bot_id.clone(),
+            reason: reason.to_owned(),
+        });
+    }
+
+    fn trap(&mut self, e: &wasmtime::Error) {
+        self.instance = None;
+        self.timers.clear();
+        let now = crate::clock::now();
+        self.report(RuntimeReport::Trapped {
+            bot_id: self.parts.bot_id.clone(),
+            error: format!("{:#}", e.root_cause()),
+        });
+        self.traps.push_back(now);
+        while self
+            .traps
+            .front()
+            .is_some_and(|t| now.duration_since(*t) > TRAP_WINDOW)
+        {
+            self.traps.pop_front();
+        }
+        if self.traps.len() >= TRAPS_TO_DISABLE {
+            self.disable("crashed 5 times in 10 minutes");
+            return;
+        }
+        let shift = u32::try_from(self.traps.len()).unwrap_or(8).min(8);
+        let backoff = Duration::from_millis(200u64 << shift).min(Duration::from_secs(30));
+        self.retry_at = Some(now + backoff);
+    }
+
+    /// Starts the instance if there is none and the backoff has passed.
+    fn ensure(&mut self) -> bool {
+        if self.instance.is_some() {
+            return true;
+        }
+        if self.retry_at.is_some_and(|at| crate::clock::now() < at) {
+            return false;
+        }
+        match Instance::start(&self.parts) {
+            Ok((instance, registration)) => {
+                let registered = match registration.commands.as_slice() {
+                    [] => Ok(Vec::new()),
+                    list => set_commands(instance.state(), list),
+                };
+                if let Err(e) = registered {
+                    self.log(&format!(
+                        "command registration refused: {} {}",
+                        e.code,
+                        e.detail.unwrap_or_default()
+                    ));
+                }
+                self.instance = Some(instance);
+                self.collect_timers();
+                self.report(RuntimeReport::Started {
+                    bot_id: self.parts.bot_id.clone(),
+                });
+                true
+            }
+            Err(e) => {
+                self.trap(&e);
+                false
+            }
+        }
+    }
+
+    fn log(&self, line: &str) {
+        self.report(RuntimeReport::Log {
+            bot_id: self.parts.bot_id.clone(),
+            level: LogLevel::Error,
+            line: line.to_owned(),
+        });
+    }
+
+    fn collect_timers(&mut self) {
+        let Some(i) = self.instance.as_mut() else {
+            return;
+        };
+        let dropped = self.timers.apply(i.take_timers(), crate::clock::now());
+        if dropped > 0 {
+            self.log(&format!("{dropped} timers dropped: too many"));
+        }
+    }
+
+    /// Runs `f` on the instance; a trap drops it.
+    fn with<R>(&mut self, f: impl FnOnce(&mut Instance) -> wasmtime::Result<R>) -> Option<R> {
+        if !self.ensure() {
+            return None;
+        }
+        let result = f(self.instance.as_mut()?);
+        match result {
+            Ok(r) => {
+                self.collect_timers();
+                Some(r)
+            }
+            Err(e) => {
+                self.trap(&e);
+                None
+            }
+        }
+    }
+
+    fn handle(&mut self, input: BotInput) {
+        let (BotInput::Event(json) | BotInput::Interaction(json)) = &input;
+        let Ok(v) = serde_json::from_str::<Value>(json) else {
+            self.log("unreadable input");
+            return;
+        };
+        match input {
+            BotInput::Event(_) => {
+                let e = event(&v);
+                self.with(|i| i.on_event(&e));
+            }
+            BotInput::Interaction(_) if v.get("type").and_then(Value::as_u64) == Some(4) => {
+                self.autocomplete(&v)
+            }
+            BotInput::Interaction(_) => self.interaction(&v),
+        }
+    }
+
+    fn autocomplete(&mut self, v: &Value) {
+        let it = interaction(v);
+        let Some(choices) = self.with(|i| i.on_autocomplete(&it)) else {
+            return;
+        };
+        let list: Vec<Value> = choices.iter().take(25).map(choice).collect();
+        let body =
+            json!({ "interaction_id": it.interaction_id, "type": 8, "data": { "choices": list } });
+        let answer = self
+            .instance
+            .as_ref()
+            .map(|i| i.state().send("interaction.respond", None, &body));
+        if let Some(Err(e)) = answer {
+            self.log(&format!("autocomplete answer refused: {}", e.code));
+        }
+    }
+
+    fn interaction(&mut self, v: &Value) {
+        let it = interaction(v);
+        let guard = Arc::clone(&self.parts.guard);
+        if let Ok(mut g) = guard.lock() {
+            *g = Some(Guard {
+                id: it.interaction_id.clone(),
+                component: is_component(v),
+                ..Guard::default()
+            });
+        }
+        let _ = self
+            .watch
+            .send(Watch::Arm(crate::clock::now() + AUTO_DEFER));
+        self.with(|i| i.on_interaction(&it));
+        let _ = self.watch.send(Watch::Disarm);
+        if let Ok(mut g) = guard.lock() {
+            *g = None;
+        }
+    }
+
+    fn fire_timers(&mut self) {
+        while let Some((id, tag)) = self.timers.pop_due(crate::clock::now()) {
+            if self.with(|i| i.on_timer(id, &tag)).is_none() {
+                break;
+            }
+        }
+    }
+}

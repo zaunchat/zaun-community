@@ -14,6 +14,7 @@
 //! (cached statements). Nothing is written between those reads and `mark_done`.
 
 mod flush;
+pub(crate) mod strip;
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -42,6 +43,8 @@ struct Cache {
     actors: HashMap<(CommunityId, MemberId), Option<Actor>>,
     channels: HashMap<(CommunityId, ChannelId), Option<ChannelView>>,
     heads: HashMap<(CommunityId, ChannelId), u64>,
+    /// Bots without `message_content` (§8.13).
+    stripped: HashMap<(CommunityId, MemberId), bool>,
 }
 
 impl Engine {
@@ -169,11 +172,23 @@ impl Engine {
                 && view.visible_to(actor, now)
                 && seq > floor_or_head(conn, actor, ch, || head(conn, heads, c, ch))?
             {
+                let strip = match actor.member.bot_id {
+                    None => false,
+                    Some(_) => match cache.stripped.entry((c, m)) {
+                        Entry::Occupied(e) => *e.get(),
+                        Entry::Vacant(e) => *e.insert(strip::needs_stripping(conn, c, m)?),
+                    },
+                };
+                let json = if strip {
+                    strip::for_bot(conn, c, m, &json)?
+                } else {
+                    json.clone()
+                };
                 out.push((
                     c,
                     m,
                     Queued {
-                        json: json.clone(),
+                        json,
                         member_seq: None,
                         channel: Some((ch, seq)),
                     },

@@ -2,7 +2,7 @@
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::ids::{CommunityId, RoleId};
+use zaun_community_protocol::ids::{BotId, CommunityId, RoleId};
 
 use super::sql;
 
@@ -25,9 +25,12 @@ pub struct RoleRecord {
     pub mentionable: bool,
     /// Creation time, ms since the Unix epoch.
     pub created_at: u64,
+    /// The bot whose managed role this is (permissions.md §2.1).
+    pub managed_by: Option<BotId>,
 }
 
-const COLUMNS: &str = "role_id, name, permissions, position, color, hoist, mentionable, created_at";
+const COLUMNS: &str =
+    "role_id, name, permissions, position, color, hoist, mentionable, created_at, managed_by";
 
 /// Inserts `rec` into `community`.
 ///
@@ -35,7 +38,7 @@ const COLUMNS: &str = "role_id, name, permissions, position, color, hoist, menti
 /// SQLite errors: an unknown community, a duplicate id or position, or a failed `CHECK`.
 pub fn insert(conn: &Connection, community: CommunityId, rec: &RoleRecord) -> rusqlite::Result<()> {
     conn.prepare_cached(&format!(
-        "INSERT INTO roles (community_id, {COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
+        "INSERT INTO roles (community_id, {COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
     ))?
     .execute(params![
         community.as_bytes(),
@@ -47,6 +50,7 @@ pub fn insert(conn: &Connection, community: CommunityId, rec: &RoleRecord) -> ru
         rec.hoist,
         rec.mentionable,
         sql::int(rec.created_at)?,
+        rec.managed_by.as_ref().map(BotId::as_bytes),
     ])?;
     Ok(())
 }
@@ -88,5 +92,6 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<RoleRecord> {
         hoist: row.get(5)?,
         mentionable: row.get(6)?,
         created_at: sql::uint(row, 7)?,
+        managed_by: sql::opt_id(row, 8)?,
     })
 }

@@ -63,6 +63,17 @@ pub enum Command {
         /// them.
         descriptor: Option<PathBuf>,
     },
+    /// `bot <subcommand> …`: manage hosted bots through the running host's control socket.
+    Bot {
+        /// The host's configuration.
+        source: ConfigSource,
+        /// What to ask the host.
+        request: crate::control::BotRequest,
+        /// `--yes`: install without the confirmation prompt.
+        yes: bool,
+        /// `--follow`: keep printing new log lines.
+        follow: bool,
+    },
     /// `help`, `-h`, `--help`.
     Help,
     /// `version`, `-V`, `--version`.
@@ -86,6 +97,9 @@ pub fn parse(args: &[String]) -> Result<Command, ArgError> {
     let Some((command, rest)) = args.split_first() else {
         return Ok(Command::Help);
     };
+    if command == "bot" {
+        return super::bot_args::parse(rest);
+    }
     let mut opts = Options::default();
     let mut it = rest.iter();
     while let Some(flag) = it.next() {
@@ -237,6 +251,16 @@ USAGE:
       Load a bundle. The owner's descriptor in force must delegate the community to this
       host: it is in the bundle when the owner published it on the old host before the
       export, else give it as F (JSON with `descriptor` and `delegation`). Stop `run` first.
+  zaun-host bot install --community ID [--grant-all | --grant CAP,...] [--yes] FILE|https-URL
+  zaun-host bot list    [--community ID]
+  zaun-host bot info    --community ID BOT
+  zaun-host bot update  --community ID (BOT [FILE|https-URL] | --all)
+  zaun-host bot grant   --community ID BOT [--permissions DECIMAL] [--capabilities CAP,...]
+  zaun-host bot enable | disable | remove | logs [--follow]  --community ID BOT
+      Hosted bots (ADR-0019), through the running host's control socket
+      (<data_dir>/control.sock). install shows what the bot asks for in plain words and
+      asks first unless --yes. CAP: message_content, members, presence, timers, attachments,
+      storage:<MiB>, network:<host>. Every bot option also takes --config F | --data-dir D.
   zaun-host help | version
 
 The config defaults to $ZAUN_HOST_CONFIG, else /etc/zaun-host/zaun-host.toml.

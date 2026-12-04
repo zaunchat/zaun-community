@@ -63,6 +63,7 @@ pub fn role(role_id: RoleId, position: i64, permissions: Permissions) -> RoleRec
         hoist: false,
         mentionable: false,
         created_at: 3_000,
+        managed_by: None,
     }
 }
 

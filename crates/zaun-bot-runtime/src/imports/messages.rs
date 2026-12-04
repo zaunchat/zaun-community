@@ -1,0 +1,98 @@
+//! `zaun:bot/messages` → `message.*`, `reaction.*`, `attachment.upload`.
+
+use serde_json::{Value, json};
+
+use super::message_id;
+use crate::bindings::zaun::bot::messages::Host;
+use crate::bindings::zaun::bot::types::{HostError, Message, MessageBody};
+use crate::convert::in_message::message;
+use crate::convert::out_message::body;
+use crate::link::{host_error, not_granted, parse_error};
+use crate::state::State;
+
+impl Host for State {
+    fn send(
+        &mut self,
+        channel_id: String,
+        b: MessageBody,
+        reply_to: Option<String>,
+    ) -> Result<String, HostError> {
+        let request = Value::from(body(&b).opt("reply_to", reply_to));
+        let answer = State::send(self, "message.send", Some(&channel_id), &request)?;
+        message_id(&answer).ok_or_else(|| host_error("INTERNAL", Some("no message id")))
+    }
+
+    fn edit(
+        &mut self,
+        channel_id: String,
+        message_id: String,
+        b: MessageBody,
+    ) -> Result<(), HostError> {
+        let request = Value::from(body(&b).set("message_id", message_id));
+        State::send(self, "message.edit", Some(&channel_id), &request).map(drop)
+    }
+
+    fn delete(&mut self, channel_id: String, message_id: String) -> Result<(), HostError> {
+        State::send(
+            self,
+            "message.delete",
+            Some(&channel_id),
+            &json!({ "message_id": message_id }),
+        )
+        .map(drop)
+    }
+
+    fn react(
+        &mut self,
+        channel_id: String,
+        message_id: String,
+        emoji: String,
+    ) -> Result<(), HostError> {
+        let request = json!({ "message_id": message_id, "emoji": emoji });
+        State::send(self, "reaction.add", Some(&channel_id), &request).map(drop)
+    }
+
+    fn unreact(
+        &mut self,
+        channel_id: String,
+        message_id: String,
+        emoji: String,
+    ) -> Result<(), HostError> {
+        let request = json!({ "message_id": message_id, "emoji": emoji });
+        State::send(self, "reaction.remove", Some(&channel_id), &request).map(drop)
+    }
+
+    fn history(
+        &mut self,
+        channel_id: String,
+        before: Option<u64>,
+        limit: u32,
+    ) -> Result<Vec<Message>, HostError> {
+        let mut request = json!({ "limit": limit.clamp(1, 100) });
+        if let Some(b) = before {
+            request["before"] = Value::from(b);
+        }
+        let answer = State::send(self, "message.history", Some(&channel_id), &request)?;
+        let list = answer
+            .get("messages")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        Ok(list.iter().map(|m| message(m, &channel_id, 0, 0)).collect())
+    }
+
+    fn upload(
+        &mut self,
+        channel_id: String,
+        name: String,
+        mime: String,
+        bytes: Vec<u8>,
+    ) -> Result<String, HostError> {
+        if !self.grants.capabilities.attachments {
+            return Err(not_granted("attachments"));
+        }
+        self.link
+            .upload(&channel_id, &name, &mime, bytes)
+            .map_err(|e| parse_error(&e))
+    }
+}

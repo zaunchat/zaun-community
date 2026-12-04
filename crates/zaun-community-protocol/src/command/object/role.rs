@@ -24,6 +24,9 @@ pub struct Role {
     pub position: u32,
     /// Granted bits; unknown bits are preserved (permissions §1.2).
     pub permissions: Permissions,
+    /// Only on a bot's managed role (§8.13).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub managed_by: Option<crate::ids::BotId>,
 }
 
 /// One entry of `role.reorder` and `role.reordered` (§8.4, §9.2).

@@ -1,0 +1,185 @@
+//! Ephemeral and deferred replies, components and modals (specification §8.14).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod ix_support;
+mod support;
+
+use ix_support::{World, err};
+use serde_json::{Value, json};
+use support::ok;
+
+fn ping(w: &mut World) -> Value {
+    w.set_commands(json!([{"name": "ping", "description": "Ping"}]))[0]["command_id"].clone()
+}
+
+#[test]
+fn ephemeral_replies_reach_only_the_invoker_and_are_not_kept() {
+    let mut w = World::new();
+    let cmd = ping(&mut w);
+    let id = w.invoke(1, &cmd, json!([]));
+    let resp = ok(&w.respond(&id, 4, json!({"content": "secret", "flags": 64})));
+    assert!(resp.get("message_id").is_none());
+    let got = w
+        .last(1, "interaction.message")
+        .expect("the invoker sees it");
+    assert_eq!(got["body"]["message"]["content"], "secret");
+    assert_eq!(got["channel_id"], json!(w.general()));
+    assert!(w.last(2, "interaction.message").is_none());
+    let history = ok(&w.call(1, "message.history", json!({"limit": 50})));
+    assert!(
+        history["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| m["content"] != "secret")
+    );
+    ok(&w.call(
+        0,
+        "interaction.original.edit",
+        json!({"interaction_id": id, "content": "changed"}),
+    ));
+    w.pull();
+    assert_eq!(
+        w.last(1, "interaction.message").unwrap()["body"]["op"],
+        "updated"
+    );
+    let with_file = json!({"interaction_id": id, "content": "x", "flags": 64, "attachments": [id]});
+    assert_eq!(
+        err(&w.call(0, "interaction.followup", with_file)),
+        "BAD_REQUEST"
+    );
+}
+
+#[test]
+fn a_deferred_reply_loads_until_edited() {
+    let mut w = World::new();
+    let cmd = ping(&mut w);
+    let id = w.invoke(1, &cmd, json!([]));
+    let mid = ok(&w.respond(&id, 5, Value::Null))["message_id"].clone();
+    let loading = w.last(1, "message.created").unwrap();
+    assert_eq!(loading["body"]["flags"], 128);
+    w.net.advance(5_000);
+    ok(&w.call(
+        0,
+        "interaction.original.edit",
+        json!({"interaction_id": id, "content": "pong"}),
+    ));
+    w.pull();
+    let updated = w.last(1, "message.updated").unwrap();
+    assert_eq!(updated["body"]["message_id"], mid);
+    assert_eq!(updated["body"]["flags"], 0);
+    ok(&w.call(
+        0,
+        "interaction.followup",
+        json!({"interaction_id": id, "content": "more"}),
+    ));
+    ok(&w.call(
+        0,
+        "interaction.original.delete",
+        json!({"interaction_id": id}),
+    ));
+}
+
+fn buttons(disabled: bool) -> Value {
+    json!([{"type": 1, "components": [
+        {"type": 2, "style": 1, "label": "Yes", "custom_id": "yes"},
+        {"type": 2, "style": 4, "label": "No", "custom_id": "no", "disabled": disabled}
+    ]}])
+}
+
+fn click(w: &mut World, message: &Value, id: &str) -> Value {
+    w.call(
+        1,
+        "interaction.create",
+        json!({"type": 3, "data": {"message_id": message, "custom_id": id}}),
+    )
+}
+
+#[test]
+fn components_belong_to_bots_and_send_interactions() {
+    let mut w = World::new();
+    let by_person = w.call(
+        1,
+        "message.send",
+        json!({"content": "", "components": buttons(false)}),
+    );
+    assert_eq!(err(&by_person), "BAD_REQUEST");
+    let mine = ok(&w.call(1, "message.send", json!({"content": "plain"})))["message_id"].clone();
+    assert_eq!(err(&click(&mut w, &mine, "yes")), "BAD_REQUEST");
+    let poll = ok(&w.call(
+        0,
+        "message.send",
+        json!({"content": "Vote", "components": buttons(true)}),
+    ))["message_id"]
+        .clone();
+    let history = ok(&w.call(1, "message.history", json!({"limit": 50})));
+    assert!(
+        history["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["components"].is_array())
+    );
+    assert_eq!(err(&click(&mut w, &poll, "no")), "BAD_REQUEST");
+    assert_eq!(err(&click(&mut w, &poll, "maybe")), "BAD_REQUEST");
+    let id = ok(&click(&mut w, &poll, "yes"))["interaction_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.pull();
+    let got = w.last(0, "interaction.created").unwrap();
+    assert_eq!(got["body"]["data"]["custom_id"], "yes");
+    assert_eq!(got["body"]["message"]["message_id"], poll);
+    ok(&w.respond(
+        &id,
+        7,
+        json!({"content": "Vote (1 yes)", "components": buttons(true)}),
+    ));
+    assert_eq!(
+        w.last(1, "message.updated").unwrap()["body"]["content"],
+        "Vote (1 yes)"
+    );
+}
+
+fn modal() -> Value {
+    json!({"custom_id": "fb", "title": "Feedback", "components": [
+        {"type": 18, "label": "Text", "component": {"type": 4, "custom_id": "text", "style": 2, "max_length": 20}},
+        {"type": 18, "label": "Ok?", "component": {"type": 23, "custom_id": "ok"}}
+    ]})
+}
+
+#[test]
+fn a_modal_is_shown_then_submitted_once() {
+    let mut w = World::new();
+    let cmd = ping(&mut w);
+    let opener = w.invoke(1, &cmd, json!([]));
+    ok(&w.respond(&opener, 9, modal()));
+    let shown = w
+        .last(1, "interaction.modal")
+        .expect("the invoker sees the modal");
+    assert_eq!(shown["body"]["title"], "Feedback");
+    let submit = |w: &mut World, components: Value| {
+        let data = json!({"modal_id": opener, "custom_id": "fb", "components": components});
+        w.call(1, "interaction.create", json!({"type": 5, "data": data}))
+    };
+    assert_eq!(err(&submit(&mut w, json!([]))), "BAD_REQUEST");
+    assert_eq!(
+        err(&submit(
+            &mut w,
+            json!([{"custom_id": "text", "value": "x".repeat(21)}])
+        )),
+        "BAD_REQUEST"
+    );
+    let good =
+        json!([{"custom_id": "text", "value": "great"}, {"custom_id": "ok", "value": "true"}]);
+    let id = ok(&submit(&mut w, good.clone()))["interaction_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.pull();
+    let got = w.last(0, "interaction.created").unwrap();
+    assert_eq!(got["body"]["type"], 5);
+    assert_eq!(got["body"]["data"]["components"][0]["value"], "great");
+    ok(&w.respond(&id, 4, json!({"content": "thanks", "flags": 64})));
+    assert_eq!(err(&submit(&mut w, good)), "CONFLICT");
+}

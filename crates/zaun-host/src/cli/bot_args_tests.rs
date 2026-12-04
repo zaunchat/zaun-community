@@ -1,0 +1,170 @@
+use std::path::PathBuf;
+
+use super::args::{Command, ConfigSource, parse};
+use crate::control::BotRequest;
+
+fn p(args: &[&str]) -> Result<Command, super::args::ArgError> {
+    let owned: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
+    parse(&owned)
+}
+
+fn request(args: &[&str]) -> BotRequest {
+    match p(args).unwrap() {
+        Command::Bot { request, .. } => request,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn install_takes_a_community_a_source_and_grants() {
+    let c = p(&[
+        "bot",
+        "install",
+        "--data-dir",
+        "/d",
+        "--community",
+        "C",
+        "--grant",
+        "SEND_MESSAGES,message_content,network:api.example.org,storage:8",
+        "--yes",
+        "poll.zbot",
+    ])
+    .unwrap();
+    assert_eq!(
+        c,
+        Command::Bot {
+            source: ConfigSource::DataDir(PathBuf::from("/d")),
+            request: BotRequest::Install {
+                community: "C".into(),
+                source: "poll.zbot".into(),
+                grant: Some(vec![
+                    "SEND_MESSAGES".into(),
+                    "message_content".into(),
+                    "network:api.example.org".into(),
+                    "storage:8".into(),
+                ]),
+            },
+            yes: true,
+            follow: false,
+        }
+    );
+    let all = request(&[
+        "bot",
+        "install",
+        "--community",
+        "C",
+        "--grant-all",
+        "https://x.org/p.zbot",
+    ]);
+    assert!(matches!(all, BotRequest::Install { grant: None, .. }));
+}
+
+#[test]
+fn every_subcommand_parses() {
+    assert_eq!(
+        request(&["bot", "list"]),
+        BotRequest::List { community: None }
+    );
+    assert_eq!(
+        request(&["bot", "info", "--community", "C", "b"]),
+        BotRequest::Info {
+            community: "C".into(),
+            bot: "b".into()
+        }
+    );
+    assert_eq!(
+        request(&["bot", "update", "--community", "C", "--all"]),
+        BotRequest::Update {
+            community: "C".into(),
+            bot: None,
+            source: None
+        }
+    );
+    assert_eq!(
+        request(&["bot", "update", "--community", "C", "b", "new.zbot"]),
+        BotRequest::Update {
+            community: "C".into(),
+            bot: Some("b".into()),
+            source: Some("new.zbot".into())
+        }
+    );
+    assert_eq!(
+        request(&[
+            "bot",
+            "grant",
+            "--community",
+            "C",
+            "b",
+            "--permissions",
+            "65536",
+            "--capabilities",
+            "timers"
+        ]),
+        BotRequest::Grant {
+            community: "C".into(),
+            bot: "b".into(),
+            permissions: Some("65536".into()),
+            capabilities: vec!["timers".into()],
+        }
+    );
+    for sub in ["enable", "disable", "remove", "logs"] {
+        assert!(
+            matches!(
+                p(&["bot", sub, "--community", "C", "b"]),
+                Ok(Command::Bot { .. })
+            ),
+            "{sub}"
+        );
+    }
+    assert!(matches!(
+        p(&["bot", "logs", "--community", "C", "b", "--follow"]),
+        Ok(Command::Bot { follow: true, .. })
+    ));
+}
+
+#[test]
+fn bad_bot_invocations_are_refused() {
+    for args in [
+        &["bot"][..],
+        &["bot", "fly"],
+        &["bot", "install", "x.zbot"],
+        &["bot", "install", "--community", "C"],
+        &["bot", "install", "--community", "C", "--grant", "root", "x"],
+        &[
+            "bot",
+            "install",
+            "--community",
+            "C",
+            "--grant",
+            "network:LOCALHOST",
+            "x",
+        ],
+        &[
+            "bot",
+            "install",
+            "--community",
+            "C",
+            "--grant-all",
+            "--grant",
+            "timers",
+            "x",
+        ],
+        &["bot", "info", "--community", "C"],
+        &["bot", "update", "--community", "C", "b", "--all"],
+        &["bot", "update", "--community", "C"],
+        &["bot", "grant", "--community", "C", "b"],
+        &[
+            "bot",
+            "grant",
+            "--community",
+            "C",
+            "b",
+            "--permissions",
+            "lots",
+        ],
+        &["bot", "remove", "--community", "C", "a", "b"],
+        &["bot", "list", "--config", "f", "--data-dir", "d"],
+    ] {
+        assert!(p(args).is_err(), "{args:?}");
+    }
+}

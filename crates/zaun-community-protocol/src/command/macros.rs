@@ -42,6 +42,13 @@ macro_rules! commands {
                 }
             }
 
+            /// Calls `visitor` with the typed body (to send a command known only at run time).
+            pub fn visit<V: $crate::command::BodyVisitor>(&self, visitor: V) -> V::Output {
+                match self {
+                    $(Self::$variant(body) => visitor.visit(body),)*
+                }
+            }
+
             /// Decodes a known command's body; `Ok(None)` for any other `type`.
             fn decode(type_: &str, body: &str) -> Result<Option<Self>, BodyError> {
                 Ok(Some(match type_ {

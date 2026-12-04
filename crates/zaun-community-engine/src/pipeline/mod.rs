@@ -36,6 +36,10 @@ impl Engine {
     /// state is reset (reassembler, an empty in-flight window, not stalled, no recent
     /// answers). The client is expected to send `session.hello` again.
     pub(crate) fn on_opened(&mut self, tref: &TransportRef, now: u64, out: &mut Effects) {
+        if tref.0.starts_with(crate::bot_policy::BOT_REF_PREFIX) {
+            self.open_bot(tref, now, out);
+            return;
+        }
         if let Some(conn) = self.conns.get_mut(tref) {
             conn.reassembler = zaun_community_protocol::framing::Reassembler::new();
             conn.flow.start_session(now);

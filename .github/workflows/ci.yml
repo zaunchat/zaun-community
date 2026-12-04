@@ -49,6 +49,20 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked
 
+  # Hosted bots (ADR-0019) against real WebAssembly guests: the runtime's sandbox tests and
+  # the host's end-to-end test (owner, engine, bridge, runtime, guest answering /ping).
+  bots:
+    name: Hosted bots (wasm guests)
+    runs-on: ubuntu-24.04
+    env:
+      ZAUN_BOT_GUEST_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: rustup target add wasm32-wasip2
+      - run: cargo test -p zaun-bot-runtime --locked
+      - run: cargo test -p zaun-host --lib --locked bot_e2e
+
   # The live tests on a real relay: the official smp-server and xftp-server binaries, run on
   # the runner's loopback only. Nothing here talks to a public SimpleX server.
   live:

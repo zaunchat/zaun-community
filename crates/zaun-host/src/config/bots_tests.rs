@@ -1,0 +1,80 @@
+use super::*;
+
+fn with(section: &str) -> Result<FileConfig, ConfigError> {
+    FileConfig::parse(&format!("data_dir = \"/d\"\n[bots]\n{section}"))
+}
+
+#[test]
+fn bots_default_to_the_safe_ceiling() {
+    let c = FileConfig::parse("data_dir = \"/d\"\n").unwrap();
+    assert_eq!(c.bots, BotsConfig::default());
+    assert!(c.bots.enabled && c.bots.allow_remote_install);
+    assert!(!c.bots.allow_network && !c.bots.allow_unsigned && !c.bots.allow_update_checks);
+    assert_eq!((c.bots.max_bots, c.bots.max_memory_mb), (20, 64));
+    assert_eq!((c.bots.cpu_ms_per_call, c.bots.max_storage_mb), (500, 64));
+}
+
+#[test]
+fn every_bots_key_parses() {
+    let c = with(
+        "enabled = false\nallow_remote_install = false\nallow_unsigned = true\nmax_bots = 50\n\
+         allow_network = true\nnetwork_allow_list = [\"api.example.org\", \"*.example.net\"]\n\
+         max_memory_mb = 128\ncpu_ms_per_call = 1000\nmax_storage_mb = 16\n\
+         allow_update_checks = true\nhttp_proxy = \"socks5h://127.0.0.1:9050\"\n",
+    )
+    .unwrap()
+    .bots;
+    assert!(!c.enabled && !c.allow_remote_install && c.allow_unsigned && c.allow_network);
+    assert_eq!(c.network_allow_list.len(), 2);
+    assert_eq!(c.max_bots, 50);
+    assert_eq!(c.http_proxy.as_deref(), Some("socks5h://127.0.0.1:9050"));
+}
+
+#[test]
+fn bots_ranges_are_checked_by_key() {
+    for (text, key) in [
+        ("max_bots = 51\n", "bots.max_bots"),
+        ("max_bots = 0\n", "bots.max_bots"),
+        ("max_memory_mb = 1\n", "bots.max_memory_mb"),
+        ("cpu_ms_per_call = 0\n", "bots.cpu_ms_per_call"),
+        ("max_storage_mb = 0\n", "bots.max_storage_mb"),
+    ] {
+        let e = with(text).unwrap_err().to_string();
+        assert!(e.starts_with(key), "{e}");
+    }
+}
+
+#[test]
+fn bad_hosts_and_proxies_never_echo_the_value() {
+    for host in [
+        "Example.org",
+        "localhost",
+        "a.*.org",
+        "http://x.org",
+        "-a.org",
+        "",
+    ] {
+        let e = with(&format!("network_allow_list = [\"{host}\"]\n")).unwrap_err();
+        assert!(matches!(e, ConfigError::BadBotHost(0)), "{host}");
+        assert!(host.is_empty() || !e.to_string().contains(host));
+    }
+    for proxy in [
+        "socks5h://user:secret@127.0.0.1:9050",
+        "https://p:1",
+        "http://",
+        "socks5h://h:1/path",
+    ] {
+        let e = with(&format!("http_proxy = \"{proxy}\"\n")).unwrap_err();
+        assert!(matches!(e, ConfigError::BadBotProxy), "{proxy}");
+        assert!(!e.to_string().contains("secret"));
+    }
+    assert!(with("http_proxy = \"http://proxy.lan:3128/\"\n").is_ok());
+}
+
+#[test]
+fn unknown_bots_keys_are_refused() {
+    assert!(matches!(
+        with("api_token = \"x\"\n"),
+        Err(ConfigError::Syntax { .. })
+    ));
+}

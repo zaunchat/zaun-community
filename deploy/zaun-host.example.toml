@@ -56,3 +56,19 @@ ice_servers = []          # e.g. ["stun:stun.example.net:3478", "turn:turn.examp
 #   username = "..."
 #   credential = "..."
 # ice_credentials_file = "/run/credentials/zaun-host.service/turn.toml"
+
+# Bots (ADR-0019): WebAssembly packages this host runs for its communities, installed only by
+# you (`zaun-host bot install`) or a community's owner. Every value is a ceiling: an owner can
+# grant a bot less, never more.
+[bots]
+enabled = true              # false: no bot runs; bot.* over the protocol is refused
+allow_remote_install = true # owners may install bots over the protocol
+allow_unsigned = false      # development only: packages without a publisher signature
+max_bots = 20               # per community, 1..=50
+allow_network = false       # may any bot be granted internet access (it reveals this host's IP)
+network_allow_list = []     # if set, granted hosts must be among these, e.g. ["api.example.org"]
+max_memory_mb = 64          # per bot, 8..=4096
+cpu_ms_per_call = 500       # per handler call, 10..=60000
+max_storage_mb = 64         # per bot's key-value store, 1..=1024
+allow_update_checks = false # let the host fetch bots' update_url to look for updates
+# http_proxy = "socks5h://127.0.0.1:9050"   # route bot requests through a proxy (e.g. Tor)

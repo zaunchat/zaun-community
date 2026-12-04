@@ -96,6 +96,9 @@ fn largest_message() -> Message {
         edited_at: Some(JSON_SAFE_MAX),
         content: String::new(),
         embeds: largest_embeds(),
+        components: Vec::new(),
+        flags: 0,
+        interaction_metadata: None,
         reply_to: Some(id),
         // History carries only `everyone` (member and role mentions travel in
         // `message.created`).
@@ -183,6 +186,9 @@ fn largest_created() -> Box<RawValue> {
         author_id: MemberId::from_bytes([3; 16]),
         content: String::new(),
         embeds: largest_embeds(),
+        components: Vec::new(),
+        flags: 0,
+        interaction_metadata: None,
         reply_to: Some(id),
         mentions: Mentions {
             everyone: true,
@@ -206,6 +212,8 @@ fn largest_updated() -> Box<RawValue> {
         message_id: MessageId::from_bytes([3; 16]),
         content: String::new(),
         embeds: Some(largest_embeds()),
+        components: None,
+        flags: None,
         edited_at: JSON_SAFE_MAX,
     };
     envelope("message.updated", Stream::Channel, true, &body)
