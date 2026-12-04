@@ -7,6 +7,7 @@ use std::io::{self, BufRead, BufReader, Read};
 
 use super::ogg::OggOpus;
 use super::ogg_seek::{last_granule, seek_point};
+use super::webm::{Webm, read_cues};
 
 /// Samples per millisecond (Opus in WebRTC is 48 kHz).
 const PER_MS: u64 = 48;
@@ -40,6 +41,7 @@ type Reader = BufReader<Box<dyn Read + Send>>;
 
 enum Format {
     Ogg(OggOpus<Reader>),
+    Webm(Webm<Reader>),
 }
 
 /// Opus packets out of a [`RangeSource`].
@@ -79,9 +81,10 @@ impl FileTrack {
         if head.starts_with(OGG) {
             self.format = Some(Format::Ogg(OggOpus::new(r)));
             Ok(())
+        } else if head.starts_with(EBML) {
+            self.format = Some(Format::Webm(Webm::new(r)));
+            Ok(())
         } else {
-            // WebM (EBML) comes next; anything else is not audio this host plays.
-            let _webm = head.starts_with(EBML);
             Err(io::Error::other("unsupported audio format"))
         }
     }
@@ -103,12 +106,21 @@ impl FileTrack {
         if self.format.is_none() {
             self.open()?;
         }
-        let (packet, head) = {
-            let Some(Format::Ogg(o)) = &mut self.format else {
-                return Ok(None);
-            };
-            let packet = o.next_packet()?;
-            (packet, o.serial().map(|s| (s, o.pre_skip())))
+        let (packet, head) = match &mut self.format {
+            Some(Format::Ogg(o)) => {
+                let packet = o.next_packet()?;
+                (packet, o.serial().map(|s| (s, o.pre_skip())))
+            }
+            Some(Format::Webm(w)) => {
+                let packet = w.next_packet()?;
+                // The length is in Info, read before the first frame.
+                if self.duration_ms.is_none() {
+                    self.duration_ms = w.facts.duration_ms;
+                }
+                self.probed = true;
+                (packet, None)
+            }
+            None => return Ok(None),
         };
         // Once, before the first packet is sent: no gap mid-track.
         if !self.probed
@@ -121,6 +133,38 @@ impl FileTrack {
         Ok(packet)
     }
 
+    /// A WebM seek: through `Cues` (read where the SeekHead says when the file has them at
+    /// its end), to the last cue at or before `ms`; frames before `ms` are then dropped.
+    fn seek_webm(&mut self, ms: u64, duration: u64) -> Result<u64, SeekError> {
+        let failed = |e: io::Error| SeekError::Failed(e.to_string());
+        let Some(Format::Webm(w)) = &self.format else {
+            return Err(SeekError::Unsupported);
+        };
+        let mut facts = w.facts.clone();
+        if ms >= duration {
+            self.over = true;
+            return Ok(duration);
+        }
+        if facts.cues.is_empty()
+            && let Some(at) = facts.cues_at
+        {
+            let mut r = self.src.open_at(at).map_err(failed)?;
+            facts.cues = read_cues(&mut r, &facts).map_err(failed)?;
+        }
+        let Some(&(_, cluster)) = facts
+            .cues
+            .iter()
+            .take_while(|(t, _)| *t <= ms)
+            .last()
+            .or_else(|| facts.cues.first())
+        else {
+            return Err(SeekError::Unsupported);
+        };
+        let r = BufReader::new(self.src.open_at(cluster).map_err(failed)?);
+        self.format = Some(Format::Webm(Webm::resume(r, cluster, facts, Some(ms))));
+        Ok(ms)
+    }
+
     /// Moves to `ms`; returns where playback now is, ms.
     pub(crate) fn seek(&mut self, ms: u64) -> Result<u64, SeekError> {
         let failed = |e: io::Error| SeekError::Failed(e.to_string());
@@ -129,8 +173,10 @@ impl FileTrack {
         else {
             return Err(SeekError::Unsupported);
         };
-        let Some(Format::Ogg(o)) = &self.format else {
-            return Err(SeekError::Unsupported);
+        let o = match &mut self.format {
+            Some(Format::Ogg(o)) => o,
+            Some(Format::Webm(_)) => return self.seek_webm(ms, duration),
+            None => return Err(SeekError::Unsupported),
         };
         let (Some(serial), pre_skip) = (o.serial(), o.pre_skip()) else {
             return Err(SeekError::Unsupported);
@@ -261,16 +307,16 @@ pub(crate) mod tests {
         (n, ms)
     }
 
-    /// Real files from ffmpeg in `ZAUN_VOICE_MEDIA` (`tone.opus`: a 37 s sine, libopus);
-    /// skipped when unset.
+    /// Real files from ffmpeg in `ZAUN_VOICE_MEDIA`: a 37 s libopus sine as `tone.opus`,
+    /// `tone.webm` (Cues at the end), `tone-cuesfront.webm` (`-cues_to_front 1`), and a 20 s
+    /// `tone-live.webm` (`-live 1`: unknown sizes, no Cues). Skipped when unset.
     #[test]
     fn real_files_play_seek_and_know_their_length() {
         let Ok(dir) = std::env::var("ZAUN_VOICE_MEDIA") else {
             eprintln!("skipped: set ZAUN_VOICE_MEDIA");
             return;
         };
-        #[allow(clippy::single_element_loop, reason = "WebM files join it")]
-        for name in ["tone.opus"] {
+        for name in ["tone.opus", "tone.webm", "tone-cuesfront.webm"] {
             let bytes = std::fs::read(format!("{dir}/{name}")).unwrap();
             let mut t = FileTrack::new(Box::new(Mem(bytes.clone(), true)));
             let (_, total) = drain(&mut t);
@@ -287,5 +333,11 @@ pub(crate) mod tests {
                 "{name}: {at} + {rest} vs {total}"
             );
         }
+        let bytes = std::fs::read(format!("{dir}/tone-live.webm")).unwrap();
+        let mut t = FileTrack::new(Box::new(Mem(bytes, true)));
+        t.next_packet().unwrap();
+        assert_eq!(t.seek(5_000), Err(SeekError::Unsupported));
+        let (_, total) = drain(&mut t);
+        assert!((19_900..=20_100).contains(&(total + 20)), "live: {total}");
     }
 }

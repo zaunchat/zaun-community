@@ -32,6 +32,7 @@ mod session;
 mod signal;
 mod stay;
 mod track;
+mod webm;
 mod worker;
 
 pub use error::{Error, Result};
