@@ -199,6 +199,11 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("dm.list", json!({})),
         ("member.settings.get", json!({})),
         ("member.settings.update", json!({"dms_from_bots": false})),
+        (
+            "member.status.set",
+            json!({"text": "Away for lunch", "emoji": "🍔", "expires_at": 1_000}),
+        ),
+        ("presence.list", json!({})),
     ]
 }
 
@@ -317,7 +322,9 @@ fn reserialize(command: &Command) -> Value {
         DmClose,
         DmList,
         MemberSettingsGet,
-        MemberSettingsUpdate
+        MemberSettingsUpdate,
+        MemberStatusSet,
+        PresenceList
     )
 }
 

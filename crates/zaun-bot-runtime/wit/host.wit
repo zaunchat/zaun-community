@@ -217,6 +217,23 @@ interface log {
     write: func(level: level, message: string);
 }
 
+/// The bot's own presence (specification §10.5) and custom status (§8.3), shown to every
+/// member next to its name: "Listening to lofi radio", "🎵 Type /play".
+interface presence {
+    use types.{host-error, timestamp, activity};
+
+    /// `invisible` looks offline to everyone.
+    enum status { online, idle, dnd, invisible }
+
+    /// Sets the bot's status and activity (`signal.presence`). The host shows changes at most
+    /// every 3 s: a later call within that time replaces an earlier one that has not gone out.
+    /// The bot is `online` without an activity when it starts.
+    set: func(status: status, activity: option<activity>);
+    /// Sets the custom status text and emoji (`member.status.set`), kept until `expires-at`
+    /// (or changed); `none` for both clears it.
+    set-status-text: func(text: option<string>, emoji: option<string>, expires-at: option<timestamp>) -> result<_, host-error>;
+}
+
 /// A Zaun bot. The host calls one export at a time.
 world bot {
     import messages;
@@ -229,6 +246,7 @@ world bot {
     import timers;
     import voice;
     import log;
+    import presence;
 
     use types.{event, interaction, choice, registration};
     use voice.{voice-event};

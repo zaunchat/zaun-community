@@ -52,7 +52,7 @@ fn role_colour_is_bounded_by_color_max() {
 
 #[test]
 fn presence_activity_is_bounded_by_activity_max() {
-    let presence = |n: usize| json!({"status": {"t": "online"}, "activity": "a".repeat(n)});
+    let presence = |n: usize| json!({"status": {"t": "online"}, "activity": {"type": "listening", "name": "a".repeat(n)}});
     assert!(parse("signal.presence", &presence(limits::ACTIVITY_MAX)).is_ok());
     assert!(parse("signal.presence", &presence(limits::ACTIVITY_MAX + 1)).is_err());
 }

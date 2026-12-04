@@ -7,6 +7,7 @@ mod dms;
 mod interactions;
 mod local;
 mod messages;
+pub(crate) mod presence;
 mod voice;
 
 pub(crate) use interactions::set_commands;

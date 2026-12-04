@@ -220,6 +220,7 @@ impl Engine {
             }),
             bots: config.bots.clone(),
             packages: crate::bot_policy::PackageSlot::default(),
+            presences: std::cell::RefCell::default(),
         };
         crate::repo::attachments::reset_sends(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
         // Every voice stay ended with the previous process (specification §8.12).
@@ -258,7 +259,7 @@ impl Engine {
         match input {
             Inbound::Opened(tref) => self.on_opened(&tref, now, &mut out),
             Inbound::Text(tref, text) => self.on_text(&tref, &text, now, &mut out),
-            Inbound::Closed(tref) => self.on_closed(&tref, now),
+            Inbound::Closed(tref) => self.on_closed(&tref, now, &mut out),
             Inbound::FileOffered {
                 from,
                 offer,

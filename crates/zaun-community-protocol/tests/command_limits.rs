@@ -110,12 +110,18 @@ fn text_limits() {
     );
     ok(
         "signal.presence",
-        json!({"status": {"t": "online"}, "activity": "a".repeat(128)}),
+        json!({"status": {"t": "online"}, "activity": {"type": "playing", "name": "a".repeat(128)}}),
     );
     too_large(
         "signal.presence",
-        json!({"status": {"t": "online"}, "activity": "a".repeat(129)}),
-        "activity",
+        json!({"status": {"t": "online"}, "activity": {"type": "playing", "name": "a".repeat(129)}}),
+        "activity.name",
+        128,
+    );
+    too_large(
+        "member.status.set",
+        json!({"text": "a".repeat(129)}),
+        "text",
         128,
     );
 }

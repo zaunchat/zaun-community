@@ -63,7 +63,7 @@ impl Engine {
     }
 
     /// The transport removed the connection: its state and row go; the member stays.
-    pub(crate) fn on_closed(&mut self, tref: &TransportRef, now: u64) {
+    pub(crate) fn on_closed(&mut self, tref: &TransportRef, now: u64, out: &mut Effects) {
         let Some(state) = self.conns.remove(tref) else {
             return;
         };
@@ -72,6 +72,11 @@ impl Engine {
         }
         if let Some((c, m)) = state.binding {
             self.guard.signals.forget(c, m);
+            // Others see the member go offline (§10.5).
+            let gone = self.host.presences.borrow_mut().remove(c, m);
+            if let Some(offline) = gone {
+                self.push_presence(c, offline, now, out);
+            }
             // A voice stay ends with its connection.
             self.voice_reconcile(c, now);
         }

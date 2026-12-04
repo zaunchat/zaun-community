@@ -38,6 +38,8 @@ mod message_edit;
 pub(crate) mod message_history;
 mod migration;
 mod moderation;
+pub(crate) mod presence;
+pub mod presence_state;
 mod reaction;
 mod role;
 mod session;
@@ -63,6 +65,7 @@ pub use error::{ServiceError, body_error, denial, refusal};
 pub use event_json::{envelope as event_envelope, render as render_event};
 pub(crate) use ix::timers::interaction_timers;
 pub(crate) use moderation::lock_expire::moderation_tick;
+pub(crate) use presence::status_timers;
 pub use types::{EnvelopeInfo, HostInfo, LiveEvent, SessionChanges, SessionInfo};
 pub use voice::{reconcile as voice_reconcile, roster as voice_roster};
 
@@ -178,6 +181,9 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         C::VoiceModerate(b) => voice::moderate(ctx, b),
         // signals never get a response (§10.5); the pipeline drops them before dispatch.
         C::SignalTyping(_) | C::SignalPresence(_) => signal::route(ctx, command),
+        // presence (§10.5) and custom status (§8.3)
+        C::MemberStatusSet(b) => presence::set(ctx, b),
+        C::PresenceList(_) => presence::list(ctx),
         // host migration
         C::MigrationReauth(b) => migration::reauth(ctx, b),
         // bots (§8.13): BOTS-X

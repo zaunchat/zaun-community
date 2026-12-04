@@ -20,7 +20,11 @@ fn presence_is_forwarded_live_without_viewing_and_never_stored() {
     let mut f = community(&mut net, "Pres", 1);
     let before = count(&net, "SELECT count(*) FROM events");
     let g = general(&f);
-    let body = json!({ "status": { "t": "dnd" }, "activity": "coding", "viewing": g });
+    let body = json!({
+        "status": { "t": "dnd" },
+        "activity": { "type": "playing", "name": "coding" },
+        "viewing": g
+    });
     signal(&mut net, &mut f.members[0], "signal.presence", None, body);
     assert!(f.members[0].responses.is_empty(), "signals get no response");
     f.owner.pull(&mut net);

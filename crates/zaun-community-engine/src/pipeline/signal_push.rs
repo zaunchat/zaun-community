@@ -1,7 +1,6 @@
 //! Delivering signals (specification §10.5): live events to active members, outside the
 //! in-flight window, dropped for a recipient that has events queued (backpressure).
 
-use zaun_community_protocol::command::signal::PresenceStatus;
 use zaun_community_protocol::event::{Event, PresenceSignal, TypingSignal};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 use zaun_community_protocol::limits::TYPING_COUNT_CAP;
@@ -13,20 +12,17 @@ use crate::service::{Actor, ChannelView, event_envelope};
 use crate::transport::{Effects, Outbound, TransportRef};
 
 impl Engine {
-    /// Pushes `signal.presence` to the other admitted, active members.
-    pub(super) fn push_presence(
+    /// Pushes `signal.presence` (what others see of a member) to the other admitted,
+    /// active members.
+    pub(crate) fn push_presence(
         &mut self,
-        (c, m): (CommunityId, MemberId),
-        status: PresenceStatus,
-        activity: Option<String>,
+        c: CommunityId,
+        shown: PresenceSignal,
         now: u64,
         out: &mut Effects,
     ) {
-        let event = Event::SignalPresence(PresenceSignal {
-            member_id: m,
-            status,
-            activity,
-        });
+        let m = shown.member_id;
+        let event = Event::SignalPresence(shown);
         let Ok(json) = event_envelope(&event, c, None, "live", now, Some(m)) else {
             return;
         };

@@ -455,8 +455,29 @@ interface types {
     /// `until` is `none` when the timeout was cleared.
     record member-timeout { member-id: id, until: option<timestamp> }
     record typing { channel-id: id, member-ids: list<id> }
-    /// `status`: `online`, `idle`, `dnd` or `offline`.
-    record presence { member-id: id, status: string, activity: option<string> }
+    /// "Playing {name}", "Streaming {name}", "Listening to {name}", "Watching {name}",
+    /// "Competing in {name}", or free text (`custom`) (§10.5).
+    enum activity-type { playing, streaming, listening, watching, competing, custom }
+
+    /// What a member (or the bot) is doing.
+    record activity {
+        kind: activity-type,
+        /// 1-128 characters.
+        name: string,
+        /// <= 128: e.g. the track.
+        details: option<string>,
+        /// <= 128: e.g. the artist.
+        state: option<string>,
+        /// `streaming` only: an `https://` link (open only after the reader confirms).
+        url: option<string>,
+        /// When it started, ms since the epoch.
+        started-at: option<timestamp>,
+        /// `custom` only: a Unicode emoji.
+        emoji: option<string>,
+    }
+
+    /// `status`: `online`, `idle`, `dnd` or `offline` (invisible members look offline).
+    record presence { member-id: id, status: string, activity: option<activity> }
     record community-profile { system-channel-id: option<id>, default-slowmode-s: u32 }
 
     /// The events a bot asked for in its manifest (`events`: wire types, groups such as

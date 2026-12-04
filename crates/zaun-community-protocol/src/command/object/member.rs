@@ -35,6 +35,15 @@ pub struct Member {
     /// Present only for bots (§8.13).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bot_id: Option<BotId>,
+    /// The custom status text (`member.status.set`), until it expires.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_text: Option<String>,
+    /// The custom status emoji.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_emoji: Option<String>,
+    /// When the host clears the custom status, ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_expires_at: Option<u64>,
 }
 
 /// How a member was admitted (§8.3).

@@ -151,6 +151,9 @@ pub(super) const ROWS: &[(&str, R)] = &[
     ),
     ("signal.typing", ch(VIEW.union(P::SEND_MESSAGES))),
     ("signal.presence", MEMBER),
+    // §10.5: one's own custom status, and the current presences.
+    ("member.status.set", MEMBER),
+    ("presence.list", MEMBER),
     // Bots (specification §8.13): the owner alone manages them; no bit substitutes.
     ("bot.install", R::access(Access::Owner)),
     ("bot.update", R::access(Access::Owner)),

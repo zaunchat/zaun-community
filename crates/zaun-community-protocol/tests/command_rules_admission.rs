@@ -226,9 +226,13 @@ fn presence_has_two_forms() {
     );
     parse(
         "signal.presence",
-        &json!({"status": {"t": "online"}, "activity": "chess"}),
+        &json!({"status": {"t": "online"}, "activity": {"type": "playing", "name": "chess"}}),
     )
     .unwrap();
     bad("signal.presence", json!({}), "body");
-    bad("signal.presence", json!({"activity": "chess"}), "body");
+    bad(
+        "signal.presence",
+        json!({"activity": {"type": "playing", "name": "chess"}}),
+        "body",
+    );
 }

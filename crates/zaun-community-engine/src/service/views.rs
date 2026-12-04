@@ -104,6 +104,8 @@ pub fn member(
     r: &MemberRecord,
     own: bool,
 ) -> rusqlite::Result<Member> {
+    let (status_text, status_emoji, status_expires_at) =
+        crate::service::presence::fields(conn, c, r.member_id)?;
     Ok(Member {
         member_id: r.member_id,
         display_name: r.nickname.clone().unwrap_or_default(),
@@ -114,6 +116,9 @@ pub fn member(
         admission: None,
         note: None,
         bot_id: r.bot_id,
+        status_text,
+        status_emoji,
+        status_expires_at,
     })
 }
 

@@ -32,6 +32,17 @@ impl Bridge {
             conn.queued.push(req);
             return;
         }
+        // Presence goes out at most every 3 s, the latest winning (bridge/presence.rs).
+        let req = match req {
+            Request::Command {
+                kind, body, reply, ..
+            } if kind == "signal.presence" => {
+                drop(reply.send(Ok("{}".to_owned())));
+                self.presence(bot, body);
+                return;
+            }
+            other => other,
+        };
         let (kind, channel, body, waiter, reply) = match req {
             Request::Command {
                 kind,
@@ -87,7 +98,7 @@ impl Bridge {
         self.conns.get_mut(&bot).map(|c| &mut c.waiting)
     }
 
-    fn send(
+    pub(super) fn send(
         &mut self,
         bot: BotId,
         kind: &str,

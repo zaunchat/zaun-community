@@ -11,15 +11,16 @@ use zaun_community_engine::repo::communities;
 fn migrations_apply_on_a_fresh_database() {
     let (_dir, w) = common::writer();
     assert_eq!(w.schema_version().unwrap(), i64::from(SCHEMA_VERSION));
-    assert_eq!(SCHEMA_VERSION, 9);
+    assert_eq!(SCHEMA_VERSION, 10);
     let tables = common::tables(&w);
-    assert_eq!(tables.len(), 46, "{tables:?}");
+    assert_eq!(tables.len(), 47, "{tables:?}");
     assert_eq!(tables.first().map(String::as_str), Some("host_meta"));
     // 0002 recreates `attachments` and adds its trash and download slots; 0003 adds the voice
     // participants and moderation tables, 0004 the delegation history; 0005 adds a column;
-    // 0006 the bot tables; 0007 and 0009 add columns; 0008 direct messages.
+    // 0006 the bot tables; 0007 and 0009 add columns; 0008 direct messages;
+    // 0010 custom member status.
     assert_eq!(
-        &tables[tables.len() - 12..],
+        &tables[tables.len() - 13..],
         [
             "attachments",
             "attachment_trash",
@@ -32,7 +33,8 @@ fn migrations_apply_on_a_fresh_database() {
             "app_commands",
             "interactions",
             "dm_channels",
-            "member_settings"
+            "member_settings",
+            "member_status"
         ]
     );
 }

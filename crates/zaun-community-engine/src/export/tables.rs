@@ -62,6 +62,8 @@ pub const TABLES: &[(&str, Kind)] = &[
     // Direct messages (§8.15): after their channels and members.
     ("dm_channels", Kind::Plain),
     ("member_settings", Kind::Plain),
+    // Custom status text (§8.3) goes with its member; live presence is never stored.
+    ("member_status", Kind::Plain),
 ];
 
 /// Tables that never leave the host.

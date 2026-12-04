@@ -86,7 +86,9 @@ pub(crate) fn event(v: &Value, dms: &HashSet<String>) -> Event {
                 .get("status")
                 .map(|s| s.str_of("t"))
                 .unwrap_or_default(),
-            activity: body.opt_str("activity"),
+            activity: body
+                .get("activity")
+                .and_then(crate::imports::presence::activity_in),
         }),
         "community.updated" => Event::CommunityUpdated(CommunityProfile {
             system_channel_id: body.opt_str("system_channel_id"),

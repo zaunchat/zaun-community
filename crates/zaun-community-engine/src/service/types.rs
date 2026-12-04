@@ -34,6 +34,8 @@ pub struct HostInfo {
     pub bots: Option<crate::bot_policy::BotPolicy>,
     /// Where `bot.install` and `bot.update` read package bytes from.
     pub packages: crate::bot_policy::PackageSlot,
+    /// Live presence (§10.5), in memory only.
+    pub presences: std::cell::RefCell<super::presence_state::Presences>,
 }
 
 /// The envelope fields a handler may need.

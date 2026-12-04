@@ -28,6 +28,7 @@ pub mod invites;
 mod member_record;
 pub mod member_roles;
 pub mod member_state;
+pub mod member_status;
 pub mod members;
 mod message_read;
 pub mod messages;

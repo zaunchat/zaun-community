@@ -30,6 +30,10 @@ pub(super) struct BotConn {
     pub(super) uploads: HashMap<String, PendingUpload>,
     /// The bot's voice thread, when it may join voice (ADR-0020).
     pub(super) voice: Option<std::sync::Arc<super::voice::BotVoice>>,
+    /// The bot's latest `signal.presence` body not sent yet (§10.5 window).
+    pub(super) presence_pending: Option<String>,
+    /// When the last one went out, ms.
+    pub(super) presence_sent_ms: Option<u64>,
 }
 
 /// Who waits for a response.
@@ -64,6 +68,8 @@ impl BotConn {
             queued: Vec::new(),
             uploads: HashMap::new(),
             voice: None,
+            presence_pending: None,
+            presence_sent_ms: None,
         }
     }
 

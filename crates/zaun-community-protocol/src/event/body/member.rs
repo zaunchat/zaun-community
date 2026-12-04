@@ -94,7 +94,7 @@ pub struct PresenceSignal {
     pub member_id: MemberId,
     /// Presence status.
     pub status: PresenceStatus,
-    /// Free text.
+    /// What the member is doing; never with `offline`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub activity: Option<String>,
+    pub activity: Option<crate::command::object::Activity>,
 }

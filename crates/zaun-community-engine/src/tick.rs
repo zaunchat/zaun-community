@@ -60,6 +60,7 @@ impl Engine {
             self.guard.signals.sweep(now);
             self.voice_sweep(now);
             self.interaction_timers(now);
+            self.status_timers(now);
         }
         self.flush_typing(now, out);
     }
@@ -87,6 +88,21 @@ impl Engine {
                 }
             }
             Err(e) => self.note(format!("interactions: {e:?}")),
+        }
+    }
+
+    /// Clears custom statuses whose time is up (§8.3).
+    fn status_timers(&mut self, now: u64) {
+        match self
+            .db
+            .transaction(|tx| crate::service::status_timers(tx, now))
+        {
+            Ok(events) => {
+                for e in &events {
+                    self.push_live(e, now);
+                }
+            }
+            Err(e) => self.note(format!("member status: {e:?}")),
         }
     }
 

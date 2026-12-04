@@ -31,6 +31,7 @@ pub mod membership;
 pub mod message;
 pub mod migration;
 pub mod object;
+pub mod presence;
 pub mod report;
 pub mod role;
 pub mod session;
@@ -92,6 +93,7 @@ macros::commands! {
     "member.unban" => MemberUnban(member::Unban) -> Empty;
     "member.bans" => MemberBans(member::Bans) -> member::BanPage;
     "member.timeout" => MemberTimeout(member::Timeout) -> Member;
+    "member.status.set" => MemberStatusSet(presence::StatusSet) -> Member;
     "role.create" => RoleCreate(role::Create) -> Role;
     "role.update" => RoleUpdate(role::Update) -> Role;
     "role.delete" => RoleDelete(role::Delete) -> Empty;
@@ -138,6 +140,7 @@ macros::commands! {
     "voice.moderate" => VoiceModerate(voice::Moderate) -> Empty;
     "signal.typing" => SignalTyping(signal::Typing) -> signal::NoResponse;
     "signal.presence" => SignalPresence(signal::Presence) -> signal::NoResponse;
+    "presence.list" => PresenceList(presence::List) -> presence::Presences;
     "migration.reauth" => MigrationReauth(migration::Reauth) -> invite::Admitted;
     "bot.install" => BotInstall(bot::Install) -> BotCard;
     "bot.update" => BotUpdate(bot::Update) -> BotCard;

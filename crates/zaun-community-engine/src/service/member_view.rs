@@ -71,6 +71,8 @@ pub fn object(
         sponsored_by: r.sponsor_member_id,
         approved_by: r.approved_by,
     });
+    let (status_text, status_emoji, status_expires_at) =
+        crate::service::presence::fields(conn, c, r.member_id)?;
     Ok(Member {
         member_id: r.member_id,
         display_name: r.nickname.clone().unwrap_or_default(),
@@ -83,6 +85,9 @@ pub fn object(
         admission,
         note: None,
         bot_id: r.bot_id,
+        status_text,
+        status_emoji,
+        status_expires_at,
     })
 }
 
