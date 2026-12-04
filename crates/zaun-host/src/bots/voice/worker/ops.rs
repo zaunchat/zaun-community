@@ -66,6 +66,7 @@ impl Worker {
                 self.queue.current = None;
                 self.pushed = None;
                 self.starting = None;
+                self.skipped_last = None;
                 self.player.stop();
                 self.stream_closed(false);
                 Ok(VoiceReply::Done)
@@ -242,6 +243,8 @@ impl Worker {
         };
         self.queue.current = Some((r.id(), entry));
         self.starting = Some(r.id());
+        // A new track: the queue no longer ended with a skipped one.
+        self.skipped_last = None;
         self.player.play(r);
         Ok(())
     }

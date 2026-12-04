@@ -145,3 +145,20 @@ fn a_skip_to_the_next_track_tells_the_bot_one_track_end() {
     assert_eq!(current_id(&w), b, "the stale end changes nothing");
     assert_eq!(w.starting, None);
 }
+
+#[test]
+fn a_track_started_after_skipping_the_last_one_cancels_queue_ended() {
+    for then in [VoiceOp::Enqueue(track("b")), VoiceOp::Stop] {
+        let (mut w, rx) = worker();
+        w.op(VoiceOp::Play(track("a"))).unwrap();
+        let a = current_id(&w);
+        w.op(VoiceOp::Skip).unwrap();
+        w.op(then).unwrap();
+        w.player_event(AudioPlayerEvent::TrackEnd {
+            title: Some("a".to_owned()),
+            id: a,
+            reason: TrackEndReason::Skipped,
+        });
+        assert_eq!(heard(&rx), [VoiceNotice::TrackEnd(Some("a".to_owned()))]);
+    }
+}
