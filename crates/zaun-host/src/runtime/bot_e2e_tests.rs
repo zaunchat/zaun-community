@@ -449,6 +449,7 @@ fn a_bot_posts_what_it_uploads_and_hears_ready_after_an_update() {
 /// A large bot (a JavaScript one is ~24 MB) compiles for seconds when it starts: meanwhile
 /// another bot still answers. `ZAUN_BOT_LARGE_ZBOT` names the `.zbot` to start.
 #[test]
+#[allow(clippy::disallowed_methods, reason = "a test measures real time")]
 fn starting_a_large_bot_does_not_stall_another() {
     let Some(path) = std::env::var_os("ZAUN_BOT_LARGE_ZBOT") else {
         eprintln!("set ZAUN_BOT_LARGE_ZBOT to a large .zbot to run");
