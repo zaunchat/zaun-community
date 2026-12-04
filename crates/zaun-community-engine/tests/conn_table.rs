@@ -6,6 +6,7 @@ use proptest::prelude::*;
 use zaun_community_engine::conn::{ConnState, ConnTable};
 use zaun_community_engine::repo::connections::ConnRow;
 use zaun_community_engine::transport::TransportRef;
+use zaun_community_protocol::event::RemovalReason;
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 
 type Key = (CommunityId, MemberId);
@@ -147,6 +148,7 @@ fn restored_bindings_are_indexed() {
             state: "bound".to_owned(),
             binding: Some(k0),
             deadline_at: None,
+            removed: None,
         },
         ConnRow {
             conn_id: 2,
@@ -154,6 +156,7 @@ fn restored_bindings_are_indexed() {
             state: "closing".to_owned(),
             binding: Some(k1),
             deadline_at: Some(5),
+            removed: Some(r#"{"t":"kicked"}"#.to_owned()),
         },
         ConnRow {
             conn_id: 3,
@@ -161,10 +164,14 @@ fn restored_bindings_are_indexed() {
             state: "unbound".to_owned(),
             binding: None,
             deadline_at: Some(5),
+            removed: None,
         },
     ];
     let mut table = ConnTable::restore(rows, 48);
     assert_eq!(table.of_member(k0.0, k0.1).unwrap().conn_id, 1);
     assert!(table.of_member(k1.0, k1.1).is_none(), "closing");
     assert_eq!(table.unbound_count(), 1);
+    // A removed member's connection still knows why, for the client's next hello.
+    let closing = table.get(&TransportRef("t2".to_owned())).unwrap();
+    assert_eq!(closing.removed, Some(RemovalReason::Kicked));
 }

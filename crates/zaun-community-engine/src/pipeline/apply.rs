@@ -1,6 +1,7 @@
 //! After the transaction: framing, connection changes, the response and live events.
 
 use zaun_community_protocol::envelope::{ErrorBody, ResponseEnvelope};
+use zaun_community_protocol::event::{Event, MemberRemoved};
 use zaun_community_protocol::framing::{FragId, encode};
 
 use super::reply::Reply;
@@ -25,6 +26,32 @@ pub(crate) fn frame(json: &str, budget: usize) -> Vec<String> {
 }
 
 impl Engine {
+    /// After the welcome on a removed member's connection: `member.removed` again, now that
+    /// the client applies events (the one sent at the removal reached a client that was away
+    /// before this welcome, and was dropped), then the grace period before the connection
+    /// goes (specification §6.1).
+    pub(super) fn removal_after_hello(&mut self, tref: &TransportRef, now: u64, out: &mut Effects) {
+        let Some(conn) = self.conns.get_mut(tref) else {
+            return;
+        };
+        let (Some(reason), Some((c, _)), true) = (conn.removed, conn.binding, conn.closing) else {
+            return;
+        };
+        let (id, at) = (
+            conn.conn_id,
+            now.saturating_add(crate::service::END_GRACE_MS),
+        );
+        conn.deadline = Some(at);
+        if let Err(e) = crate::repo::connections::close_at(self.db.conn(), id, at) {
+            self.note(format!("removed connection: {e}"));
+        }
+        let removed = Event::MemberRemoved(MemberRemoved { reason });
+        match crate::service::event_envelope(&removed, c, None, "live", now, None) {
+            Ok(json) => self.send_json(tref, &json, out),
+            Err(e) => self.note(format!("member.removed: {e:?}")),
+        }
+    }
+
     /// Applies connection changes, sends the response, then queues live events. When this
     /// host stopped operating a community, flushes the outbox and then closes every
     /// connection bound to it after the grace period.
@@ -92,16 +119,19 @@ impl Engine {
         for live in reply.live {
             self.push_live(&live, now);
         }
-        for (c, m, texts) in removed {
+        for (c, m, reason, texts) in removed {
             let Some(other) = self.conns.of_member(c, m).map(|s| s.tref.clone()) else {
                 continue;
             };
             for json in &texts {
                 self.send_json(&other, json, out);
             }
+            // A client away now gets these before its next welcome and drops them: the
+            // connection waits for that hello to say it again (`removal_after_hello`).
             if let Some(conn) = self.conns.get_mut(&other) {
                 conn.closing = true;
-                conn.deadline = Some(now.saturating_add(crate::service::END_GRACE_MS));
+                conn.removed = Some(reason);
+                conn.deadline = Some(now.saturating_add(crate::service::REMOVED_KEEP_MS));
             }
         }
         if let Some(c) = end_community {

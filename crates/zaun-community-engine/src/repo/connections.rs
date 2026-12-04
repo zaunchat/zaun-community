@@ -23,6 +23,8 @@ pub struct ConnRow {
     pub binding: Option<(CommunityId, MemberId)>,
     /// Unbound deadline or closing time.
     pub deadline_at: Option<u64>,
+    /// A closing connection's `member.removed` reason (JSON), when its member was removed.
+    pub removed: Option<String>,
 }
 
 /// Inserts an unbound connection; returns its id.
@@ -100,13 +102,49 @@ pub fn delete(conn: &Connection, id: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// Ends `(c, m)`'s binding because the member was removed (`reason`, the `member.removed`
+/// reason as JSON): the connection closes at `close_at` unless its client says hello first
+/// (specification §6.1).
+///
+/// # Errors
+/// SQLite errors.
+pub fn end_removed(
+    conn: &Connection,
+    c: CommunityId,
+    m: MemberId,
+    reason: &str,
+    close_at: u64,
+) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "UPDATE connections SET state = 'closing', deadline_at = ?3, removed = ?4 \
+         WHERE community_id = ?1 AND member_id = ?2",
+    )?
+    .execute(params![
+        c.as_bytes(),
+        m.as_bytes(),
+        sql::int(close_at)?,
+        reason
+    ])?;
+    Ok(())
+}
+
+/// A closing connection's new deadline (a removed member's hello starts the grace period).
+///
+/// # Errors
+/// SQLite errors.
+pub fn close_at(conn: &Connection, id: i64, at: u64) -> rusqlite::Result<()> {
+    conn.prepare_cached("UPDATE connections SET deadline_at = ?2 WHERE conn_id = ?1")?
+        .execute(params![id, sql::int(at)?])?;
+    Ok(())
+}
+
 /// Every connection, for restoring in-memory state on open.
 ///
 /// # Errors
 /// SQLite errors, or a stored value that does not decode.
 pub fn all(conn: &Connection) -> rusqlite::Result<Vec<ConnRow>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT conn_id, transport_ref, state, community_id, member_id, deadline_at \
+        "SELECT conn_id, transport_ref, state, community_id, member_id, deadline_at, removed \
          FROM connections WHERE transport = ?1 ORDER BY conn_id",
     )?;
     stmt.query_map([TRANSPORT], |row| {
@@ -118,6 +156,7 @@ pub fn all(conn: &Connection) -> rusqlite::Result<Vec<ConnRow>> {
             state: row.get(2)?,
             binding: c.zip(m),
             deadline_at: sql::opt_uint(row, 5)?,
+            removed: row.get(6)?,
         })
     })?
     .collect()

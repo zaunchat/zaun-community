@@ -9,6 +9,7 @@ mod table;
 
 use std::collections::VecDeque;
 
+use zaun_community_protocol::event::RemovalReason;
 use zaun_community_protocol::framing::Reassembler;
 use zaun_community_protocol::ids::{Challenge, CommunityId, DescriptorHash, MemberId, RequestId};
 
@@ -96,6 +97,9 @@ pub struct ConnState {
     pub answered: VecDeque<Answered>,
     /// Flow control.
     pub flow: Flow,
+    /// Why the member was removed, on a closing connection that waits for its client's next
+    /// hello to say so again (§6.1).
+    pub removed: Option<RemovalReason>,
 }
 
 impl ConnState {
@@ -117,6 +121,7 @@ impl ConnState {
             unbound_records: VecDeque::new(),
             answered: VecDeque::new(),
             flow: Flow::new(window),
+            removed: None,
         }
     }
 

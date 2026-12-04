@@ -162,6 +162,7 @@ impl Engine {
             return;
         }
         let reply = self.execute(tref, &env, request_id, now);
+        let welcomed = env.kind == "session.hello" && reply.changes.hello.is_some();
         // Acks are never resent with the same id (§10.5); they would only crowd the list.
         let answered = (!reply.transient && env.kind != "sync.ack").then_some(Answered {
             request_id,
@@ -169,6 +170,9 @@ impl Engine {
             at: now,
         });
         self.finish(tref, reply, now, out);
+        if welcomed {
+            self.removal_after_hello(tref, now, out);
+        }
         if let Some(answered) = answered
             && let Some(conn) = self.conns.get_mut(tref)
         {

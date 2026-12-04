@@ -33,6 +33,10 @@ impl ConnTable {
             state.binding = row.binding;
             state.closing = row.state == "closing";
             state.deadline = row.deadline_at;
+            state.removed = row
+                .removed
+                .as_deref()
+                .and_then(|r| serde_json::from_str(r).ok());
             table.insert(state);
         }
         table

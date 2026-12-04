@@ -10,6 +10,9 @@ use crate::repo::{communities, connections, member_state};
 
 /// Grace period before a connection whose binding ended is deleted (§6.1: at least 60 s).
 pub const END_GRACE_MS: u64 = 60_000;
+/// How long the connection of a member removed (kicked, banned, rejected, expired) waits for
+/// its client's next hello, which hears `member.removed` again (§6.1), before it is deleted.
+pub const REMOVED_KEEP_MS: u64 = 7 * 24 * 3_600_000;
 
 /// `community.get`: the signed descriptor and delegation, the profile and the owner.
 ///

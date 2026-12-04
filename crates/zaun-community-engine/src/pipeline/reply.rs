@@ -39,7 +39,11 @@ impl Engine {
             conn_id: conn.conn_id,
             challenge: conn.valid_challenge(now),
             retried_hello: hello_hash.and_then(|h| conn.retried_hello(request_id, &h, now)),
-            binding: conn.binding,
+            // A removed member's client saying hello again gets an unbound welcome, then
+            // hears why (`removal_after_hello`).
+            binding: conn
+                .binding
+                .filter(|_| hello_hash.is_none() || conn.removed.is_none()),
             held_pair: conn.held_pair,
         };
         if session.binding.is_none() && mutating {

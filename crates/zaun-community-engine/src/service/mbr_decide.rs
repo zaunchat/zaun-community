@@ -13,7 +13,7 @@ use zaun_community_protocol::permissions::{ConflictReason, Refusal, Role, member
 
 use super::super::chan::grant_floors;
 use super::super::{
-    Actor, Audience, Ctx, END_GRACE_MS, Handled, ServiceError, event_envelope, ok, views,
+    Actor, Audience, Ctx, Handled, REMOVED_KEEP_MS, ServiceError, event_envelope, ok, views,
 };
 use super::{mbr_queue, mbr_sql, mbr_view};
 use crate::repo::{admission, connections, invites, member_roles, roles};
@@ -93,13 +93,13 @@ pub fn reject(ctx: &mut Ctx<'_>, body: &Reject) -> Handled {
     let subject = mbr_view::target(ctx, m)?;
     members::reject(subject.state()).map_err(|r| ctx.refuse(&r))?;
     mbr_sql::reject(ctx.tx, c, m, now)?;
-    connections::end_member(ctx.tx, c, m, now.saturating_add(END_GRACE_MS))?;
-    let removed = Event::MemberRemoved(MemberRemoved {
-        reason: RemovalReason::Rejected,
-    });
+    let reason = RemovalReason::Rejected;
+    let keep = now.saturating_add(REMOVED_KEEP_MS);
+    connections::end_removed(ctx.tx, c, m, &serde_json::to_string(&reason)?, keep)?;
+    let removed = Event::MemberRemoved(MemberRemoved { reason });
     let actor = Some(ctx.actor()?.id());
     let text = event_envelope(&removed, c, None, "live", now, actor)?;
-    ctx.changes.removed.push((c, m, vec![text]));
+    ctx.changes.removed.push((c, m, reason, vec![text]));
     mbr_view::emit_updated(ctx, m, S::Left, None)?;
     let change = json!({ "state": [S::Pending, S::Left] });
     let target = ("member", Some(m.as_bytes().to_vec()));

@@ -37,12 +37,17 @@ fn a_banned_key_cannot_return_but_a_new_key_can() {
         .filter(|r| r["error"]["code"] == "BANNED")
         .collect();
     assert_eq!(banned.len(), 1, "BANNED is sent once");
+    // The connection waits for the client's next hello, then closes after the grace period.
+    let tref = f.members[0].tref.clone();
     net.advance(60_000);
     assert!(
-        net.transport
+        !net.transport
             .controls
-            .contains(&Control::Close(f.members[0].tref.clone()))
+            .contains(&Control::Close(tref.clone()))
     );
+    f.members[0].hello(&mut net, Some(f.genesis.community_id));
+    net.advance(60_000);
+    assert!(net.transport.controls.contains(&Control::Close(tref)));
 
     let m1 = &mut f.members[1];
     m1.pull(&mut net);

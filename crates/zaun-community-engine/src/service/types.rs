@@ -2,6 +2,7 @@
 //! and the changes a handler requests.
 
 use zaun_community_protocol::crypto::SecretKey;
+use zaun_community_protocol::event::RemovalReason;
 use zaun_community_protocol::ids::{
     Challenge, ChannelId, CommunityId, DescriptorHash, HostId, MemberId, RequestId,
 };
@@ -91,8 +92,9 @@ pub struct SessionChanges {
     /// `sync.resume`: the member caught up, lift a stall.
     pub resynced: bool,
     /// Other members whose binding ended (kick, ban): their live connection gets these
-    /// envelope texts (`member.removed`, `BANNED`), then closes like an ended binding.
-    pub removed: Vec<(CommunityId, MemberId, Vec<String>)>,
+    /// envelope texts (`member.removed`, `BANNED`), then closes like an ended binding, but
+    /// waits for the client's next hello first (`REMOVED_KEEP_MS`) to tell it again why.
+    pub removed: Vec<(CommunityId, MemberId, RemovalReason, Vec<String>)>,
     /// `attachment.download`: send this file on the connection after the response.
     pub send_file: Option<crate::transport::FileRef>,
     /// Adapter controls to emit after the response (hosted bots load, stop, close).

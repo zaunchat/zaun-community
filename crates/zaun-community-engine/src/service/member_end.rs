@@ -15,7 +15,7 @@ use zaun_community_protocol::permissions::members as checks;
 use super::{mr_members, view, visibility};
 use crate::repo::connections;
 use crate::service::{
-    Actor, Audience, Ctx, END_GRACE_MS, Handled, ServiceError, event_envelope, ok,
+    Actor, Audience, Ctx, END_GRACE_MS, Handled, REMOVED_KEEP_MS, ServiceError, event_envelope, ok,
 };
 
 /// Ends `target`'s membership (`banned`, or `left` by a kick) in this transaction: the rows
@@ -37,6 +37,8 @@ pub fn end(ctx: &mut Ctx<'_>, target: &Actor, banned: bool) -> Result<(), Servic
         } else {
             RemovalReason::Kicked
         };
+        let keep = now.saturating_add(REMOVED_KEEP_MS);
+        connections::end_removed(ctx.tx, c, m, &serde_json::to_string(&reason)?, keep)?;
         let removed = Event::MemberRemoved(MemberRemoved { reason });
         let mut texts = vec![event_envelope(
             &removed,
@@ -52,7 +54,7 @@ pub fn end(ctx: &mut Ctx<'_>, target: &Actor, banned: bool) -> Result<(), Servic
                 ErrorBody::banned(),
             ))?);
         }
-        ctx.changes.removed.push((c, m, texts));
+        ctx.changes.removed.push((c, m, reason, texts));
         ctx.emit_live(
             Audience::Admitted { except: Some(m) },
             &Event::MemberLeft(MemberLeft { member_id: m }),

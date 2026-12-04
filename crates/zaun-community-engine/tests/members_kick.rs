@@ -38,13 +38,19 @@ fn kick_ends_the_binding_and_closes_the_connection() {
             .controls
             .contains(&Control::Close(f.members[0].tref.clone()))
     );
+    // The connection waits for the client's next hello (it may have been away), then
+    // closes after the grace period.
     net.advance(60_000);
-    assert!(
+    let tref = f.members[0].tref.clone();
+    let closed = |net: &Net| {
         net.transport
             .controls
-            .contains(&Control::Close(f.members[0].tref.clone())),
-        "the connection closes after the grace period"
-    );
+            .contains(&Control::Close(tref.clone()))
+    };
+    assert!(!closed(&net));
+    f.members[0].hello(&mut net, Some(f.genesis.community_id));
+    net.advance(60_000);
+    assert!(closed(&net), "the connection closes after the grace period");
     let mut back = net.connect("back");
     back.key = f.members[0].key.clone();
     let r = ok(&back.redeem(&mut net, f.genesis.community_id, &link, "back"));
@@ -125,4 +131,60 @@ fn a_past_timeout_is_accepted_and_already_expired() {
     ));
     let g = Some(f.general);
     ok(&f.members[0].call(&mut net, "message.send", g, json!({ "content": "free" })));
+}
+
+/// A member removed while its client was away: the `member.removed` sent then reaches the
+/// client before its next welcome, which drops it, so the host says it again after that
+/// welcome (specification §6.1).
+#[test]
+fn a_member_removed_while_away_hears_why_after_its_next_welcome() {
+    for (command, reason) in [("member.kick", "kicked"), ("member.ban", "banned")] {
+        let mut net = Net::new();
+        let mut f = community(&mut net, "Away", 1);
+        let m = f.members[0].member;
+        let mut body = json!({ "member_id": m, "reason": "away" });
+        if command == "member.ban" {
+            body["delete_messages_s"] = json!(0);
+        }
+        ok(&f.owner.call(&mut net, command, None, body));
+        // The client was closed: what the host sent then is lost to it.
+        let away = &mut f.members[0];
+        away.pull(&mut net);
+        away.events.clear();
+        // Days later it comes back on the same connection, which the host kept.
+        net.advance(3 * 24 * 3_600_000);
+        assert!(
+            !net.transport
+                .controls
+                .contains(&Control::Close(away.tref.clone()))
+        );
+        let welcome = away.hello(&mut net, Some(f.genesis.community_id));
+        assert!(welcome["binding"].is_null(), "the binding is revoked");
+        away.pull(&mut net);
+        let removed = away.events_of("member.removed");
+        assert_eq!(removed.len(), 1, "{:?}", away.events);
+        assert_eq!(removed[0]["body"]["reason"], json!({ "t": reason }));
+        assert_eq!(removed[0]["community_id"], json!(f.genesis.community_id));
+        // Then the session ends as usual.
+        net.advance(60_000);
+        assert!(
+            net.transport
+                .controls
+                .contains(&Control::Close(away.tref.clone()))
+        );
+    }
+}
+
+#[test]
+fn a_removed_members_connection_is_not_kept_forever() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Gone", 1);
+    let body = json!({ "member_id": f.members[0].member, "reason": "x" });
+    ok(&f.owner.call(&mut net, "member.kick", None, body));
+    net.advance(7 * 24 * 3_600_000);
+    assert!(
+        net.transport
+            .controls
+            .contains(&Control::Close(f.members[0].tref.clone()))
+    );
 }
