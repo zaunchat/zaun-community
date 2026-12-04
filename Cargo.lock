@@ -3758,6 +3758,7 @@ dependencies = [
  "ureq",
  "wasmtime",
  "wasmtime-wasi",
+ "zaun-community-protocol",
 ]
 
 [[package]]
