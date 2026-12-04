@@ -15,7 +15,7 @@ use std::io::{self, Read};
 pub(crate) const PACKET_MAX: usize = 7_680;
 
 /// Samples (at 48 kHz) one Opus packet holds, from its TOC byte; `None` for a malformed one.
-pub(crate) fn packet_samples(packet: &[u8]) -> Option<u32> {
+pub fn packet_samples(packet: &[u8]) -> Option<u32> {
     let toc = *packet.first()?;
     let config = toc >> 3;
     let frame: u32 = match config {

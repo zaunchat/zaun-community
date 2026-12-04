@@ -275,6 +275,9 @@ struct State {
     end_current: Option<TrackEndReason>,
     subs: Vec<Sink>,
     quit: bool,
+    /// Plays over the current resource, which waits (parked) at its position until this one
+    /// ends.
+    interject: Option<AudioResource>,
     /// A seek the player thread carries out, and where its answer goes.
     seek: Option<(u64, Sender<std::result::Result<(), SeekError>>)>,
 }
@@ -329,6 +332,7 @@ impl AudioPlayer {
                 end_current: None,
                 subs: Vec::new(),
                 quit: false,
+                interject: None,
                 seek: None,
             }),
             wake: Condvar::new(),
@@ -357,6 +361,15 @@ impl AudioPlayer {
     pub fn play(&self, resource: AudioResource) {
         self.with(|s| {
             s.play = Some(resource);
+            s.paused = false;
+        });
+    }
+
+    /// Plays `resource` now over the current one, which waits at its position and goes on
+    /// when `resource` ends (a bot's own audio stream over its music). Stopping drops both.
+    pub fn interject(&self, resource: AudioResource) {
+        self.with(|s| {
+            s.interject = Some(resource);
             s.paused = false;
         });
     }
@@ -491,6 +504,8 @@ struct Playback {
     base_ms: u64,
     /// Samples of it sent since.
     played: u64,
+    /// The resource an interjection paused, with its `base_ms` and `played`.
+    parked: Option<(AudioResource, u64, u64)>,
 }
 
 impl Playback {
@@ -503,7 +518,22 @@ impl Playback {
             warned_large: false,
             base_ms: 0,
             played: 0,
+            parked: None,
         }
+    }
+
+    /// Parks the current resource and plays `r` over it.
+    fn interject(&mut self, r: AudioResource) {
+        if let Some(cur) = self.current.take() {
+            // An interjection over an interjection replaces it; the first parked one waits.
+            if self.parked.is_none() {
+                self.parked = Some((cur, self.base_ms, self.played));
+            } else {
+                self.current = Some(cur);
+                self.end_track(TrackEndReason::Replaced);
+            }
+        }
+        self.start_track(r);
     }
 
     /// Publishes the position and length.
@@ -546,6 +576,18 @@ impl Playback {
             self.silence = SILENCE_FRAMES;
             let (title, id) = (r.title.clone(), r.id);
             drop(r);
+            if reason == TrackEndReason::Stopped {
+                self.parked = None;
+            } else if reason != TrackEndReason::Replaced
+                && let Some((p, base, played)) = self.parked.take()
+            {
+                // The parked resource goes on where it was.
+                self.current = Some(p);
+                self.base_ms = base;
+                self.played = played;
+                self.silence = 0;
+                self.next_at = now();
+            }
             self.publish();
             self.emit(AudioPlayerEvent::TrackEnd { title, id, reason });
         }
@@ -584,6 +626,9 @@ impl Playback {
                 }
                 if let Some(r) = s.play.take() {
                     self.start_track(r);
+                }
+                if let Some(r) = s.interject.take() {
+                    self.interject(r);
                 }
                 if self.current.is_none()
                     && self.silence == 0
@@ -924,5 +969,32 @@ mod tests {
         std::thread::sleep(Duration::from_millis(50));
         assert_eq!(player.seek(10), Err(SeekError::Unsupported));
         assert_eq!(player.duration_ms(), None);
+    }
+
+    #[test]
+    fn an_interjection_plays_over_the_track_which_then_goes_on() {
+        let player = AudioPlayer::new().unwrap();
+        let (s, rx, _) = sink(1);
+        player.subscribe(s);
+        player.play(numbered(20).with_title("song"));
+        std::thread::sleep(Duration::from_millis(110));
+        let voice = AudioResource::opus_packets((0..3).map(|i| vec![0xfc, 0xee, i]));
+        player.interject(voice);
+        let got = frames(&rx, Duration::from_millis(900));
+        let sound: Vec<(u8, u8)> = got
+            .iter()
+            .filter(|(f, _)| f[0] == 0xfc)
+            .map(|(f, _)| (f[1], f[2]))
+            .collect();
+        let at = sound.iter().position(|(a, _)| *a == 0xee).unwrap();
+        // The song stops, the voice plays, and the song goes on without losing a packet.
+        assert_eq!(&sound[at..at + 3], [(0xee, 0), (0xee, 1), (0xee, 2)]);
+        let song: Vec<u8> = sound
+            .iter()
+            .filter(|(a, _)| *a == 0)
+            .map(|(_, b)| *b)
+            .collect();
+        assert_eq!(song, (0..20).collect::<Vec<u8>>());
+        assert_eq!(sound.len(), 23);
     }
 }

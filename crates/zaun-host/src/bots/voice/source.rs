@@ -123,6 +123,11 @@ impl Pushed {
         {
             return Err("BAD_REQUEST");
         }
+        // All or nothing: a write that does not fit queues none of its packets.
+        let room = self.tx.capacity().unwrap_or(PUSH_BUFFER) - self.tx.len();
+        if packets.len() > room {
+            return Err("BUSY");
+        }
         for p in packets {
             match self.tx.try_send(p) {
                 Ok(()) => {}

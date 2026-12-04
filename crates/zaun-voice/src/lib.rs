@@ -36,6 +36,7 @@ mod webm;
 mod worker;
 
 pub use error::{Error, Result};
+pub use ogg::packet_samples;
 pub use pins::{KeyHash, Pins, Seen, TrustHost, key_hash};
 pub use player::{
     AudioPlayer, AudioPlayerEvent, AudioPlayerStatus, AudioResource, LATE, OPUS_PACKET_MAX,

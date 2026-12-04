@@ -1,6 +1,7 @@
 //! One hosted bot's voice thread: it runs the bot's voice calls in order, and turns the stay's
 //! and the player's events into notices for the bot. Joining blocks this thread only.
 
+mod audio;
 mod ops;
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -16,6 +17,7 @@ use zaun_voice::{AudioPlayer, AudioPlayerEvent, VoiceEvent, VoiceSession};
 use super::link::SessionLink;
 use super::queue::{Next, Queue};
 use super::source::Pushed;
+use super::stream::AudioStream;
 
 /// A voice call and where its answer goes.
 pub(super) type Job = (VoiceOp, Sender<Result<VoiceReply, String>>);
@@ -46,6 +48,10 @@ pub(super) struct Worker {
     /// The queue, the playing entry and the loop mode.
     queue: Queue,
     pushed: Option<Pushed>,
+    /// The bot's own audio stream, with its title, while open.
+    stream: Option<(AudioStream, Option<String>)>,
+    /// The last stream's resource id: its late player events are ignored.
+    last_stream: Option<u64>,
     /// Who else is in the bot's voice channel, oldest first.
     participants: Vec<MemberId>,
 }
@@ -70,6 +76,8 @@ impl Worker {
             channel: None,
             queue: Queue::default(),
             pushed: None,
+            stream: None,
+            last_stream: None,
             participants: Vec::new(),
         })
     }
@@ -129,6 +137,14 @@ impl Worker {
 
     fn player_event(&mut self, e: AudioPlayerEvent) {
         match e {
+            // The bot's stream is not a track: it hears audio-closed instead.
+            AudioPlayerEvent::TrackStart { id, .. } | AudioPlayerEvent::TrackEnd { id, .. }
+                if self.stream_id() == Some(id) || self.last_stream == Some(id) =>
+            {
+                if matches!(e, AudioPlayerEvent::TrackEnd { .. }) {
+                    self.stream_closed(true);
+                }
+            }
             AudioPlayerEvent::TrackStart { title, .. } => {
                 self.notify(VoiceNotice::TrackStart(title));
             }
@@ -154,6 +170,27 @@ impl Worker {
         }
     }
 
+    pub(super) fn stream_id(&self) -> Option<u64> {
+        self.stream.as_ref().map(|(s, _)| s.id)
+    }
+
+    /// The stream ended: `audio-closed`, once. With `go_on`, the queue plays again if the
+    /// stream had nothing parked under it.
+    pub(super) fn stream_closed(&mut self, go_on: bool) {
+        let Some((s, _)) = self.stream.take() else {
+            return;
+        };
+        self.last_stream = Some(s.id);
+        self.notify(VoiceNotice::AudioClosed);
+        if go_on
+            && self.queue.current.is_none()
+            && let Some(next) = self.queue.next()
+            && let Err(e) = self.start(next)
+        {
+            self.notify(VoiceNotice::TrackError(e));
+        }
+    }
+
     /// Leaves the channel (if in one) and stops playing.
     fn end_stay(&mut self) {
         let session = self
@@ -166,6 +203,7 @@ impl Worker {
             s.leave();
         }
         self.player.stop();
+        self.stream_closed(false);
         self.queue = Queue::default();
         self.pushed = None;
         self.channel = None;

@@ -37,13 +37,17 @@ impl Worker {
                 self.end_stay();
                 Ok(VoiceReply::Done)
             }
+            VoiceOp::Play(_) | VoiceOp::Skip | VoiceOp::Seek(_) if self.stream.is_some() => {
+                // The bot's stream plays over the music: close it first.
+                Err(refuse("CONFLICT", Some("invalid_state")))
+            }
             VoiceOp::Play(track) => {
                 let entry = self.entry(track)?;
                 self.start(entry).map(|()| VoiceReply::Done)
             }
             VoiceOp::Enqueue(track) => {
                 let entry = self.entry(track)?;
-                if self.queue.current.is_none() {
+                if self.queue.current.is_none() && self.stream.is_none() {
                     // Nothing plays: it starts at once, and the queue stays empty.
                     return self.start(entry).map(|()| count(0));
                 }
@@ -62,6 +66,7 @@ impl Worker {
                 self.queue.current = None;
                 self.pushed = None;
                 self.player.stop();
+                self.stream_closed(false);
                 Ok(VoiceReply::Done)
             }
             VoiceOp::Pause => {
@@ -122,6 +127,12 @@ impl Worker {
                     })
             }
             VoiceOp::SetVolume(p) if p > VOLUME_MAX => Err(refuse("BAD_REQUEST", Some("percent"))),
+            VoiceOp::AudioOpen(o) => self.audio_open(o),
+            VoiceOp::AudioOpus(packets) => self.audio_opus(packets),
+            VoiceOp::AudioPcm(_) => self.audio_pcm(),
+            VoiceOp::AudioBuffered => Ok(self.audio_buffered()),
+            VoiceOp::AudioClear => self.audio_clear(),
+            VoiceOp::AudioClose { drain } => Ok(self.audio_close(drain)),
             // Not carried out by this host yet: the bot falls back to 0.1.0 behaviour.
             _ => Err(refuse("UNSUPPORTED", None)),
         }
@@ -129,7 +140,7 @@ impl Worker {
 
     fn state(&self) -> VoiceState {
         let status = match self.player.status() {
-            _ if self.queue.current.is_none() => VoiceStatus::Idle,
+            _ if self.queue.current.is_none() && self.stream.is_none() => VoiceStatus::Idle,
             AudioPlayerStatus::Idle => VoiceStatus::Idle,
             AudioPlayerStatus::Playing => VoiceStatus::Playing,
             AudioPlayerStatus::Paused => VoiceStatus::Paused,
@@ -138,11 +149,14 @@ impl Worker {
         VoiceState {
             channel: self.channel.map(|c| c.to_b64()),
             status,
-            current: self
-                .queue
-                .current
-                .as_ref()
-                .and_then(|(_, e)| e.title.clone()),
+            current: match &self.stream {
+                Some((_, title)) => title.clone(),
+                None => self
+                    .queue
+                    .current
+                    .as_ref()
+                    .and_then(|(_, e)| e.title.clone()),
+            },
             queued: self.queue.titles(),
             loop_mode: self.queue.mode,
             position_ms: if status == VoiceStatus::Idle {

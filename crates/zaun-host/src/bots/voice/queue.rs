@@ -59,6 +59,11 @@ impl Queue {
         u32::try_from(self.items.len()).ok()
     }
 
+    /// The next entry, taken off the queue.
+    pub(super) fn next(&mut self) -> Option<Entry> {
+        self.items.pop_front()
+    }
+
     pub(super) fn remove(&mut self, index: u32) -> Option<Entry> {
         self.items.remove(usize::try_from(index).ok()?)
     }

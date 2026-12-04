@@ -5,6 +5,7 @@
 mod link;
 mod queue;
 mod source;
+mod stream;
 mod worker;
 
 use std::sync::{Arc, Mutex, PoisonError};
