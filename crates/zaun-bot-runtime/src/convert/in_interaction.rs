@@ -43,7 +43,24 @@ fn option_kind(n: u64) -> OptionKind {
     }
 }
 
-/// A filled-in option. A focused autocomplete value is partial text whatever the type.
+/// Largest integer a JSON number carries exactly (§2).
+const JSON_SAFE_MAX: f64 = 9_007_199_254_740_991.0;
+
+/// An integer option's value. The engine checks option numbers as `f64` and writes them back
+/// that way (`7.0`), so a whole float within the exact range is the integer.
+fn integer(n: &serde_json::Number) -> Option<i64> {
+    n.as_i64().or_else(|| {
+        let f = n
+            .as_f64()
+            .filter(|f| f.fract() == 0.0 && f.abs() <= JSON_SAFE_MAX)?;
+        #[allow(clippy::cast_possible_truncation, reason = "whole and within ±2^53")]
+        Some(f as i64)
+    })
+}
+
+/// A filled-in option. A focused autocomplete value is partial text whatever the type; an
+/// integer the engine would never pass (fractional, past ±2^53) arrives as a number rather
+/// than a silent 0.
 fn received(o: &Value) -> ReceivedOption {
     let kind = option_kind(o.u64_of("type"));
     let value = match (o.get("value"), kind) {
@@ -54,9 +71,10 @@ fn received(o: &Value) -> ReceivedOption {
         ) => OptionValue::Text(s.clone()),
         (Some(Value::String(s)), _) => OptionValue::Id(s.clone()),
         (Some(Value::Bool(b)), _) => OptionValue::Boolean(*b),
-        (Some(Value::Number(n)), OptionKind::Integer) => {
-            OptionValue::Integer(n.as_i64().unwrap_or_default())
-        }
+        (Some(Value::Number(n)), OptionKind::Integer) => match integer(n) {
+            Some(i) => OptionValue::Integer(i),
+            None => OptionValue::Number(n.as_f64().unwrap_or_default()),
+        },
         (Some(Value::Number(n)), _) => OptionValue::Number(n.as_f64().unwrap_or_default()),
         _ => OptionValue::Text(String::new()),
     };
@@ -150,4 +168,44 @@ pub(crate) fn interaction(v: &Value) -> Interaction {
 /// Whether the interaction JSON is a component click (auto-defer uses `DEFERRED_UPDATE`).
 pub(crate) fn is_component(v: &Value) -> bool {
     v.u64_of("type") == 3
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use zaun_community_protocol::command::object::{
+        OptionType, OptionValue as Given, OptionValueKind,
+    };
+
+    use super::*;
+
+    /// An option as the engine re-serialises it after validation (numbers are `f64`).
+    fn engine_option(kind: OptionType, n: f64) -> Value {
+        serde_json::to_value(Given {
+            name: "n".to_owned(),
+            kind,
+            value: Some(OptionValueKind::Number(n)),
+            options: Vec::new(),
+            focused: false,
+        })
+        .unwrap_or_default()
+    }
+
+    #[test]
+    fn integer_options_survive_the_engine() {
+        let seven = engine_option(OptionType::Integer, 7.0);
+        assert_eq!(seven["value"], json!(7.0), "the engine writes a float");
+        assert!(matches!(received(&seven).value, OptionValue::Integer(7)));
+        let big = engine_option(OptionType::Integer, -9_007_199_254_740_991.0);
+        assert!(matches!(
+            received(&big).value,
+            OptionValue::Integer(-9_007_199_254_740_991)
+        ));
+        let plain = json!({"name": "n", "type": 4, "value": 3});
+        assert!(matches!(received(&plain).value, OptionValue::Integer(3)));
+        let half = engine_option(OptionType::Number, 0.5);
+        assert!(
+            matches!(received(&half).value, OptionValue::Number(n) if (n - 0.5).abs() < f64::EPSILON)
+        );
+    }
 }
