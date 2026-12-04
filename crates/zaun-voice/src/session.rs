@@ -102,6 +102,8 @@ pub struct VoiceSession {
     refused: Arc<AtomicU64>,
     link: Arc<dyn VoiceLink>,
     threads: Vec<JoinHandle<()>>,
+    /// Who was in the channel when this stay joined, oldest first, this member left out.
+    present: Vec<MemberId>,
     left: bool,
 }
 
@@ -126,6 +128,13 @@ impl VoiceSession {
     #[must_use]
     pub const fn channel(&self) -> ChannelId {
         self.channel
+    }
+
+    /// Who was in the channel when this stay joined, oldest first, this member left out;
+    /// later arrivals and departures come as [`VoiceEvent`]s.
+    #[must_use]
+    pub fn present_at_join(&self) -> &[MemberId] {
+        &self.present
     }
 
     /// This stay's voice session, as the host named it.

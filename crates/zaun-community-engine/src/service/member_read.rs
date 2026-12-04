@@ -9,7 +9,7 @@ use super::mr_members;
 use super::view::{self, Viewer};
 use crate::repo::members;
 use crate::service::budget::{fit, json_len};
-use crate::service::{Ctx, Handled, ok};
+use crate::service::{Ctx, Handled, ok, views};
 
 /// `member.list`: members by id, as the viewer may see them; `pending` members only for
 /// `APPROVE_MEMBERS`; `next` when a further page exists. A page stops sooner when its
@@ -39,7 +39,9 @@ pub fn list(ctx: &mut Ctx<'_>, body: &List) -> Handled {
     let mut out = Vec::new();
     for id in ids.into_iter().take(limit) {
         if let Some(rec) = members::get(ctx.tx, c, id)? {
-            out.push(view::object(ctx.tx, c, &rec, viewer)?);
+            let mut m = view::object(ctx.tx, c, &rec, viewer)?;
+            views::with_voice(ctx.tx, c, ctx.actor()?, &mut m, ctx.now_ms)?;
+            out.push(m);
         }
     }
     let next = if fit(&mut out, PAGE_BYTES, json_len) {
@@ -59,10 +61,7 @@ pub fn get(ctx: &mut Ctx<'_>, body: &Get) -> Handled {
     ctx.require(None, false, Permissions::empty())?;
     let viewer = Viewer::of(ctx)?;
     let target = view::target(ctx, body.member_id)?;
-    ok(&view::object(
-        ctx.tx,
-        target.community,
-        &target.member,
-        viewer,
-    )?)
+    let mut m = view::object(ctx.tx, target.community, &target.member, viewer)?;
+    views::with_voice(ctx.tx, target.community, ctx.actor()?, &mut m, ctx.now_ms)?;
+    ok(&m)
 }

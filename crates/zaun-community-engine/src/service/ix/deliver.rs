@@ -1,7 +1,7 @@
 //! Storing an interaction and handing it to its bot (`interaction.created`, live), or
 //! failing it at once when the bot cannot answer (§8.14).
 
-use zaun_community_protocol::command::object::{Interaction, InteractionType};
+use zaun_community_protocol::command::object::{Interaction, InteractionData, InteractionType};
 use zaun_community_protocol::event::{Event, FailReason, InteractionFailed};
 use zaun_community_protocol::ids::InteractionId;
 use zaun_community_protocol::limits::{INTERACTION_ANSWER_MS, INTERACTION_LIFETIME_MS};
@@ -50,16 +50,27 @@ pub(super) fn deliver(
         Some(m) => Some(Box::new(views::message(ctx.tx, c, m, p.bot.member_id)?)),
         None => None,
     };
+    let mut member = views::member(ctx.tx, c, &invoker.member, false)?;
+    views::with_voice(ctx.tx, c, &bot, &mut member, now)?;
+    let mut data = p.data;
+    let resolved = match &mut data {
+        InteractionData::Command { resolved, .. }
+        | InteractionData::Component { resolved, .. }
+        | InteractionData::Modal { resolved, .. } => resolved,
+    };
+    for m in resolved.members.values_mut() {
+        views::with_voice(ctx.tx, c, &bot, m, now)?;
+    }
     let interaction = Interaction {
         interaction_id: id,
         kind,
         bot_id: p.bot.bot_id,
         channel_id: view.id(),
-        member: views::member(ctx.tx, c, &invoker.member, false)?,
+        member,
         app_permissions: bot.resolver(now).channel(&view.input()).effective,
         locale: None,
         message,
-        data: p.data,
+        data,
         created_at: now,
     };
     let event = Event::InteractionCreated(Box::new(interaction));

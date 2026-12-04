@@ -16,7 +16,19 @@ pub struct World {
 
 impl World {
     pub fn new() -> Self {
-        let mut net = Net::new();
+        Self::on(Net::new())
+    }
+
+    /// The same world on a host with voice channels.
+    pub fn with_voice() -> Self {
+        Self::on(Net::with_config(zaun_community_engine::EngineConfig {
+            creation: zaun_community_engine::CreationPolicy::Open,
+            voice: Some(zaun_community_engine::VoiceConfig::default()),
+            ..zaun_community_engine::EngineConfig::default()
+        }))
+    }
+
+    fn on(mut net: Net) -> Self {
         let fx = community(&mut net, "ix", 2);
         let bot_id = BotId::random().unwrap();
         let db = rusqlite::Connection::open(&net.path).unwrap();

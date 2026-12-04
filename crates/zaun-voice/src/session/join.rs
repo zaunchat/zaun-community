@@ -7,6 +7,7 @@ use std::time::Duration;
 use crossbeam_channel::{bounded, unbounded};
 use zaun_community_protocol::command::object::Opaque;
 use zaun_community_protocol::command::voice::Join;
+use zaun_community_protocol::ids::MemberId;
 
 use super::{JoinConfig, VoiceLink, VoiceSession};
 use crate::error::{Error, Result};
@@ -44,6 +45,12 @@ impl VoiceSession {
             self_deaf: options.self_deaf,
         };
         let joined = link.join(body).map_err(Error::Host)?;
+        let present: Vec<MemberId> = joined
+            .participants
+            .iter()
+            .map(|p| p.member_id)
+            .filter(|m| *m != me)
+            .collect();
         let refuse = |text: &str| {
             link.leave();
             Err(Error::Voice(text.into()))
@@ -124,6 +131,7 @@ impl VoiceSession {
             refused,
             link,
             threads,
+            present,
             left: false,
         };
         let wait = media::ALLOCATE_WITHIN + Duration::from_secs(2);

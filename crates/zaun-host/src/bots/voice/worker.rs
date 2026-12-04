@@ -48,6 +48,8 @@ pub(super) struct Worker {
     /// The next track to start was played directly, not taken from the queue.
     direct: bool,
     pushed: Option<Pushed>,
+    /// Who else is in the bot's voice channel, oldest first.
+    participants: Vec<MemberId>,
 }
 
 /// An error object, as the runtime reads it.
@@ -72,6 +74,7 @@ impl Worker {
             queued: VecDeque::new(),
             direct: false,
             pushed: None,
+            participants: Vec::new(),
         })
     }
 
@@ -109,9 +112,14 @@ impl Worker {
     fn stay_event(&mut self, e: VoiceEvent) {
         match e {
             VoiceEvent::Joined(p) if p.member_id != self.setup.me => {
+                if !self.participants.contains(&p.member_id) {
+                    self.participants.push(p.member_id);
+                }
                 self.notify(VoiceNotice::MemberJoined(p.member_id.to_b64()));
             }
+            // The list no longer holds the member when the bot hears it left.
             VoiceEvent::Left { member, .. } if member != self.setup.me => {
+                self.participants.retain(|m| *m != member);
                 self.notify(VoiceNotice::MemberLeft(member.to_b64()));
             }
             VoiceEvent::Ended { reason, .. } => {
@@ -157,5 +165,6 @@ impl Worker {
         self.current = None;
         self.pushed = None;
         self.channel = None;
+        self.participants.clear();
     }
 }

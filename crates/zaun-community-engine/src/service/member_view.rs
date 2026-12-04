@@ -88,6 +88,7 @@ pub fn object(
         status_text,
         status_emoji,
         status_expires_at,
+        voice_channel_id: None,
     })
 }
 

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{BanId, BotId, InviteId, MemberId, RoleId};
+use crate::ids::{BanId, BotId, ChannelId, InviteId, MemberId, RoleId};
 use crate::model::MembershipState;
 
 /// A member as visible to the viewer (§8.3). Optional fields depend on the viewer's
@@ -44,6 +44,10 @@ pub struct Member {
     /// When the host clears the custom status, ms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status_expires_at: Option<u64>,
+    /// Only in what the host sends a bot: the voice channel the member is connected to, when
+    /// the bot can see that channel (so `/play` can join the caller).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_channel_id: Option<ChannelId>,
 }
 
 /// How a member was admitted (§8.3).

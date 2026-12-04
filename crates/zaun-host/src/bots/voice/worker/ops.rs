@@ -91,7 +91,7 @@ impl Worker {
             loop_mode: LoopMode::Off,
             position_ms: 0,
             duration_ms: None,
-            participants: Vec::new(),
+            participants: self.participants.iter().map(|m| m.to_b64()).collect(),
         }
     }
 
@@ -152,6 +152,7 @@ impl Worker {
         })?;
         session.subscribe(&self.player);
         self.channel = Some(session.channel());
+        self.participants = session.present_at_join().to_vec();
         *self.slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(session);
         Ok(())
     }

@@ -119,7 +119,32 @@ pub fn member(
         status_text,
         status_emoji,
         status_expires_at,
+        voice_channel_id: None,
     })
+}
+
+/// For a bot `viewer`, fills `m.voice_channel_id`: the voice channel `m` is connected to,
+/// when the bot can see it. Nothing for anyone else.
+///
+/// # Errors
+/// SQLite errors.
+pub fn with_voice(
+    conn: &Connection,
+    c: CommunityId,
+    viewer: &super::Actor,
+    m: &mut Member,
+    now: u64,
+) -> rusqlite::Result<()> {
+    if viewer.member.bot_id.is_none() {
+        return Ok(());
+    }
+    let Some(stay) = crate::repo::voice::get(conn, c, m.member_id)? else {
+        return Ok(());
+    };
+    if ChannelView::load(conn, c, stay.channel)?.is_some_and(|v| v.visible_to(viewer, now)) {
+        m.voice_channel_id = Some(stay.channel);
+    }
+    Ok(())
 }
 
 /// The host-managed profile stored in `communities.settings`.
