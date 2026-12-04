@@ -107,11 +107,13 @@ debug = "line-tables-only"
 debug = false
 opt-level = 3
 
-# Local co-development of the registry library (see `zaun-registry` above).
+# Local co-development of the registry library (see `zaun-registry` above). Remove this
+# table once zaun-registry's `main` is pushed, and re-resolve `Cargo.lock` against GitHub.
 [patch."https://github.com/zaunchat/zaun-registry"]
 zaun-registry = { path = "../zaun-registry/crates/zaun-registry" }
 
 # zaun-registry depends on zaun-community-protocol by git URL: build it from this workspace's
 # own crate, so the graph holds one protocol crate (`cargo tree -d` shows no second copy).
+# Keep this table for releases too: without it the graph holds a second protocol crate.
 [patch."https://github.com/zaunchat/zaun-community"]
 zaun-community-protocol = { path = "crates/zaun-community-protocol" }
