@@ -21,7 +21,18 @@ const COLUMNS: &str = "bot_id, member_id, role_id, kind, app_id, name, descripti
     publisher, signed, package_sha3, previous_sha3, pending_sha3, manifest, pending_manifest, \
     grants, state, installed_at, installed_by, updated_at, granted_at";
 
-/// Inserts or replaces `row` in `community`.
+/// `col = excluded.col` for every column but the key: an update keeps what [`BotRow`] does
+/// not carry (the member secret) and never deletes the row, so nothing cascades.
+fn update_set() -> String {
+    COLUMNS
+        .split(", ")
+        .filter(|c| *c != "bot_id")
+        .map(|c| format!("{c} = excluded.{c}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Inserts `row` in `community`, or updates the bot's row in place.
 ///
 /// # Errors
 /// SQLite errors (unknown member, duplicate `app_id` or member).
@@ -29,8 +40,10 @@ pub fn save(conn: &Connection, community: CommunityId, row: &BotRow) -> rusqlite
     let grants = serde_json::to_string(&row.grants)
         .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
     conn.prepare_cached(&format!(
-        "INSERT OR REPLACE INTO bots (community_id, {COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, \
-         ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)"
+        "INSERT INTO bots (community_id, {COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, \
+         ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22) \
+         ON CONFLICT (community_id, bot_id) DO UPDATE SET {}",
+        update_set()
     ))?
     .execute(params![
         community.as_bytes(),

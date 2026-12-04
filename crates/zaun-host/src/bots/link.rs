@@ -95,8 +95,10 @@ impl HostLink for Link {
     fn voice(&self, op: zaun_bot_runtime::VoiceOp) -> Result<zaun_bot_runtime::VoiceReply, String> {
         match &self.voice {
             Some(v) => v.call(op),
+            // The runtime checked the grant: the host has no member key to join with (a bot
+            // updated by zaun-host 0.3.0 lost it; reinstalling makes a new one).
             None => {
-                Err(serde_json::json!({ "code": "NOT_GRANTED", "reason": "voice" }).to_string())
+                Err(serde_json::json!({ "code": "CONFLICT", "reason": "no_voice_key" }).to_string())
             }
         }
     }

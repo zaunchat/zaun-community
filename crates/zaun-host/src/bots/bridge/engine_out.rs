@@ -99,6 +99,13 @@ impl Bridge {
         let conn = self.conns.get_mut(&load.bot_id)?;
         let Some(key) = &load.voice_key else {
             conn.voice = None;
+            if convert::grants(load).capabilities.voice {
+                self.log.warn(format_args!(
+                    "bot {}: granted voice but the host kept no member key for it (lost by an \
+                     update on zaun-host 0.3.0); reinstall the bot to join voice",
+                    load.app_id
+                ));
+            }
             return None;
         };
         if conn.voice.is_none() {

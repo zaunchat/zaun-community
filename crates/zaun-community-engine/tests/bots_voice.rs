@@ -5,7 +5,7 @@
 mod bot_kit;
 mod support;
 
-use bot_kit::{Files, bot_id, connect_bot, dev_policy, install, manifest, package};
+use bot_kit::{Files, bot_id, connect_bot, dev_policy, install, manifest, package, upload};
 use serde_json::json;
 use support::{Net, code, community, ok};
 use zaun_community_engine::bot_policy::{BotEffect, BotLoad};
@@ -130,4 +130,65 @@ fn the_operator_ceiling_can_forbid_voice() {
     let asked = install(&mut net, &files, &mut f.owner, f.general, &dj, json!({}));
     // Everything the manifest asks for is chosen by default, so the ceiling refuses it.
     assert_eq!(code(&asked), "FORBIDDEN");
+}
+
+#[test]
+fn updates_grants_and_state_changes_keep_the_member_secret() {
+    let (mut net, files) = net();
+    let mut f = community(&mut net, "kept", 0);
+    let app = "org.example.dj";
+    let caps = json!({"voice": true});
+    let v1 = package(
+        app,
+        "1.0.0",
+        None,
+        &manifest(app, "1.0.0", VOICE_BITS, caps.clone()),
+    );
+    let card = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        f.general,
+        &v1,
+        json!({}),
+    ));
+    let bot = bot_id(&card);
+    let key = load_of(&net, bot).voice_key.expect("a voice key");
+
+    let v2 = package(
+        app,
+        "1.1.0",
+        None,
+        &manifest(app, "1.1.0", VOICE_BITS, caps),
+    );
+    let id = upload(&mut net, &files, &mut f.owner, f.general, &v2);
+    let body = |extra: serde_json::Value| {
+        let mut b = json!({"bot_id": card["bot_id"]});
+        b.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        b
+    };
+    for (kind, extra) in [
+        ("bot.update", json!({"package": id})),
+        ("bot.grant", json!({"capabilities": {"voice": true}})),
+        ("bot.disable", json!({})),
+        ("bot.enable", json!({})),
+    ] {
+        net.transport.controls.clear();
+        ok(&f.owner.call(&mut net, kind, None, body(extra)));
+        // Every (re)load after the change still carries the member's secret.
+        for c in &net.transport.controls {
+            if let Control::Bot(BotEffect::Load(l)) = c {
+                let kept = l
+                    .voice_key
+                    .as_ref()
+                    .unwrap_or_else(|| panic!("{kind}: no key"));
+                assert_eq!(kept.0.public_key(), key.0.public_key(), "{kind}");
+            }
+        }
+    }
+    // Enabling loads the bot again.
+    let again = load_of(&net, bot).voice_key.expect("still a voice key");
+    assert_eq!(again.0.public_key(), key.0.public_key());
 }
