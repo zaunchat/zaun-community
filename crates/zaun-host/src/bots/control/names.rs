@@ -1,6 +1,7 @@
 //! Grants by name, as `zaun-host bot install --grant` and `bot grant --capabilities` write
 //! them: permission names (`SEND_MESSAGES`), `message_content`, `members`, `presence`,
-//! `timers`, `attachments`, `dms`, `storage:<MiB>`, `network:<host>`.
+//! `timers`, `attachments`, `voice`, `dms`, `storage:<MiB>`, `network:<host>`,
+//! `local_network:<host:port>`.
 
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::bot::GrantChoice;
@@ -14,6 +15,7 @@ fn capability(caps: &mut Capabilities, name: &str) -> Result<bool, String> {
         "presence" => caps.presence = true,
         "timers" => caps.timers = true,
         "attachments" => caps.attachments = true,
+        "voice" => caps.voice = true,
         "dms" => caps.dms = true,
         _ => {
             if let Some(mib) = name.strip_prefix("storage:") {
@@ -23,6 +25,8 @@ fn capability(caps: &mut Capabilities, name: &str) -> Result<bool, String> {
                 caps.storage_bytes = mib << 20;
             } else if let Some(host) = name.strip_prefix("network:") {
                 caps.network.push(host.to_owned());
+            } else if let Some(addr) = name.strip_prefix("local_network:") {
+                caps.local_network.push(addr.to_owned());
             } else {
                 return Ok(false);
             }

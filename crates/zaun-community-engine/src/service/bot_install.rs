@@ -58,7 +58,16 @@ pub(crate) fn install_package(
         return Err(ErrorBody::conflict(Reason::LimitReached).into());
     }
     let request = m.request();
-    let grants = chosen(choice, &request);
+    let mut grants = chosen(choice, &request);
+    if choice.is_none() {
+        // Taking the defaults grants the local addresses the operator allows, not the
+        // install failing: the operator alone decides them, and most hosts allow none.
+        let allowed = &policy.ceiling.capabilities.local_network;
+        grants
+            .capabilities
+            .local_network
+            .retain(|a| allowed.contains(a));
+    }
     check_grants(&grants, &request, policy)?;
     let bot_id = ctx.new_id(BotId::random)?;
     let (member_id, secret) = insert_member(ctx, c, bot_id, &m.name)?;

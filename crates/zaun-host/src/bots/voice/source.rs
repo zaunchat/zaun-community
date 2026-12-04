@@ -1,5 +1,5 @@
 //! Where a bot's tracks come from: an `https://` Ogg Opus stream the host fetches under the
-//! bot's grant (opened by the player thread when the track starts), bytes the bot holds, or
+//! bot's grant (or `http://` to a `local_network` address) (opened by the player thread when the track starts), bytes the bot holds, or
 //! Opus packets the bot pushes.
 
 use std::io::{self, Read};
@@ -28,7 +28,7 @@ fn http_error(e: &HttpError) -> io::Error {
     let what = match e {
         HttpError::NotGranted(_) => "the host is not in the bot's network grant",
         HttpError::RefusedAddress => "the host resolves to a private address",
-        HttpError::InvalidUrl => "not an https:// URL",
+        HttpError::InvalidUrl => "not an https:// URL or a granted local address",
         HttpError::Timeout => "the server did not answer in time",
         HttpError::TooLarge => "the file is too large",
         HttpError::Transport(_) => "the download failed",

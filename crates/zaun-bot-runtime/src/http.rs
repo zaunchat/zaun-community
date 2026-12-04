@@ -6,7 +6,7 @@ mod stream;
 
 pub use stream::open_stream;
 
-use std::net::{SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::time::Duration;
 
 use ureq::http::{Method, Request as HttpRequest, Uri};
@@ -122,29 +122,108 @@ impl Resolver for Pinned {
     }
 }
 
-/// The checked target: host name and the public addresses it resolves to.
-fn target(url: &str, caps: &Capabilities) -> Result<(Uri, Vec<SocketAddr>), HttpError> {
-    let uri: Uri = url.parse().map_err(|_| HttpError::InvalidUrl)?;
-    let authority = uri.authority().ok_or(HttpError::InvalidUrl)?;
-    if uri.scheme_str() != Some("https") || authority.as_str().contains('@') {
-        return Err(HttpError::InvalidUrl);
+/// A checked target: the URL and the addresses to connect to, resolved once.
+#[derive(Debug)]
+pub(crate) struct Target {
+    pub(crate) uri: Uri,
+    pub(crate) addrs: Vec<SocketAddr>,
+    /// A `local_network` grant: http allowed, private addresses allowed, never proxied.
+    pub(crate) local: bool,
+}
+
+fn resolve(host: &str, port: u16) -> Result<Vec<SocketAddr>, HttpError> {
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return Ok(vec![SocketAddr::new(ip, port)]);
     }
-    let host = authority
-        .host()
-        .trim_start_matches('[')
-        .trim_end_matches(']');
-    if host.parse::<std::net::IpAddr>().is_ok() || !caps.allows_host(host) {
-        return Err(HttpError::NotGranted(host.to_owned()));
-    }
-    let port = authority.port_u16().unwrap_or(443);
-    let addrs: Vec<SocketAddr> = (host, port)
+    Ok((host, port)
         .to_socket_addrs()
         .map_err(|e| HttpError::Transport(format!("resolve: {e}")))?
-        .collect();
+        .collect())
+}
+
+/// Checks `url` against the grants: a `local_network` address (`host:port` exactly, http or
+/// https), or else an `https://` host in `network` that resolves to public addresses only.
+fn target(url: &str, caps: &Capabilities) -> Result<Target, HttpError> {
+    let uri: Uri = url.parse().map_err(|_| HttpError::InvalidUrl)?;
+    let authority = uri.authority().ok_or(HttpError::InvalidUrl)?;
+    if authority.as_str().contains('@') {
+        return Err(HttpError::InvalidUrl);
+    }
+    let default_port = match uri.scheme_str() {
+        Some("https") => 443,
+        Some("http") => 80,
+        _ => return Err(HttpError::InvalidUrl),
+    };
+    let port = authority.port_u16().unwrap_or(default_port);
+    let lower = authority.host().to_ascii_lowercase();
+    let host = lower.trim_start_matches('[').trim_end_matches(']');
+    let local = if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    };
+    if caps.allows_local(&local) {
+        let addrs = resolve(host, port)?;
+        if addrs.is_empty() {
+            return Err(HttpError::Transport("resolve: no address".to_owned()));
+        }
+        return Ok(Target {
+            uri,
+            addrs,
+            local: true,
+        });
+    }
+    if default_port != 443 {
+        return Err(HttpError::InvalidUrl);
+    }
+    if host.parse::<IpAddr>().is_ok() || !caps.allows_host(host) {
+        return Err(HttpError::NotGranted(host.to_owned()));
+    }
+    let addrs = resolve(host, port)?;
     if addrs.is_empty() || addrs.iter().any(|a| !addr::is_public(a.ip())) {
         return Err(HttpError::RefusedAddress);
     }
-    Ok((uri, addrs))
+    Ok(Target {
+        uri,
+        addrs,
+        local: false,
+    })
+}
+
+/// The agent for `t`: pinned to its checked addresses, through the operator's proxy only for
+/// `network` hosts (the proxy resolves those itself, after the local check).
+pub(crate) fn agent(
+    config: &HttpConfig,
+    t: &Target,
+    build: impl FnOnce(
+        ureq::config::ConfigBuilder<ureq::typestate::AgentScope>,
+    ) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope>,
+) -> Result<Agent, HttpError> {
+    let proxy = match (&config.proxy, t.local) {
+        (Some(p), false) => {
+            Some(Proxy::new(p).map_err(|e| HttpError::Transport(format!("proxy: {e}")))?)
+        }
+        _ => None,
+    };
+    let pinned = proxy.is_none();
+    let agent_config = build(
+        Agent::config_builder()
+            .https_only(!t.local)
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .user_agent("zaun-bot")
+            .proxy(proxy),
+    )
+    .build();
+    Ok(if pinned {
+        Agent::with_parts(
+            agent_config,
+            DefaultConnector::default(),
+            Pinned(t.addrs.clone()),
+        )
+    } else {
+        Agent::new_with_config(agent_config)
+    })
 }
 
 /// Makes the request if `caps` grants its host and the host resolves to public addresses.
@@ -156,28 +235,12 @@ pub fn fetch(
     caps: &Capabilities,
     req: Request,
 ) -> Result<Response, HttpError> {
-    let (uri, addrs) = target(&req.url, caps)?;
+    let t = target(&req.url, caps)?;
     let timeout = req.timeout_ms.map_or(config.timeout, |ms| {
         config.timeout.min(Duration::from_millis(u64::from(ms)))
     });
-    let proxy = match &config.proxy {
-        Some(p) => Some(Proxy::new(p).map_err(|e| HttpError::Transport(format!("proxy: {e}")))?),
-        None => None,
-    };
-    let pinned = proxy.is_none();
-    let agent_config = Agent::config_builder()
-        .https_only(true)
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .timeout_global(Some(timeout))
-        .user_agent("zaun-bot")
-        .proxy(proxy)
-        .build();
-    let agent = if pinned {
-        Agent::with_parts(agent_config, DefaultConnector::default(), Pinned(addrs))
-    } else {
-        Agent::new_with_config(agent_config)
-    };
+    let agent = agent(config, &t, |b| b.timeout_global(Some(timeout)))?;
+    let uri = t.uri;
     let method = Method::from_bytes(req.method.as_bytes()).map_err(|_| HttpError::InvalidUrl)?;
     let mut builder = HttpRequest::builder().method(method).uri(uri);
     for (name, value) in &req.headers {
@@ -262,5 +325,80 @@ mod tests {
             target("https://localhost/", &c).unwrap_err(),
             HttpError::RefusedAddress
         );
+    }
+
+    fn local(addrs: &[&str]) -> Capabilities {
+        Capabilities {
+            local_network: addrs.iter().map(|s| (*s).to_owned()).collect(),
+            ..Capabilities::default()
+        }
+    }
+
+    #[test]
+    fn local_network_addresses_match_host_and_port_exactly() {
+        let c = local(&["127.0.0.1:8787", "[::1]:80", "localhost:9000"]);
+        for url in [
+            "http://127.0.0.1:8787/resolve?q=x",
+            "https://127.0.0.1:8787/",
+            "http://[::1]/a",
+            "http://LOCALHOST:9000/",
+        ] {
+            let t = target(url, &c).unwrap();
+            assert!(t.local, "{url}");
+            assert!(t.addrs.iter().all(|a| a.ip().is_loopback()), "{url}");
+        }
+        // Another port, or http anywhere else, is refused before any connection.
+        assert_eq!(
+            target("http://127.0.0.1:8788/", &c).unwrap_err(),
+            HttpError::InvalidUrl
+        );
+        assert_eq!(
+            target("http://127.0.0.1/", &c).unwrap_err(),
+            HttpError::InvalidUrl
+        );
+        assert!(matches!(
+            target("https://127.0.0.1:8788/", &c),
+            Err(HttpError::NotGranted(_))
+        ));
+        assert_eq!(
+            target("ftp://127.0.0.1:8787/", &c).unwrap_err(),
+            HttpError::InvalidUrl
+        );
+    }
+
+    #[test]
+    fn a_local_server_answers_over_plain_http_and_skips_the_proxy() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let n = s.read(&mut buf).unwrap();
+            let head = String::from_utf8_lossy(&buf[..n]).into_owned();
+            s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok")
+                .unwrap();
+            head
+        });
+        let config = HttpConfig {
+            // Never used for a local address.
+            proxy: Some("socks5h://127.0.0.1:1".to_owned()),
+            ..HttpConfig::default()
+        };
+        let c = local(&[&format!("127.0.0.1:{port}")]);
+        let r = fetch(
+            &config,
+            &c,
+            Request {
+                method: "GET".into(),
+                url: format!("http://127.0.0.1:{port}/resolve?q=song"),
+                headers: Vec::new(),
+                body: None,
+                timeout_ms: Some(3_000),
+            },
+        )
+        .unwrap();
+        assert_eq!((r.status, r.body.as_slice()), (200, &b"ok"[..]));
+        assert!(server.join().unwrap().starts_with("GET /resolve?q=song"));
     }
 }

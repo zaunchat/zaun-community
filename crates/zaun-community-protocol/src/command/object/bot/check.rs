@@ -3,7 +3,9 @@
 use super::{Capabilities, Grants, Manifest};
 use crate::command::object::embed::link;
 use crate::command::{BodyError, Validate, check};
-use crate::limits::{BOT_DESCRIPTION_MAX, BOT_NETWORK_HOSTS, BOT_STORAGE_MAX, DISPLAY_NAME};
+use crate::limits::{
+    BOT_DESCRIPTION_MAX, BOT_LOCAL_NETWORK, BOT_NETWORK_HOSTS, BOT_STORAGE_MAX, DISPLAY_NAME,
+};
 use crate::signed::{valid_app_id, valid_version};
 
 /// A DNS name, optionally with one leading `*.` label: letters, digits and `-`, at least two
@@ -26,8 +28,32 @@ pub fn host_pattern_ok(host: &str) -> bool {
         && !tld.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// A `local_network` entry: `host:port` exactly, where host is `localhost`, an IPv4
+/// literal, a bracketed IPv6 literal or a lowercase DNS name, and port 1-65535 without a
+/// leading zero. No scheme, path or wildcard.
+#[must_use]
+pub fn local_address_ok(addr: &str) -> bool {
+    let Some((host, port)) = addr.rsplit_once(':') else {
+        return false;
+    };
+    let port_ok = port.parse::<u16>().is_ok_and(|p| p != 0) && !port.starts_with('0');
+    let ipv6 = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .is_some_and(|h| h.parse::<std::net::Ipv6Addr>().is_ok());
+    let name = !host.is_empty()
+        && host.len() <= 253
+        && host.split('.').all(|l| {
+            !l.is_empty()
+                && l.len() <= 63
+                && l.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        });
+    port_ok && (ipv6 || name)
+}
+
 impl Capabilities {
-    /// ≤ 32 valid, distinct hosts and storage ≤ 1 GiB.
+    /// ≤ 32 valid, distinct hosts, ≤ 8 valid, distinct local addresses and storage ≤ 1 GiB.
     pub(crate) fn check(&self, field: &str) -> Result<(), BodyError> {
         check::count(
             &format!("{field}.network"),
@@ -40,6 +66,12 @@ impl Capabilities {
                 &format!("{field}.network"),
                 "is not a host name",
             ));
+        }
+        let local = format!("{field}.local_network");
+        check::count(&local, self.local_network.len(), BOT_LOCAL_NETWORK)?;
+        check::unique(&local, &self.local_network)?;
+        if !self.local_network.iter().all(|a| local_address_ok(a)) {
+            return Err(BodyError::bad(&local, "is not host:port"));
         }
         check::range(
             &format!("{field}.storage_bytes"),

@@ -5,10 +5,7 @@
 use std::io::Read;
 use std::time::Duration;
 
-use ureq::unversioned::transport::DefaultConnector;
-use ureq::{Agent, Proxy};
-
-use super::{HttpConfig, HttpError, Pinned, map_error, target};
+use super::{HttpConfig, HttpError, agent, map_error, target};
 use crate::grants::Capabilities;
 
 /// How long connecting and the response headers may take; the body then flows at its pace.
@@ -25,27 +22,12 @@ pub fn open_stream(
     url: &str,
     max_bytes: u64,
 ) -> Result<Box<dyn Read + Send>, HttpError> {
-    let (uri, addrs) = target(url, caps)?;
-    let proxy = match &config.proxy {
-        Some(p) => Some(Proxy::new(p).map_err(|e| HttpError::Transport(format!("proxy: {e}")))?),
-        None => None,
-    };
-    let pinned = proxy.is_none();
-    let agent_config = Agent::config_builder()
-        .https_only(true)
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .timeout_connect(Some(OPEN_TIMEOUT))
-        .timeout_recv_response(Some(OPEN_TIMEOUT))
-        .user_agent("zaun-bot")
-        .proxy(proxy)
-        .build();
-    let agent = if pinned {
-        Agent::with_parts(agent_config, DefaultConnector::default(), Pinned(addrs))
-    } else {
-        Agent::new_with_config(agent_config)
-    };
-    let response = agent.get(uri.to_string()).call().map_err(map_error)?;
+    let t = target(url, caps)?;
+    let agent = agent(config, &t, |b| {
+        b.timeout_connect(Some(OPEN_TIMEOUT))
+            .timeout_recv_response(Some(OPEN_TIMEOUT))
+    })?;
+    let response = agent.get(t.uri.to_string()).call().map_err(map_error)?;
     let status = response.status().as_u16();
     if !(200..300).contains(&status) {
         return Err(HttpError::Transport(format!("status {status}")));

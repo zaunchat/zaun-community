@@ -20,7 +20,8 @@ fn every_bots_key_parses() {
         "enabled = false\nallow_remote_install = false\nallow_unsigned = true\nmax_bots = 50\n\
          allow_network = true\nnetwork_allow_list = [\"api.example.org\", \"*.example.net\"]\n\
          max_memory_mb = 128\ncpu_ms_per_call = 1000\nmax_storage_mb = 16\n\
-         allow_update_checks = true\nvoice_direct = true\nhttp_proxy = \"socks5h://127.0.0.1:9050\"\n",
+         allow_update_checks = true\nvoice_direct = true\n\
+         local_network_allow_list = [\"127.0.0.1:8787\", \"[::1]:80\"]\nhttp_proxy = \"socks5h://127.0.0.1:9050\"\n",
     )
     .unwrap()
     .bots;
@@ -28,6 +29,8 @@ fn every_bots_key_parses() {
     assert_eq!(c.network_allow_list.len(), 2);
     assert_eq!(c.max_bots, 50);
     assert!(c.voice_direct);
+    assert_eq!(c.local_network_allow_list, ["127.0.0.1:8787", "[::1]:80"]);
+    assert!(with("local_network_allow_list = [\"http://127.0.0.1:8787\"]\n").is_err());
     assert_eq!(c.http_proxy.as_deref(), Some("socks5h://127.0.0.1:9050"));
 }
 

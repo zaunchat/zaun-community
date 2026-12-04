@@ -18,6 +18,7 @@ pub(super) struct RawBots {
     max_bots: usize,
     allow_network: bool,
     network_allow_list: Vec<String>,
+    local_network_allow_list: Vec<String>,
     max_memory_mb: u64,
     cpu_ms_per_call: u64,
     max_storage_mb: u64,
@@ -38,6 +39,7 @@ impl Default for RawBots {
             max_bots: d.max_bots,
             allow_network: d.allow_network,
             network_allow_list: d.network_allow_list,
+            local_network_allow_list: d.local_network_allow_list,
             max_memory_mb: d.max_memory_mb,
             cpu_ms_per_call: d.cpu_ms_per_call,
             max_storage_mb: d.max_storage_mb,
@@ -65,6 +67,9 @@ pub struct BotsConfig {
     pub allow_network: bool,
     /// When non-empty, every granted network host must match one of these.
     pub network_allow_list: Vec<String>,
+    /// `host:port` addresses next to this host (a media server on 127.0.0.1, say) bots may be
+    /// granted (`local_network`), over http or https and at private addresses. Empty: none.
+    pub local_network_allow_list: Vec<String>,
     /// Memory per bot instance, MiB.
     pub max_memory_mb: u64,
     /// CPU time per handler call, ms.
@@ -95,6 +100,7 @@ impl Default for BotsConfig {
             max_bots: 20,
             allow_network: false,
             network_allow_list: Vec::new(),
+            local_network_allow_list: Vec::new(),
             max_memory_mb: 64,
             cpu_ms_per_call: 500,
             max_storage_mb: 64,
@@ -159,6 +165,19 @@ impl RawBots {
         if let Some(i) = self.network_allow_list.iter().position(|h| !valid_host(h)) {
             return Err(ConfigError::BadBotHost(i));
         }
+        if self.local_network_allow_list.len() > 64 {
+            return Err(ConfigError::Range(
+                "bots.local_network_allow_list",
+                "at most 64 entries",
+            ));
+        }
+        if let Some(i) = self
+            .local_network_allow_list
+            .iter()
+            .position(|a| !zaun_community_protocol::command::object::local_address_ok(a))
+        {
+            return Err(ConfigError::BadBotLocalAddress(i));
+        }
         if self.http_proxy.as_deref().is_some_and(|p| !valid_proxy(p)) {
             return Err(ConfigError::BadBotProxy);
         }
@@ -169,6 +188,7 @@ impl RawBots {
             max_bots: self.max_bots,
             allow_network: self.allow_network,
             network_allow_list: self.network_allow_list,
+            local_network_allow_list: self.local_network_allow_list,
             max_memory_mb: self.max_memory_mb,
             cpu_ms_per_call: self.cpu_ms_per_call,
             max_storage_mb: self.max_storage_mb,

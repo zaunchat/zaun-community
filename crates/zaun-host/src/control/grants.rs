@@ -85,6 +85,18 @@ fn capabilities(caps: &Value) -> Vec<String> {
         .and_then(Value::as_array)
         .map(|a| a.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
+    let local: Vec<&str> = caps
+        .get("local_network")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    if !local.is_empty() {
+        out.push(format!(
+            "can reach servers next to this host: {} (plain http allowed, private addresses \
+             included), only if [bots] local_network_allow_list lists them",
+            local.join(", ")
+        ));
+    }
     if hosts.is_empty() {
         out.push("no internet access".to_owned());
     } else {

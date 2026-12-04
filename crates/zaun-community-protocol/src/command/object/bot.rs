@@ -3,7 +3,7 @@
 mod check;
 pub mod events;
 
-pub use check::host_pattern_ok;
+pub use check::{host_pattern_ok, local_address_ok};
 
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +40,11 @@ pub struct Capabilities {
     /// DNS names it may request over https (≤ 32; a leading `*.` matches subdomains).
     #[serde(default)]
     pub network: Vec<String>,
+    /// Exact `host:port` addresses next to the host it may reach over http or https, private
+    /// addresses included (≤ 8): a media server on the same machine, say. Only the operator's
+    /// ceiling (`[bots] local_network_allow_list`) lets any be granted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_network: Vec<String>,
 }
 
 impl Capabilities {
@@ -56,6 +61,10 @@ impl Capabilities {
             && flag(self.dms, other.dms)
             && self.storage_bytes <= other.storage_bytes
             && self.network.iter().all(|h| other.network.contains(h))
+            && self
+                .local_network
+                .iter()
+                .all(|a| other.local_network.contains(a))
     }
 
     /// What both allow.
@@ -74,6 +83,12 @@ impl Capabilities {
                 .network
                 .iter()
                 .filter(|h| other.network.contains(h))
+                .cloned()
+                .collect(),
+            local_network: self
+                .local_network
+                .iter()
+                .filter(|a| other.local_network.contains(a))
                 .cloned()
                 .collect(),
         }

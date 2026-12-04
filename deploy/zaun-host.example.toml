@@ -72,6 +72,8 @@ cpu_ms_per_call = 500       # per handler call, 10..=60000
 max_storage_mb = 64         # per bot's key-value store, 1..=1024
 allow_update_checks = false # let the host fetch bots' update_url to look for updates
 allow_voice = true          # bots may be granted voice: join voice channels and play audio
+# local_network_allow_list = ["127.0.0.1:8787"]  # host:port next to this host bots may be
+                            # granted (local_network), e.g. a media server; plain http allowed
 voice_direct = false        # without a turn: server in [voice], let bots send media directly
                             # (shows this host's IP address to listeners)
 allow_dms = true            # may any bot be granted direct messages with members

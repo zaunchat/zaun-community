@@ -54,6 +54,9 @@ pub enum ConfigError {
     /// `ice_policy = "relay"` with no TURN server listed.
     #[error("voice.ice_policy is relay but voice.ice_servers lists no turn: or turns: server")]
     RelayWithoutTurn,
+    /// A `bots.local_network_allow_list` entry is not `host:port`.
+    #[error("bots.local_network_allow_list[{0}] is not host:port (like 127.0.0.1:8787)")]
+    BadBotLocalAddress(usize),
     /// A `bots.network_allow_list` entry is not a DNS name (optionally `*.` first).
     #[error("bots.network_allow_list[{0}] is not a host name (lower case, optionally *. first)")]
     BadBotHost(usize),

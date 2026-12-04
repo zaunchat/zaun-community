@@ -474,3 +474,49 @@ fn packages_for_a_world_the_host_cannot_run_are_refused() {
     }
     bot_kit::WORLD.with(|w| *w.borrow_mut() = "zaun:bot/bot@0.1.0".to_owned());
 }
+
+#[test]
+fn local_network_is_granted_only_within_the_operators_list() {
+    let mut policy = dev_policy();
+    policy.ceiling.capabilities.local_network = vec!["127.0.0.1:8787".to_owned()];
+    let (mut net, files) = net(policy);
+    let mut f = community(&mut net, "local", 0);
+    let caps = json!({"local_network": ["127.0.0.1:8787", "10.0.0.5:80"]});
+    let app = "org.example.music";
+    let p = package(app, "1.0.0", None, &manifest(app, "1.0.0", SEND, caps));
+    let card = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        f.general,
+        &p,
+        json!({}),
+    ));
+    // The defaults keep what the operator allows; the rest is never granted.
+    assert_eq!(
+        card["capabilities"]["local_network"],
+        json!(["127.0.0.1:8787"])
+    );
+    // Asking for more than the ceiling explicitly is refused.
+    let wide = json!({"bot_id": card["bot_id"],
+        "capabilities": {"local_network": ["127.0.0.1:8787", "10.0.0.5:80"]}});
+    assert_eq!(
+        code(&f.owner.call(&mut net, "bot.grant", None, wide)),
+        "FORBIDDEN"
+    );
+    // A malformed entry is refused at install.
+    let bad_app = "org.example.bad";
+    let caps = json!({"local_network": ["http://127.0.0.1:8787"]});
+    let bad = package(
+        bad_app,
+        "1.0.0",
+        None,
+        &manifest(bad_app, "1.0.0", SEND, caps),
+    );
+    let answer = install(&mut net, &files, &mut f.owner, f.general, &bad, json!({}));
+    assert_eq!(code(&answer), "BAD_REQUEST", "{answer}");
+    assert_eq!(
+        answer["error"]["field"], "manifest.capabilities.local_network",
+        "{answer}"
+    );
+}

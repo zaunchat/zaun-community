@@ -23,6 +23,9 @@ pub struct Capabilities {
     /// Host patterns for outbound HTTPS: an exact DNS name, `*.example.org` (subdomains
     /// only), or `*` (any host; only meaningful in an operator ceiling).
     pub network: Vec<String>,
+    /// Exact `host:port` addresses next to the host, reached over http or https even at
+    /// private addresses (`local_network`; never through the operator's proxy).
+    pub local_network: Vec<String>,
 }
 
 /// A bot's effective grants.
@@ -54,6 +57,12 @@ impl Capabilities {
             dms: self.dms && other.dms,
             storage_bytes: self.storage_bytes.min(other.storage_bytes),
             network,
+            local_network: self
+                .local_network
+                .iter()
+                .filter(|a| other.local_network.contains(a))
+                .cloned()
+                .collect(),
         }
     }
 
@@ -61,6 +70,13 @@ impl Capabilities {
     #[must_use]
     pub fn within(&self, other: &Self) -> bool {
         self.intersect(other) == *self
+    }
+
+    /// Whether `addr` (`host:port`, host lowercase, IPv6 in brackets) is a `local_network`
+    /// grant.
+    #[must_use]
+    pub fn allows_local(&self, addr: &str) -> bool {
+        self.local_network.iter().any(|a| a == addr)
     }
 
     /// Whether a request to `host` is allowed.

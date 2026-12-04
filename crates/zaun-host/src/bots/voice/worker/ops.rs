@@ -102,7 +102,8 @@ impl Worker {
         }
         let r = match track.source {
             VoiceSource::Url(url) => {
-                if !url.starts_with("https://") {
+                // http:// only for a local_network address; the fetch checks that.
+                if !url.starts_with("https://") && !url.starts_with("http://") {
                     return Err(refuse("BAD_REQUEST", Some("url")));
                 }
                 source::url(url, Arc::clone(&self.setup.http), self.setup.caps.clone())

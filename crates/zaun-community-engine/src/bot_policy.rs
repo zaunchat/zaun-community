@@ -46,6 +46,7 @@ impl Default for BotPolicy {
                     dms: true,
                     storage_bytes: 64 << 20,
                     network: Vec::new(),
+                    local_network: Vec::new(),
                 },
             },
             any_network: false,

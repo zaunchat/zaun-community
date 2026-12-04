@@ -18,6 +18,7 @@ pub(super) fn grants(load: &BotLoad) -> Grants {
             dms: c.dms,
             storage_bytes: c.storage_bytes,
             network: c.network.clone(),
+            local_network: c.local_network.clone(),
         },
     }
 }
@@ -82,6 +83,10 @@ pub(crate) fn policy(
     p.ceiling.capabilities.storage_bytes = c.max_storage_mb << 20;
     p.ceiling.capabilities.voice = c.allow_voice;
     p.ceiling.capabilities.dms = c.allow_dms;
+    p.ceiling
+        .capabilities
+        .local_network
+        .clone_from(&c.local_network_allow_list);
     p.ceiling.capabilities.network = if c.allow_network {
         c.network_allow_list.clone()
     } else {

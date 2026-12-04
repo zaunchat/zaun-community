@@ -11,6 +11,7 @@ fn caps(network: &[&str]) -> Capabilities {
         dms: false,
         storage_bytes: 10,
         network: network.iter().map(|s| (*s).to_owned()).collect(),
+        local_network: Vec::new(),
     }
 }
 

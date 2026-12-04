@@ -17,18 +17,22 @@ const CAPABILITIES: &[&str] = &[
     "presence",
     "timers",
     "attachments",
+    "voice",
     "dms",
 ];
 
-/// A permission name (`SEND_MESSAGES`), a capability name, `storage:<MiB>` or
-/// `network:<host>`.
+/// A permission name (`SEND_MESSAGES`), a capability name, `storage:<MiB>`,
+/// `network:<host>` or `local_network:<host:port>`.
 fn capability(cap: &str) -> Result<String, ArgError> {
     let ok = CAPABILITIES.contains(&cap)
         || zaun_community_protocol::bits::Permissions::from_name(cap).is_some()
         || cap
             .strip_prefix("storage:")
             .is_some_and(|n| n.parse::<u32>().is_ok())
-        || cap.strip_prefix("network:").is_some_and(valid_host);
+        || cap.strip_prefix("network:").is_some_and(valid_host)
+        || cap
+            .strip_prefix("local_network:")
+            .is_some_and(zaun_community_protocol::command::object::local_address_ok);
     if ok {
         Ok(cap.to_owned())
     } else {
