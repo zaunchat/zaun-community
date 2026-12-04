@@ -66,7 +66,8 @@ pub fn render(data_dir: &Path, smp: &[String], xftp: &[String]) -> String {
          data_dir = {dir}\n\n\
          # SMP relays for the host's queues. Empty: the official SimpleX servers.\n\
          smp_servers = {smp}\n\n\
-         # XFTP servers for files (optional).\n\
+         # XFTP servers for files. Empty: the official SimpleX ones when smp_servers is empty\n\
+         # too; with your own smp_servers, list your own here or attachments are off.\n\
          xftp_servers = {xftp}\n\n\
          # Most connections (connected or connecting) before new requests are rejected.\n\
          max_connections = {max}\n\n\

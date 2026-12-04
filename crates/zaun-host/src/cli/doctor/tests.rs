@@ -62,6 +62,25 @@ fn env() -> Env {
     }
 }
 
+fn detail(report: &Report, label: &str) -> String {
+    report
+        .get(label)
+        .unwrap_or_else(|| panic!("no check {label}: {report:?}"))
+        .detail
+        .clone()
+}
+
+#[test]
+fn no_xftp_server_means_the_official_ones_only_with_the_official_smp_servers() {
+    let official = Fixture::with_servers(&[], &[]).run();
+    let line = detail(&official, "xftp_servers");
+    assert!(line.contains("official SimpleX XFTP servers"), "{line}");
+    assert!(line.contains("attachments on"), "{line}");
+    let own = Fixture::new().run();
+    let line = detail(&own, "xftp_servers");
+    assert!(line.contains("attachments off"), "{line}");
+}
+
 fn level(report: &Report, label: &str) -> Level {
     report
         .get(label)

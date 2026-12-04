@@ -128,12 +128,16 @@ pub(super) fn check(config: &FileConfig, report: &mut Report) {
         .iter()
         .map(|a| xftp(a, &presets))
         .collect();
-    list(
-        report,
-        "xftp_servers",
-        &xftp_servers,
-        "none (no file transfer, and never the XFTP presets)",
-    );
+    // `simplex-client`'s rule (`has_file_servers`), which `run` follows: the official SMP
+    // servers come with the official XFTP servers; named SMP servers need named XFTP ones.
+    let none = if config.smp_servers.is_empty() {
+        "none named: the official SimpleX XFTP servers, which go with the official SMP servers \
+         (attachments on)"
+    } else {
+        "none: no file transfer (attachments off), since named smp_servers need named \
+         xftp_servers"
+    };
+    list(report, "xftp_servers", &xftp_servers, none);
     bot_voice(config, report);
 }
 

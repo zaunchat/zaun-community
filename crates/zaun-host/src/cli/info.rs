@@ -99,8 +99,10 @@ pub(super) fn status(config_path: &Path) -> Result<(), HostError> {
     let xftp: Vec<&str> = config.xftp_servers.iter().map(|s| server_host(s)).collect();
     say!(
         "xftp_servers: {}",
-        if xftp.is_empty() {
-            "none".to_owned()
+        if xftp.is_empty() && smp.is_empty() {
+            "the official SimpleX XFTP servers (default)".to_owned()
+        } else if xftp.is_empty() {
+            "none (attachments off: named smp_servers need named xftp_servers)".to_owned()
         } else {
             xftp.join(", ")
         }
