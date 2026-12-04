@@ -270,6 +270,7 @@ impl Engine {
             bots: config.bots.clone(),
             packages: crate::bot_policy::PackageSlot::default(),
             ice_credentials: IceCredentialSlot::default(),
+            sources: crate::bot_source::SourceSlot::default(),
             presences: std::cell::RefCell::default(),
         };
         crate::repo::attachments::reset_sends(db.conn()).map_err(|e| EngineError::Db(e.into()))?;

@@ -71,6 +71,14 @@ answers without any extra SimpleX round trips.
 Bots are written with the SDKs in [zaun-bot](https://github.com/zaunchat/zaun-bot) and installed
 with `zaun-host bot install` (or by the community owner from the app).
 
+- **Registries** list signed bots. `zaun-host bot search` and `bot install APP_ID` read a
+  registry's signed catalog, check it with the registry key in `[[bots.registry]]`, then
+  check the package's SHA3-256 and signature. `bot install` also takes a file, or an
+  `https://` URL whose SHA3-256 you give with `--sha3`.
+- **Nothing updates by itself.** `bot update --check` shows what is new and what it asks for.
+  An update that asks for more waits for the owner, and the bot keeps running its current
+  version meanwhile. A registry can never stop a bot.
+
 ## What's inside
 
 | Crate | What it does |

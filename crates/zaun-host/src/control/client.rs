@@ -13,6 +13,22 @@ use crate::error::HostError;
 /// How long the host may take to answer (an install verifies and compiles a package).
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// How long a request that may download from a registry or a URL may take: a package
+/// download may take 600 seconds for each of up to four requests of a redirect chain, after
+/// the catalogs (`zaun-registry` download rules).
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(45 * 60);
+
+/// The wait for `request`'s answer.
+fn timeout(request: &BotRequest) -> Duration {
+    match request {
+        BotRequest::Inspect { .. }
+        | BotRequest::Install { .. }
+        | BotRequest::Update { .. }
+        | BotRequest::Search { .. } => DOWNLOAD_TIMEOUT,
+        _ => ANSWER_TIMEOUT,
+    }
+}
+
 /// Sends `request` to the host listening on `socket` and returns its answer.
 ///
 /// # Errors
@@ -29,7 +45,9 @@ pub fn request(socket: &Path, request: &BotRequest) -> Result<Value, HostError> 
         }
         _ => io(e),
     })?;
-    stream.set_read_timeout(Some(ANSWER_TIMEOUT)).map_err(io)?;
+    stream
+        .set_read_timeout(Some(timeout(request)))
+        .map_err(io)?;
     let mut line = serde_json::to_string(request).map_err(|e| io(e.into()))?;
     line.push('\n');
     (&stream).write_all(line.as_bytes()).map_err(io)?;

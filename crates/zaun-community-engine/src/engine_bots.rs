@@ -6,6 +6,19 @@ use zaun_community_protocol::ids::BotId;
 
 mod operator;
 
+/// A hosted bot as the host's registry update check sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostedBot {
+    /// Its community.
+    pub community: zaun_community_protocol::ids::CommunityId,
+    /// Its card, as the operator sees it.
+    pub card: zaun_community_protocol::command::object::BotCard,
+    /// The running manifest's `update_url`.
+    pub update_url: Option<String>,
+    /// The package of an update waiting for the owner, if any.
+    pub pending_sha3: Option<[u8; 32]>,
+}
+
 pub use operator::OperatorBotOp;
 
 use crate::Engine;
@@ -19,6 +32,11 @@ impl Engine {
     /// Where `bot.install` and `bot.update` read package attachments from.
     pub fn set_package_files(&mut self, files: Box<dyn PackageFiles>) {
         self.host.packages.0 = Some(files);
+    }
+
+    /// Where an app-sent `source` of `bot.install` and `bot.update` is verified.
+    pub fn set_source_verifier(&mut self, verifier: Box<dyn crate::bot_source::SourceVerifier>) {
+        self.host.sources.0 = Some(verifier);
     }
 
     /// Every enabled hosted bot, for the host to start after opening the engine. Empty when
@@ -35,6 +53,25 @@ impl Engine {
             .filter_map(|(c, row)| match svc::load_effect(tx, c, &row, policy) {
                 Ok(Some(Control::Bot(BotEffect::Load(load)))) => Some(*load),
                 _ => None,
+            })
+            .collect()
+    }
+
+    /// Every hosted bot of every community, for the host's registry update checks. Empty
+    /// when bots are off.
+    #[must_use]
+    pub fn hosted_cards(&self) -> Vec<HostedBot> {
+        if self.host.bots.is_none() {
+            return Vec::new();
+        }
+        bots::all_hosted(self.db.conn())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(community, row)| HostedBot {
+                community,
+                card: svc::card_for(&row, true),
+                update_url: svc::manifest(&row).and_then(|m| m.update_url),
+                pending_sha3: row.pending_sha3,
             })
             .collect()
     }

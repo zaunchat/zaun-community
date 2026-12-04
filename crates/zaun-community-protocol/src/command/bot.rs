@@ -1,6 +1,10 @@
 //! Bot management commands (specification §8.13). Install, update, grant, enable, disable,
 //! remove and register are the owner's alone; list and get are open to every member.
 
+mod source;
+
+pub use source::InstallSource;
+
 use serde::{Deserialize, Serialize};
 
 use std::collections::BTreeMap;
@@ -45,15 +49,22 @@ pub struct Install {
     /// Where the managed role goes (default: directly above `@everyone`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role_position: Option<u32>,
+    /// The signed registry catalog the package was chosen from, for the bot card's badge.
+    /// Absent: the source is `direct`. Hosts that predate it ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<InstallSource>,
 }
 
 /// `bot.update`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Update {
     /// The bot.
     pub bot_id: BotId,
     /// The new package.
     pub package: AttachmentId,
+    /// As `bot.install`'s `source`, for the new package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<InstallSource>,
 }
 
 /// `bot.grant`: the new effective grants, replacing the old.
@@ -166,7 +177,18 @@ pub struct Disable {
 
 impl Validate for Install {
     fn validate(&self) -> Result<(), BodyError> {
-        self.grants.as_ref().map_or(Ok(()), Validate::validate)
+        self.grants.as_ref().map_or(Ok(()), Validate::validate)?;
+        self.source
+            .as_ref()
+            .map_or(Ok(()), |s| s.check(self.package))
+    }
+}
+
+impl Validate for Update {
+    fn validate(&self) -> Result<(), BodyError> {
+        self.source
+            .as_ref()
+            .map_or(Ok(()), |s| s.check(self.package))
     }
 }
 
@@ -195,7 +217,7 @@ impl Validate for Register {
 macro_rules! no_checks {
     ($($t:ty),*) => { $(impl Validate for $t { fn validate(&self) -> Result<(), BodyError> { Ok(()) } })* };
 }
-no_checks!(Update, Target, Remove, List, Enable, Disable);
+no_checks!(Target, Remove, List, Enable, Disable);
 
 /// Full grants from a choice and the manifest's request.
 #[must_use]

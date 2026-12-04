@@ -37,6 +37,8 @@ pub struct HostInfo {
     pub packages: crate::bot_policy::PackageSlot,
     /// Where `voice.join` reads changing TURN credentials from.
     pub ice_credentials: crate::IceCredentialSlot,
+    /// Where an app-sent `source` is verified (the host's registry keys).
+    pub sources: crate::bot_source::SourceSlot,
     /// Live presence (§10.5), in memory only.
     pub presences: std::cell::RefCell<super::presence_state::Presences>,
 }

@@ -25,22 +25,38 @@ pub const MAX_LINE: u64 = 1 << 20;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum BotRequest {
-    /// Read and verify a package (a file path on the host, or an `https://` URL the host
-    /// fetches) and answer `{manifest, publisher, signed, sha3}` without installing it.
+    /// Read and verify a package and answer `{manifest, publisher, signed, sha3}` (and for a
+    /// registry release `{registry, version, mark, advisories, yanked}`) without installing it.
     Inspect {
-        /// The package source.
+        /// The package: a file path on the host, an `https://` URL the host downloads, or
+        /// `APP_ID[@VERSION]` resolved through a registry ([`PackageArg`]).
         source: String,
+        /// How to find it.
+        #[serde(default, flatten)]
+        find: Find,
     },
     /// Install a package into a community.
     Install {
         /// The community id.
         community: String,
-        /// The package source, as in `inspect`.
+        /// The package, as in `inspect`.
         source: String,
         /// Grants to give, by name (`--grant`); `None`: everything the manifest asks for,
         /// within the operator's ceiling.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         grant: Option<Vec<String>>,
+        /// How to find it.
+        #[serde(default, flatten)]
+        find: Find,
+    },
+    /// Bots in the configured registries' verified catalogs.
+    Search {
+        /// Only this registry.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        registry: Option<String>,
+        /// Matched against app id, name and summary; empty lists every bot.
+        #[serde(default)]
+        query: String,
     },
     /// List installed bots (`{bots: [BotCard]}`), of one community or all.
     List {
@@ -55,17 +71,23 @@ pub enum BotRequest {
         /// The bot.
         bot: String,
     },
-    /// Update one bot (from `source`, else its `update_url`), or every bot when `bot` is
-    /// absent.
+    /// Update one bot (from `source`, else through the registry it came from or its
+    /// `update_url`), or every bot when `bot` is absent; with `check`, only report.
     Update {
         /// The community id.
         community: String,
         /// The bot; absent: `--all`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         bot: Option<String>,
-        /// A newer package; absent: the bot's `update_url`.
+        /// A newer package (a file or an `https://` URL); absent: through a registry.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<String>,
+        /// Report available updates, advisories, yanks and revoked keys; apply nothing.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        check: bool,
+        /// The `SHA3-256` (hex) `source` must have.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sha3: Option<String>,
     },
     /// Replace a bot's grants.
     Grant {
@@ -124,6 +146,58 @@ pub enum BotRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<u64>,
     },
+}
+
+/// How `inspect` and `install` find a package.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Find {
+    /// The registry to resolve an app id through (`--registry`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registry: Option<String>,
+    /// Take the newest pre-release (`--prerelease`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub prerelease: bool,
+    /// The `SHA3-256` (hex) a file or URL must have (`--sha3`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha3: Option<String>,
+    /// The operator confirmed installing a yanked version they named.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub yank_confirmed: bool,
+}
+
+/// What a package argument names (`integration.md` section 3): `https://…` is a URL, an
+/// argument with a `/` or ending in `.zbot` is a file, anything else is `APP_ID[@VERSION]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PackageArg {
+    /// Downloaded by the host.
+    Url(String),
+    /// Read by the host.
+    File(String),
+    /// Resolved through a registry.
+    App {
+        /// The app id.
+        app_id: String,
+        /// The version after `@`.
+        version: Option<String>,
+    },
+}
+
+impl PackageArg {
+    /// Classifies `arg`.
+    #[must_use]
+    pub fn parse(arg: &str) -> Self {
+        if arg.contains("://") {
+            Self::Url(arg.to_owned())
+        } else if arg.contains('/') || arg.ends_with(".zbot") {
+            Self::File(arg.to_owned())
+        } else {
+            let (app_id, version) = match arg.split_once('@') {
+                Some((a, v)) => (a.to_owned(), Some(v.to_owned())),
+                None => (arg.to_owned(), None),
+            };
+            Self::App { app_id, version }
+        }
+    }
 }
 
 /// What the running host does with operator requests. Answers are JSON objects; an object

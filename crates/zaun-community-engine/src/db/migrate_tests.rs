@@ -120,3 +120,57 @@ fn migration_0011_gives_everyone_bot_commands_unless_an_owner_took_them_away() {
     assert_eq!(perms(2, true), 1, "the owner's choice stays");
     assert_eq!(perms(3, true), 134_217_729, "already there");
 }
+
+#[test]
+fn bots_from_before_0015_keep_running_and_have_no_source() {
+    use zaun_community_protocol::command::object::{BotSource, SourceKind};
+    use zaun_community_protocol::ids::{BotId, CommunityId, PublisherId};
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+    assert_eq!(apply(&mut conn, &MIGRATIONS[..14]).unwrap(), 14);
+    // A row as a 0014 host wrote it (foreign keys off: only the bots row matters here).
+    let (c, b) = ([1u8; 32], [2u8; 16]);
+    conn.execute(
+        "INSERT INTO bots (community_id, bot_id, member_id, kind, app_id, name, version, \
+         signed, package_sha3, grants, state, installed_at, updated_at, granted_at) \
+         VALUES (?1, ?2, ?3, 'hosted', 'org.example.old', 'Old', '1.0.0', 1, ?4, \
+         '{\"permissions\":\"0\",\"capabilities\":{}}', 'enabled', 1, 1, 1)",
+        rusqlite::params![
+            c.as_slice(),
+            b.as_slice(),
+            [3u8; 16].as_slice(),
+            [4u8; 32].as_slice()
+        ],
+    )
+    .unwrap();
+    assert_eq!(apply(&mut conn, MIGRATIONS).unwrap(), SCHEMA_VERSION);
+    let community = CommunityId::from_slice(&c).unwrap();
+    let bot = BotId::from_slice(&b).unwrap();
+    let mut row = crate::repo::bots::get(&conn, community, bot)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (row.source.clone(), row.pending_source.clone()),
+        (None, None)
+    );
+    assert_eq!(crate::service::bot::card_for(&row, false).source, None);
+    // The new columns store what the host decided, and read back the same.
+    row.source = Some(BotSource {
+        kind: SourceKind::Community,
+        registry_id: Some(PublisherId::from_slice(&[9; 32]).unwrap()),
+        registry_name: Some("community".into()),
+    });
+    row.pending_source = Some(BotSource::direct());
+    crate::repo::bots::save(&conn, community, &row).unwrap();
+    let back = crate::repo::bots::get(&conn, community, bot)
+        .unwrap()
+        .unwrap();
+    assert_eq!(back, row);
+    // A kind this build does not know reads as direct.
+    conn.execute("UPDATE bots SET source_kind = 'galactic'", [])
+        .unwrap();
+    let odd = crate::repo::bots::get(&conn, community, bot)
+        .unwrap()
+        .unwrap();
+    assert_eq!(odd.source.map(|s| s.kind), Some(SourceKind::Direct));
+}

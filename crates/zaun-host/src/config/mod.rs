@@ -8,6 +8,9 @@ mod bots;
 mod bots_tests;
 mod creation;
 mod error;
+mod registry;
+#[cfg(test)]
+mod registry_tests;
 mod servers;
 #[cfg(test)]
 mod tests;
@@ -22,6 +25,7 @@ use zaun_community_protocol::limits::{IN_FLIGHT_DEFAULT, IN_FLIGHT_MAX, IN_FLIGH
 pub use bots::{BotsConfig, valid_host};
 use creation::CreationMode;
 pub use error::ConfigError;
+pub use registry::{AutoUpdate, InstallPolicyName, RESERVED_NAMES, RegistryConfig};
 pub use servers::render;
 pub use voice::VoiceFile;
 pub(crate) use voice::{IceCredentials, is_turn};

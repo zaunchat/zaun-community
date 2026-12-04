@@ -3,7 +3,7 @@
 use serde_json::Value;
 use zaun_community_engine::bot_policy::BotLoad;
 use zaun_community_engine::transport::{Effects, Inbound};
-use zaun_community_engine::{Engine, OperatorBotOp};
+use zaun_community_engine::{Engine, HostedBot, OperatorBotOp};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::{BotId, CommunityId};
 
@@ -27,6 +27,10 @@ pub trait Core {
     /// A hosted bot crashed too often.
     fn bot_crashed(&mut self, _bot: BotId) -> Effects {
         Effects::default()
+    }
+    /// Every hosted bot's owner card, for registry update checks.
+    fn hosted_cards(&self) -> Vec<HostedBot> {
+        Vec::new()
     }
     /// An operator command on a community's bots.
     fn operator_bot(
@@ -64,6 +68,10 @@ impl Core for Engine {
 
     fn bot_crashed(&mut self, bot: BotId) -> Effects {
         Engine::bot_crashed(self, bot)
+    }
+
+    fn hosted_cards(&self) -> Vec<HostedBot> {
+        Engine::hosted_cards(self)
     }
 
     fn operator_bot(

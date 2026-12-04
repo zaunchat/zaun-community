@@ -3,7 +3,7 @@
 
 use crossbeam_channel::Sender;
 use serde_json::Value;
-use zaun_community_engine::OperatorBotOp;
+use zaun_community_engine::{HostedBot, OperatorBotOp};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::{BotId, CommunityId};
 
@@ -18,10 +18,15 @@ pub enum AdminJob {
     Operator {
         /// The community.
         community: CommunityId,
-        /// What to do.
-        op: OperatorBotOp,
+        /// What to do (boxed: the other jobs are small).
+        op: Box<OperatorBotOp>,
         /// The answer.
         reply: Sender<Result<Value, ErrorBody>>,
+    },
+    /// Every hosted bot's owner card, with its community (registry update checks).
+    HostedCards {
+        /// The answer.
+        reply: Sender<Vec<HostedBot>>,
     },
 }
 

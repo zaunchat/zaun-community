@@ -67,9 +67,16 @@ pub(super) fn ready(
 pub(crate) fn policy(
     c: &crate::config::BotsConfig,
 ) -> zaun_community_engine::bot_policy::BotPolicy {
-    use zaun_community_engine::bot_policy::BotPolicy;
+    use crate::config::InstallPolicyName;
+    use zaun_community_engine::bot_policy::{BotPolicy, InstallPolicy};
     use zaun_community_protocol::command::object::ManifestLimits;
+    let install = match c.install_policy {
+        InstallPolicyName::Any => InstallPolicy::Any,
+        InstallPolicyName::Registries => InstallPolicy::Registries,
+        InstallPolicyName::Publishers => InstallPolicy::Publishers(c.trusted_publishers.clone()),
+    };
     let mut p = BotPolicy {
+        install,
         allow_remote_install: c.allow_remote_install,
         allow_unsigned: c.allow_unsigned,
         max_bots: c.max_bots,

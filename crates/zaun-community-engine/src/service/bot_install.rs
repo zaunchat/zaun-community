@@ -2,7 +2,7 @@
 
 use serde_json::json;
 use zaun_community_protocol::command::bot::{GrantChoice, Install, chosen};
-use zaun_community_protocol::command::object::{BotKind, BotState};
+use zaun_community_protocol::command::object::{BotKind, BotSource, BotState};
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::ids::{BotId, CommunityId};
 use zaun_community_protocol::limits::BOTS_PER_COMMUNITY;
@@ -12,6 +12,7 @@ use super::events::{announce, check_grants};
 use super::member::{insert_member, managed_role, welcome};
 use super::owner_community;
 use super::pkg::{Package, from_attachment};
+use super::source::{app_source, check_install_policy};
 use crate::bot_policy::BotPolicy;
 use crate::repo::bots::{self, BotRow};
 use crate::service::{Actor, Ctx, Handled, ServiceError, ok};
@@ -26,30 +27,35 @@ pub(super) fn install(ctx: &mut Ctx<'_>, policy: &BotPolicy, body: &Install) -> 
         return Err(ErrorBody::unsupported_feature("bots").into());
     }
     let package = from_attachment(ctx, c, body.package, policy.allow_unsigned)?;
+    let source = app_source(ctx, c, body.source.as_ref(), &package)?;
     let row = install_package(
         ctx,
         c,
         policy,
         package,
+        source,
         body.grants.as_ref(),
         body.role_position,
     )?;
     ok(&card(&row))
 }
 
-/// Installs a verified package in community `c`: the member, its managed role, the row, the
-/// events and the load effect.
+/// Installs a verified package in community `c` with the source the host decided: the
+/// member, its managed role, the row, the events and the load effect.
 ///
 /// # Errors
-/// `CONFLICT{already_installed | limit_reached}`, `FORBIDDEN{ceiling}`, `INTERNAL`.
+/// `FORBIDDEN` by `install_policy`, `CONFLICT{already_installed | limit_reached}`,
+/// `FORBIDDEN{ceiling}`, `INTERNAL`.
 pub(crate) fn install_package(
     ctx: &mut Ctx<'_>,
     c: CommunityId,
     policy: &BotPolicy,
     package: Package,
+    source: BotSource,
     choice: Option<&GrantChoice>,
     role_position: Option<u32>,
 ) -> Result<BotRow, ServiceError> {
+    check_install_policy(policy, &package, &source)?;
     let m = &package.manifest;
     if bots::app_installed(ctx.tx, c, &m.app_id)? {
         return Err(ErrorBody::conflict(Reason::AlreadyInstalled).into());
@@ -99,6 +105,8 @@ pub(crate) fn install_package(
         installed_by: ctx.actor().ok().map(Actor::id),
         updated_at: ctx.now_ms,
         granted_at: ctx.now_ms,
+        source: Some(source),
+        pending_source: None,
     };
     bots::save(ctx.tx, c, &row)?;
     bots::set_secret(ctx.tx, c, bot_id, &secret)?;

@@ -19,8 +19,9 @@
 //! Synchronous `rusqlite` only: no async runtime (ADR-0002).
 
 pub mod bot_policy;
+pub mod bot_source;
 mod engine_bots;
-pub use engine_bots::OperatorBotOp;
+pub use engine_bots::{HostedBot, OperatorBotOp};
 pub mod clock;
 pub mod conn;
 pub mod db;

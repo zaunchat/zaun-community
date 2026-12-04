@@ -45,7 +45,9 @@ fn pair(
         // A DM is always between one bot and one person.
         _ => return Err(ErrorBody::bad_request(Some("member_id")).into()),
     };
-    let takes_dms = state == "enabled" && grants.capabilities.dms;
+    // A bot whose update waits in `pending_approval` keeps serving its current version.
+    let takes_dms =
+        matches!(state.as_str(), "enabled" | "pending_approval") && grants.capabilities.dms;
     match (takes_dms, actor_is_bot) {
         (true, _) => Ok(Pair {
             bot,

@@ -120,9 +120,13 @@ fn run_job<C: Core>(core: &mut C, job: AdminJob) -> Effects {
             op,
             reply,
         } => {
-            let (answer, effects) = core.operator_bot(community, op);
+            let (answer, effects) = core.operator_bot(community, *op);
             let _ = reply.send(answer);
             effects
+        }
+        AdminJob::HostedCards { reply } => {
+            let _ = reply.send(core.hosted_cards());
+            Effects::default()
         }
     }
 }

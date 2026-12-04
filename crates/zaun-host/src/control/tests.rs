@@ -20,23 +20,36 @@ impl BotControl for Echo {
     }
 }
 
+/// A fresh private directory for a socket. The name is short because a socket path must fit
+/// `sockaddr_un` (about 107 bytes), and the gate's `TMPDIR` sits deep inside the repo.
 fn temp_dir() -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "zaun-control-{}-{}",
-        std::process::id(),
-        zaun_community_protocol::ids::RequestId::random()
-            .unwrap()
-            .to_b64()
-    ));
+    let id = zaun_community_protocol::ids::RequestId::random()
+        .unwrap()
+        .to_b64();
+    let dir = std::env::temp_dir().join(format!("zc-{}", &id[..8]));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     dir
 }
 
+/// `dir/control.sock`, or `None` (with a note) when `TMPDIR` is too deep for a socket path.
+fn socket_in(dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    let path = dir.join("control.sock");
+    if path.as_os_str().len() < 100 {
+        return Some(path);
+    }
+    eprintln!(
+        "skipped: socket path {} is too long for sockaddr_un; set a shorter TMPDIR",
+        path.display()
+    );
+    let _ = std::fs::remove_dir_all(dir);
+    None
+}
+
 #[test]
 fn a_request_reaches_the_control_and_its_answer_comes_back() {
     let dir = temp_dir();
-    let path = dir.join("control.sock");
+    let Some(path) = socket_in(&dir) else { return };
     // A stale socket from a killed host is replaced.
     drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
     let echo = Arc::new(Echo::default());
@@ -82,4 +95,77 @@ fn not_wired_refuses_and_a_plain_file_is_never_replaced() {
     assert!(ControlServer::start(&path, Arc::new(NotWired), Logger::new(Level::Off)).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), b"keep");
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn registry_requests_round_trip_and_old_requests_still_read() {
+    let find = Find {
+        registry: Some("acme".into()),
+        prerelease: true,
+        sha3: None,
+        yank_confirmed: true,
+    };
+    let requests = [
+        BotRequest::Install {
+            community: "C".into(),
+            source: "org.acme.ping@1.0.0".into(),
+            grant: None,
+            find: find.clone(),
+        },
+        BotRequest::Inspect {
+            source: "x.zbot".into(),
+            find: Find::default(),
+        },
+        BotRequest::Search {
+            registry: None,
+            query: "ping".into(),
+        },
+        BotRequest::Update {
+            community: "C".into(),
+            bot: None,
+            source: None,
+            check: true,
+            sha3: None,
+        },
+    ];
+    for r in requests {
+        let line = serde_json::to_string(&r).unwrap();
+        assert_eq!(
+            serde_json::from_str::<BotRequest>(&line).unwrap(),
+            r,
+            "{line}"
+        );
+    }
+    // A request from before registries reads with the defaults.
+    let old: BotRequest =
+        serde_json::from_value(json!({"op": "install", "community": "C", "source": "/p.zbot"}))
+            .unwrap();
+    assert_eq!(
+        old,
+        BotRequest::Install {
+            community: "C".into(),
+            source: "/p.zbot".into(),
+            grant: None,
+            find: Find::default(),
+        }
+    );
+    assert_eq!(
+        PackageArg::parse("org.acme.ping@1.2.0"),
+        PackageArg::App {
+            app_id: "org.acme.ping".into(),
+            version: Some("1.2.0".into())
+        }
+    );
+    assert_eq!(
+        PackageArg::parse("dir/ping"),
+        PackageArg::File("dir/ping".into())
+    );
+    assert_eq!(
+        PackageArg::parse("ping.zbot"),
+        PackageArg::File("ping.zbot".into())
+    );
+    assert_eq!(
+        PackageArg::parse("https://x.org/p"),
+        PackageArg::Url("https://x.org/p".into())
+    );
 }

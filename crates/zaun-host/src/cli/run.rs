@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use crate::bots::EngineBotControl;
+use crate::bots::{EngineBotControl, UpdateChecks};
 use crate::config::FileConfig;
 use crate::control::ControlServer;
 use crate::error::HostError;
@@ -44,20 +44,39 @@ pub(super) fn run(config: &FileConfig) -> Result<(), HostError> {
         "address written to {} (zaun-host address)",
         config.layout().address_file().display()
     ));
-    // `zaun-host bot …` while serving (ADR-0019).
-    let control = match (config.bots.enabled, host.bot_admin()) {
+    // `zaun-host bot …` while serving (ADR-0019), and the registry update checks.
+    let (control, checks) = match (config.bots.enabled, host.bot_admin()) {
         (true, Some(admin)) => {
             let socket = config.layout().control_socket();
-            let handler = EngineBotControl {
+            let quiet = Logger::new(crate::log::Level::Warn);
+            let registries = crate::registry::load(&config.bots, quiet)?;
+            let clock: Arc<dyn zaun_community_engine::clock::Clock> =
+                Arc::new(zaun_community_engine::clock::SystemClock);
+            let client = crate::registry::network_client(
+                registries,
+                config.bots.http_proxy.as_deref(),
+                &config.layout().registry_seen(),
+                Arc::clone(&clock),
+            );
+            let handler = Arc::new(EngineBotControl::new(
                 admin,
-                allow_unsigned: config.bots.allow_unsigned,
-                logs: host.bot_logs(),
+                config.bots.allow_unsigned,
+                host.bot_logs(),
+                Some(Arc::new(client)),
+                crate::bots::convert::policy(&config.bots),
+            ));
+            let checks = if config.bots.allow_update_checks {
+                let auto = config.bots.auto_update == crate::config::AutoUpdate::WithinGrants;
+                Some(UpdateChecks::start(Arc::clone(&handler), auto, clock, log)?)
+            } else {
+                None
             };
-            Some(ControlServer::start(&socket, Arc::new(handler), log)?)
+            (Some(ControlServer::start(&socket, handler, log)?), checks)
         }
-        _ => None,
+        _ => (None, None),
     };
     host.wait();
+    drop(checks);
     drop(control);
     Err(HostError::Invalid("the SimpleX client stopped"))
 }

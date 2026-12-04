@@ -420,6 +420,7 @@ fn the_operator_installs_within_the_ceiling() {
         c,
         OperatorBotOp::Install {
             package: pkg,
+            source: None,
             grants: None,
             role_position: None,
         },

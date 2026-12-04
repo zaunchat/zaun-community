@@ -5,7 +5,21 @@ use std::fmt;
 use std::sync::Arc;
 
 use zaun_community_protocol::command::object::{Grants, ManifestLimits};
-use zaun_community_protocol::ids::{BotId, CommunityId, MemberId};
+use zaun_community_protocol::ids::{BotId, CommunityId, MemberId, PublisherId};
+
+/// Which packages the operator lets in (`[bots] install_policy`), for every install and
+/// update, from the operator and over the protocol.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum InstallPolicy {
+    /// Any package that passes the host's checks.
+    #[default]
+    Any,
+    /// Only a package a verified, unexpired catalog of a configured registry lists: its source
+    /// is not `direct`.
+    Registries,
+    /// Only a package signed by one of these publisher keys.
+    Publishers(Vec<PublisherId>),
+}
 
 /// The operator's ceiling: the owner can grant a bot less, never more.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +38,8 @@ pub struct BotPolicy {
     pub any_network: bool,
     /// Limits every bot runs under, whatever its manifest asks.
     pub limits: ManifestLimits,
+    /// Which packages may be installed or updated to.
+    pub install: InstallPolicy,
 }
 
 impl Default for BotPolicy {
@@ -54,6 +70,7 @@ impl Default for BotPolicy {
                 memory_bytes: Some(64 << 20),
                 cpu_ms: Some(500),
             },
+            install: InstallPolicy::Any,
         }
     }
 }

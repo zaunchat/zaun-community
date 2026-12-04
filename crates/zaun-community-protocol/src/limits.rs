@@ -217,6 +217,17 @@ pub const BOT_LOCAL_NETWORK: usize = 8;
 pub const BOT_STORAGE_MAX: u64 = 1 << 30;
 /// Bots per community.
 pub const BOTS_PER_COMMUNITY: usize = 50;
+/// A registry's name on a bot card (`source.registry_name`), scalars.
+pub const REGISTRY_NAME: (usize, usize) = (1, 64);
+/// The registry catalog attachment of a `bot.install` or `bot.update` `source`, bytes: the bot
+/// registry's own cap on `catalog.json`. The catalog travels as a stored attachment, not inline,
+/// because a real catalog outgrows [`MAX_COMMAND`] after a few dozen bots.
+pub const BOT_SOURCE_CATALOG_MAX: u64 = 16 << 20;
+/// The registry history attachment of a `source` (`history/<app_id>.json`), bytes.
+pub const BOT_SOURCE_HISTORY_MAX: u64 = 16 << 20;
+/// A `source.signature`, bytes: the 4,499 base64url characters of a 3,374-byte composite
+/// signature, with room for the trailing whitespace a `catalog.json.sig` file may end with.
+pub const BOT_SOURCE_SIGNATURE_MAX: usize = 4_608;
 
 /// Application commands per bot: `CHAT_INPUT`, `USER`, `MESSAGE` (§8.14).
 pub const APP_COMMANDS: (usize, usize, usize) = (100, 15, 15);

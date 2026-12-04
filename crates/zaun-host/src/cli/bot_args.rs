@@ -1,10 +1,10 @@
-//! `zaun-host bot <install|list|info|update|grant|enable|disable|remove|logs> …`.
+//! `zaun-host bot <install|list|info|update|grant|enable|disable|remove|logs|search|registry> …`.
 
 use std::path::PathBuf;
 
-use super::args::{ArgError, Command, ConfigSource};
+use super::args::{ArgError, Command, ConfigSource, RegistryOp};
 use crate::config::valid_host;
-use crate::control::BotRequest;
+use crate::control::{BotRequest, Find, PackageArg};
 
 fn err<T>(msg: impl Into<String>) -> Result<T, ArgError> {
     Err(ArgError(msg.into()))
@@ -58,13 +58,22 @@ fn looks_like_id(arg: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// A package path made absolute, since the host resolves it from its own directory; URLs
-/// stay as they are.
+/// A package file made absolute, since the host resolves it from its own directory; URLs
+/// and app ids stay as they are.
 fn source_path(source: String) -> String {
-    if source.contains("://") {
+    if !matches!(PackageArg::parse(&source), PackageArg::File(_)) {
         return source;
     }
     std::path::absolute(&source).map_or(source, |p| p.to_string_lossy().into_owned())
+}
+
+/// A `SHA3-256` in hex.
+fn sha3(value: String) -> Result<String, ArgError> {
+    if value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(value.to_ascii_lowercase())
+    } else {
+        err("--sha3 takes the package's SHA3-256 as 64 hex digits")
+    }
 }
 
 #[derive(Default)]
@@ -81,6 +90,10 @@ struct BotOpts {
     follow: bool,
     set: Vec<String>,
     unset: Vec<String>,
+    registry: Option<String>,
+    prerelease: bool,
+    sha3: Option<String>,
+    check: bool,
     positional: Vec<String>,
 }
 
@@ -88,7 +101,7 @@ struct BotOpts {
 pub(super) fn parse(rest: &[String]) -> Result<Command, ArgError> {
     let Some((sub, rest)) = rest.split_first() else {
         return err(
-            "bot needs a subcommand: install, list, info, update, grant, config, enable, disable, remove, logs",
+            "bot needs a subcommand: install, list, info, update, grant, config, enable, disable, remove, logs, search, registry",
         );
     };
     let mut o = BotOpts::default();
@@ -129,6 +142,10 @@ pub(super) fn parse(rest: &[String]) -> Result<Command, ArgError> {
             }
             "--unset" => o.unset.push(value()?),
             "--list" => {}
+            "--registry" => o.registry = Some(value()?),
+            "--prerelease" => o.prerelease = true,
+            "--sha3" => o.sha3 = Some(sha3(value()?)?),
+            "--check" => o.check = true,
             "--follow" | "-f" => o.follow = true,
             "-h" | "--help" => return Ok(Command::Help),
             other if !other.starts_with('-') || looks_like_id(other) => {
@@ -154,7 +171,34 @@ impl BotOpts {
         }
     }
 
+    fn config_source(&mut self) -> Result<ConfigSource, ArgError> {
+        match (self.config.take(), self.data_dir.take()) {
+            (Some(_), Some(_)) => err("give --config or --data-dir, not both"),
+            (Some(f), None) => Ok(ConfigSource::File(f)),
+            (None, Some(d)) => Ok(ConfigSource::DataDir(d)),
+            (None, None) => Ok(ConfigSource::Default),
+        }
+    }
+
+    /// `bot registry list` and `bot registry reset NAME`.
+    fn registry_command(mut self) -> Result<Command, ArgError> {
+        let mut pos = std::mem::take(&mut self.positional).into_iter();
+        let op = match (pos.next().as_deref(), pos.next(), pos.next()) {
+            (Some("list"), None, None) => RegistryOp::List,
+            (Some("reset"), Some(name), None) => RegistryOp::Reset(name),
+            _ => return err("bot registry takes list, or reset NAME"),
+        };
+        Ok(Command::Registry {
+            source: self.config_source()?,
+            op,
+            yes: self.yes,
+        })
+    }
+
     fn build(mut self, sub: &str) -> Result<Command, ArgError> {
+        if sub == "registry" {
+            return self.registry_command();
+        }
         let bot = |o: &mut Self| -> Result<(String, String), ArgError> {
             Ok((o.community(sub)?, o.one(sub, "BOT")?))
         };
@@ -164,11 +208,31 @@ impl BotOpts {
                     return err("give --grant or --grant-all, not both");
                 }
                 let community = self.community(sub)?;
-                let source = source_path(self.one(sub, "FILE or https:// URL")?);
+                let source = source_path(self.one(sub, "APP_ID[@VERSION], FILE or https:// URL")?);
+                let app = matches!(PackageArg::parse(&source), PackageArg::App { .. });
+                if app && self.sha3.is_some() {
+                    return err("--sha3 is for a FILE or URL; a registry release has its own");
+                }
+                if !app && (self.registry.is_some() || self.prerelease) {
+                    return err("--registry and --prerelease are for APP_ID[@VERSION]");
+                }
                 BotRequest::Install {
                     community,
                     source,
                     grant: self.grant.take(),
+                    find: Find {
+                        registry: self.registry.take(),
+                        prerelease: self.prerelease,
+                        sha3: self.sha3.take(),
+                        yank_confirmed: false,
+                    },
+                }
+            }
+            "search" => {
+                let query = std::mem::take(&mut self.positional).join(" ");
+                BotRequest::Search {
+                    registry: self.registry.take(),
+                    query,
                 }
             }
             "list" => BotRequest::List {
@@ -185,10 +249,18 @@ impl BotOpts {
                 if pos.next().is_some() || self.all == bot.is_some() {
                     return err("bot update takes BOT [FILE|URL], or --all");
                 }
+                if self.check && source.is_some() {
+                    return err("bot update --check takes no package");
+                }
+                if self.sha3.is_some() && source.is_none() {
+                    return err("--sha3 is for a FILE or URL");
+                }
                 BotRequest::Update {
                     community,
                     bot,
                     source: source.map(source_path),
+                    check: self.check,
+                    sha3: self.sha3.take(),
                 }
             }
             "grant" => {
@@ -234,12 +306,7 @@ impl BotOpts {
         if !self.positional.is_empty() {
             return err(format!("bot {sub}: unexpected {:?}", self.positional[0]));
         }
-        let source = match (self.config, self.data_dir) {
-            (Some(_), Some(_)) => return err("give --config or --data-dir, not both"),
-            (Some(f), None) => ConfigSource::File(f),
-            (None, Some(d)) => ConfigSource::DataDir(d),
-            (None, None) => ConfigSource::Default,
-        };
+        let source = self.config_source()?;
         Ok(Command::Bot {
             source,
             request,

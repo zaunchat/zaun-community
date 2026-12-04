@@ -142,6 +142,14 @@ pub(super) fn import(
         summary.messages,
         summary.attachments
     );
+    if summary.bots_disabled > 0 {
+        say!(
+            "  {} hosted bots imported disabled: their package did not verify again or \
+             install_policy does not let it in",
+            summary.bots_disabled
+        );
+    }
+    say!("  imported bots carry no registry source; it comes back with their next registry update");
     say!("  members reconnect to this host's address by their member keys");
     Ok(())
 }

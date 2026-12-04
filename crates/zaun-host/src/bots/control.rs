@@ -2,22 +2,27 @@
 //! operator jobs on the engine thread (ADR-0019).
 
 mod names;
+mod obtain;
+mod updates;
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crossbeam_channel::{Sender, bounded};
 use serde_json::{Value, json};
 use zaun_community_engine::OperatorBotOp;
+use zaun_community_engine::bot_policy::BotPolicy;
 use zaun_community_protocol::command::bot::Configure;
 use zaun_community_protocol::command::object::Grants;
 use zaun_community_protocol::ids::{BotId, CommunityId};
 use zaun_community_protocol::signed::{SUPPORTED_WORLDS, parse_package, verify_package};
 
 use crate::control::{BotControl, BotRequest};
+use crate::registry::RegistryClient;
 use crate::runtime::AdminJob;
 
 /// How long the operator waits for the engine.
-const ANSWER_WAIT: Duration = Duration::from_secs(60);
+pub(super) const ANSWER_WAIT: Duration = Duration::from_secs(60);
 
 /// The control socket's handler while bots are on.
 #[derive(Debug)]
@@ -27,19 +32,17 @@ pub struct EngineBotControl {
     /// `[bots] allow_unsigned`, for `inspect`.
     pub allow_unsigned: bool,
     /// Bots' recent log lines.
-    pub logs: Option<std::sync::Arc<super::BotLogs>>,
+    pub logs: Option<Arc<super::BotLogs>>,
+    /// The registries, for `search`, installs by app id and updates.
+    pub registry: Option<Arc<RegistryClient>>,
+    /// The engine's bot policy, for what an update asks beyond a bot's grants.
+    pub policy: BotPolicy,
+    /// The last package downloaded, so `install` after `inspect` downloads it once.
+    last: Mutex<Option<(String, Vec<u8>)>>,
 }
 
-fn refuse(msg: impl std::fmt::Display) -> Value {
+pub(super) fn refuse(msg: impl std::fmt::Display) -> Value {
     json!({ "error": msg.to_string() })
-}
-
-/// A package from the host's file system. URLs are fetched by the operator, not the host.
-fn read_source(source: &str) -> Result<Vec<u8>, Value> {
-    if source.starts_with("https://") || source.starts_with("http://") {
-        return Err(refuse("download the package first and give its path"));
-    }
-    std::fs::read(source).map_err(|e| refuse(format!("{source}: {e}")))
 }
 
 /// The engine's refusal with its details (`field`, `reason`, ...), so the operator sees what
@@ -63,10 +66,28 @@ fn engine_refusal(e: &zaun_community_protocol::envelope::ErrorBody) -> String {
 }
 
 impl EngineBotControl {
-    /// Reads a package and checks it here first, so a broken one is refused with the exact
-    /// reason (the engine answers only `BAD_REQUEST package`).
-    fn package(&self, source: &str) -> Result<Vec<u8>, Value> {
-        let bytes = read_source(source)?;
+    /// A handler on the engine's admin queue.
+    #[must_use]
+    pub fn new(
+        admin: Sender<AdminJob>,
+        allow_unsigned: bool,
+        logs: Option<Arc<super::BotLogs>>,
+        registry: Option<Arc<RegistryClient>>,
+        policy: BotPolicy,
+    ) -> Self {
+        Self {
+            admin,
+            allow_unsigned,
+            logs,
+            registry,
+            policy,
+            last: Mutex::new(None),
+        }
+    }
+
+    /// Checks package bytes here first, so a broken one is refused with the exact reason (the
+    /// engine answers only `BAD_REQUEST package`).
+    pub(super) fn package(&self, bytes: Vec<u8>) -> Result<Vec<u8>, Value> {
         let verified = parse_package(&bytes)
             .and_then(|p| verify_package(p, self.allow_unsigned))
             .map_err(|e| refuse(format!("not a valid package: {e}")))?;
@@ -111,13 +132,13 @@ impl EngineBotControl {
             .ok_or_else(|| refuse(format!("no bot {name:?} (give its id or app_id)")))
     }
 
-    fn run(&self, community: CommunityId, op: OperatorBotOp) -> Value {
+    pub(super) fn run(&self, community: CommunityId, op: OperatorBotOp) -> Value {
         let (reply, answer) = bounded(1);
         if self
             .admin
             .send(AdminJob::Operator {
                 community,
-                op,
+                op: Box::new(op),
                 reply,
             })
             .is_err()
@@ -131,20 +152,24 @@ impl EngineBotControl {
         }
     }
 
-    fn inspect(&self, source: &str) -> Value {
-        let bytes = match read_source(source) {
-            Ok(b) => b,
+    fn inspect(&self, source: &str, find: &crate::control::Find) -> Value {
+        let got = match self.obtain(source, find) {
+            Ok(g) => g,
             Err(e) => return e,
         };
+        let bytes = got.bytes;
         let sha3 = zaun_community_protocol::crypto::content_hash(&bytes);
         let verified = parse_package(&bytes).and_then(|p| verify_package(p, self.allow_unsigned));
         match verified {
-            Ok(v) => json!({
-                "manifest": serde_json::from_slice::<Value>(&v.manifest).unwrap_or(Value::Null),
-                "publisher": v.publisher.map(|p| p.to_b64()),
-                "signed": v.signed(),
-                "sha3": zaun_community_protocol::b64::encode(&sha3),
-            }),
+            Ok(v) => obtain::with_extra(
+                json!({
+                    "manifest": serde_json::from_slice::<Value>(&v.manifest).unwrap_or(Value::Null),
+                    "publisher": v.publisher.map(|p| p.to_b64()),
+                    "signed": v.signed(),
+                    "sha3": zaun_community_protocol::b64::encode(&sha3),
+                }),
+                got.extra,
+            ),
             Err(e) => refuse(format!("not a valid package: {e}")),
         }
     }
@@ -198,26 +223,41 @@ impl BotControl for EngineBotControl {
     fn handle(&self, request: BotRequest) -> Value {
         let result = (|| -> Result<Value, Value> {
             Ok(match request {
-                BotRequest::Inspect { source } => self.inspect(&source),
+                BotRequest::Inspect { source, find } => self.inspect(&source, &find),
                 BotRequest::Install {
                     community,
                     source,
                     grant,
+                    find,
                 } => {
                     let (c, _) = self.ids(&community, None)?;
-                    let package = self.package(&source)?;
                     let grants = grant
                         .map(|n| names::choice(&n))
                         .transpose()
                         .map_err(refuse)?;
-                    self.run(
+                    let got = self.obtain(&source, &find)?;
+                    let package = self.package(got.bytes)?;
+                    self.forget();
+                    let answer = self.run(
                         c,
                         OperatorBotOp::Install {
                             package,
+                            source: Some(got.source),
                             grants,
                             role_position: None,
                         },
-                    )
+                    );
+                    obtain::with_extra(answer, got.extra)
+                }
+                BotRequest::Search { registry, query } => {
+                    let client = self
+                        .registry
+                        .as_deref()
+                        .ok_or_else(|| refuse("registries are not available on this host"))?;
+                    let found =
+                        crate::registry::search::search(client, registry.as_deref(), &query)
+                            .map_err(refuse)?;
+                    serde_json::to_value(found).map_err(refuse)?
                 }
                 BotRequest::List { community: Some(c) } => {
                     self.run(self.ids(&c, None)?.0, OperatorBotOp::List)
@@ -229,21 +269,45 @@ impl BotControl for EngineBotControl {
                 }
                 BotRequest::Update {
                     community,
-                    bot: Some(bot),
-                    source: Some(source),
+                    bot,
+                    source,
+                    check,
+                    sha3,
                 } => {
-                    let (c, b) = self.ids(&community, Some(&bot))?;
-                    let package = self.package(&source)?;
-                    self.run(
-                        c,
-                        OperatorBotOp::Update {
-                            bot: b.ok_or_else(|| refuse("bot"))?,
-                            package,
-                        },
-                    )
-                }
-                BotRequest::Update { .. } => {
-                    refuse("give the bot and the new package's path (update checks are planned)")
+                    let (c, _) = self.ids(&community, None)?;
+                    match (check, bot, source) {
+                        (true, bot, None) => self.update_check(c, bot.as_deref())?,
+                        (true, _, Some(_)) => refuse("--check takes no package"),
+                        (false, Some(bot), Some(source)) => {
+                            let (_, b) = self.ids(&community, Some(&bot))?;
+                            let find = crate::control::Find {
+                                sha3,
+                                ..crate::control::Find::default()
+                            };
+                            if matches!(
+                                crate::control::PackageArg::parse(&source),
+                                crate::control::PackageArg::App { .. }
+                            ) {
+                                return Err(refuse(
+                                    "bot update takes a file or URL; without one it uses the bot's registry",
+                                ));
+                            }
+                            let got = self.obtain(&source, &find)?;
+                            let package = self.package(got.bytes)?;
+                            self.forget();
+                            let answer = self.run(
+                                c,
+                                OperatorBotOp::Update {
+                                    bot: b.ok_or_else(|| refuse("bot"))?,
+                                    package,
+                                    source: Some(got.source),
+                                },
+                            );
+                            obtain::with_extra(answer, got.extra)
+                        }
+                        (false, bot, None) => self.update_from_registry(c, bot.as_deref())?,
+                        (false, None, Some(_)) => refuse("bot update --all takes no package"),
+                    }
                 }
                 BotRequest::Grant {
                     community,

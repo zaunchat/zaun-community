@@ -14,6 +14,7 @@ pub(crate) mod convert;
 mod link;
 mod logs;
 mod packages;
+mod update_checks;
 mod upload;
 mod voice;
 
@@ -34,6 +35,7 @@ pub use control::EngineBotControl;
 pub use link::Request;
 pub use logs::BotLogs;
 pub use packages::AttachmentPackages;
+pub use update_checks::{UpdateChecks, until_next};
 
 /// The running bridge; dropping it stops the bridge and every bot.
 #[derive(Debug)]

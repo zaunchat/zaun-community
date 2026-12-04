@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::config::FileConfig;
-use crate::control::{BotRequest, grants, refusal, request};
+use crate::control::{BotRequest, Find, PackageArg, grants, refusal, request};
 use crate::error::HostError;
 
 /// How often `logs --follow` asks for new lines.
@@ -20,19 +20,36 @@ pub(super) fn bot(
     follow: bool,
 ) -> Result<(), HostError> {
     let socket = config.layout().control_socket();
-    if let BotRequest::Install { source, .. } = &req
+    let mut req = req;
+    if let BotRequest::Install { source, find, .. } = &mut req
         && !yes
     {
+        // A version the operator named may be yanked: inspect shows it, the prompt asks.
+        let named = matches!(
+            PackageArg::parse(source),
+            PackageArg::App {
+                version: Some(_),
+                ..
+            }
+        );
+        let look = Find {
+            yank_confirmed: named,
+            ..find.clone()
+        };
         let inspected = answered(request(
             &socket,
             &BotRequest::Inspect {
                 source: source.clone(),
+                find: look,
             },
         )?)?;
-        let manifest = inspected.get("manifest").cloned().unwrap_or(Value::Null);
-        say!("This bot asks for:");
-        for line in grants::describe(&manifest) {
-            say!("  {line}");
+        describe(&inspected);
+        if let Some(why) = inspected.get("yanked").and_then(Value::as_str) {
+            say!("This version was yanked by its registry: {why}");
+            if !confirm("Install the yanked version anyway? [y/N] ") {
+                return Err(HostError::Invalid("not installed"));
+            }
+            find.yank_confirmed = true;
         }
         if !confirm("Install it? [y/N] ") {
             return Err(HostError::Invalid("not installed"));
@@ -75,6 +92,36 @@ pub(super) fn bot(
     Ok(())
 }
 
+/// Prints what an inspected package is and asks for.
+fn describe(inspected: &Value) {
+    let text = |k: &str| inspected.get(k).and_then(Value::as_str);
+    if let (Some(r), Some(v)) = (text("registry"), text("version")) {
+        let mark = match text("mark") {
+            Some("official") => " (Official)",
+            Some("community") => " (Community)",
+            _ => "",
+        };
+        say!("From registry \"{r}\"{mark}, version {v}.");
+    }
+    if let Some(sha3) = text("sha3_hex") {
+        say!("SHA3-256 {sha3}");
+    }
+    for a in inspected
+        .get("advisories")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        say!("Advisory: {a}");
+    }
+    let manifest = inspected.get("manifest").cloned().unwrap_or(Value::Null);
+    say!("This bot asks for:");
+    for line in grants::describe(&manifest) {
+        say!("  {line}");
+    }
+}
+
 /// The answer, or the host's refusal as an error.
 fn answered(answer: Value) -> Result<Value, HostError> {
     match refusal(&answer) {
@@ -83,7 +130,8 @@ fn answered(answer: Value) -> Result<Value, HostError> {
     }
 }
 
-fn confirm(prompt: &str) -> bool {
+/// Asks `prompt` and reads a yes.
+pub(super) fn confirm(prompt: &str) -> bool {
     use std::io::Write as _;
     let mut out = std::io::stdout().lock();
     let _ = out.write_all(prompt.as_bytes());

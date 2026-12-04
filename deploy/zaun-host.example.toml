@@ -76,7 +76,7 @@ network_allow_list = []     # if set, granted hosts must be among these, e.g. ["
 max_memory_mb = 64          # per bot, 8..=4096
 cpu_ms_per_call = 500       # per handler call, 10..=60000
 max_storage_mb = 64         # per bot's key-value store, 1..=1024
-allow_update_checks = false # let the host fetch bots' update_url to look for updates
+allow_update_checks = false # fetch registry catalogs once a day to report updates and advisories
 allow_voice = true          # bots may be granted voice: join voice channels and play audio
 # local_network_allow_list = ["127.0.0.1:8787"]  # host:port next to this host bots may be
                             # granted (local_network), e.g. a media server; plain http allowed
@@ -84,3 +84,21 @@ voice_direct = false        # without a turn: server in [voice], let bots send m
                             # (shows this host's IP address to listeners)
 allow_dms = true            # may any bot be granted direct messages with members
 # http_proxy = "socks5h://127.0.0.1:9050"   # route bot requests through a proxy (e.g. Tor)
+                            # registry downloads use it too, and look up no name locally
+# Bot registries: signed catalogs to search, install and update from (`zaun-host bot search`,
+# `bot install APP_ID`). The host checks each catalog's signature with the key pinned here,
+# refuses an older or expired catalog, and checks every package's SHA3-256 and signature.
+install_policy = "any"      # "any" | "registries" (only listed packages) | "publishers"
+# trusted_publishers = []   # publisher key ids, for install_policy = "publishers"
+auto_update = "off"         # "within-grants" applies updates that ask for nothing new
+                            # (needs allow_update_checks); an update asking for more always
+                            # waits for the owner
+default_registries = true   # the built-in official and community registries (skipped, with a
+                            # note in the log, until their keys are built in)
+# Add a registry with a [[bots.registry]] table after this section. It takes:
+#   name        a-z, 0-9 and -, 1..=64, like "acme" (official and community are taken)
+#   url         its catalog, like "https://bots.acme.example/catalog.json"
+#   key         its public key, base64url, as in the registry's .pub file
+#   mirror_dir  optional: read the registry from this directory instead of the network
+#   private     optional, false: true lets fetches reach private addresses (the catalog
+#               host; packages only when the catalog names no other host)

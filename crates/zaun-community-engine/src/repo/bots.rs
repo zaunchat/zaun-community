@@ -21,7 +21,9 @@ use super::sql;
 
 const COLUMNS: &str = "bot_id, member_id, role_id, kind, app_id, name, description, version, \
     publisher, signed, package_sha3, previous_sha3, pending_sha3, manifest, pending_manifest, \
-    grants, state, installed_at, installed_by, updated_at, granted_at";
+    grants, state, installed_at, installed_by, updated_at, granted_at, source_kind, \
+    source_registry_id, source_registry_name, pending_source_kind, pending_source_registry_id, \
+    pending_source_registry_name";
 
 /// `col = excluded.col` for every column but the key: an update keeps what [`BotRow`] does
 /// not carry (the member secret) and never deletes the row, so nothing cascades.
@@ -41,9 +43,12 @@ fn update_set() -> String {
 pub fn save(conn: &Connection, community: CommunityId, row: &BotRow) -> rusqlite::Result<()> {
     let grants = serde_json::to_string(&row.grants)
         .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    let (kind, registry, name) = row::source_columns(row.source.as_ref());
+    let (p_kind, p_registry, p_name) = row::source_columns(row.pending_source.as_ref());
     conn.prepare_cached(&format!(
         "INSERT INTO bots (community_id, {COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, \
-         ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22) \
+         ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, \
+         ?23, ?24, ?25, ?26, ?27, ?28) \
          ON CONFLICT (community_id, bot_id) DO UPDATE SET {}",
         update_set()
     ))?
@@ -70,6 +75,12 @@ pub fn save(conn: &Connection, community: CommunityId, row: &BotRow) -> rusqlite
         row.installed_by.as_ref().map(|m| m.as_bytes().to_vec()),
         sql::int(row.updated_at)?,
         sql::int(row.granted_at)?,
+        kind,
+        registry,
+        name,
+        p_kind,
+        p_registry,
+        p_name,
     ])?;
     Ok(())
 }
@@ -156,6 +167,18 @@ pub fn enabled_hosted(conn: &Connection) -> rusqlite::Result<Vec<(CommunityId, B
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT community_id, {COLUMNS} FROM bots WHERE kind = 'hosted' AND state IN \
          ('enabled', 'pending_approval') ORDER BY installed_at"
+    ))?;
+    stmt.query_map([], |r| Ok((sql::id(r, 0)?, row::decode_at(r, 1)?)))?
+        .collect()
+}
+
+/// Every hosted bot of every community, in any state.
+///
+/// # Errors
+/// SQLite errors.
+pub fn all_hosted(conn: &Connection) -> rusqlite::Result<Vec<(CommunityId, BotRow)>> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT community_id, {COLUMNS} FROM bots WHERE kind = 'hosted' ORDER BY installed_at"
     ))?;
     stmt.query_map([], |r| Ok((sql::id(r, 0)?, row::decode_at(r, 1)?)))?
         .collect()

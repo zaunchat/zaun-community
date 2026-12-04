@@ -59,6 +59,8 @@ pub(super) fn register(ctx: &mut Ctx<'_>, body: &Register) -> Handled {
         installed_by: ctx.actor().ok().map(Actor::id),
         updated_at: ctx.now_ms,
         granted_at: ctx.now_ms,
+        source: None,
+        pending_source: None,
     };
     bots::save(ctx.tx, c, &row)?;
     let updated = members::get(ctx.tx, c, rec.member_id)?.ok_or_else(ErrorBody::not_found)?;

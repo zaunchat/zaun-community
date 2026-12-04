@@ -43,6 +43,7 @@ fn install_takes_a_community_a_source_and_grants() {
                     "network:api.example.org".into(),
                     "storage:8".into(),
                 ]),
+                find: crate::control::Find::default(),
             },
             yes: true,
             follow: false,
@@ -77,7 +78,9 @@ fn every_subcommand_parses() {
         BotRequest::Update {
             community: "C".into(),
             bot: None,
-            source: None
+            source: None,
+            check: false,
+            sha3: None,
         }
     );
     assert_eq!(
@@ -91,7 +94,9 @@ fn every_subcommand_parses() {
                     .join("new.zbot")
                     .to_string_lossy()
                     .into_owned()
-            )
+            ),
+            check: false,
+            sha3: None,
         }
     );
     assert_eq!(
@@ -218,4 +223,145 @@ fn config_sets_and_clears_keys() {
         }
     );
     assert!(p(&["bot", "config", "--community", "C", "b", "--set", "novalue"]).is_err());
+}
+
+#[test]
+fn registry_forms_parse() {
+    use crate::control::Find;
+    let hex = "ab".repeat(32);
+    assert_eq!(
+        request(&[
+            "bot",
+            "install",
+            "--community",
+            "C",
+            "--registry",
+            "acme",
+            "--prerelease",
+            "org.acme.ping@1.2.0"
+        ]),
+        BotRequest::Install {
+            community: "C".into(),
+            source: "org.acme.ping@1.2.0".into(),
+            grant: None,
+            find: Find {
+                registry: Some("acme".into()),
+                prerelease: true,
+                ..Find::default()
+            },
+        }
+    );
+    let url = request(&[
+        "bot",
+        "install",
+        "--community",
+        "C",
+        "--sha3",
+        &hex.to_uppercase(),
+        "https://x.org/p.zbot",
+    ]);
+    assert!(
+        matches!(url, BotRequest::Install { find: Find { sha3: Some(ref h), .. }, .. } if *h == hex)
+    );
+    // A file name without `.zbot` needs a directory; `ping.zbot` and `./ping` are files.
+    for (arg, file) in [("ping.zbot", true), ("./ping", true), ("ping", false)] {
+        let BotRequest::Install { source, .. } =
+            request(&["bot", "install", "--community", "C", arg])
+        else {
+            panic!()
+        };
+        assert_eq!(source.starts_with('/'), file, "{arg}");
+    }
+    assert_eq!(
+        request(&["bot", "search", "--registry", "acme", "music", "queue"]),
+        BotRequest::Search {
+            registry: Some("acme".into()),
+            query: "music queue".into()
+        }
+    );
+    assert_eq!(
+        request(&["bot", "search"]),
+        BotRequest::Search {
+            registry: None,
+            query: String::new()
+        }
+    );
+    assert_eq!(
+        request(&["bot", "update", "--community", "C", "--all", "--check"]),
+        BotRequest::Update {
+            community: "C".into(),
+            bot: None,
+            source: None,
+            check: true,
+            sha3: None
+        }
+    );
+    assert_eq!(
+        p(&[
+            "bot",
+            "registry",
+            "reset",
+            "acme",
+            "--yes",
+            "--data-dir",
+            "/d"
+        ])
+        .unwrap(),
+        Command::Registry {
+            source: ConfigSource::DataDir(PathBuf::from("/d")),
+            op: super::args::RegistryOp::Reset("acme".into()),
+            yes: true,
+        }
+    );
+    assert!(matches!(
+        p(&["bot", "registry", "list"]).unwrap(),
+        Command::Registry {
+            op: super::args::RegistryOp::List,
+            ..
+        }
+    ));
+    for bad in [
+        &[
+            "bot",
+            "install",
+            "--community",
+            "C",
+            "--sha3",
+            "abc",
+            "x.zbot",
+        ][..],
+        &[
+            "bot",
+            "install",
+            "--community",
+            "C",
+            "--sha3",
+            &hex,
+            "org.acme.ping",
+        ],
+        &[
+            "bot",
+            "install",
+            "--community",
+            "C",
+            "--registry",
+            "acme",
+            "x.zbot",
+        ],
+        &[
+            "bot",
+            "update",
+            "--community",
+            "C",
+            "b",
+            "x.zbot",
+            "--check",
+        ],
+        &["bot", "update", "--community", "C", "b", "--sha3", &hex],
+        &["bot", "registry"],
+        &["bot", "registry", "reset"],
+        &["bot", "registry", "drop", "acme"],
+    ] {
+        assert!(p(bad).is_err(), "{bad:?}");
+    }
 }

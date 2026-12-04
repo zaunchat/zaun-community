@@ -2,7 +2,7 @@
 
 use rusqlite::Row;
 use rusqlite::types::Type;
-use zaun_community_protocol::command::object::{BotKind, BotState, Grants};
+use zaun_community_protocol::command::object::{BotKind, BotSource, BotState, Grants, SourceKind};
 use zaun_community_protocol::ids::{BotId, MemberId, PublisherId, RoleId};
 
 use super::sql;
@@ -52,6 +52,59 @@ pub struct BotRow {
     pub updated_at: u64,
     /// Last grant change, ms.
     pub granted_at: u64,
+    /// Where the running package came from, as the host decided; `None` for rows from before
+    /// sources were recorded.
+    pub source: Option<BotSource>,
+    /// The source of the update waiting in `pending_approval`.
+    pub pending_source: Option<BotSource>,
+}
+
+/// The stored name of `kind`.
+pub(super) const fn source_kind_str(kind: SourceKind) -> &'static str {
+    match kind {
+        SourceKind::Official => "official",
+        SourceKind::Community => "community",
+        SourceKind::ThirdParty => "third_party",
+        SourceKind::Direct => "direct",
+    }
+}
+
+/// A stored kind; one this build does not know reads as `direct`, as on the wire.
+fn parse_source_kind(text: &str) -> SourceKind {
+    [
+        SourceKind::Official,
+        SourceKind::Community,
+        SourceKind::ThirdParty,
+    ]
+    .into_iter()
+    .find(|k| source_kind_str(*k) == text)
+    .unwrap_or(SourceKind::Direct)
+}
+
+/// `(kind, registry_id, registry_name)` columns of `source`.
+pub(super) fn source_columns(
+    source: Option<&BotSource>,
+) -> (Option<&'static str>, Option<Vec<u8>>, Option<String>) {
+    match source {
+        None => (None, None, None),
+        Some(s) => (
+            Some(source_kind_str(s.kind)),
+            s.registry_id.map(|id| id.as_bytes().to_vec()),
+            s.registry_name.clone(),
+        ),
+    }
+}
+
+fn source_at(row: &Row<'_>, idx: usize) -> rusqlite::Result<Option<BotSource>> {
+    let kind: Option<String> = row.get(idx)?;
+    Ok(match kind {
+        None => None,
+        Some(k) => Some(BotSource {
+            kind: parse_source_kind(&k),
+            registry_id: sql::opt_id(row, idx + 1)?,
+            registry_name: row.get(idx + 2)?,
+        }),
+    })
 }
 
 pub(super) const fn kind_str(k: BotKind) -> &'static str {
@@ -124,5 +177,7 @@ pub(super) fn decode_at(row: &Row<'_>, o: usize) -> rusqlite::Result<BotRow> {
         installed_by: sql::opt_id(row, o + 18)?,
         updated_at: sql::uint(row, o + 19)?,
         granted_at: sql::uint(row, o + 20)?,
+        source: source_at(row, o + 21)?,
+        pending_source: source_at(row, o + 24)?,
     })
 }

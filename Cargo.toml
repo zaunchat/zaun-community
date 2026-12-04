@@ -57,8 +57,31 @@ chacha20poly1305 = "0.11.0"
 # runs its sync bindings on a private tokio runtime (the one tokio exception, deny.toml).
 wasmtime = { version = "51", default-features = false, features = ["runtime", "std", "component-model", "cranelift", "cache"] }
 wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }
-# Bots' outbound HTTPS (synchronous; reqwest is banned).
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+# Bots' outbound HTTPS (synchronous; reqwest is banned). `socks-proxy` (no extra crate in
+# ureq 3.5) makes `[bots] http_proxy = "socks5h://…"` work: without it ureq panics on a
+# configured SOCKS proxy.
+ureq = { version = "3", default-features = false, features = ["rustls", "socks-proxy"] }
+# The URL type of zaun-registry's `Fetch` trait (already in the graph through zaun-registry).
+url = "2.5"
+# Bot registries (zaun-registry, AGPL-3.0-only): catalog and history verification, the seen
+# store and the registry download rules. The host's `bot search|install|update` and the badge
+# source of app installs call it; nothing in it is restated here. `net` is `HttpFetch`, on the
+# same ureq 3 + rustls stack as above, so no HTTP crate is built twice.
+#
+# Until the `main` branch of zaun-registry (and the `registry` branch of zaun-community) is
+# pushed, both git sources resolve only through a local redirect. Build with the `[patch]`
+# tables below; to re-resolve `Cargo.lock` (for example after `cargo update`), run:
+#
+#   CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_CONFIG_COUNT=2 \
+#     GIT_CONFIG_KEY_0=url.$HOME/projects/zaun-registry.insteadOf \
+#     GIT_CONFIG_VALUE_0=https://github.com/zaunchat/zaun-registry \
+#     GIT_CONFIG_KEY_1=url.$HOME/projects/zaun-community.insteadOf \
+#     GIT_CONFIG_VALUE_1=https://github.com/zaunchat/zaun-community \
+#     cargo build
+#
+# Once both branches are pushed: re-resolve the lock against GitHub, delete the
+# `~/.cargo/git` checkouts the redirect created, and remove the `[patch]` tables.
+zaun-registry = { git = "https://github.com/zaunchat/zaun-registry", branch = "main", default-features = false, features = ["net"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -82,3 +105,12 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 opt-level = 3
+
+# Local co-development of the registry library (see `zaun-registry` above).
+[patch."https://github.com/zaunchat/zaun-registry"]
+zaun-registry = { path = "../zaun-registry/crates/zaun-registry" }
+
+# zaun-registry depends on zaun-community-protocol by git URL: build it from this workspace's
+# own crate, so the graph holds one protocol crate (`cargo tree -d` shows no second copy).
+[patch."https://github.com/zaunchat/zaun-community"]
+zaun-community-protocol = { path = "crates/zaun-community-protocol" }

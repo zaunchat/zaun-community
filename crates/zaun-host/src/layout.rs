@@ -64,6 +64,14 @@ impl Layout {
         self.dir.join("bots")
     }
 
+    /// `registry-seen.json`: the highest catalog serial accepted per registry id, so a
+    /// registry's older catalog is refused (rollback). Only `zaun-host bot registry reset`
+    /// forgets one.
+    #[must_use]
+    pub fn registry_seen(&self) -> PathBuf {
+        self.dir.join("registry-seen.json")
+    }
+
     /// `zaun-host.toml`: where `init` writes the configuration by default.
     #[must_use]
     pub fn config_file(&self) -> PathBuf {

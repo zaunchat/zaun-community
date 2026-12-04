@@ -2,13 +2,14 @@
 
 use serde_json::json;
 use zaun_community_protocol::command::bot::Grant;
-use zaun_community_protocol::command::object::{Grants, Manifest};
+use zaun_community_protocol::command::object::{BotSource, Grants, Manifest};
 use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::CommunityId;
 
 use super::card::{card_for, load_effect, manifest};
 use super::events::{announce, check_grants};
 use super::owner_community;
+use super::source::check_policy;
 use super::update::{activate, hosted};
 use crate::bot_policy::BotPolicy;
 use crate::repo::bots::{self, BotRow};
@@ -20,7 +21,8 @@ use crate::service::{Audience, Ctx, Handled, ServiceError, ok, views};
 /// the ceiling; covering a waiting update's request activates it.
 ///
 /// # Errors
-/// `FORBIDDEN{ceiling}`, `NOT_FOUND`, `CONFLICT{invalid_state}`, `INTERNAL`.
+/// `FORBIDDEN{ceiling}`, `FORBIDDEN` by `install_policy` when the waiting update it would
+/// activate is no longer allowed, `NOT_FOUND`, `CONFLICT{invalid_state}`, `INTERNAL`.
 pub(super) fn grant(ctx: &mut Ctx<'_>, policy: &BotPolicy, body: &Grant) -> Handled {
     let c = owner_community(ctx)?;
     let row = hosted(ctx, c, body.bot_id)?;
@@ -56,6 +58,16 @@ pub(crate) fn apply_grant(
         .map(Manifest::request)
         .unwrap_or_default();
     check_grants(&grants, &request, policy)?;
+    // Grants that activate a waiting update: the policy may have changed while it waited, so
+    // it is checked again before anything changes.
+    let activates = row.pending_sha3.is_some()
+        && pending
+            .as_ref()
+            .is_some_and(|m| policy.needed(&m.request()).within(&grants));
+    if activates {
+        let source = row.pending_source.clone().unwrap_or_else(BotSource::direct);
+        check_policy(policy, row.publisher, &source)?;
+    }
     if let Some(role_id) = row.role_id
         && let Some(mut role) = roles::get(ctx.tx, c, role_id)?
         && role.permissions != grants.permissions

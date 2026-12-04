@@ -25,6 +25,9 @@ argon2.workspace = true
 chacha20poly1305.workspace = true
 # Read-only checks of host.db and the SimpleX store for `zaun-host doctor` (same SQLite as the engine).
 rusqlite.workspace = true
+zaun-registry.workspace = true
+# The URL type of zaun-registry's `Fetch` trait, for the proxy wrapper.
+url.workspace = true
 
 [dev-dependencies]
 # The in-memory SMP server and a real client on it, for network-free end-to-end tests.
@@ -33,3 +36,8 @@ tempfile.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# The test seam of `integration.md` section 5: ZAUN_HOST_TEST_REGISTRY_KEYS replaces the
+# built-in registry keys. Off by default and never on in release builds.
+test-registry-keys = []

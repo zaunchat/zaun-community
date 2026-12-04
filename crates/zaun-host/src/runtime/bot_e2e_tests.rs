@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
+use crossbeam_channel::{Sender, bounded, unbounded};
 use serde_json::{Value, json};
 use zaun_community_engine::bot_policy::BotPolicy;
 use zaun_community_engine::clock::{Clock, SystemClock};
@@ -17,24 +17,17 @@ use zaun_community_engine::{
 };
 use zaun_community_protocol::client::owner::{DescriptorContent, HostInfo, create_body, genesis};
 use zaun_community_protocol::crypto::{SecretKey, content_hash};
-use zaun_community_protocol::framing::{
-    FragId, Inbound as Frame, Pushed, Reassembler, classify, encode,
-};
-use zaun_community_protocol::ids::{CommunityId, Nonce, RequestId};
+use zaun_community_protocol::framing::Reassembler;
+use zaun_community_protocol::ids::{CommunityId, Nonce};
 use zaun_community_protocol::signed::{BotPackage, write_unsigned_package};
 
-use super::fakes::{Call, FakePort};
+use super::fakes::FakePort;
+use super::test_owner::{FRIEND, Owner, POLLS, STEP, WAIT};
 use super::{AdminJob, Pipeline};
 use crate::bots::{Bots, BotsSetup};
 use crate::files::Files;
 use crate::log::{Level, Logger};
 use crate::transport::TransportEvent;
-
-const WAIT: Duration = Duration::from_secs(20);
-/// Polls of [`STEP`] before giving up (about [`WAIT`]).
-const POLLS: u32 = 200;
-const STEP: Duration = Duration::from_millis(100);
-const FRIEND: i64 = 5;
 
 fn guest(name: &str) -> Vec<u8> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../zaun-bot-runtime");
@@ -78,89 +71,6 @@ fn package_of(component: &[u8], world: &str, version: &str, capabilities: &Value
 
 fn package(component: &[u8]) -> Vec<u8> {
     package_of(component, "0.1.0", "1.0.0", &json!({}))
-}
-
-/// The owner, over the fake SimpleX port.
-struct Owner {
-    events: Sender<TransportEvent>,
-    calls: Receiver<Call>,
-    reasm: Reassembler,
-    responses: Vec<Value>,
-    received: Vec<Value>,
-    community: Option<CommunityId>,
-}
-
-impl Owner {
-    fn send(&mut self, kind: &str, channel: Option<&str>, body: &Value) -> RequestId {
-        let rid = RequestId::random().unwrap();
-        let mut env = json!({"v": 1, "type": kind, "request_id": rid,
-            "community_id": self.community, "body": body});
-        if let Some(ch) = channel {
-            env["channel_id"] = json!(ch);
-        }
-        let messages = encode(&env.to_string(), 13_124, FragId::random().unwrap())
-            .unwrap()
-            .into_messages();
-        for text in messages {
-            self.events
-                .send(TransportEvent::Frame(FRIEND, text))
-                .unwrap();
-        }
-        rid
-    }
-
-    /// Reads what the host sent, waiting at most `wait` for the next message.
-    fn pump(&mut self, wait: Duration) -> bool {
-        let Ok(call) = self.calls.recv_timeout(wait) else {
-            return false;
-        };
-        let Call::Send(FRIEND, text) = call else {
-            return true;
-        };
-        let json = match classify(&text) {
-            Frame::Whole(j) => j.to_owned(),
-            Frame::Fragment(f) => match self.reasm.push(f, 0) {
-                Pushed::Complete(j) => j,
-                _ => return true,
-            },
-            _ => return true,
-        };
-        let v: Value = serde_json::from_str(&json).unwrap();
-        match v["type"].as_str() {
-            Some("response") => self.responses.push(v),
-            Some("events") => self
-                .received
-                .extend(v["body"]["events"].as_array().unwrap().iter().cloned()),
-            _ => self.received.push(v),
-        }
-        true
-    }
-
-    fn call(&mut self, kind: &str, channel: Option<&str>, body: Value) -> Value {
-        let rid = json!(self.send(kind, channel, &body));
-        for _ in 0..POLLS {
-            if let Some(i) = self.responses.iter().position(|r| r["request_id"] == rid) {
-                let resp = self.responses.remove(i);
-                assert_eq!(resp["ok"], true, "{kind}: {resp}");
-                return resp["body"].clone();
-            }
-            self.pump(STEP);
-        }
-        panic!("no response to {kind}");
-    }
-
-    fn event(&mut self, pred: impl Fn(&Value) -> bool) -> Value {
-        for _ in 0..POLLS {
-            if let Some(e) = self.received.iter().find(|e| pred(e)) {
-                return e.clone();
-            }
-            self.pump(STEP);
-        }
-        panic!(
-            "event not received; got {:?}",
-            self.received.iter().map(|e| &e["type"]).collect::<Vec<_>>()
-        );
-    }
 }
 
 fn enabled() -> bool {
@@ -294,7 +204,7 @@ impl Host {
         self.admin
             .send(AdminJob::Operator {
                 community: self.community,
-                op,
+                op: Box::new(op),
                 reply,
             })
             .unwrap();
@@ -364,6 +274,7 @@ fn a_hosted_bot_answers_a_slash_command() {
     // The operator installs the bot.
     let card = h.operator(OperatorBotOp::Install {
         package: package(&component),
+        source: None,
         grants: None,
         role_position: None,
     });
@@ -408,6 +319,7 @@ fn a_bot_posts_what_it_uploads_and_hears_ready_after_an_update() {
     let caps = json!({"attachments": true});
     let card = h.operator(OperatorBotOp::Install {
         package: package_of(&component, "0.2.0", "1.0.0", &caps),
+        source: None,
         grants: None,
         role_position: None,
     });
@@ -433,6 +345,7 @@ fn a_bot_posts_what_it_uploads_and_hears_ready_after_an_update() {
     h.operator(OperatorBotOp::Update {
         bot,
         package: package_of(&component, "0.2.0", "1.0.1", &caps),
+        source: None,
     });
     h.log_lines(&bot_id, &format!("ready {member}"), 2);
     let ping = h.command_id("ping");
@@ -461,12 +374,14 @@ fn starting_a_large_bot_does_not_stall_another() {
     let mut h = Host::start(false);
     h.operator(OperatorBotOp::Install {
         package: package(&guest("echo")),
+        source: None,
         grants: None,
         role_position: None,
     });
     let ping = h.command_id("ping");
     let card = h.operator(OperatorBotOp::Install {
         package: std::fs::read(path).unwrap(),
+        source: None,
         grants: None,
         role_position: None,
     });

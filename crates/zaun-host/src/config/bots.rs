@@ -2,8 +2,10 @@
 //! may be granted. The owner can grant a bot less, never more.
 
 use serde::Deserialize;
+use zaun_community_protocol::ids::PublisherId;
 
 use super::ConfigError;
+use super::registry::{self, AutoUpdate, InstallPolicyName, RawRegistry, RegistryConfig};
 
 /// Bots per community, the protocol maximum (specification §12).
 const BOTS_PER_COMMUNITY: usize = 50;
@@ -27,6 +29,11 @@ pub(super) struct RawBots {
     voice_direct: bool,
     allow_dms: bool,
     http_proxy: Option<String>,
+    install_policy: InstallPolicyName,
+    trusted_publishers: Vec<String>,
+    auto_update: AutoUpdate,
+    default_registries: bool,
+    registry: Vec<RawRegistry>,
 }
 
 impl Default for RawBots {
@@ -48,6 +55,11 @@ impl Default for RawBots {
             voice_direct: d.voice_direct,
             allow_dms: d.allow_dms,
             http_proxy: d.http_proxy,
+            install_policy: d.install_policy,
+            trusted_publishers: Vec::new(),
+            auto_update: d.auto_update,
+            default_registries: d.default_registries,
+            registry: Vec::new(),
         }
     }
 }
@@ -76,7 +88,7 @@ pub struct BotsConfig {
     pub cpu_ms_per_call: u64,
     /// Key-value storage per bot, MiB.
     pub max_storage_mb: u64,
-    /// Let the host fetch bots' `update_url` to look for updates.
+    /// Let the host fetch registry catalogs once a day to look for updates and advisories.
     pub allow_update_checks: bool,
     /// Whether any bot may be granted `voice`: join voice channels and play audio (ADR-0020).
     /// Media goes through this host's TURN relay, end-to-end encrypted like a member's.
@@ -88,7 +100,18 @@ pub struct BotsConfig {
     /// Whether any bot may be granted direct messages with members (specification §8.15).
     pub allow_dms: bool,
     /// Route bot requests through this proxy (`socks5h://` or `http://`, no credentials).
+    /// Registry fetches use it too.
     pub http_proxy: Option<String>,
+    /// Which packages may be installed and updated to.
+    pub install_policy: InstallPolicyName,
+    /// Publisher key ids `install_policy = "publishers"` lets in.
+    pub trusted_publishers: Vec<PublisherId>,
+    /// Apply updates found by the update check (needs `allow_update_checks`).
+    pub auto_update: AutoUpdate,
+    /// Use the built-in official and community registries.
+    pub default_registries: bool,
+    /// `[[bots.registry]]`: registries the operator added.
+    pub registries: Vec<RegistryConfig>,
 }
 
 impl Default for BotsConfig {
@@ -109,6 +132,11 @@ impl Default for BotsConfig {
             voice_direct: false,
             allow_dms: true,
             http_proxy: None,
+            install_policy: InstallPolicyName::Any,
+            trusted_publishers: Vec::new(),
+            auto_update: AutoUpdate::Off,
+            default_registries: true,
+            registries: Vec::new(),
         }
     }
 }
@@ -181,6 +209,18 @@ impl RawBots {
         if self.http_proxy.as_deref().is_some_and(|p| !valid_proxy(p)) {
             return Err(ConfigError::BadBotProxy);
         }
+        if self.auto_update == AutoUpdate::WithinGrants && !self.allow_update_checks {
+            return Err(ConfigError::Needs(
+                "bots.auto_update = \"within-grants\" needs bots.allow_update_checks = true",
+            ));
+        }
+        let trusted_publishers = registry::publishers(&self.trusted_publishers)?;
+        if self.install_policy == InstallPolicyName::Publishers && trusted_publishers.is_empty() {
+            return Err(ConfigError::Needs(
+                "bots.install_policy = \"publishers\" needs at least one bots.trusted_publishers key",
+            ));
+        }
+        let registries = registry::registries(self.registry)?;
         Ok(BotsConfig {
             enabled: self.enabled,
             allow_remote_install: self.allow_remote_install,
@@ -197,6 +237,11 @@ impl RawBots {
             voice_direct: self.voice_direct,
             allow_dms: self.allow_dms,
             http_proxy: self.http_proxy,
+            install_policy: self.install_policy,
+            trusted_publishers,
+            auto_update: self.auto_update,
+            default_registries: self.default_registries,
+            registries,
         })
     }
 }

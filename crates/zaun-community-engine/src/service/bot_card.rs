@@ -53,6 +53,7 @@ pub(crate) fn card_for(row: &BotRow, owner: bool) -> BotCard {
         installed_by: row.installed_by,
         updated_at: row.updated_at,
         granted_at: row.granted_at,
+        source: row.source.clone(),
     }
 }
 

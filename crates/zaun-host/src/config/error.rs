@@ -75,6 +75,20 @@ pub enum ConfigError {
     /// A community id is not 32 bytes of base64url.
     #[error("creation_allow_list[{0}] is not a community id (base64url, 32 bytes)")]
     BadCommunityId(usize),
+    /// A `[[bots.registry]]` entry, or a registry setting of `[bots]`, is invalid.
+    #[error("bots.registry[{index}]: {why}")]
+    BadRegistry {
+        /// Which entry.
+        index: usize,
+        /// What is wrong, without echoing a value.
+        why: &'static str,
+    },
+    /// `bots.trusted_publishers[i]` is not a publisher key id.
+    #[error("bots.trusted_publishers[{0}] is not a publisher key id (base64url, 43 characters)")]
+    BadPublisher(usize),
+    /// A setting needs another one.
+    #[error("{0}")]
+    Needs(&'static str),
 }
 
 impl ConfigError {

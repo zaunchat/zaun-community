@@ -9,6 +9,7 @@ use zaun_community_protocol::signed::{
     PackageError, SUPPORTED_WORLDS, parse_package, verify_package,
 };
 
+use crate::bot_source::PackageFacts;
 use crate::repo::attachments::{self, State};
 use crate::service::{Ctx, ServiceError, body_error};
 use crate::transport::FileRef;
@@ -26,6 +27,8 @@ pub(crate) struct Package {
     pub manifest_json: String,
     /// The signer; `None` when unsigned.
     pub publisher: Option<PublisherId>,
+    /// What a registry catalog lists about it.
+    pub facts: PackageFacts,
 }
 
 /// Verifies `bytes` (§4.9) and the manifest's rules.
@@ -49,8 +52,19 @@ pub(crate) fn verify(bytes: Vec<u8>, allow_unsigned: bool) -> Result<Package, Se
     let manifest: Manifest = serde_json::from_slice(&verified.manifest)
         .map_err(|_| ErrorBody::bad_request(Some("manifest")))?;
     manifest.validate().map_err(|e| body_error(&e))?;
+    let sha3 = content_hash(&bytes);
+    let facts = PackageFacts {
+        sha3,
+        size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+        header_hash: verified.header_hash,
+        manifest_sha3: verified.header.manifest_sha3,
+        publisher: verified.publisher,
+        app_id: verified.header.app_id.clone(),
+        version: verified.header.version.clone(),
+    };
     Ok(Package {
-        sha3: content_hash(&bytes),
+        facts,
+        sha3,
         manifest_json: String::from_utf8_lossy(&verified.manifest).into_owned(),
         manifest,
         publisher: verified.publisher,
@@ -62,15 +76,33 @@ pub(crate) fn verify(bytes: Vec<u8>, allow_unsigned: bool) -> Result<Package, Se
 /// consumes the attachment (its file goes to the trash).
 ///
 /// # Errors
-/// `NOT_FOUND` for another member's or a missing attachment, `CONFLICT{invalid_state}` for one
-/// not stored or already on a message, `INTERNAL` when the bytes cannot be read, and
-/// [`verify`]'s errors.
+/// As [`read_attachment`], and [`verify`]'s errors.
 pub(crate) fn from_attachment(
     ctx: &Ctx<'_>,
     c: CommunityId,
     a: AttachmentId,
     allow_unsigned: bool,
 ) -> Result<Package, ServiceError> {
+    let bytes = read_attachment(ctx, c, a, None)?;
+    let package = verify(bytes, allow_unsigned)?;
+    attachments::delete(ctx.tx, c, a)?;
+    Ok(package)
+}
+
+/// The bytes of attachment `a`, which the owner (or the operator) uploaded and which is
+/// stored and on no message. It is not consumed. `limit` is a largest size and the field it
+/// names in the refusal.
+///
+/// # Errors
+/// `NOT_FOUND` for another member's or a missing attachment, `CONFLICT{invalid_state}` for one
+/// not stored or already on a message, `PAYLOAD_TOO_LARGE{field}` over `limit`, `INTERNAL`
+/// when the bytes cannot be read.
+pub(crate) fn read_attachment(
+    ctx: &Ctx<'_>,
+    c: CommunityId,
+    a: AttachmentId,
+    limit: Option<(u64, &'static str)>,
+) -> Result<Vec<u8>, ServiceError> {
     let rec = attachments::get(ctx.tx, c, a)?.ok_or_else(ErrorBody::not_found)?;
     let mine = ctx.operator().is_some() || ctx.actor().is_ok_and(|x| x.id() == rec.uploader);
     if !mine {
@@ -78,6 +110,14 @@ pub(crate) fn from_attachment(
     }
     if rec.state != State::Stored || rec.message.is_some() {
         return Err(ErrorBody::conflict(Reason::InvalidState).into());
+    }
+    let too_large = |(max, field): (u64, &'static str)| {
+        let mut e = ErrorBody::payload_too_large(max);
+        e.extras.field = Some(field.to_owned());
+        ServiceError::from(e)
+    };
+    if let Some(l) = limit.filter(|(max, _)| rec.size > *max) {
+        return Err(too_large(l));
     }
     let bytes = ctx
         .host
@@ -91,7 +131,8 @@ pub(crate) fn from_attachment(
             })
         })
         .ok_or_else(|| ServiceError::Internal("bot package bytes unreadable".into()))?;
-    let package = verify(bytes, allow_unsigned)?;
-    attachments::delete(ctx.tx, c, a)?;
-    Ok(package)
+    match limit {
+        Some(l) if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > l.0 => Err(too_large(l)),
+        _ => Ok(bytes),
+    }
 }

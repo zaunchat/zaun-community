@@ -24,6 +24,7 @@ mod doctor;
 mod info;
 mod init;
 mod migrate;
+mod registry;
 mod run;
 
 use std::path::PathBuf;
@@ -110,6 +111,9 @@ pub fn main_with(args: &[String]) -> ExitCode {
             yes,
             follow,
         } => load(&source).and_then(|(_, c)| bot::bot(&c, request, yes, follow)),
+        Command::Registry { source, op, yes } => {
+            load(&source).and_then(|(_, c)| registry::registry(&c, &op, yes))
+        }
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

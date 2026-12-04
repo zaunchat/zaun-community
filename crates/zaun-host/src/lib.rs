@@ -38,6 +38,7 @@ pub mod lock;
 pub mod log;
 pub mod passphrase;
 pub mod private_file;
+pub mod registry;
 pub mod runtime;
 pub mod transport;
 

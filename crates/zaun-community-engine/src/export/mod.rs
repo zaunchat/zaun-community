@@ -14,6 +14,7 @@
 //! The container (where the records are kept, and their encryption at rest) is the caller's:
 //! records go out through a [`RecordSink`] and come back through a [`RecordSource`].
 
+mod bots;
 mod codec;
 mod tables;
 
@@ -34,6 +35,7 @@ use codec::{Chunk, FileChunk, TableChunk};
 use tables::Kind;
 
 use crate::Engine;
+use crate::bot_policy::BotPolicy;
 use crate::db::SCHEMA_VERSION;
 use crate::repo::communities;
 use crate::service::{AdoptError, HostInfo};
@@ -157,6 +159,9 @@ pub struct ImportSummary {
     pub messages: u64,
     /// Attachment files.
     pub attachments: u64,
+    /// Hosted bots imported disabled: their package did not verify again, or this host's
+    /// `install_policy` does not let it in.
+    pub bots_disabled: u64,
 }
 
 /// An export failed; nothing usable was written.
@@ -249,9 +254,11 @@ impl Engine {
         source.rewind()?;
         let now = self.clock.now_ms();
         let host = &self.host;
+        let policy = self.config.bots.as_ref();
+        let args = (authority, policy, now);
         let result = self
             .db
-            .transaction(|tx| load(tx, host, &manifest, source, files, authority, now));
+            .transaction(|tx| load(tx, host, &manifest, source, files, args));
         if result.is_err() {
             files.discard();
         }
@@ -547,8 +554,7 @@ fn load(
     manifest: &Signed<ExportManifest>,
     source: &mut dyn RecordSource,
     files: &mut dyn FileSink,
-    authority: Option<&Authority>,
-    now: u64,
+    (authority, policy, now): (Option<&Authority>, Option<&BotPolicy>, u64),
 ) -> Result<ImportSummary, ImportError> {
     let m = manifest.object();
     let c = m.community_id;
@@ -599,6 +605,7 @@ fn load(
     }
     let attachments = loader.done.len() as u64;
     let (members, messages) = (loader.members, loader.messages);
+    let bots_disabled = bots::settle(tx, c, policy)?;
     loader.files.commit()?;
     Ok(ImportSummary {
         community_id: c,
@@ -607,6 +614,7 @@ fn load(
         members,
         messages,
         attachments,
+        bots_disabled,
     })
 }
 

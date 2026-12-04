@@ -21,7 +21,9 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<ApplicationCommand> {
 
 const SELECT: &str = "SELECT a.bot_id, a.command_id, a.body FROM app_commands a";
 
-/// The commands of enabled bots of `c`, with `bot_id` and `command_id`, by bot then name.
+/// The commands of the bots of `c` that serve members, with `bot_id` and `command_id`, by bot
+/// then name. A bot with an update waiting in `pending_approval` keeps serving its current
+/// version, so its commands stay listed.
 ///
 /// # Errors
 /// SQLite errors, or a stored command that does not decode.
@@ -31,7 +33,7 @@ pub fn list_enabled(
 ) -> rusqlite::Result<Vec<ApplicationCommand>> {
     conn.prepare_cached(&format!(
         "{SELECT} JOIN bots b ON b.community_id = a.community_id AND b.bot_id = a.bot_id \
-         WHERE a.community_id = ?1 AND b.state = 'enabled' ORDER BY a.bot_id, a.kind, a.name"
+         WHERE a.community_id = ?1 AND b.state IN ('enabled', 'pending_approval') ORDER BY a.bot_id, a.kind, a.name"
     ))?
     .query_map(params![c.as_bytes()], decode)?
     .collect()

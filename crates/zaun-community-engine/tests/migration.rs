@@ -683,3 +683,37 @@ fn a_descriptor_update_tells_a_member_where_the_community_went() {
         "{err:?}"
     );
 }
+
+#[test]
+fn an_import_never_keeps_a_registry_source_from_the_bundle() {
+    let mut b = before();
+    let c = b.f.genesis.community_id;
+    // The bundle claims the official registry for a bot: its owner signed it, no registry did.
+    let db = rusqlite::Connection::open(&b.old.path).unwrap();
+    db.execute(
+        "INSERT INTO bots (community_id, bot_id, member_id, kind, app_id, name, version, signed, \
+         grants, state, installed_at, updated_at, granted_at, source_kind, source_registry_id, \
+         source_registry_name) VALUES (?1, ?2, ?3, 'external', 'org.example.forged', 'Forged', \
+         '', 0, '{\"permissions\":\"0\",\"capabilities\":{}}', 'enabled', 0, 0, 0, 'official', \
+         ?4, 'official')",
+        rusqlite::params![
+            c.as_bytes(),
+            [3u8; 16].as_slice(),
+            b.f.members[0].member.unwrap().as_bytes(),
+            [9u8; 32].as_slice()
+        ],
+    )
+    .unwrap();
+    let mut new = host();
+    let authority = hand_off(&b, &new);
+    publish(&mut b, &authority);
+    let mut source = export(&mut b);
+    new.engine
+        .import_community(&mut source, &mut Disk::default(), None)
+        .unwrap();
+    let db = rusqlite::Connection::open(&new.path).unwrap();
+    let kind: Option<String> = db
+        .query_row("SELECT source_kind FROM bots", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(kind, None, "the mark does not move with the bundle");
+}

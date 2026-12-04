@@ -2,8 +2,10 @@
 
 mod check;
 pub mod events;
+mod source;
 
 pub use check::{config_key_ok, host_pattern_ok, local_address_ok};
+pub use source::{BotSource, SourceKind};
 
 use std::collections::BTreeMap;
 
@@ -262,4 +264,9 @@ pub struct BotCard {
     pub updated_at: u64,
     /// Last grant change, ms.
     pub granted_at: u64,
+    /// The registry the running package was verified through. Absent from hosts that do not
+    /// record it, and for bots installed before they did: a client then shows no mark, as for
+    /// `direct`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<BotSource>,
 }

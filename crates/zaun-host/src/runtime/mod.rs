@@ -12,6 +12,12 @@ mod local;
 #[cfg(test)]
 mod local_tests;
 #[cfg(test)]
+mod registry_app_tests;
+#[cfg(test)]
+mod registry_e2e_tests;
+#[cfg(test)]
+mod test_owner;
+#[cfg(test)]
 mod tests;
 mod transport_loops;
 

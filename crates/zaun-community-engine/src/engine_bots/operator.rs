@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 use zaun_community_protocol::command::bot::{Bots, GrantChoice};
-use zaun_community_protocol::command::object::{Empty, Grants};
+use zaun_community_protocol::command::object::{BotSource, Empty, Grants};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::{BotId, CommunityId};
 
@@ -18,6 +18,8 @@ pub enum OperatorBotOp {
     Install {
         /// The whole file.
         package: Vec<u8>,
+        /// Where it came from, as the host decided (absent: `direct`).
+        source: Option<BotSource>,
         /// What to grant (absent: the manifest's request within the ceiling).
         grants: Option<GrantChoice>,
         /// Where the managed role goes.
@@ -29,6 +31,8 @@ pub enum OperatorBotOp {
         bot: BotId,
         /// The whole file.
         package: Vec<u8>,
+        /// Where it came from, as the host decided (absent: `direct`).
+        source: Option<BotSource>,
     },
     /// Replace a bot's grants.
     Grant {
@@ -75,6 +79,7 @@ impl Engine {
             Ok(match op {
                 OperatorBotOp::Install {
                     package,
+                    source,
                     grants,
                     role_position,
                 } => {
@@ -84,14 +89,20 @@ impl Engine {
                         c,
                         &policy,
                         p,
+                        source.unwrap_or_else(BotSource::direct),
                         grants.as_ref(),
                         role_position,
                     )?))?
                 }
-                OperatorBotOp::Update { bot, package } => {
+                OperatorBotOp::Update {
+                    bot,
+                    package,
+                    source,
+                } => {
                     let row = svc::found(ctx, c, bot)?;
                     let p = svc::verify_package(package, policy.allow_unsigned)?;
-                    to_json(&owner(&svc::apply_update(ctx, c, &policy, row, p)?))?
+                    let source = source.unwrap_or_else(BotSource::direct);
+                    to_json(&owner(&svc::apply_update(ctx, c, &policy, row, p, source)?))?
                 }
                 OperatorBotOp::Grant { bot, grants } => {
                     let row = svc::found(ctx, c, bot)?;

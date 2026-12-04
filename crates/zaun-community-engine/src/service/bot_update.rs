@@ -3,14 +3,16 @@
 use std::cmp::Ordering;
 
 use serde_json::json;
-use zaun_community_protocol::command::object::{BotKind, BotState, Manifest};
+use zaun_community_protocol::command::bot::Update;
+use zaun_community_protocol::command::object::{BotKind, BotSource, BotState, Manifest};
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::ids::{AttachmentId, BotId, CommunityId};
+use zaun_community_protocol::ids::{BotId, CommunityId};
 use zaun_community_protocol::signed::compare_versions;
 
 use super::card::{card_for, load_effect};
 use super::events::announce;
 use super::pkg::from_attachment;
+use super::source::{app_source, check_install_policy};
 use super::{found, owner_community};
 use crate::bot_policy::BotPolicy;
 use crate::repo::bots::{self, BotRow};
@@ -30,33 +32,33 @@ pub(super) fn hosted(ctx: &Ctx<'_>, c: CommunityId, bot: BotId) -> Result<BotRow
 ///
 /// # Errors
 /// `FORBIDDEN{publisher}`, `CONFLICT{stale_revision | invalid_state}`, the package's errors.
-pub(super) fn update(
-    ctx: &mut Ctx<'_>,
-    policy: &BotPolicy,
-    bot: BotId,
-    package: AttachmentId,
-) -> Handled {
+pub(super) fn update(ctx: &mut Ctx<'_>, policy: &BotPolicy, body: &Update) -> Handled {
     let c = owner_community(ctx)?;
     if ctx.operator().is_none() && !policy.allow_remote_install {
         return Err(ErrorBody::unsupported_feature("bots").into());
     }
-    let row = hosted(ctx, c, bot)?;
-    let p = from_attachment(ctx, c, package, policy.allow_unsigned)?;
-    let row = apply_update(ctx, c, policy, row, p)?;
+    let row = hosted(ctx, c, body.bot_id)?;
+    let p = from_attachment(ctx, c, body.package, policy.allow_unsigned)?;
+    let source = app_source(ctx, c, body.source.as_ref(), &p)?;
+    let row = apply_update(ctx, c, policy, row, p, source)?;
     ok(&card_for(&row, true))
 }
 
-/// Applies a verified update to `row` (shared with the operator path).
+/// Applies a verified update to `row` (shared with the operator path). `source` describes the
+/// new package: it replaces the bot's source when the update runs, and waits with it in
+/// `pending_approval`.
 ///
 /// # Errors
-/// As [`update`].
+/// As [`update`], and `FORBIDDEN` by `install_policy`.
 pub(crate) fn apply_update(
     ctx: &mut Ctx<'_>,
     c: CommunityId,
     policy: &BotPolicy,
     mut row: BotRow,
     p: super::Package,
+    source: BotSource,
 ) -> Result<BotRow, ServiceError> {
+    check_install_policy(policy, &p, &source)?;
     if p.manifest.app_id != row.app_id || p.publisher != row.publisher {
         return Err(ErrorBody::forbidden(None, Some(Reason::Publisher)).into());
     }
@@ -67,6 +69,7 @@ pub(crate) fn apply_update(
     let stale = row.pending_sha3.take();
     let older = row.previous_sha3;
     row.pending_manifest = None;
+    row.pending_source = Some(source);
     if policy.needed(&p.manifest.request()).within(&row.grants) {
         activate(&mut row, p.sha3, p.manifest_json, &p.manifest);
     } else {
@@ -99,9 +102,11 @@ pub(crate) fn apply_update(
     Ok(row)
 }
 
-/// Makes package `sha3` the running version; the old one is kept for rollback.
+/// Makes package `sha3` the running version, with the source that waited with it; the old
+/// one is kept for rollback.
 pub(super) fn activate(row: &mut BotRow, sha3: [u8; 32], json: String, m: &Manifest) {
     row.previous_sha3 = row.package_sha3.replace(sha3);
+    row.source = row.pending_source.take();
     row.manifest = Some(json);
     row.version.clone_from(&m.version);
     row.description.clone_from(&m.description);

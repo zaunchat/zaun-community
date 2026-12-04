@@ -49,18 +49,30 @@ impl Host {
         let engine_config = config.engine_config();
         let engine_clock = Arc::clone(&clock);
         let packages = Files::new(&config.simplex_dir);
+        let log = Logger::new(config.log_level);
         let ice = match (&config.voice, &config.ice_credentials_file) {
-            (Some(_), Some(path)) => Some(CredentialsFile::open(
-                path.clone(),
-                Logger::new(config.log_level),
-            )?),
+            (Some(_), Some(path)) => Some(CredentialsFile::open(path.clone(), log)?),
             _ => None,
         };
+        // The badge source of app installs: verified offline with the configured registry
+        // keys (`integration.md` section 5).
+        let sources = config
+            .bots
+            .enabled
+            .then(|| crate::registry::load(&config.bots, log))
+            .transpose()?
+            .map(|r| {
+                let seen = crate::layout::Layout::new(config.data_dir.clone()).registry_seen();
+                crate::registry::OfflineSources::new(r, &seen, Some(log))
+            });
         Self::start_with(config, clock, move || {
             let mut engine = Engine::open(&db, key, engine_config, engine_clock)?;
             engine.set_package_files(Box::new(crate::bots::AttachmentPackages(packages)));
             if let Some(ice) = ice {
                 engine.set_ice_credentials(Box::new(ice));
+            }
+            if let Some(s) = sources {
+                engine.set_source_verifier(Box::new(s));
             }
             Ok(engine)
         })

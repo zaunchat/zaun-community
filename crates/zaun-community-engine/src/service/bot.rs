@@ -20,12 +20,14 @@ mod pkg;
 mod register;
 #[path = "bot_remove.rs"]
 mod remove;
+#[path = "bot_source.rs"]
+mod source;
 #[path = "bot_state.rs"]
 mod state;
 #[path = "bot_update.rs"]
 mod update;
 
-pub(crate) use card::{card_for, load_effect};
+pub(crate) use card::{card_for, load_effect, manifest};
 pub(crate) use config::apply_config;
 pub(crate) use grant::apply_grant;
 pub(crate) use install::install_package;
@@ -50,7 +52,7 @@ pub fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
     let policy = policy(ctx)?;
     match command {
         Command::BotInstall(b) => install::install(ctx, &policy, b),
-        Command::BotUpdate(b) => update::update(ctx, &policy, b.bot_id, b.package),
+        Command::BotUpdate(b) => update::update(ctx, &policy, b),
         Command::BotGrant(b) => grant::grant(ctx, &policy, b),
         Command::BotEnable(b) => state::set_enabled(ctx, &policy, b.bot_id, true),
         Command::BotDisable(b) => state::set_enabled(ctx, &policy, b.bot_id, false),
