@@ -1,7 +1,7 @@
 //! `voice.join` and the stay's threads.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crossbeam_channel::{bounded, unbounded};
@@ -81,6 +81,12 @@ impl VoiceSession {
         } else {
             None
         };
+        let roster = joined
+            .participants
+            .iter()
+            .filter(|p| p.voice_session != joined.voice_session && p.member_id != me)
+            .map(|p| (p.voice_session, p.member_id))
+            .collect();
         let (input, inbox) = unbounded();
         let (out, events) = bounded(EVENT_QUEUE);
         let (cmds, cmd_rx) = unbounded();
@@ -100,6 +106,7 @@ impl VoiceSession {
             self_mute: options.self_mute,
             self_deaf: options.self_deaf,
             wall,
+            stranded: options.end_when_stranded,
         };
         let spawned = media::spawn(
             start,
@@ -133,6 +140,7 @@ impl VoiceSession {
             threads,
             present,
             left: false,
+            roster: Mutex::new(roster),
         };
         let wait = media::ALLOCATE_WITHIN + Duration::from_secs(2);
         match started.recv_timeout(wait) {

@@ -2,9 +2,10 @@
 
 mod join;
 
+use std::collections::BTreeMap;
 use std::net::IpAddr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -61,6 +62,13 @@ pub struct VoiceOptions {
     pub self_deaf: bool,
     /// Extra certificate authorities (DER) for `turns:` relays.
     pub turn_tls_roots: Vec<Vec<u8>>,
+    /// End the stay ([`VoiceEvent::Ended`] without a reason) once every participant it
+    /// reached has been unreachable this long, so the application can join again. A TURN
+    /// server that restarts forgets the allocation silently, and the stay would only learn
+    /// at the next refresh, up to half an hour later. A participant never reached, or an
+    /// empty channel, does not count. `None` (the default) never ends the stay for this:
+    /// one participant's network failing looks the same.
+    pub end_when_stranded: Option<Duration>,
 }
 
 /// What a stay needs besides its link.
@@ -105,6 +113,8 @@ pub struct VoiceSession {
     /// Who was in the channel when this stay joined, oldest first, this member left out.
     present: Vec<MemberId>,
     left: bool,
+    /// The others in the channel, by stay, as the host last said.
+    roster: Mutex<BTreeMap<VoiceSessionId, MemberId>>,
 }
 
 impl std::fmt::Debug for VoiceSession {
@@ -146,6 +156,7 @@ impl VoiceSession {
     /// Hands the stay a host event. Returns whether it was the stay's alone (`voice.signal`,
     /// `voice.keys`), so nothing else needs it.
     pub fn host_event(&self, event: &Catalogue) -> bool {
+        self.track(event);
         let input = match event {
             Catalogue::VoiceJoined(j) => Input::Joined(j.participant.clone()),
             Catalogue::VoiceUpdated(u) => Input::Updated(u.participant.clone()),
@@ -157,6 +168,30 @@ impl VoiceSession {
         let private = matches!(input, Input::Signal(_) | Input::Keys(_));
         let _ = self.input.send(input);
         private
+    }
+
+    /// The other members in the channel, as the host last said (this stay's join and the
+    /// `voice.joined` and `voice.left` events handed to it since).
+    #[must_use]
+    pub fn members(&self) -> Vec<MemberId> {
+        let roster = self.roster.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut members: Vec<MemberId> = roster.values().copied().collect();
+        members.sort_unstable();
+        members.dedup();
+        members
+    }
+
+    fn track(&self, event: &Catalogue) {
+        let mut roster = self.roster.lock().unwrap_or_else(PoisonError::into_inner);
+        match event {
+            Catalogue::VoiceJoined(j) if j.participant.voice_session != self.session => {
+                roster.insert(j.participant.voice_session, j.participant.member_id);
+            }
+            Catalogue::VoiceLeft(l) => {
+                roster.remove(&l.voice_session);
+            }
+            _ => {}
+        }
     }
 
     /// The host connection is gone: the stay ends.

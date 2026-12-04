@@ -33,6 +33,11 @@ use super::relay::{Leg, Relay, RelayNews, TurnServer, Wire};
 use super::signal::Signal;
 use super::stay::{Act, HostInput, Stay};
 use super::worker::Cmd;
+
+mod stranded;
+
+use stranded::Stranded;
+
 /// The longest the thread sleeps without a reason.
 const IDLE: Duration = Duration::from_millis(500);
 /// How long one TURN server has to give an allocation.
@@ -100,6 +105,8 @@ pub(crate) struct Start {
     pub(crate) self_deaf: bool,
     /// Wall time in ms (key packages and sender keys are stamped with it).
     pub(crate) wall: Box<dyn Fn() -> u64 + Send>,
+    /// End the stay once every participant it reached was unreachable this long.
+    pub(crate) stranded: Option<Duration>,
 }
 
 #[allow(
@@ -117,6 +124,8 @@ struct Link {
     mid: Option<Mid>,
     pending: Option<SdpPendingOffer>,
     connected: bool,
+    /// It was connected once in this stay.
+    was_up: bool,
     timeout: Instant,
 }
 
@@ -148,6 +157,7 @@ struct Media {
     inputs: Sender<Input>,
     relay: Option<Relay>,
     relay_lost: bool,
+    stranded: Stranded,
     /// The TURN client's clock starts here.
     base: Instant,
     links: BTreeMap<VoiceSessionId, Link>,
@@ -214,6 +224,7 @@ pub(crate) fn spawn(
         inputs,
         relay: None,
         relay_lost: false,
+        stranded: Stranded::new(start.stranded),
         base: now(),
         links: BTreeMap::new(),
         refused: start.refused,
@@ -434,6 +445,7 @@ impl Media {
                         mid: None,
                         pending: None,
                         connected: false,
+                        was_up: false,
                         timeout: now(),
                     };
                     self.links.insert(session, link);
@@ -534,6 +546,16 @@ impl Media {
                 });
             }
             let t = now();
+            if self.stranded(t) {
+                self.emit(VoiceEvent::Warning(
+                    "no participant was reachable for a while; the media relay is likely gone"
+                        .into(),
+                ));
+                return self.emit(VoiceEvent::Ended {
+                    reason: None,
+                    moved_to: None,
+                });
+            }
             let activate = (self.stay.next_deadline())
                 .map(|at| t + Duration::from_millis(at.saturating_sub(self.wall())));
             let deadline = self
@@ -557,6 +579,17 @@ impl Media {
             }
             self.on_time();
         }
+    }
+
+    /// Whether every connection that was up is down, long enough (see [`Stranded`]).
+    fn stranded(&mut self, t: Instant) -> bool {
+        let up = self.links.values().filter(|l| l.connected).count();
+        let were_up = self
+            .links
+            .values()
+            .filter(|l| l.was_up && !l.connected)
+            .count();
+        self.stranded.check(up, were_up, t)
     }
 
     /// Acts on one input; `false` when the stay is over.
@@ -836,10 +869,18 @@ fn on_event(
     match e {
         Event::Connected => {
             link.connected = true;
+            link.was_up = true;
             out.emit(VoiceEvent::Connected(link.member));
         }
         Event::IceConnectionStateChange(IceConnectionState::Disconnected) => {
             link.connected = false;
+        }
+        // ICE came back after a drop; `Connected` fires only once, for the first DTLS
+        // handshake, so without this a short drop would silence the peer for good.
+        Event::IceConnectionStateChange(
+            IceConnectionState::Connected | IceConnectionState::Completed,
+        ) => {
+            link.connected = link.rtc.is_connected();
         }
         Event::MediaAdded(m) if m.kind == MediaKind::Audio => link.mid = Some(m.mid),
         // An empty payload (a sender's padding, bandwidth probes) carries nothing to open.
