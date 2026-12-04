@@ -23,9 +23,14 @@ impl HostLink for MockLink {
         let body: Value = serde_json::from_str(&body).unwrap();
         // A slow engine answer: waiting on the host does not count against the CPU limit.
         let slow = body["interaction_id"] == "wait";
+        // An answer that takes long: the bot's call is still running when it is unloaded.
+        let stuck = body["interaction_id"] == "block";
         self.0.lock().unwrap().push((kind.to_owned(), body));
         if slow {
             std::thread::sleep(Duration::from_millis(400));
+        }
+        if stuck {
+            std::thread::sleep(Duration::from_secs(3));
         }
         Ok(match kind {
             "command.set" => json!({"commands": [{"command_id": "AAAAAAAAAAAAAAAAAAAAAQ", "type": 1, "name": "ping"}]}),
@@ -151,16 +156,21 @@ fn interaction(id: &str, kind: u64, name: &str) -> BotInput {
     BotInput::Interaction(v.to_string())
 }
 
+/// Waits until a command in `sent` matches.
+fn wait_for(sent: &Sent, pred: impl Fn(&str, &Value) -> bool) -> Value {
+    for _ in 0..200 {
+        if let Some((_, b)) = sent.lock().unwrap().iter().find(|(k, b)| pred(k, b)) {
+            return b.clone();
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    panic!("command not sent: {:?}", sent.lock().unwrap());
+}
+
 impl Bot {
     /// Waits until a sent command matches.
     fn wait_sent(&self, pred: impl Fn(&str, &Value) -> bool) -> Value {
-        for _ in 0..200 {
-            if let Some((_, b)) = self.sent.lock().unwrap().iter().find(|(k, b)| pred(k, b)) {
-                return b.clone();
-            }
-            std::thread::sleep(Duration::from_millis(25));
-        }
-        panic!("command not sent: {:?}", self.sent.lock().unwrap());
+        wait_for(&self.sent, pred)
     }
 
     fn reply(&self, id: &str, name: &str) -> String {
@@ -368,4 +378,175 @@ fn every_call_has_a_wall_clock_cap() {
         .unwrap();
     bot.wait_report(|r| matches!(r, RuntimeReport::Trapped { .. }));
     assert!(at.elapsed() < Duration::from_secs(2), "{:?}", at.elapsed());
+}
+
+fn logged(bot: &Bot, line: &str, wait: Duration) -> usize {
+    let rx = bot.runtime.reports();
+    let mut n = 0;
+    while let Ok(r) = rx.recv_timeout(wait) {
+        if matches!(&r, RuntimeReport::Log { line: l, .. } if l == line) {
+            n += 1;
+        }
+    }
+    n
+}
+
+#[test]
+fn edits_and_updates_clear_with_empty_lists() {
+    if !enabled() {
+        return;
+    }
+    let limits = Limits {
+        cpu_ms_per_call: 4_000,
+        ..Limits::default()
+    };
+    let bot = start_with(guest_v2(), Capabilities::default(), limits, Vec::new());
+    bot.wait_sent(|k, _| k == "command.set");
+    // A click answered with `update_message(text alone)` removes the buttons and embeds.
+    let click = json!({
+        "interaction_id": "k", "type": 3, "bot_id": "bot1", "channel_id": "c1",
+        "member": {"member_id": "u1", "display_name": "u", "role_ids": [], "joined_at": 0},
+        "app_permissions": "0", "data": {"custom_id": "b", "component_type": 2},
+        "created_at": 0
+    });
+    bot.runtime
+        .deliver("bot1", BotInput::Interaction(click.to_string()))
+        .unwrap();
+    let r = bot.wait_sent(|k, b| k == "interaction.respond" && b["interaction_id"] == "k");
+    assert_eq!(r["type"], 7);
+    assert_eq!(r["data"]["content"], "cleared");
+    assert_eq!(r["data"]["components"], json!([]));
+    assert_eq!(r["data"]["embeds"], json!([]));
+    // So does `message.edit`; the message keeps its files.
+    bot.runtime
+        .deliver("bot1", interaction("e", 2, "edit"))
+        .unwrap();
+    let e = bot.wait_sent(|k, _| k == "message.edit");
+    assert_eq!(e["content"], "edited");
+    assert_eq!(e["components"], json!([]));
+    assert_eq!(e["embeds"], json!([]));
+    assert!(e.get("attachments").is_none(), "{e}");
+    // A new message still leaves empty lists out.
+    let sent = bot.wait_sent(|k, b| k == "interaction.respond" && b["interaction_id"] == "e");
+    assert!(sent["data"].get("components").is_none(), "{sent}");
+}
+
+#[test]
+fn a_restarted_instance_hears_ready_first_again() {
+    if !enabled() {
+        return;
+    }
+    let limits = Limits {
+        cpu_ms_per_call: 4_000,
+        ..Limits::default()
+    };
+    let bot = start_with(guest_v2(), Capabilities::default(), limits, Vec::new());
+    bot.wait_sent(|k, _| k == "command.set");
+    let ready = json!({"type": "bot.ready",
+        "body": {"bot_id": "bot1", "member_id": "me", "community_id": "c"}});
+    bot.runtime
+        .deliver("bot1", BotInput::Event(ready.to_string()))
+        .unwrap();
+    bot.wait_report(|r| matches!(r, RuntimeReport::Log { line, .. } if line == "ready me"));
+    bot.runtime
+        .deliver("bot1", interaction("t", 2, "trap"))
+        .unwrap();
+    bot.wait_report(|r| matches!(r, RuntimeReport::Trapped { .. }));
+    // Past the backoff, the next input starts a new instance, which hears ready first.
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(bot.reply("p", "ping"), "pong vc1");
+    assert_eq!(logged(&bot, "ready me", Duration::from_millis(300)), 1);
+}
+
+#[test]
+fn unloading_never_waits_for_the_bot_and_a_reload_follows_it() {
+    if !enabled() {
+        return;
+    }
+    let limits = Limits {
+        cpu_ms_per_call: 4_000,
+        ..Limits::default()
+    };
+    let bot = start_with(guest_v2(), Capabilities::default(), limits, Vec::new());
+    bot.wait_sent(|k, _| k == "command.set");
+    // The bot is inside a call whose answer takes 3 s, with more inputs queued behind it.
+    bot.runtime
+        .deliver("bot1", interaction("block", 2, "ping"))
+        .unwrap();
+    bot.wait_sent(|k, b| k == "interaction.respond" && b["interaction_id"] == "block");
+    for n in 0..5 {
+        bot.runtime
+            .deliver("bot1", interaction(&format!("q{n}"), 2, "ping"))
+            .unwrap();
+    }
+    let at = std::time::Instant::now();
+    bot.runtime.unload("bot1");
+    assert!(
+        at.elapsed() < Duration::from_millis(200),
+        "{:?}",
+        at.elapsed()
+    );
+    assert!(
+        bot.runtime
+            .deliver("bot1", interaction("x", 2, "ping"))
+            .is_err()
+    );
+    // The same bot loads again at once; it starts after the old instance's last call.
+    let sent: Sent = Arc::default();
+    let at = std::time::Instant::now();
+    bot.runtime
+        .load(
+            "bot1",
+            guest_v2(),
+            Grants::default(),
+            limits,
+            Box::new(MockLink(Arc::clone(&sent))),
+            Vec::new(),
+        )
+        .unwrap();
+    assert!(
+        at.elapsed() < Duration::from_millis(200),
+        "{:?}",
+        at.elapsed()
+    );
+    bot.runtime
+        .deliver("bot1", interaction("n", 2, "ping"))
+        .unwrap();
+    wait_for(&sent, |k, b| {
+        k == "interaction.respond" && b["interaction_id"] == "n"
+    });
+    // The inputs queued behind the stuck call were dropped with the old instance.
+    let old = bot.sent.lock().unwrap();
+    assert!(
+        !old.iter().any(|(_, b)| b["interaction_id"]
+            .as_str()
+            .is_some_and(|i| i.starts_with('q'))),
+        "{old:?}"
+    );
+}
+
+#[test]
+fn a_component_that_does_not_compile_disables_the_bot_without_blocking_the_caller() {
+    if !enabled() {
+        return;
+    }
+    let bot = start(Capabilities::default(), Limits::default());
+    bot.wait_report(|r| matches!(r, RuntimeReport::Started { .. }));
+    bot.runtime
+        .load(
+            "bot2",
+            b"not a component",
+            Grants::default(),
+            Limits::default(),
+            Box::new(MockLink(Arc::default())),
+            Vec::new(),
+        )
+        .unwrap();
+    let r = bot
+        .wait_report(|r| matches!(r, RuntimeReport::Disabled { bot_id, .. } if bot_id == "bot2"));
+    assert!(
+        matches!(&r, RuntimeReport::Disabled { reason, .. } if reason.starts_with("invalid component")),
+        "{r:?}"
+    );
+    assert_eq!(bot.reply("p", "ping"), "pong");
 }

@@ -6,6 +6,7 @@ mod watchdog;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
@@ -31,7 +32,6 @@ pub(crate) enum Msg {
     Input(BotInput),
     /// New configuration values.
     Config(Vec<(String, String)>),
-    Stop,
 }
 
 struct Supervisor {
@@ -44,10 +44,14 @@ struct Supervisor {
     disabled: bool,
     /// The bot's DM channels, for `is-dm` on message events (§8.15).
     dms: std::collections::HashSet<String>,
+    /// The last `bot.ready`: an instance started again after a trap or a restart for new
+    /// configuration hears it first, as the first one did.
+    ready: Option<Value>,
 }
 
-/// Runs a bot until it is stopped or disabled.
-pub(crate) fn run(parts: Parts, rx: &Receiver<Msg>) {
+/// Runs a bot until it is stopped (`stop`, or the sender dropped) or disabled. Once `stop`
+/// is set, queued inputs are dropped unhandled.
+pub(crate) fn run(parts: Parts, rx: &Receiver<Msg>, stop: &AtomicBool) {
     let (watch, watch_rx) = crossbeam_channel::bounded(4);
     let watchdog = {
         let (guard, link) = (Arc::clone(&parts.guard), Arc::clone(&parts.link));
@@ -65,12 +69,13 @@ pub(crate) fn run(parts: Parts, rx: &Receiver<Msg>) {
         watch,
         disabled: false,
         dms: std::collections::HashSet::new(),
+        ready: None,
     };
     if watchdog.is_err() {
         s.disable("could not start the watchdog thread");
     }
     s.ensure();
-    while !s.disabled {
+    while !s.disabled && !stop.load(Ordering::SeqCst) {
         let wait = s
             .timers
             .next_due()
@@ -79,10 +84,13 @@ pub(crate) fn run(parts: Parts, rx: &Receiver<Msg>) {
             Some(w) => rx.recv_timeout(w),
             None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
         match msg {
             Ok(Msg::Input(input)) => s.handle(input),
             Ok(Msg::Config(config)) => s.configure(config),
-            Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => s.fire_timers(),
         }
     }
@@ -157,10 +165,28 @@ impl Supervisor {
                 self.report(RuntimeReport::Started {
                     bot_id: self.parts.bot_id.clone(),
                 });
-                true
+                self.replay_ready()
             }
             Err(e) => {
                 self.trap(&e);
+                false
+            }
+        }
+    }
+
+    /// Hands a restarted instance the `ready` its predecessor had; `false` when it trapped.
+    fn replay_ready(&mut self) -> bool {
+        let (Some(ready), Some(i)) = (&self.ready, self.instance.as_mut()) else {
+            return true;
+        };
+        let e = event(ready, &self.dms);
+        match i.on_event(&e) {
+            Ok(()) => {
+                self.collect_timers();
+                true
+            }
+            Err(err) => {
+                self.trap(&err);
                 false
             }
         }
@@ -220,6 +246,10 @@ impl Supervisor {
                 self.track_dms(&v);
                 let e = event(&v, &self.dms);
                 self.with(|i| i.on_event(&e));
+                // Kept after it was handled, so a start inside `with` does not replay it too.
+                if v.get("type").and_then(Value::as_str) == Some("bot.ready") {
+                    self.ready = Some(v);
+                }
             }
             BotInput::Interaction(_) if v.get("type").and_then(Value::as_u64) == Some(4) => {
                 self.autocomplete(&v)

@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use crossbeam_channel::{Sender, bounded};
+use crossbeam_channel::{SendTimeoutError, Sender, bounded};
 use zaun_bot_runtime::HostLink;
 use zaun_community_protocol::ids::BotId;
 
@@ -41,7 +41,7 @@ pub enum Request {
         mime: String,
         /// The bytes.
         bytes: Vec<u8>,
-        /// Where the attachment id (as a JSON string) goes.
+        /// Where the attachment id goes.
         reply: Sender<Answer>,
     },
 }
@@ -62,8 +62,11 @@ impl Link {
     fn ask(&self, make: impl FnOnce(Sender<Answer>) -> Request) -> Answer {
         let (reply, answer) = bounded(1);
         self.tx
-            .send(make(reply))
-            .map_err(|_| error("INTERNAL", "host stopping"))?;
+            .send_timeout(make(reply), ANSWER_WAIT)
+            .map_err(|e| match e {
+                SendTimeoutError::Timeout(_) => error("INTERNAL", "the host is busy"),
+                SendTimeoutError::Disconnected(_) => error("INTERNAL", "host stopping"),
+            })?;
         answer
             .recv_timeout(ANSWER_WAIT)
             .map_err(|_| error("INTERNAL", "no answer from the host"))?

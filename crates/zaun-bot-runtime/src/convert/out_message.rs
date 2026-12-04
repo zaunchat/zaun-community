@@ -83,3 +83,17 @@ pub(crate) fn body(b: &MessageBody) -> Obj {
         .opt("mentions", b.mentions.as_ref().map(mentions))
         .opt("flags", Some(flags(b.flags)).filter(|f| *f != 0))
 }
+
+/// The fields of an edit (`message.edit`, `interaction.original.edit`, `UPDATE_MESSAGE`): as
+/// [`body`], but `embeds` and `components` are always sent, so an empty list clears them. A
+/// `message-body` cannot leave a list out, and an edit replaces the message (zaun-bot's
+/// `update_message`, `edit_original`); `content` and `mentions` left out stay as they were,
+/// and the message keeps its attachments.
+pub(crate) fn edit_body(b: &MessageBody) -> Obj {
+    body(b)
+        .set("embeds", b.embeds.iter().map(embed).collect::<Vec<_>>())
+        .set(
+            "components",
+            b.components.iter().map(component).collect::<Vec<_>>(),
+        )
+}

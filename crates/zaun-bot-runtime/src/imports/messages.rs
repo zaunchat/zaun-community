@@ -6,7 +6,7 @@ use super::message_id;
 use crate::bindings::zaun::bot::messages::Host;
 use crate::bindings::zaun::bot::types::{HostError, Message, MessageBody};
 use crate::convert::in_message::message;
-use crate::convert::out_message::body;
+use crate::convert::out_message::{body, edit_body};
 use crate::link::{host_error, not_granted, parse_error};
 use crate::state::State;
 
@@ -28,7 +28,7 @@ impl Host for State {
         message_id: String,
         b: MessageBody,
     ) -> Result<(), HostError> {
-        let request = Value::from(body(&b).set("message_id", message_id));
+        let request = Value::from(edit_body(&b).set("message_id", message_id));
         State::send(self, "message.edit", Some(&channel_id), &request).map(drop)
     }
 

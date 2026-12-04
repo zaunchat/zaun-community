@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
@@ -36,9 +37,6 @@ pub enum RuntimeError {
     /// The engine, the compiler or a thread could not start.
     #[error("bot runtime: {0}")]
     Engine(String),
-    /// The component is not a valid `zaun:bot` component.
-    #[error("invalid component: {0}")]
-    Component(String),
     /// A bot with this id is already loaded.
     #[error("bot already loaded")]
     AlreadyLoaded,
@@ -52,6 +50,8 @@ pub enum RuntimeError {
 
 struct Loaded {
     tx: Sender<Msg>,
+    /// Set by [`Runtime::unload`]: the bot's thread handles nothing more.
+    stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -61,6 +61,9 @@ pub struct Runtime {
     linker: Arc<Linker<State>>,
     config: RuntimeConfig,
     bots: Mutex<HashMap<String, Loaded>>,
+    /// Unloaded bots' threads, finishing their last call: a new load of the same bot waits
+    /// for its own before it starts, and dropping the runtime waits for all.
+    retiring: Mutex<HashMap<String, JoinHandle<()>>>,
     reports_tx: Sender<RuntimeReport>,
     reports: Receiver<RuntimeReport>,
 }
@@ -88,17 +91,23 @@ impl Runtime {
             linker: Arc::new(linker),
             config,
             bots: Mutex::new(HashMap::new()),
+            retiring: Mutex::new(HashMap::new()),
             reports_tx,
             reports,
         })
     }
 
-    /// Compiles `component` and starts the bot's thread, which instantiates it and calls
-    /// `init` (registering its commands through `link`). `bot_id` must be a file-name-safe
-    /// id (the host's base64url `BotId`).
+    /// Starts the bot's thread, which compiles `component`, waits for this bot's previous
+    /// thread (if [`unload`](Self::unload) left one finishing), then instantiates it and
+    /// calls `init` (registering its commands through `link`). It returns at once: compiling
+    /// a large component (a JavaScript bot) takes seconds, and the caller serves every other
+    /// bot. Inputs delivered meanwhile wait in the bot's queue. A component that does not
+    /// compile, or is not a `zaun:bot` world this runtime runs, disables the bot
+    /// ([`RuntimeReport::Disabled`]). `bot_id` must be a file-name-safe id (the host's
+    /// base64url `BotId`).
     ///
     /// # Errors
-    /// [`RuntimeError::Component`], [`RuntimeError::AlreadyLoaded`], [`RuntimeError::Engine`].
+    /// [`RuntimeError::AlreadyLoaded`], [`RuntimeError::Engine`].
     pub fn load(
         &self,
         bot_id: &str,
@@ -122,11 +131,6 @@ impl Runtime {
         if bots.contains_key(bot_id) {
             return Err(RuntimeError::AlreadyLoaded);
         }
-        let component = self
-            .shared
-            .compile(component)
-            .map_err(|e| RuntimeError::Component(format!("{e:#}")))?;
-        let world = World::of(&self.shared.engine, &component).map_err(RuntimeError::Component)?;
         let kv_path = (grants.capabilities.storage_bytes > 0)
             .then(|| self.config.storage_dir.join(bot_id))
             .map(|dir| std::fs::create_dir_all(&dir).map(|()| dir.join("kv.db")))
@@ -136,9 +140,11 @@ impl Runtime {
             storage_bytes: grants.capabilities.storage_bytes,
             ..limits
         };
-        let parts = Parts {
+        let previous = self.retiring.lock().ok().and_then(|mut r| r.remove(bot_id));
+        let start = Start {
             bot_id: bot_id.to_owned(),
-            component,
+            component: component.to_vec(),
+            shared: Arc::clone(&self.shared),
             linker: Arc::clone(&self.linker),
             link: Arc::from(link),
             grants: Arc::new(grants),
@@ -146,19 +152,28 @@ impl Runtime {
             limits,
             kv_path,
             reports: self.reports_tx.clone(),
-            guard: Arc::default(),
             config,
-            world,
         };
+        let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = crossbeam_channel::bounded(limits.queue_len.max(1));
-        let thread = std::thread::Builder::new()
-            .name(format!("zaun-bot-{bot_id}"))
-            .spawn(move || supervisor::run(parts, &rx))
-            .map_err(|e| RuntimeError::Engine(format!("thread: {e}")))?;
+        let thread = {
+            let stop = Arc::clone(&stop);
+            std::thread::Builder::new()
+                .name(format!("zaun-bot-{bot_id}"))
+                .spawn(move || {
+                    let Some(parts) = start.parts() else { return };
+                    if let Some(previous) = previous {
+                        let _ = previous.join();
+                    }
+                    supervisor::run(parts, &rx, &stop);
+                })
+                .map_err(|e| RuntimeError::Engine(format!("thread: {e}")))?
+        };
         bots.insert(
             bot_id.to_owned(),
             Loaded {
                 tx,
+                stop,
                 thread: Some(thread),
             },
         );
@@ -202,14 +217,19 @@ impl Runtime {
         })
     }
 
-    /// Stops the bot after its current call and waits for its thread.
+    /// Stops the bot after its current call, without waiting for it: inputs still queued
+    /// are dropped, and the thread finishes in the background (a new [`load`](Self::load)
+    /// of the same bot starts once it has). Never blocks on the bot, whose last call may wait
+    /// on its caller.
     pub fn unload(&self, bot_id: &str) {
         let loaded = self.bots.lock().ok().and_then(|mut b| b.remove(bot_id));
-        if let Some(mut bot) = loaded {
-            let _ = bot.tx.send(Msg::Stop);
-            if let Some(t) = bot.thread.take() {
-                let _ = t.join();
-            }
+        let Some(mut bot) = loaded else { return };
+        bot.stop.store(true, Ordering::SeqCst);
+        // Dropping the sender wakes a thread waiting for input.
+        drop(bot.tx);
+        if let (Some(t), Ok(mut retiring)) = (bot.thread.take(), self.retiring.lock()) {
+            retiring.retain(|_, t| !t.is_finished());
+            retiring.insert(bot_id.to_owned(), t);
         }
     }
 
@@ -234,5 +254,63 @@ impl Drop for Runtime {
         for id in self.loaded() {
             self.unload(&id);
         }
+        let retiring = self
+            .retiring
+            .lock()
+            .map(|mut r| std::mem::take(&mut *r))
+            .unwrap_or_default();
+        for (_, t) in retiring {
+            let _ = t.join();
+        }
+    }
+}
+
+/// What a bot's thread builds its [`Parts`] from, off the caller's thread.
+struct Start {
+    bot_id: String,
+    component: Vec<u8>,
+    shared: Arc<Shared>,
+    linker: Arc<Linker<State>>,
+    link: Arc<dyn HostLink>,
+    grants: Arc<Grants>,
+    http: Arc<HttpConfig>,
+    limits: Limits,
+    kv_path: Option<PathBuf>,
+    reports: Sender<RuntimeReport>,
+    config: Vec<(String, String)>,
+}
+
+impl Start {
+    /// Compiles (or loads from the cache) the component; a failure disables the bot.
+    fn parts(self) -> Option<Parts> {
+        let compiled = self
+            .shared
+            .compile(&self.component)
+            .map_err(|e| format!("{e:#}"))
+            .and_then(|c| World::of(&self.shared.engine, &c).map(|w| (c, w)));
+        let (component, world) = match compiled {
+            Ok(cw) => cw,
+            Err(e) => {
+                let _ = self.reports.try_send(RuntimeReport::Disabled {
+                    bot_id: self.bot_id,
+                    reason: format!("invalid component: {e}"),
+                });
+                return None;
+            }
+        };
+        Some(Parts {
+            bot_id: self.bot_id,
+            component,
+            linker: self.linker,
+            link: self.link,
+            grants: self.grants,
+            http: self.http,
+            limits: self.limits,
+            kv_path: self.kv_path,
+            reports: self.reports,
+            guard: Arc::default(),
+            config: self.config,
+            world,
+        })
     }
 }

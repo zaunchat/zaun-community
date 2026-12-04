@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use zaun_bot_runtime::BotInput;
 use zaun_community_engine::bot_policy::{BotEffect, BotLoad};
 use zaun_community_engine::transport::{Control, FileRef, Inbound, TransportRef};
 use zaun_community_protocol::ids::BotId;
@@ -56,7 +57,9 @@ impl Bridge {
     }
 
     /// Opens the bot's connection, greets the engine, then starts (or restarts) its
-    /// component. Its first calls wait for the welcome.
+    /// component. Its first calls wait for the welcome. Neither stopping the old instance
+    /// nor compiling the new one blocks this thread (the runtime does both on the bot's own
+    /// thread), so one bot's update never stalls the others.
     fn load(&mut self, load: BotLoad) {
         let bot = load.bot_id;
         let key = bot.to_b64();
@@ -96,7 +99,19 @@ impl Bridge {
             Ok(()) => self
                 .log
                 .info(format_args!("bot {} ({key}) loaded", load.app_id)),
-            Err(e) => self.log.warn(format_args!("bot {key}: {e}")),
+            Err(e) => {
+                self.log.warn(format_args!("bot {key}: {e}"));
+                return;
+            }
+        }
+        // A reload (an update, new grants) keeps the welcomed connection, so
+        // no welcome will deliver `ready`: the new instance gets it here, first.
+        if let Some(conn) = self.conns.get(&bot).filter(|c| c.ready) {
+            let ready = BotInput::Event(convert::ready(bot, conn));
+            if let Err(e) = self.runtime.deliver(&key, ready) {
+                self.log
+                    .debug(format_args!("bot {key}: ready not delivered: {e}"));
+            }
         }
     }
 
@@ -169,11 +184,8 @@ impl Bridge {
             }
         };
         drop(self.setup.link.inbound().send(input));
+        // The plain id, as `HostLink::upload` promises (not a JSON string).
         let id = pending.attachment_id.unwrap_or_default();
-        drop(
-            pending
-                .reply
-                .send(Ok(serde_json::Value::String(id).to_string())),
-        );
+        drop(pending.reply.send(Ok(id)));
     }
 }

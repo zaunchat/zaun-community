@@ -15,7 +15,7 @@ use crate::bindings::zaun::bot::{commands, interactions};
 use crate::convert::Read;
 use crate::convert::out_command::command;
 use crate::convert::out_component::modal;
-use crate::convert::out_message::body;
+use crate::convert::out_message::{body, edit_body};
 use crate::link::host_error;
 use crate::state::State;
 
@@ -25,13 +25,18 @@ pub(crate) fn response(r: &Response) -> (u8, Option<Value>) {
         Response::Message(b) => (4, Some(body(b).into())),
         Response::DeferredMessage(ephemeral) => (5, ephemeral.then(|| json!({ "flags": 64 }))),
         Response::DeferredUpdate => (6, None),
-        Response::UpdateMessage(b) => (7, Some(body(b).into())),
+        Response::UpdateMessage(b) => (7, Some(edit_body(b).into())),
         Response::Modal(m) => (9, Some(modal(m))),
     }
 }
 
 fn with_id(b: &MessageBody, id: &str) -> Value {
     body(b).set("interaction_id", id).into()
+}
+
+/// An edit of the interaction's message.
+fn edit_with_id(b: &MessageBody, id: &str) -> Value {
+    edit_body(b).set("interaction_id", id).into()
 }
 
 impl interactions::Host for State {
@@ -46,11 +51,18 @@ impl interactions::Host for State {
         if let Some(g) = this.as_ref().filter(|g| g.deferred) {
             let _ = g;
             return match &r {
-                Response::Message(b) | Response::UpdateMessage(b) => self
+                Response::Message(b) => self
                     .send(
                         "interaction.original.edit",
                         None,
                         &with_id(b, &interaction_id),
+                    )
+                    .map(|_| None),
+                Response::UpdateMessage(b) => self
+                    .send(
+                        "interaction.original.edit",
+                        None,
+                        &edit_with_id(b, &interaction_id),
                     )
                     .map(|_| None),
                 Response::DeferredMessage(_) | Response::DeferredUpdate => Ok(None),
@@ -82,7 +94,7 @@ impl interactions::Host for State {
         self.send(
             "interaction.original.edit",
             None,
-            &with_id(&b, &interaction_id),
+            &edit_with_id(&b, &interaction_id),
         )
         .map(drop)
     }

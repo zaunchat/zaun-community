@@ -105,14 +105,12 @@ impl Bridge {
         channel: Option<&str>,
         body: &str,
     ) -> Result<Option<zaun_community_protocol::ids::RequestId>, String> {
+        // Refused as the engine refuses a member's malformed command: with the field (or
+        // feature) at fault, which the bot reads as the error's detail.
         let command = Command::parse(kind, body).map_err(|e| {
-            let code = serde_json::to_value(e.code()).ok();
-            refuse(
-                code.as_ref()
-                    .and_then(|c| c.as_str())
-                    .unwrap_or("BAD_REQUEST"),
-                &e,
-            )
+            let mut error = zaun_community_engine::service::body_error(&e);
+            error.message = e.to_string();
+            serde_json::to_string(&error).unwrap_or_else(|_| refuse("BAD_REQUEST", &e))
         })?;
         let channel = match channel {
             Some(c) => {

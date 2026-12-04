@@ -66,12 +66,17 @@ pub fn parse_error(json: &str) -> HostError {
         return host_error("INTERNAL", None);
     };
     let text = |k: &str| e.get(k).and_then(Value::as_str);
+    let code = text("code").unwrap_or("INTERNAL");
+    // An INTERNAL refusal carries no field; its message says what failed on the host side
+    // (`no answer from the host`, `bot not connected`, …). So does a BAD_REQUEST the host
+    // could not pin on one field (an id that does not decode deep in a body).
     let detail = ["reason", "field", "feature", "object", "category"]
         .into_iter()
         .find_map(&text)
+        .or_else(|| text("message").filter(|_| matches!(code, "INTERNAL" | "BAD_REQUEST")))
         .map(str::to_owned);
     HostError {
-        code: text("code").unwrap_or("INTERNAL").to_owned(),
+        code: code.to_owned(),
         detail,
         retry_after_ms: e.get("retry_after_ms").and_then(Value::as_u64),
     }
@@ -108,5 +113,11 @@ mod tests {
         let e = parse_error(r#"{"code":"FORBIDDEN","message":"x","reason":"hierarchy"}"#);
         assert_eq!(e.detail.as_deref(), Some("hierarchy"));
         assert_eq!(parse_error("garbage").code, "INTERNAL");
+        let e = parse_error(r#"{"code":"INTERNAL","message":"no answer from the host"}"#);
+        assert_eq!(e.detail.as_deref(), Some("no answer from the host"));
+        let e = parse_error(r#"{"code":"NOT_FOUND","message":"not found"}"#);
+        assert_eq!(e.detail, None);
+        let e = parse_error(r#"{"code":"BAD_REQUEST","message":"bad request: invalid id"}"#);
+        assert_eq!(e.detail.as_deref(), Some("bad request: invalid id"));
     }
 }

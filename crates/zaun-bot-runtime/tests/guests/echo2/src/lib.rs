@@ -1,6 +1,9 @@
 //! Test bot built against zaun:bot@0.2.0, for the runtime's guest tests: `/ping` answers
 //! `pong` and the caller's voice channel; `/config` the values it has; `/voice` the player's
-//! new fields; `/queue` and `/audio` the codes of the 0.2.0 calls.
+//! new fields; `/queue` and `/audio` the codes of the 0.2.0 calls; `/edit` edits `m1` to text
+//! alone, a component click updates its message to text alone, `/upload` posts a file it
+//! uploads, `/quoted` names an attachment id no host accepts, and `/trap` traps. `ready` is
+//! logged.
 
 wit_bindgen::generate!({ world: "bot", path: "../../../wit/0.2.0" });
 
@@ -10,6 +13,7 @@ use zaun::bot::types::{
     ApplicationCommand, ChoiceValue, CommandKind, InteractionData, MessageBody, MessageFlags,
     Response,
 };
+use zaun::bot::messages;
 use zaun::bot::voice::{self, LoopMode};
 use zaun::bot::{audio, interactions, log};
 
@@ -19,15 +23,31 @@ thread_local! {
 
 struct Echo;
 
-fn say(text: &str) -> Response {
-    Response::Message(MessageBody {
+fn text(text: &str) -> MessageBody {
+    MessageBody {
         content: Some(text.to_owned()),
         embeds: Vec::new(),
         components: Vec::new(),
         attachments: Vec::new(),
         mentions: None,
         flags: MessageFlags::empty(),
-    })
+    }
+}
+
+fn say(t: &str) -> Response {
+    Response::Message(text(t))
+}
+
+/// `content` with `attachment`; on a refusal, its code and detail.
+fn post(i: &Interaction, content: &str, attachment: String) -> String {
+    let body = MessageBody {
+        attachments: vec![attachment],
+        ..text(content)
+    };
+    match interactions::respond(&i.interaction_id, &Response::Message(body)) {
+        Ok(_) => String::new(),
+        Err(e) => format!("{} {}", e.code, e.detail.unwrap_or_default()),
+    }
 }
 
 fn command(name: &str) -> ApplicationCommand {
@@ -62,7 +82,7 @@ fn code<T>(r: Result<T, zaun::bot::types::HostError>) -> String {
 impl Guest for Echo {
     fn init(config: Vec<(String, String)>) -> Registration {
         CONFIG.with(|c| *c.borrow_mut() = config);
-        Registration { commands: vec![command("ping")] }
+        Registration { commands: vec![command("ping"), command("upload"), command("quoted")] }
     }
 
     fn on_config_change(config: Vec<(String, String)>) {
@@ -70,9 +90,17 @@ impl Guest for Echo {
         log::write(log::Level::Info, &format!("config {}", config_text()));
     }
 
-    fn on_event(_event: Event) {}
+    fn on_event(event: Event) {
+        if let Event::Ready(r) = event {
+            log::write(log::Level::Info, &format!("ready {}", r.member_id));
+        }
+    }
 
     fn on_interaction(i: Interaction) {
+        if let InteractionData::Component(_) = &i.data {
+            let _ = interactions::respond(&i.interaction_id, &Response::UpdateMessage(text("cleared")));
+            return;
+        }
         let InteractionData::Command(c) = &i.data else { return };
         let text = match c.name.as_str() {
             "ping" => format!("pong {}", i.member.voice_channel.clone().unwrap_or_default()),
@@ -101,8 +129,18 @@ impl Guest for Echo {
                 low_water_ms: None,
                 title: None,
             })),
+            "edit" => code(messages::edit(&i.channel_id, "m1", &text("edited"))),
+            "upload" => match messages::upload(&i.channel_id, "a.txt", "text/plain", b"hello") {
+                Ok(id) => post(&i, "file", id),
+                Err(e) => format!("upload {}", e.code),
+            },
+            "quoted" => post(&i, "file", "\"AAAAAAAAAAAAAAAAAAAAAA\"".to_owned()),
+            "trap" => panic!("trap"),
             other => other.to_owned(),
         };
+        if text.is_empty() {
+            return;
+        }
         let _ = interactions::respond(&i.interaction_id, &say(&text));
     }
 
