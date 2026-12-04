@@ -30,18 +30,26 @@ fn live_message(
 }
 
 /// `message.edit`: author only. New mentions replace the old ones, honoured as `message.send`
-/// honours them. New embeds need `EMBED_LINKS` and may show only attachments
-/// already on the message; the edited message must keep content, an attachment or an embed.
+/// honours them; naming anyone needs `SEND_MESSAGES` (clearing them does not). New embeds
+/// need `EMBED_LINKS` and may show only attachments already on the message; the edited
+/// message must keep content, an attachment or an embed.
 ///
 /// # Errors
 /// `NOT_FOUND`, `FORBIDDEN`, `TIMED_OUT`, `BAD_REQUEST`, `PAYLOAD_TOO_LARGE`, `INTERNAL`.
 pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
     let (view, msg) = live_message(ctx, body.message_id)?;
-    let cond = if body.embeds.as_ref().is_some_and(|e| !e.is_empty()) {
-        Permissions::SEND_MESSAGES | Permissions::EMBED_LINKS
-    } else {
-        Permissions::empty()
-    };
+    let mut cond = Permissions::empty();
+    if body.embeds.as_ref().is_some_and(|e| !e.is_empty()) {
+        cond |= Permissions::SEND_MESSAGES | Permissions::EMBED_LINKS;
+    }
+    // An edit's mentions notify like a new message's.
+    if body
+        .mentions
+        .as_ref()
+        .is_some_and(|m| m.everyone || !m.members.is_empty() || !m.roles.is_empty())
+    {
+        cond |= Permissions::SEND_MESSAGES;
+    }
     let chp = ctx.require(Some(&view), false, cond)?;
     let actor = ctx.actor()?.clone();
     if msg.author != actor.id() {
