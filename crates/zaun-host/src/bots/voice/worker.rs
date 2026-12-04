@@ -3,6 +3,7 @@
 
 mod audio;
 mod ops;
+mod rejoin;
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -16,6 +17,7 @@ use zaun_voice::{AudioPlayer, AudioPlayerEvent, VoiceEvent, VoiceSession};
 
 use super::link::SessionLink;
 use super::queue::{Next, Queue};
+use super::recover::Recovery;
 use super::source::Pushed;
 use super::stream::AudioStream;
 
@@ -54,6 +56,8 @@ pub(super) struct Worker {
     last_stream: Option<u64>,
     /// Who else is in the bot's voice channel, oldest first.
     participants: Vec<MemberId>,
+    /// The rejoin pending after a stay ended that nobody asked to end.
+    recovery: Recovery,
 }
 
 /// An error object, as the runtime reads it.
@@ -79,6 +83,7 @@ impl Worker {
             stream: None,
             last_stream: None,
             participants: Vec::new(),
+            recovery: Recovery::default(),
         })
     }
 
@@ -105,10 +110,15 @@ impl Worker {
                     }
                     Err(_) => break,
                 },
-                recv(stay) -> e => if let Ok(e) = e { self.stay_event(e) },
+                recv(stay) -> e => match e {
+                    Ok(e) => self.stay_event(e),
+                    // The stay's threads are gone and its `Ended` was lost.
+                    Err(_) => self.stay_ended(None),
+                },
                 recv(player_events) -> e => if let Ok(e) = e { self.player_event(e) },
                 default(Duration::from_millis(500)) => {}
             }
+            self.rejoin_due();
         }
         self.end_stay();
     }
@@ -126,11 +136,7 @@ impl Worker {
                 self.participants.retain(|m| *m != member);
                 self.notify(VoiceNotice::MemberLeft(member.to_b64()));
             }
-            VoiceEvent::Ended { reason, .. } => {
-                let why = reason.map(|r| format!("{r:?}").to_lowercase());
-                self.end_stay();
-                self.notify(VoiceNotice::Ended(why));
-            }
+            VoiceEvent::Ended { reason, .. } => self.stay_ended(reason),
             _ => {}
         }
     }
@@ -208,5 +214,6 @@ impl Worker {
         self.pushed = None;
         self.channel = None;
         self.participants.clear();
+        self.recovery.cancel();
     }
 }

@@ -1,12 +1,10 @@
 //! The bot's voice calls.
 
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
 use zaun_bot_runtime::{VoiceOp, VoiceReply, VoiceSource, VoiceState, VoiceStatus, VoiceTrack};
 use zaun_community_protocol::ids::ChannelId;
-use zaun_voice::{
-    AudioPlayerStatus, AudioResource, JoinConfig, SeekError, TrustHost, VoiceOptions, VoiceSession,
-};
+use zaun_voice::{AudioPlayerStatus, AudioResource, SeekError};
 
 use super::super::queue::{Entry, Src};
 use super::super::source::{self, Pushed};
@@ -222,23 +220,7 @@ impl Worker {
         let channel =
             ChannelId::from_b64(channel).map_err(|_| refuse("BAD_REQUEST", Some("channel")))?;
         self.end_stay();
-        let clock = Arc::clone(&self.setup.clock);
-        let config = JoinConfig {
-            member_key: self.setup.key.clone(),
-            community: self.setup.community,
-            channel,
-            me: self.setup.me,
-            // A music bot listens to nobody: incoming audio is never decrypted.
-            options: VoiceOptions {
-                self_deaf: true,
-                allow_direct: self.setup.direct,
-                ..VoiceOptions::default()
-            },
-            pins: Box::new(TrustHost::default()),
-            wall: Box::new(move || clock.now_ms()),
-        };
-        let link: Arc<dyn zaun_voice::VoiceLink> = Arc::clone(&self.link) as _;
-        let session = VoiceSession::join(link, config).map_err(|e| match e {
+        self.connect(channel).map_err(|e| match e {
             // The engine's refusal is already an error object.
             zaun_voice::Error::Host(json) if json.starts_with('{') => json,
             // No TURN relay and `[bots] voice_direct` is off.
@@ -246,11 +228,6 @@ impl Worker {
                 refuse("CONFLICT", Some("no_relay"))
             }
             other => refuse("INTERNAL", Some(&other.to_string())),
-        })?;
-        session.subscribe(&self.player);
-        self.channel = Some(session.channel());
-        self.participants = session.present_at_join().to_vec();
-        *self.slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(session);
-        Ok(())
+        })
     }
 }
