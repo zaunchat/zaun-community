@@ -64,6 +64,6 @@ fn flush(conn: &mut ConnState, budget: usize, now: u64, out: &mut Effects) {
             to: conn.tref.clone(),
             text,
         }));
-        conn.flow.record(cost, member_seq, channels);
+        conn.flow.record(cost, member_seq, channels, now);
     }
 }

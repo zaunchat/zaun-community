@@ -31,6 +31,8 @@ struct InFlight {
     msgs: u32,
     member_seq: Option<u64>,
     channels: Vec<(ChannelId, u64)>,
+    /// When it was sent.
+    sent_ms: u64,
 }
 
 /// Per-connection flow-control state. Not persisted: after a restart every member is
@@ -96,13 +98,20 @@ impl Flow {
         self.used.saturating_add(cost) <= self.window
     }
 
-    /// Records a sent frame; a full window stalls the member.
-    pub fn record(&mut self, msgs: u32, member_seq: Option<u64>, channels: Vec<(ChannelId, u64)>) {
+    /// Records a frame sent at `now`; a full window stalls the member.
+    pub fn record(
+        &mut self,
+        msgs: u32,
+        member_seq: Option<u64>,
+        channels: Vec<(ChannelId, u64)>,
+        now: u64,
+    ) {
         self.used = self.used.saturating_add(msgs);
         self.entries.push_back(InFlight {
             msgs,
             member_seq,
             channels,
+            sent_ms: now,
         });
         if self.used >= self.window {
             self.stall();
@@ -162,6 +171,17 @@ impl Flow {
     #[must_use]
     pub fn stall_due(&self, now: u64) -> bool {
         !self.stalled && self.used > 0 && now.saturating_sub(self.last_ack_ms) >= STALL_MS
+    }
+
+    /// When the first message still in flight that was sent after the member's last command
+    /// or ack went out: from then on the member owes an ack, which a client sends within 30 s
+    /// of receiving any frame (§10.5). `None` when nothing was sent since it last spoke.
+    #[must_use]
+    pub fn owed_since(&self) -> Option<u64> {
+        self.entries
+            .iter()
+            .map(|f| f.sent_ms)
+            .find(|sent| *sent > self.last_active_ms)
     }
 
     /// When [`Flow::stall_due`] becomes true, if frames are in flight.

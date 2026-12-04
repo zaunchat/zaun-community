@@ -23,6 +23,7 @@ impl Engine {
     /// Frames a response envelope's JSON text and sends it.
     pub(crate) fn send_json(&mut self, tref: &TransportRef, json: &str, out: &mut Effects) {
         let messages = frame(json, self.host.text_budget);
+        let now = self.clock.now_ms();
         if let Some(conn) = self.conns.get_mut(tref)
             && conn.binding.is_some()
         {
@@ -30,6 +31,7 @@ impl Engine {
                 u32::try_from(messages.len()).unwrap_or(u32::MAX),
                 None,
                 Vec::new(),
+                now,
             );
         }
         out.send.extend(messages.into_iter().map(|text| Outbound {

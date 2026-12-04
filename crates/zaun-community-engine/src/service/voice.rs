@@ -428,6 +428,25 @@ pub fn moderate(ctx: &mut Ctx<'_>, body: &Moderate) -> Handled {
     ok(&Empty {})
 }
 
+/// The member's own `voice.updated`, unchanged, to the member alone: the probe the host
+/// sends a voice participant whose connection has been quiet, so that a client still there
+/// acks it (§10.5) and one whose tab closed is found out (specification §8.12).
+///
+/// # Errors
+/// SQLite or serialisation errors.
+pub fn probe(
+    tx: &Connection,
+    c: CommunityId,
+    rec: &ParticipantRecord,
+    now: u64,
+) -> Result<LiveEvent, ServiceError> {
+    let event = Event::VoiceUpdated(VoiceUpdated {
+        channel_id: rec.channel,
+        participant: participant(tx, c, rec, false)?,
+    });
+    live(c, Some(rec.channel), vec![rec.member], &event, None, now)
+}
+
 /// Ends the stays in `c` that may no longer last, and announces changed `can_speak` values:
 /// a member no longer admitted, a channel gone or no longer visible, `CONNECT` lost (timeout,
 /// lockdown, roles, overrides), or a stay whose joining connection closed or no longer binds

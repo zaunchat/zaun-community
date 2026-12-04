@@ -521,3 +521,65 @@ fn a_timeout_or_a_kick_ends_the_stay() {
     assert_eq!(who, [json!(id(&f.members[0])), json!(id(&f.members[1]))]);
     assert!(left.iter().all(|e| e["body"]["reason"] == "access"));
 }
+
+#[test]
+fn a_member_whose_tab_closed_leaves_voice_and_one_still_there_stays() {
+    let mut net = net();
+    let mut f = community(&mut net, "Gone", 1);
+    let ch = voice_channel(&mut net, &mut f.owner, None);
+    ok(&join(&mut net, &mut f.owner, ch));
+    ok(&join(&mut net, &mut f.members[0], ch));
+    for who in crowd(&mut f, 1) {
+        drain(&mut net, who);
+        who.ack(&mut net);
+    }
+    let ghost = id(&f.members[0]);
+    // The member's tab closed: its connection stays open but never answers again. The owner
+    // reads and acks what arrives, as a client does (§10.5), and sends nothing else.
+    let mut left_at = None;
+    let mut probes = 0;
+    for step in 1..=40 {
+        net.advance(5_000);
+        f.owner.pull(&mut net);
+        probes += f
+            .owner
+            .events_of("voice.updated")
+            .iter()
+            .filter(|e| e["body"]["participant"]["member_id"] == json!(id(&f.owner)))
+            .count();
+        let left = f.owner.events_of("voice.left");
+        if left_at.is_none() && !left.is_empty() {
+            assert_eq!(left[0]["body"]["member_id"], json!(ghost), "{left:?}");
+            assert_eq!(left[0]["body"]["reason"], "disconnected");
+            left_at = Some(step * 5_000);
+        }
+        assert!(
+            left.iter().all(|e| e["body"]["member_id"] == json!(ghost)),
+            "a member that acks stays: {left:?}"
+        );
+        if !f.owner.events.is_empty() {
+            f.owner.events.clear();
+            f.owner.ack(&mut net);
+        }
+    }
+    // Probed after 30 s of quiet, unreachable 60 s after that.
+    let at = left_at.expect("the silent member's stay ends");
+    assert!((90_000..=100_000).contains(&at), "ended after {at} ms");
+    assert!(probes >= 3, "the quiet owner was probed ({probes})");
+    let snap = ok(&f.owner.call(
+        &mut net,
+        "sync.snapshot",
+        None,
+        json!({"part": "channels", "limit": 50}),
+    ));
+    let lounge = snap["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["channel_id"] == json!(ch))
+        .unwrap()
+        .clone();
+    let roster = lounge["voice_participants"].as_array().unwrap();
+    assert_eq!(roster.len(), 1);
+    assert_eq!(roster[0]["member_id"], json!(id(&f.owner)));
+}
