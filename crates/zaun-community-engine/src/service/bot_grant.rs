@@ -72,7 +72,7 @@ pub(crate) fn apply_grant(
     row.granted_at = ctx.now_ms;
     if let (Some(m), Some(sha3), Some(json)) =
         (pending, row.pending_sha3, row.pending_manifest.clone())
-        && m.request().within(&row.grants)
+        && policy.needed(&m.request()).within(&row.grants)
     {
         activate(&mut row, sha3, json, &m);
         row.updated_at = ctx.now_ms;

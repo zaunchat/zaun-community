@@ -67,7 +67,7 @@ pub(crate) fn apply_update(
     let stale = row.pending_sha3.take();
     let older = row.previous_sha3;
     row.pending_manifest = None;
-    if p.manifest.request().within(&row.grants) {
+    if policy.needed(&p.manifest.request()).within(&row.grants) {
         activate(&mut row, p.sha3, p.manifest_json, &p.manifest);
     } else {
         row.pending_sha3 = Some(p.sha3);

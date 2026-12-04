@@ -62,11 +62,7 @@ pub(crate) fn install_package(
     if choice.is_none() {
         // Taking the defaults grants the local addresses the operator allows, not the
         // install failing: the operator alone decides them, and most hosts allow none.
-        let allowed = &policy.ceiling.capabilities.local_network;
-        grants
-            .capabilities
-            .local_network
-            .retain(|a| allowed.contains(a));
+        grants = policy.needed(&grants);
     }
     check_grants(&grants, &request, policy)?;
     let bot_id = ctx.new_id(BotId::random)?;

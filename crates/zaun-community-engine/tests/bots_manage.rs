@@ -520,3 +520,40 @@ fn local_network_is_granted_only_within_the_operators_list() {
         "{answer}"
     );
 }
+
+#[test]
+fn an_update_asking_for_local_addresses_the_host_refuses_still_applies() {
+    // The default host allows no local addresses: the music bot installs without them.
+    let (mut net, files) = net(dev_policy());
+    let mut f = community(&mut net, "local2", 0);
+    let caps = json!({"local_network": ["127.0.0.1:8787"]});
+    let app = "org.example.music";
+    let v1 = package(
+        app,
+        "1.0.0",
+        None,
+        &manifest(app, "1.0.0", SEND, caps.clone()),
+    );
+    let card = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        f.general,
+        &v1,
+        json!({}),
+    ));
+    assert!(
+        card["capabilities"].get("local_network").is_none(),
+        "{card}"
+    );
+    let v2 = package(app, "1.1.0", None, &manifest(app, "1.1.0", SEND, caps));
+    let id = upload(&mut net, &files, &mut f.owner, f.general, &v2);
+    let updated = ok(&f.owner.call(
+        &mut net,
+        "bot.update",
+        None,
+        json!({"bot_id": card["bot_id"], "package": id}),
+    ));
+    assert_eq!(updated["version"], "1.1.0", "{updated}");
+    assert_eq!(updated["state"], "enabled");
+}
