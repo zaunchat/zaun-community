@@ -36,6 +36,7 @@ pub use error::{Error, Result};
 pub use pins::{KeyHash, Pins, Seen, TrustHost, key_hash};
 pub use player::{
     AudioPlayer, AudioPlayerEvent, AudioPlayerStatus, AudioResource, LATE, OPUS_PACKET_MAX,
+    TrackEndReason,
 };
 pub use session::{JoinConfig, VoiceLink, VoiceOptions, VoiceSession};
 pub use stay::VoiceEvent;

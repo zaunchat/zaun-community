@@ -2,19 +2,32 @@
 
 use std::sync::{Arc, PoisonError};
 
-use zaun_bot_runtime::{
-    LoopMode, VoiceOp, VoiceReply, VoiceSource, VoiceState, VoiceStatus, VoiceTrack,
-};
+use zaun_bot_runtime::{VoiceOp, VoiceReply, VoiceSource, VoiceState, VoiceStatus, VoiceTrack};
 use zaun_community_protocol::ids::ChannelId;
 use zaun_voice::{
     AudioPlayerStatus, AudioResource, JoinConfig, TrustHost, VoiceOptions, VoiceSession,
 };
 
+use super::super::queue::{Entry, Src};
 use super::super::source::{self, Pushed};
 use super::{Worker, refuse};
 
-/// Tracks a bot may queue.
-const QUEUE_MAX: usize = 100;
+/// Highest volume, percent.
+const VOLUME_MAX: u16 = 200;
+
+fn count(n: usize) -> VoiceReply {
+    VoiceReply::Count(u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+/// A uniform number in `0..n` from the system's random source.
+fn below(n: usize) -> usize {
+    let mut b = [0u8; 8];
+    if getrandom::fill(&mut b).is_err() || n == 0 {
+        return 0;
+    }
+    let n = u64::try_from(n).unwrap_or(u64::MAX);
+    usize::try_from(u64::from_le_bytes(b) % n).unwrap_or(0)
+}
 
 impl Worker {
     pub(super) fn op(&mut self, op: VoiceOp) -> Result<VoiceReply, String> {
@@ -25,31 +38,30 @@ impl Worker {
                 Ok(VoiceReply::Done)
             }
             VoiceOp::Play(track) => {
-                let resource = self.resource(track)?;
-                self.direct = true;
-                self.player.play(resource);
-                Ok(VoiceReply::Done)
+                let entry = self.entry(track)?;
+                self.start(entry).map(|()| VoiceReply::Done)
             }
             VoiceOp::Enqueue(track) => {
-                if self.queued.len() >= QUEUE_MAX {
-                    return Err(refuse("CONFLICT", Some("limit_reached")));
+                let entry = self.entry(track)?;
+                if self.queue.current.is_none() {
+                    // Nothing plays: it starts at once, and the queue stays empty.
+                    return self.start(entry).map(|()| count(0));
                 }
-                let title = track.title.clone();
-                let resource = self.resource(track)?;
-                self.queued.push_back(title);
-                self.player.enqueue(resource);
-                Ok(VoiceReply::Count(
-                    u32::try_from(self.queued.len()).unwrap_or(u32::MAX),
-                ))
+                let n = self
+                    .queue
+                    .push(entry)
+                    .ok_or_else(|| refuse("CONFLICT", Some("limit_reached")))?;
+                Ok(VoiceReply::Count(n))
             }
             VoiceOp::Skip => {
                 self.player.skip();
                 Ok(VoiceReply::Done)
             }
             VoiceOp::Stop => {
-                self.player.stop();
-                self.queued.clear();
+                self.queue.clear();
+                self.queue.current = None;
                 self.pushed = None;
+                self.player.stop();
                 Ok(VoiceReply::Done)
             }
             VoiceOp::Pause => {
@@ -72,53 +84,102 @@ impl Worker {
                 Ok(VoiceReply::Done)
             }
             VoiceOp::State => Ok(VoiceReply::State(self.state())),
+            VoiceOp::Remove(i) => self
+                .queue
+                .remove(i)
+                .map(|e| VoiceReply::Title(e.title))
+                .ok_or_else(|| refuse("NOT_FOUND", None)),
+            VoiceOp::Move { from, to } => {
+                if self.queue.move_to(from, to) {
+                    Ok(VoiceReply::Done)
+                } else {
+                    Err(refuse("NOT_FOUND", None))
+                }
+            }
+            VoiceOp::Shuffle => {
+                self.queue.shuffle(below);
+                Ok(VoiceReply::Done)
+            }
+            VoiceOp::ClearQueue => {
+                self.queue.clear();
+                Ok(VoiceReply::Done)
+            }
+            VoiceOp::SetLoop(mode) => {
+                self.queue.mode = mode;
+                Ok(VoiceReply::Done)
+            }
+            VoiceOp::SetVolume(p) if p > VOLUME_MAX => Err(refuse("BAD_REQUEST", Some("percent"))),
             // Not carried out by this host yet: the bot falls back to 0.1.0 behaviour.
             _ => Err(refuse("UNSUPPORTED", None)),
         }
     }
 
     fn state(&self) -> VoiceState {
+        let status = match self.player.status() {
+            _ if self.queue.current.is_none() => VoiceStatus::Idle,
+            AudioPlayerStatus::Idle => VoiceStatus::Idle,
+            AudioPlayerStatus::Playing => VoiceStatus::Playing,
+            AudioPlayerStatus::Paused => VoiceStatus::Paused,
+            AudioPlayerStatus::AutoPaused => VoiceStatus::AutoPaused,
+        };
         VoiceState {
             channel: self.channel.map(|c| c.to_b64()),
-            status: match self.player.status() {
-                AudioPlayerStatus::Idle => VoiceStatus::Idle,
-                AudioPlayerStatus::Playing => VoiceStatus::Playing,
-                AudioPlayerStatus::Paused => VoiceStatus::Paused,
-                AudioPlayerStatus::AutoPaused => VoiceStatus::AutoPaused,
-            },
-            current: self.current.clone().flatten(),
-            queued: self.queued.iter().cloned().collect(),
-            loop_mode: LoopMode::Off,
+            status,
+            current: self
+                .queue
+                .current
+                .as_ref()
+                .and_then(|(_, e)| e.title.clone()),
+            queued: self.queue.titles(),
+            loop_mode: self.queue.mode,
             position_ms: 0,
             duration_ms: None,
             participants: self.participants.iter().map(|m| m.to_b64()).collect(),
         }
     }
 
-    /// The player's resource for `track`; only while in a voice channel.
-    fn resource(&mut self, track: VoiceTrack) -> Result<AudioResource, String> {
+    /// The track as a queue entry; only while in a voice channel.
+    fn entry(&self, track: VoiceTrack) -> Result<Entry, String> {
         if self.channel.is_none() {
             return Err(refuse("CONFLICT", Some("not_in_voice")));
         }
-        let r = match track.source {
-            VoiceSource::Url(url) => {
-                // http:// only for a local_network address; the fetch checks that.
-                if !url.starts_with("https://") && !url.starts_with("http://") {
-                    return Err(refuse("BAD_REQUEST", Some("url")));
-                }
-                source::url(url, Arc::clone(&self.setup.http), self.setup.caps.clone())
+        let src = match track.source {
+            // http:// only for a local_network address; the fetch checks that.
+            VoiceSource::Url(url) if url.starts_with("https://") || url.starts_with("http://") => {
+                Src::Url(url)
             }
-            VoiceSource::Ogg(bytes) => source::ogg(bytes),
-            VoiceSource::Stream => {
+            VoiceSource::Url(_) => return Err(refuse("BAD_REQUEST", Some("url"))),
+            VoiceSource::Ogg(bytes) => Src::Ogg(Arc::new(bytes)),
+            VoiceSource::Stream => Src::Stream,
+        };
+        Ok(Entry {
+            src,
+            title: track.title,
+        })
+    }
+
+    /// Plays `entry` now, replacing the current track (the queue stays).
+    pub(super) fn start(&mut self, entry: Entry) -> Result<(), String> {
+        let r = match &entry.src {
+            Src::Url(url) => source::url(
+                url.clone(),
+                Arc::clone(&self.setup.http),
+                self.setup.caps.clone(),
+            ),
+            Src::Ogg(bytes) => source::ogg(Arc::clone(bytes)),
+            Src::Stream => {
                 let (resource, pushed) = Pushed::new();
                 self.pushed = Some(pushed);
                 resource
             }
         };
-        Ok(match track.title {
-            Some(t) => r.with_title(t),
+        let r: AudioResource = match &entry.title {
+            Some(t) => r.with_title(t.clone()),
             None => r,
-        })
+        };
+        self.queue.current = Some((r.id(), entry));
+        self.player.play(r);
+        Ok(())
     }
 
     /// Joins `channel` as the bot (leaving another one first); returns once media can flow.

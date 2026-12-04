@@ -3,7 +3,6 @@
 
 mod ops;
 
-use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -15,6 +14,7 @@ use zaun_community_protocol::ids::{BotId, ChannelId, CommunityId, MemberId};
 use zaun_voice::{AudioPlayer, AudioPlayerEvent, VoiceEvent, VoiceSession};
 
 use super::link::SessionLink;
+use super::queue::{Next, Queue};
 use super::source::Pushed;
 
 /// A voice call and where its answer goes.
@@ -43,10 +43,8 @@ pub(super) struct Worker {
     slot: Slot,
     player: AudioPlayer,
     channel: Option<ChannelId>,
-    current: Option<Option<String>>,
-    queued: VecDeque<Option<String>>,
-    /// The next track to start was played directly, not taken from the queue.
-    direct: bool,
+    /// The queue, the playing entry and the loop mode.
+    queue: Queue,
     pushed: Option<Pushed>,
     /// Who else is in the bot's voice channel, oldest first.
     participants: Vec<MemberId>,
@@ -70,9 +68,7 @@ impl Worker {
             slot,
             player,
             channel: None,
-            current: None,
-            queued: VecDeque::new(),
-            direct: false,
+            queue: Queue::default(),
             pushed: None,
             participants: Vec::new(),
         })
@@ -133,16 +129,25 @@ impl Worker {
 
     fn player_event(&mut self, e: AudioPlayerEvent) {
         match e {
-            AudioPlayerEvent::TrackStart { title } => {
-                if !std::mem::take(&mut self.direct) {
-                    self.queued.pop_front();
-                }
-                self.current = Some(title.clone());
+            AudioPlayerEvent::TrackStart { title, .. } => {
                 self.notify(VoiceNotice::TrackStart(title));
             }
-            AudioPlayerEvent::TrackEnd { title } => {
-                self.current = None;
+            AudioPlayerEvent::TrackEnd { title, id, reason } => {
                 self.notify(VoiceNotice::TrackEnd(title));
+                match self.queue.ended(id, reason) {
+                    Some(Next::Play(entry)) => {
+                        if let Err(e) = self.start(entry) {
+                            self.notify(VoiceNotice::TrackError(e));
+                        }
+                    }
+                    Some(Next::Idle { queue_ended }) => {
+                        self.pushed = None;
+                        if queue_ended {
+                            self.notify(VoiceNotice::QueueEnded);
+                        }
+                    }
+                    None => {}
+                }
             }
             AudioPlayerEvent::Error { error, .. } => self.notify(VoiceNotice::TrackError(error)),
             AudioPlayerEvent::StateChange { .. } => {}
@@ -161,8 +166,7 @@ impl Worker {
             s.leave();
         }
         self.player.stop();
-        self.queued.clear();
-        self.current = None;
+        self.queue = Queue::default();
         self.pushed = None;
         self.channel = None;
         self.participants.clear();

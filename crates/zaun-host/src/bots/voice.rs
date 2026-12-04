@@ -3,6 +3,7 @@
 //! own session, and plays what the bot asks for in real time.
 
 mod link;
+mod queue;
 mod source;
 mod worker;
 

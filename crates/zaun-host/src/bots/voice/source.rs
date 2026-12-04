@@ -60,9 +60,18 @@ pub(super) fn url(url: String, http: Arc<HttpConfig>, caps: Capabilities) -> Aud
     }))
 }
 
+/// Shared bytes, read as a slice (so a looped track is not copied).
+struct Shared(Arc<Vec<u8>>);
+
+impl AsRef<[u8]> for Shared {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
 /// A track from bytes the bot holds.
-pub(super) fn ogg(bytes: Vec<u8>) -> AudioResource {
-    AudioResource::ogg(io::Cursor::new(bytes))
+pub(super) fn ogg(bytes: Arc<Vec<u8>>) -> AudioResource {
+    AudioResource::ogg(io::Cursor::new(Shared(bytes)))
 }
 
 /// The bot's side of a pushed track.

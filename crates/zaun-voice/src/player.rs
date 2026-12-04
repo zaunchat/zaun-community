@@ -83,6 +83,21 @@ pub enum AudioPlayerStatus {
     AutoPaused,
 }
 
+/// Why a resource stopped playing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrackEndReason {
+    /// It played to its end.
+    Finished,
+    /// [`AudioPlayer::skip`].
+    Skipped,
+    /// [`AudioPlayer::play`] started another one.
+    Replaced,
+    /// [`AudioPlayer::stop`].
+    Stopped,
+    /// It could not be read (an [`AudioPlayerEvent::Error`] came first).
+    Failed,
+}
+
 /// What a player tells the application.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AudioPlayerEvent {
@@ -97,11 +112,17 @@ pub enum AudioPlayerEvent {
     TrackStart {
         /// Its title, if it was given one.
         title: Option<String>,
+        /// Its [`AudioResource::id`].
+        id: u64,
     },
-    /// A resource ended: played out, skipped, stopped or failed.
+    /// A resource ended: played out, skipped, replaced, stopped or failed.
     TrackEnd {
         /// Its title, if it was given one.
         title: Option<String>,
+        /// Its [`AudioResource::id`].
+        id: u64,
+        /// Why.
+        reason: TrackEndReason,
     },
     /// A resource could not be read (the track ends), or a packet was skipped.
     Error {
@@ -120,8 +141,15 @@ enum Source {
 /// Something to play: Opus packets, from an Ogg Opus file or stream, or from the application.
 /// Nothing here transcodes: a host never starts another program for a bot.
 pub struct AudioResource {
+    id: u64,
     title: Option<String>,
     source: Source,
+}
+
+/// A new resource id: unique in this process.
+fn next_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 impl fmt::Debug for AudioResource {
@@ -141,6 +169,7 @@ impl AudioResource {
     /// An Ogg Opus stream (`.opus`, or `.ogg` holding Opus), sent as it is.
     pub fn ogg(reader: impl Read + Send + 'static) -> Self {
         Self {
+            id: next_id(),
             title: None,
             source: Source::Ogg(OggOpus::new(Box::new(reader))),
         }
@@ -162,6 +191,7 @@ impl AudioResource {
         packets: impl IntoIterator<Item = Vec<u8>, IntoIter: Send + 'static>,
     ) -> Self {
         Self {
+            id: next_id(),
             title: None,
             source: Source::Packets(Box::new(packets.into_iter())),
         }
@@ -185,6 +215,12 @@ impl AudioResource {
         self.title.as_deref()
     }
 
+    /// This resource's id, unique in the process: the player's events carry it.
+    #[must_use]
+    pub const fn id(&self) -> u64 {
+        self.id
+    }
+
     /// The next packet, `None` at the end.
     fn next_packet(&mut self) -> io::Result<Option<Vec<u8>>> {
         match &mut self.source {
@@ -201,8 +237,8 @@ struct State {
     /// Replaces the current resource.
     play: Option<AudioResource>,
     queue: VecDeque<AudioResource>,
-    /// Ends the current resource.
-    end_current: bool,
+    /// Ends the current resource, for this reason.
+    end_current: Option<TrackEndReason>,
     subs: Vec<Sink>,
     quit: bool,
 }
@@ -247,7 +283,7 @@ impl AudioPlayer {
                 paused: false,
                 play: None,
                 queue: VecDeque::new(),
-                end_current: false,
+                end_current: None,
                 subs: Vec::new(),
                 quit: false,
             }),
@@ -286,13 +322,13 @@ impl AudioPlayer {
 
     /// Ends the current resource; the next queued one plays.
     pub fn skip(&self) {
-        self.with(|s| s.end_current = true);
+        self.with(|s| s.end_current = Some(TrackEndReason::Skipped));
     }
 
     /// Ends the current resource and empties the queue: the player goes idle.
     pub fn stop(&self) {
         self.with(|s| {
-            s.end_current = true;
+            s.end_current = Some(TrackEndReason::Stopped);
             s.play = None;
             s.queue.clear();
             s.paused = false;
@@ -403,20 +439,21 @@ impl Playback {
         }
     }
 
-    fn end_track(&mut self) {
+    fn end_track(&mut self, reason: TrackEndReason) {
         if let Some(r) = self.current.take() {
             self.silence = SILENCE_FRAMES;
-            let title = r.title.clone();
+            let (title, id) = (r.title.clone(), r.id);
             drop(r);
-            self.emit(AudioPlayerEvent::TrackEnd { title });
+            self.emit(AudioPlayerEvent::TrackEnd { title, id, reason });
         }
     }
 
     fn start_track(&mut self, r: AudioResource) {
-        self.end_track();
+        self.end_track(TrackEndReason::Replaced);
         self.warned_large = false;
         self.emit(AudioPlayerEvent::TrackStart {
             title: r.title.clone(),
+            id: r.id,
         });
         self.current = Some(r);
         self.next_at = now();
@@ -430,8 +467,8 @@ impl Playback {
                 if s.quit {
                     break;
                 }
-                if std::mem::take(&mut s.end_current) {
-                    self.end_track();
+                if let Some(reason) = s.end_current.take() {
+                    self.end_track(reason);
                 }
                 if let Some(r) = s.play.take() {
                     self.start_track(r);
@@ -521,7 +558,7 @@ impl Playback {
             }
             Ok(Some(p)) => Some(p),
             Ok(None) => {
-                self.end_track();
+                self.end_track(TrackEndReason::Finished);
                 None
             }
             Err(e) => {
@@ -530,7 +567,7 @@ impl Playback {
                     title,
                     error: e.to_string(),
                 });
-                self.end_track();
+                self.end_track(TrackEndReason::Failed);
                 None
             }
         }
@@ -609,7 +646,7 @@ mod tests {
         assert_eq!(got.iter().filter(|(f, _)| f[..] == SILENCE).count(), 5);
         assert!(until(
             &player,
-            |e| matches!(e, AudioPlayerEvent::TrackEnd { title } if title.as_deref() == Some("tone"))
+            |e| matches!(e, AudioPlayerEvent::TrackEnd { title, reason: TrackEndReason::Finished, .. } if title.as_deref() == Some("tone"))
         ));
         assert!(until(&player, |e| *e
             == AudioPlayerEvent::StateChange {
@@ -715,5 +752,38 @@ mod tests {
             .map(|(f, _)| f[1])
             .collect();
         assert_eq!(sound, [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn track_ends_say_which_track_and_why() {
+        let player = AudioPlayer::new().unwrap();
+        let (s, _rx, _) = sink(1);
+        player.subscribe(s);
+        let ends = |p: &AudioPlayer, n: usize| {
+            let mut out = Vec::new();
+            while out.len() < n {
+                match p.next_event(Duration::from_secs(3)) {
+                    Some(AudioPlayerEvent::TrackEnd { id, reason, .. }) => out.push((id, reason)),
+                    Some(_) => {}
+                    None => break,
+                }
+            }
+            out
+        };
+        let (a, b, c, d) = (numbered(500), numbered(500), numbered(500), numbered(3));
+        let ids = (a.id(), b.id(), c.id(), d.id());
+        assert!(ids.0 != ids.1 && ids.1 != ids.2);
+        player.play(a);
+        std::thread::sleep(Duration::from_millis(50));
+        player.play(b);
+        assert_eq!(ends(&player, 1), [(ids.0, TrackEndReason::Replaced)]);
+        player.skip();
+        assert_eq!(ends(&player, 1), [(ids.1, TrackEndReason::Skipped)]);
+        player.play(c);
+        std::thread::sleep(Duration::from_millis(50));
+        player.stop();
+        assert_eq!(ends(&player, 1), [(ids.2, TrackEndReason::Stopped)]);
+        player.play(d);
+        assert_eq!(ends(&player, 1), [(ids.3, TrackEndReason::Finished)]);
     }
 }
