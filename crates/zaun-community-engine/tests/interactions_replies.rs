@@ -59,15 +59,18 @@ fn a_deferred_reply_loads_until_edited() {
     let loading = w.last(1, "message.created").unwrap();
     assert_eq!(loading["body"]["flags"], 128);
     w.net.advance(5_000);
+    let invoker = loading["body"]["interaction_metadata"]["member_id"].clone();
+    let mentions = json!({"everyone": false, "members": [invoker], "roles": []});
     ok(&w.call(
         0,
         "interaction.original.edit",
-        json!({"interaction_id": id, "content": "pong"}),
+        json!({"interaction_id": id, "content": "pong", "mentions": mentions}),
     ));
     w.pull();
     let updated = w.last(1, "message.updated").unwrap();
     assert_eq!(updated["body"]["message_id"], mid);
     assert_eq!(updated["body"]["flags"], 0);
+    assert_eq!(updated["body"]["mentions"], mentions);
     ok(&w.call(
         0,
         "interaction.followup",

@@ -64,6 +64,10 @@ pub struct Edit {
     /// New components (bots only): absent leaves them unchanged, `[]` removes them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub components: Option<Vec<Component>>,
+    /// Who the edited message mentions, by `message.send`'s rules: absent leaves the
+    /// mentions unchanged, otherwise they replace them all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<Mentions>,
 }
 
 /// `message.edit` and `message.delete` response: the event's `channel_seq`.

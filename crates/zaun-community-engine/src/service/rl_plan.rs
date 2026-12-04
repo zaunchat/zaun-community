@@ -77,6 +77,13 @@ impl Bill {
     }
 }
 
+/// Mentions a command asks for: each member, each role, and `@everyone`.
+fn mention_count(m: Option<&zaun_community_protocol::command::object::Mentions>) -> usize {
+    m.map_or(0, |m| {
+        m.members.len() + m.roles.len() + usize::from(m.everyone)
+    })
+}
+
 /// The category charges of a parsed command. `community` and `channel` are the target
 /// (binding or envelope) and the channel (envelope or body).
 #[must_use]
@@ -93,11 +100,10 @@ pub fn charges(
             bill.add(me, K::Messages, 1);
             bill.channel((community, channel), K::Messages);
             bill.aggregate(community, K::Messages);
-            let mentions = b.mentions.as_ref().map_or(0, |m| {
-                m.members.len() + m.roles.len() + usize::from(m.everyone)
-            });
-            bill.add(me, K::Mentions, mentions);
+            bill.add(me, K::Mentions, mention_count(b.mentions.as_ref()));
         }
+        // An edit's new mentions notify like a new message's, so they share its budget.
+        C::MessageEdit(b) => bill.add(me, K::Mentions, mention_count(b.mentions.as_ref())),
         C::ReactionAdd(_) | C::ReactionRemove(_) => {
             bill.add(me, K::Reactions, 1);
             bill.channel((community, channel), K::Reactions);

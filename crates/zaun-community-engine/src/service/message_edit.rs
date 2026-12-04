@@ -11,6 +11,7 @@ use zaun_community_protocol::permissions::members as checks;
 
 use super::error::body_error;
 use super::ix::post::component_files;
+use super::mentions::replace_on_edit;
 use super::message::{channel_of, embed_pictures, within_json_max};
 use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
 use crate::repo::messages::{self, MessageRecord};
@@ -28,7 +29,8 @@ fn live_message(
     }
 }
 
-/// `message.edit`: author only. New embeds need `EMBED_LINKS` and may show only attachments
+/// `message.edit`: author only. New mentions replace the old ones, honoured as `message.send`
+/// honours them. New embeds need `EMBED_LINKS` and may show only attachments
 /// already on the message; the edited message must keep content, an attachment or an embed.
 ///
 /// # Errors
@@ -40,8 +42,9 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
     } else {
         Permissions::empty()
     };
-    ctx.require(Some(&view), false, cond)?;
-    if msg.author != ctx.actor()?.id() {
+    let chp = ctx.require(Some(&view), false, cond)?;
+    let actor = ctx.actor()?.clone();
+    if msg.author != actor.id() {
         return Err(ErrorBody::forbidden(None, None).into());
     }
     let c = ctx.community()?;
@@ -74,12 +77,14 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
         ctx.now_ms,
     )?;
     messages::set_parts(ctx.tx, c, msg.message_id, body.components.as_deref(), None)?;
+    let mentions = replace_on_edit(ctx, &actor, &chp, msg.message_id, body.mentions.as_ref())?;
     let event = Event::MessageUpdated(MessageUpdated {
         message_id: msg.message_id,
         content: body.content.clone(),
         embeds: body.embeds.clone(),
         components: body.components.clone(),
         flags: None,
+        mentions,
         edited_at: ctx.now_ms,
     });
     let sequence = ctx.emit_channel(view.id(), &event)?;

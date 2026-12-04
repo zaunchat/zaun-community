@@ -85,6 +85,19 @@ fn largest_reaction(n: usize) -> ReactionCount {
     }
 }
 
+/// `@everyone`, 50 members and 20 roles: history and events carry what the host honoured.
+fn largest_mentions() -> Mentions {
+    Mentions {
+        everyone: true,
+        members: (0..MENTION_MEMBERS)
+            .map(|n| MemberId::from_bytes([u8::try_from(n).unwrap(); 16]))
+            .collect(),
+        roles: (0..MENTION_ROLES)
+            .map(|n| RoleId::from_bytes([u8::try_from(n).unwrap(); 16]))
+            .collect(),
+    }
+}
+
 fn largest_message() -> Message {
     let id = MessageId::from_bytes([7; 16]);
     Message {
@@ -100,13 +113,7 @@ fn largest_message() -> Message {
         flags: 0,
         interaction_metadata: None,
         reply_to: Some(id),
-        // History carries only `everyone` (member and role mentions travel in
-        // `message.created`).
-        mentions: Mentions {
-            everyone: false,
-            members: Vec::new(),
-            roles: Vec::new(),
-        },
+        mentions: largest_mentions(),
         attachments: (0..ATTACHMENTS_PER_MESSAGE)
             .map(|n| largest_attachment(u8::try_from(n).unwrap()))
             .collect(),
@@ -190,15 +197,7 @@ fn largest_created() -> Box<RawValue> {
         flags: 0,
         interaction_metadata: None,
         reply_to: Some(id),
-        mentions: Mentions {
-            everyone: true,
-            members: (0..MENTION_MEMBERS)
-                .map(|n| MemberId::from_bytes([u8::try_from(n).unwrap(); 16]))
-                .collect(),
-            roles: (0..MENTION_ROLES)
-                .map(|n| RoleId::from_bytes([u8::try_from(n).unwrap(); 16]))
-                .collect(),
-        },
+        mentions: largest_mentions(),
         attachments: (0..ATTACHMENTS_PER_MESSAGE)
             .map(|n| largest_attachment(u8::try_from(n).unwrap()))
             .collect(),
@@ -214,6 +213,7 @@ fn largest_updated() -> Box<RawValue> {
         embeds: Some(largest_embeds()),
         components: None,
         flags: None,
+        mentions: Some(largest_mentions()),
         edited_at: JSON_SAFE_MAX,
     };
     envelope("message.updated", Stream::Channel, true, &body)

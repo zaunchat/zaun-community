@@ -9,7 +9,8 @@ use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{EphemeralOp, Event, InteractionMessage};
 use zaun_community_protocol::ids::MessageId;
 
-use super::super::message::{embed_pictures, honoured_mentions, own_uploads, within_json_max};
+use super::super::mentions::honoured_mentions;
+use super::super::message::{embed_pictures, own_uploads, within_json_max};
 use super::super::{Actor, Audience, ChannelView, Ctx, ServiceError};
 use super::post::{Post, component_files, post};
 use crate::repo::interactions::InteractionRow;

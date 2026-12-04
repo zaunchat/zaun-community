@@ -57,6 +57,9 @@ impl Validate for Edit {
     /// on the stored message; the host checks that.
     fn validate(&self) -> Result<(), BodyError> {
         content(&self.content, true)?;
+        if let Some(mentions) = &self.mentions {
+            mentions.check()?;
+        }
         if let Some(components) = &self.components {
             // V1 or V2 depends on the stored flags; the host re-checks with them.
             check_message_components(components, true)?;

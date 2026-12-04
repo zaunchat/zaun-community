@@ -43,7 +43,7 @@ pub struct MessageCreated {
     pub attachments: Vec<Attachment>,
 }
 
-/// `message.updated`: `{message_id, content, embeds?, edited_at}`.
+/// `message.updated`: `{message_id, content, embeds?, components?, flags?, mentions?, edited_at}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageUpdated {
     /// The message.
@@ -60,6 +60,10 @@ pub struct MessageUpdated {
     /// The new flags, when they changed (a deferred reply loses `LOADING`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flags: Option<u32>,
+    /// As `embeds`, for mentions: the ones the host honoured, absent when the edit left them
+    /// unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<Mentions>,
     /// Edit time, ms.
     pub edited_at: u64,
 }

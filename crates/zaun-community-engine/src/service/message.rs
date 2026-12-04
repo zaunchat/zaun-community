@@ -3,20 +3,21 @@
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::{Send, Sent};
 use zaun_community_protocol::command::object::{
-    Component, Embed, Mentions, check_pictures, flags, message_json_len_with,
+    Component, Embed, check_pictures, flags, message_json_len_with,
 };
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::ids::{AttachmentId, ChannelId};
 use zaun_community_protocol::limits::MESSAGE_JSON_MAX;
-use zaun_community_protocol::model::{ChannelKind, MembershipState};
+use zaun_community_protocol::model::ChannelKind;
 use zaun_community_protocol::permissions::Resolved;
 
 use super::error::body_error;
 use super::ix::post::{Post, component_files, post};
+use super::mentions::honoured_mentions;
 use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
 use crate::repo::attachments::{self, AttachmentRecord, State as AttachmentState};
 use crate::repo::messages;
-use crate::repo::{delivery, interactions, member_state, roles};
+use crate::repo::{delivery, interactions};
 
 /// The channel of a channel-scoped command: the envelope's `channel_id` (§7.1).
 ///
@@ -204,38 +205,4 @@ fn check_slowmode(
         }
     }
     Ok(())
-}
-
-/// Mentions the host honours (§8.5): `everyone` and non-mentionable roles only with
-/// `MENTION_EVERYONE`; unknown members and roles are dropped silently.
-pub(super) fn honoured_mentions(
-    ctx: &Ctx<'_>,
-    actor: &Actor,
-    chp: &Resolved,
-    m: Mentions,
-) -> Result<Mentions, ServiceError> {
-    let mass = chp.has(Permissions::MENTION_EVERYONE);
-    let mut roles_out = Vec::new();
-    for r in m.roles {
-        if let Some(role) = roles::get(ctx.tx, actor.community, r)?
-            && (role.mentionable || mass)
-        {
-            roles_out.push(r);
-        }
-    }
-    // Only the mentioned ids are looked up (none when nobody is mentioned); the list keeps
-    // its order and duplicates.
-    let mut members = Vec::with_capacity(m.members.len());
-    for x in m.members {
-        if member_state::state_of(ctx.tx, actor.community, x)?
-            .is_some_and(|s| matches!(s, MembershipState::Probation | MembershipState::Active))
-        {
-            members.push(x);
-        }
-    }
-    Ok(Mentions {
-        everyone: m.everyone && mass,
-        members,
-        roles: roles_out,
-    })
 }

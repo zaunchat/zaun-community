@@ -74,6 +74,9 @@ fn edit_ephemeral(
     if let Some(e) = &b.embeds {
         m.embeds.clone_from(e);
     }
+    if let Some(x) = &b.mentions {
+        m.mentions.clone_from(x);
+    }
     if let Some(c) = &b.components {
         m.components.clone_from(c);
     }

@@ -131,6 +131,7 @@ fn an_edit_tells_unchanged_from_removed() {
         embeds: Some(Vec::new()),
         components: None,
         flags: None,
+        mentions: None,
         edited_at: 9,
     };
     let v = serde_json::to_value(&updated).unwrap();

@@ -33,6 +33,7 @@ mod invite_uses;
 mod ix;
 mod member;
 mod membership;
+mod mentions;
 mod message;
 mod message_edit;
 pub(crate) mod message_history;

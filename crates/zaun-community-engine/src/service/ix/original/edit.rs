@@ -6,6 +6,7 @@ use zaun_community_protocol::event::{Event, MessageUpdated};
 use zaun_community_protocol::ids::MessageId;
 
 use super::super::super::error::body_error;
+use super::super::super::mentions::replace_on_edit;
 use super::super::super::message::{embed_pictures, within_json_max};
 use super::super::super::{Actor, Ctx, ServiceError};
 use super::super::post::component_files;
@@ -61,12 +62,15 @@ pub(crate) fn edit_channel(
         ctx.now_ms,
     )?;
     messages::set_parts(ctx.tx, c, target, body.components.as_deref(), Some(wire))?;
+    let chp = bot.resolver(ctx.now_ms).channel(&view.input());
+    let mentions = replace_on_edit(ctx, bot, &chp, target, body.mentions.as_ref())?;
     let event = Event::MessageUpdated(MessageUpdated {
         message_id: target,
         content,
         embeds: body.embeds.clone(),
         components: body.components.clone(),
         flags: (wire != msg.wire_flags).then_some(wire),
+        mentions,
         edited_at: ctx.now_ms,
     });
     ctx.emit_channel(view.id(), &event)?;
