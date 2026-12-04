@@ -2,6 +2,7 @@
 //! command sent over the bot's connection ([`crate::link`]), so the engine checks it like
 //! any member's; the runtime adds only the capability checks that are not permission bits.
 
+mod audio;
 mod community;
 mod dms;
 mod interactions;

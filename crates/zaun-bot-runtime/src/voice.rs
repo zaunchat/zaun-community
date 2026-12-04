@@ -5,7 +5,8 @@
 /// Where a track's audio comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VoiceSource {
-    /// An `https://` Ogg Opus file or stream, fetched by the host under the bot's grant.
+    /// An Ogg Opus or WebM Opus file or stream, fetched by the host under the bot's grant
+    /// (`https://`, or `http://` to a `local_network` address).
     Url(String),
     /// Ogg Opus bytes the bot holds.
     Ogg(Vec<u8>),
@@ -50,6 +51,77 @@ pub enum VoiceOp {
     EndStream,
     /// Where the bot is and what it plays.
     State,
+    /// Removes the queued track at this index (0 plays next).
+    Remove(u32),
+    /// Moves the queued track at `from` to `to`.
+    Move {
+        /// Its index now.
+        from: u32,
+        /// Its index after (clamped to the end).
+        to: u32,
+    },
+    /// Puts the queue in a random order.
+    Shuffle,
+    /// Empties the queue.
+    ClearQueue,
+    /// What happens when a track plays out.
+    SetLoop(LoopMode),
+    /// Jumps to this many ms into the current track.
+    Seek(u64),
+    /// Playback volume, 0-200 %.
+    SetVolume(u16),
+    /// Opens the bot's audio stream (the `audio` interface).
+    AudioOpen(AudioOptions),
+    /// Opus packets for the stream.
+    AudioOpus(Vec<Vec<u8>>),
+    /// Interleaved 16-bit PCM for the stream.
+    AudioPcm(Vec<i16>),
+    /// The stream's buffered audio, ms.
+    AudioBuffered,
+    /// Drops the stream's buffer.
+    AudioClear,
+    /// Closes the stream, after its buffer plays (`drain`) or at once.
+    AudioClose {
+        /// Play out what is buffered first.
+        drain: bool,
+    },
+}
+
+/// What happens when a track plays out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LoopMode {
+    /// Go on to the next one.
+    #[default]
+    Off,
+    /// Play it again.
+    Track,
+    /// Put it at the end of the queue.
+    Queue,
+}
+
+/// How the bot's audio stream is encoded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AudioFormat {
+    /// Opus packets, sent as they are.
+    Opus,
+    /// Signed 16-bit PCM the host encodes.
+    Pcm {
+        /// Hz.
+        sample_rate: u32,
+        /// 1 or 2.
+        channels: u8,
+    },
+}
+
+/// `audio.open`'s options.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioOptions {
+    /// The encoding.
+    pub format: AudioFormat,
+    /// `audio-low` below this, ms (20-2000; default 200).
+    pub low_water_ms: Option<u32>,
+    /// Shown as the current title while the stream plays.
+    pub title: Option<String>,
 }
 
 /// What the player is doing.
@@ -76,6 +148,14 @@ pub struct VoiceState {
     pub current: Option<String>,
     /// The queued tracks' titles.
     pub queued: Vec<Option<String>>,
+    /// What happens when a track plays out.
+    pub loop_mode: LoopMode,
+    /// Media time of the current track sent to listeners, ms (0 when idle).
+    pub position_ms: u64,
+    /// The current track's length, ms, when known.
+    pub duration_ms: Option<u64>,
+    /// The members in the bot's voice channel (base64url ids, join order), the bot left out.
+    pub participants: Vec<String>,
 }
 
 /// The answer to a voice call.
@@ -83,8 +163,10 @@ pub struct VoiceState {
 pub enum VoiceReply {
     /// Done.
     Done,
-    /// A count: the queue's length (`Enqueue`), or ms buffered (`Push`).
+    /// A count: the queue's length (`Enqueue`), or ms buffered (`Push`, audio writes).
     Count(u32),
+    /// A removed track's title (`Remove`).
+    Title(Option<String>),
     /// The state.
     State(VoiceState),
 }
@@ -104,4 +186,10 @@ pub enum VoiceNotice {
     MemberLeft(String),
     /// The stay ended.
     Ended(Option<String>),
+    /// The last track played out with nothing queued: the player is idle.
+    QueueEnded,
+    /// The audio stream's buffer fell below its low-water mark (ms still buffered).
+    AudioLow(u32),
+    /// The audio stream closed.
+    AudioClosed,
 }

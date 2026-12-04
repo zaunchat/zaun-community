@@ -56,6 +56,12 @@ pub fn manifest(app: &str, version: &str, permissions: u64, caps: Value) -> Vec<
     .unwrap()
 }
 
+thread_local! {
+    /// The world packages are built for (0.1.0 unless a test changes it).
+    pub static WORLD: std::cell::RefCell<String> =
+        std::cell::RefCell::new("zaun:bot/bot@0.1.0".to_owned());
+}
+
 fn header(
     app: &str,
     version: &str,
@@ -67,7 +73,7 @@ fn header(
         app_id: app.into(),
         version: version.into(),
         publisher_key: Some(key.public_key()),
-        world: "zaun:bot/bot@0.1.0".into(),
+        world: WORLD.with(|w| w.borrow().clone()),
         manifest_sha3: content_hash(manifest),
         component_sha3: content_hash(component),
         created_at: 1,

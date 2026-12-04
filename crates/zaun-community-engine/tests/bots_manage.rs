@@ -445,3 +445,32 @@ fn the_operator_installs_within_the_ceiling() {
     let (info, _) = net.engine.operator_bot(c, OperatorBotOp::Info(id));
     assert_eq!(info.unwrap()["state"], "crashed");
 }
+
+#[test]
+fn packages_for_a_world_the_host_cannot_run_are_refused() {
+    let (mut net, files) = net(dev_policy());
+    let mut f = community(&mut net, "worlds", 0);
+    let worlds = [
+        ("zaun:bot/bot@0.2.0", true),
+        ("zaun:bot/bot@0.3.0", false),
+        ("zaun:bot/bot@1.0.0", false),
+    ];
+    for (i, (world, ok_)) in worlds.into_iter().enumerate() {
+        bot_kit::WORLD.with(|w| *w.borrow_mut() = world.to_owned());
+        let app = format!("org.example.w{i}");
+        let p = package(
+            &app,
+            "1.0.0",
+            None,
+            &manifest(&app, "1.0.0", SEND, json!({})),
+        );
+        let answer = install(&mut net, &files, &mut f.owner, f.general, &p, json!({}));
+        if ok_ {
+            ok(&answer);
+        } else {
+            assert_eq!(code(&answer), "BAD_REQUEST", "{world}");
+            assert_eq!(answer["error"]["field"], "world", "{answer}");
+        }
+    }
+    bot_kit::WORLD.with(|w| *w.borrow_mut() = "zaun:bot/bot@0.1.0".to_owned());
+}

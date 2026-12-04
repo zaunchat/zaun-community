@@ -39,7 +39,7 @@ pub trait HostLink: Send + Sync {
     /// The error object, as JSON (`{code, message, reason?}`).
     fn voice(&self, op: crate::voice::VoiceOp) -> Result<crate::voice::VoiceReply, String> {
         let _ = op;
-        Err(r#"{"code":"UNSUPPORTED_FEATURE","feature":"voice"}"#.to_owned())
+        Err(r#"{"code":"UNSUPPORTED","feature":"voice"}"#.to_owned())
     }
 }
 

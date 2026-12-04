@@ -25,6 +25,7 @@ pub(crate) fn member(v: &Value) -> Member {
         role_ids: ids(v, "role_ids"),
         joined_at: v.u64_of("joined_at"),
         bot_id: v.opt_str("bot_id"),
+        voice_channel: v.opt_str("voice_channel_id"),
     }
 }
 

@@ -2,7 +2,9 @@
 
 use std::sync::{Arc, PoisonError};
 
-use zaun_bot_runtime::{VoiceOp, VoiceReply, VoiceSource, VoiceState, VoiceStatus, VoiceTrack};
+use zaun_bot_runtime::{
+    LoopMode, VoiceOp, VoiceReply, VoiceSource, VoiceState, VoiceStatus, VoiceTrack,
+};
 use zaun_community_protocol::ids::ChannelId;
 use zaun_voice::{
     AudioPlayerStatus, AudioResource, JoinConfig, TrustHost, VoiceOptions, VoiceSession,
@@ -70,6 +72,8 @@ impl Worker {
                 Ok(VoiceReply::Done)
             }
             VoiceOp::State => Ok(VoiceReply::State(self.state())),
+            // Not carried out by this host yet: the bot falls back to 0.1.0 behaviour.
+            _ => Err(refuse("UNSUPPORTED", None)),
         }
     }
 
@@ -84,6 +88,10 @@ impl Worker {
             },
             current: self.current.clone().flatten(),
             queued: self.queued.iter().cloned().collect(),
+            loop_mode: LoopMode::Off,
+            position_ms: 0,
+            duration_ms: None,
+            participants: Vec::new(),
         }
     }
 

@@ -10,7 +10,7 @@ pub use container::{
     PACKAGE_MAGIC, PACKAGE_VERSION, PackageError, ParsedPackage, VerifiedPackage, parse_package,
     verify_package, write_package, write_unsigned_package,
 };
-pub use rules::{compare_versions, valid_app_id, valid_version, valid_world};
+pub use rules::{SUPPORTED_WORLDS, compare_versions, valid_app_id, valid_version, valid_world};
 
 use super::object::{FORMAT_V1, SignedObject, read_format};
 use crate::crypto::Context;

@@ -3,14 +3,18 @@
 
 use crate::bindings::zaun::bot::types::HostError;
 use crate::bindings::zaun::bot::voice::{
-    self as wit, PlayerStatus as Status, Source, Track, VoiceEvent,
+    self as wit, LoopMode as WitLoop, PlayerStatus as Status, Source, Track, VoiceEvent,
 };
 use crate::link::{host_error, not_granted, parse_error};
 use crate::state::State;
-use crate::voice::{VoiceNotice, VoiceOp, VoiceReply, VoiceSource, VoiceStatus, VoiceTrack};
+use crate::voice::{
+    LoopMode, VoiceNotice, VoiceOp, VoiceReply, VoiceSource, VoiceState, VoiceStatus, VoiceTrack,
+};
 
 /// Largest Ogg Opus bytes a bot hands over in one call.
 const OGG_MAX: usize = 16 << 20;
+/// Highest volume, percent.
+const VOLUME_MAX: u16 = 200;
 
 fn track(t: Track) -> Result<VoiceTrack, HostError> {
     let source = match t.source {
@@ -28,7 +32,7 @@ fn track(t: Track) -> Result<VoiceTrack, HostError> {
 }
 
 impl State {
-    fn voice(&self, op: VoiceOp) -> Result<VoiceReply, HostError> {
+    pub(crate) fn voice(&self, op: VoiceOp) -> Result<VoiceReply, HostError> {
         if !self.grants.capabilities.voice {
             return Err(not_granted("voice"));
         }
@@ -42,18 +46,48 @@ impl State {
     fn voice_quiet(&self, op: VoiceOp) {
         let _ = self.voice(op);
     }
+
+    /// Where the bot is and what it plays (idle when unknown).
+    pub(crate) fn voice_state(&self) -> VoiceState {
+        match self.voice(VoiceOp::State) {
+            Ok(VoiceReply::State(s)) => s,
+            _ => VoiceState {
+                channel: None,
+                status: VoiceStatus::Idle,
+                current: None,
+                queued: Vec::new(),
+                loop_mode: LoopMode::Off,
+                position_ms: 0,
+                duration_ms: None,
+                participants: Vec::new(),
+            },
+        }
+    }
 }
 
-fn count(r: Result<VoiceReply, HostError>) -> Result<u32, HostError> {
+pub(crate) fn count(r: Result<VoiceReply, HostError>) -> Result<u32, HostError> {
     match r? {
         VoiceReply::Count(n) => Ok(n),
         _ => Ok(0),
     }
 }
 
+fn done(r: Result<VoiceReply, HostError>) -> Result<(), HostError> {
+    r.map(|_| ())
+}
+
+fn status(s: VoiceStatus) -> Status {
+    match s {
+        VoiceStatus::Idle => Status::Idle,
+        VoiceStatus::Playing => Status::Playing,
+        VoiceStatus::Paused => Status::Paused,
+        VoiceStatus::AutoPaused => Status::AutoPaused,
+    }
+}
+
 impl wit::Host for State {
     fn join(&mut self, channel: String) -> Result<(), HostError> {
-        self.voice(VoiceOp::Join { channel }).map(|_| ())
+        done(self.voice(VoiceOp::Join { channel }))
     }
 
     fn leave(&mut self) {
@@ -61,7 +95,7 @@ impl wit::Host for State {
     }
 
     fn play(&mut self, t: Track) -> Result<(), HostError> {
-        self.voice(VoiceOp::Play(track(t)?)).map(|_| ())
+        done(self.voice(VoiceOp::Play(track(t)?)))
     }
 
     fn enqueue(&mut self, t: Track) -> Result<u32, HostError> {
@@ -93,26 +127,60 @@ impl wit::Host for State {
     }
 
     fn state(&mut self) -> wit::VoiceState {
-        let idle = wit::VoiceState {
-            channel: None,
-            status: Status::Idle,
-            current: None,
-            queued: Vec::new(),
-        };
-        let Ok(VoiceReply::State(s)) = self.voice(VoiceOp::State) else {
-            return idle;
-        };
+        let s = self.voice_state();
         wit::VoiceState {
             channel: s.channel,
-            status: match s.status {
-                VoiceStatus::Idle => Status::Idle,
-                VoiceStatus::Playing => Status::Playing,
-                VoiceStatus::Paused => Status::Paused,
-                VoiceStatus::AutoPaused => Status::AutoPaused,
-            },
+            status: status(s.status),
             current: s.current,
             queued: s.queued,
+            loop_mode: match s.loop_mode {
+                LoopMode::Off => WitLoop::Off,
+                LoopMode::Track => WitLoop::Track,
+                LoopMode::Queue => WitLoop::Queue,
+            },
+            position_ms: s.position_ms,
+            duration_ms: s.duration_ms,
+            participants: s.participants,
         }
+    }
+
+    fn remove(&mut self, index: u32) -> Result<Option<String>, HostError> {
+        match self.voice(VoiceOp::Remove(index))? {
+            VoiceReply::Title(t) => Ok(t),
+            _ => Ok(None),
+        }
+    }
+
+    fn move_(&mut self, from: u32, to: u32) -> Result<(), HostError> {
+        done(self.voice(VoiceOp::Move { from, to }))
+    }
+
+    fn shuffle(&mut self) -> Result<(), HostError> {
+        done(self.voice(VoiceOp::Shuffle))
+    }
+
+    fn clear_queue(&mut self) -> Result<(), HostError> {
+        done(self.voice(VoiceOp::ClearQueue))
+    }
+
+    fn set_loop(&mut self, mode: WitLoop) -> Result<(), HostError> {
+        let mode = match mode {
+            WitLoop::Off => LoopMode::Off,
+            WitLoop::Track => LoopMode::Track,
+            WitLoop::Queue => LoopMode::Queue,
+        };
+        done(self.voice(VoiceOp::SetLoop(mode)))
+    }
+
+    fn seek(&mut self, ms: u64) -> Result<(), HostError> {
+        done(self.voice(VoiceOp::Seek(ms)))
+    }
+
+    fn set_volume(&mut self, percent: u16) -> Result<(), HostError> {
+        if percent > VOLUME_MAX {
+            return Err(host_error("BAD_REQUEST", Some("percent")));
+        }
+        done(self.voice(VoiceOp::SetVolume(percent)))
     }
 }
 
@@ -125,5 +193,8 @@ pub(crate) fn voice_event(n: &VoiceNotice) -> VoiceEvent {
         VoiceNotice::MemberJoined(m) => VoiceEvent::MemberJoined(m),
         VoiceNotice::MemberLeft(m) => VoiceEvent::MemberLeft(m),
         VoiceNotice::Ended(r) => VoiceEvent::Ended(r),
+        VoiceNotice::QueueEnded => VoiceEvent::QueueEnded,
+        VoiceNotice::AudioLow(ms) => VoiceEvent::AudioLow(ms),
+        VoiceNotice::AudioClosed => VoiceEvent::AudioClosed,
     }
 }

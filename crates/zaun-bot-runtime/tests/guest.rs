@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use zaun_bot_runtime::{
-    BotInput, Capabilities, Grants, HostLink, Limits, Runtime, RuntimeConfig, RuntimeReport,
-    VoiceNotice,
+    BotInput, Capabilities, Grants, HostLink, Limits, LoopMode, Runtime, RuntimeConfig,
+    RuntimeReport, VoiceNotice, VoiceOp, VoiceReply, VoiceState, VoiceStatus,
 };
 
 /// Every command the bot sent: (type, body).
@@ -35,16 +35,41 @@ impl HostLink for MockLink {
     fn upload(&self, _: &str, _: &str, _: &str, _: Vec<u8>) -> Result<String, String> {
         Err(r#"{"code":"UNSUPPORTED_FEATURE"}"#.to_owned())
     }
+    fn voice(&self, op: VoiceOp) -> Result<VoiceReply, String> {
+        match op {
+            VoiceOp::State => Ok(VoiceReply::State(VoiceState {
+                channel: Some("vc1".into()),
+                status: VoiceStatus::Playing,
+                current: Some("song".into()),
+                queued: Vec::new(),
+                loop_mode: LoopMode::Off,
+                position_ms: 1_500,
+                duration_ms: Some(3_000),
+                participants: vec!["p1".into(), "p2".into()],
+            })),
+            _ => Err(r#"{"code":"UNSUPPORTED"}"#.to_owned()),
+        }
+    }
 }
 
 fn enabled() -> bool {
     std::env::var("ZAUN_BOT_GUEST_TESTS").is_ok_and(|v| v == "1")
 }
 
-/// Builds the guest once per test process.
+/// The 0.1.0 guest, built once per test process.
 fn guest() -> &'static [u8] {
     static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
-    BYTES.get_or_init(|| {
+    BYTES.get_or_init(|| build("echo"))
+}
+
+/// The 0.2.0 guest.
+fn guest_v2() -> &'static [u8] {
+    static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
+    BYTES.get_or_init(|| build("echo2"))
+}
+
+fn build(name: &str) -> Vec<u8> {
+    {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
         let target = dir.join("../../target/guests");
         let status =
@@ -56,14 +81,15 @@ fn guest() -> &'static [u8] {
                     "wasm32-wasip2",
                     "--manifest-path",
                 ])
-                .arg(dir.join("tests/guests/echo/Cargo.toml"))
+                .arg(dir.join(format!("tests/guests/{name}/Cargo.toml")))
                 .arg("--target-dir")
                 .arg(&target)
                 .status()
                 .unwrap();
         assert!(status.success(), "guest build failed");
-        std::fs::read(target.join("wasm32-wasip2/release/zaun_bot_test_echo.wasm")).unwrap()
-    })
+        let file = format!("wasm32-wasip2/release/zaun_bot_test_{name}.wasm");
+        std::fs::read(target.join(file)).unwrap()
+    }
 }
 
 struct Bot {
@@ -73,6 +99,15 @@ struct Bot {
 }
 
 fn start(caps: Capabilities, limits: Limits) -> Bot {
+    start_with(guest(), caps, limits, Vec::new())
+}
+
+fn start_with(
+    component: &[u8],
+    caps: Capabilities,
+    limits: Limits,
+    config: Vec<(String, String)>,
+) -> Bot {
     let dir = tempfile::tempdir().unwrap();
     let runtime = Runtime::start(RuntimeConfig {
         cache_dir: None,
@@ -88,11 +123,11 @@ fn start(caps: Capabilities, limits: Limits) -> Bot {
     runtime
         .load(
             "bot1",
-            guest(),
+            component,
             grants,
             limits,
             Box::new(MockLink(Arc::clone(&sent))),
-            Vec::new(),
+            config,
         )
         .unwrap();
     Bot {
@@ -105,7 +140,8 @@ fn start(caps: Capabilities, limits: Limits) -> Bot {
 fn interaction(id: &str, kind: u64, name: &str) -> BotInput {
     let v = json!({
         "interaction_id": id, "type": kind, "bot_id": "bot1", "channel_id": "c1",
-        "member": {"member_id": "u1", "display_name": "u", "role_ids": [], "joined_at": 0},
+        "member": {"member_id": "u1", "display_name": "u", "role_ids": [], "joined_at": 0,
+                   "voice_channel_id": "vc1"},
         "app_permissions": "0",
         "data": {"command_id": "x", "name": name, "type": 1,
                  "options": [{"name": "q", "type": 4, "value": "1", "focused": true}]},
@@ -238,4 +274,73 @@ fn guest_limits_trap_and_crash_loops_disable() {
         }
     }
     bot.wait_report(|r| matches!(r, RuntimeReport::Disabled { .. }));
+}
+
+#[test]
+fn a_0_2_0_guest_gets_config_voice_state_and_new_calls() {
+    if !enabled() {
+        return;
+    }
+    let caps = Capabilities {
+        voice: true,
+        ..Capabilities::default()
+    };
+    let limits = Limits {
+        cpu_ms_per_call: 4_000,
+        ..Limits::default()
+    };
+    let config = vec![(
+        "media_server".to_owned(),
+        "http://127.0.0.1:8787".to_owned(),
+    )];
+    let bot = start_with(guest_v2(), caps, limits, config);
+    bot.wait_sent(|k, _| k == "command.set");
+    assert_eq!(bot.reply("a", "ping"), "pong vc1");
+    assert_eq!(
+        bot.reply("b", "config"),
+        "media_server=http://127.0.0.1:8787"
+    );
+    // A change arrives without a restart.
+    bot.runtime
+        .configure("bot1", vec![("media_server".into(), "http://x".into())])
+        .unwrap();
+    bot.wait_report(
+        |r| matches!(r, RuntimeReport::Log { line, .. } if line == "config media_server=http://x"),
+    );
+    assert_eq!(bot.reply("c", "config"), "media_server=http://x");
+    assert_eq!(bot.reply("d", "voice"), "p1+p2 true 1500 Some(3000)");
+    // A host without the features answers UNSUPPORTED; volume above 200 is refused first.
+    assert_eq!(
+        bot.reply("e", "queue"),
+        "UNSUPPORTED UNSUPPORTED UNSUPPORTED UNSUPPORTED BAD_REQUEST"
+    );
+    assert_eq!(bot.reply("f", "audio"), "UNSUPPORTED");
+    bot.runtime
+        .deliver("bot1", BotInput::Voice(VoiceNotice::QueueEnded))
+        .unwrap();
+    bot.wait_report(|r| matches!(r, RuntimeReport::Log { line, .. } if line == "queue ended"));
+}
+
+#[test]
+fn a_0_1_0_guest_restarts_for_config_and_skips_new_voice_events() {
+    if !enabled() {
+        return;
+    }
+    let bot = start(Capabilities::default(), Limits::default());
+    bot.wait_report(|r| matches!(r, RuntimeReport::Started { .. }));
+    bot.runtime
+        .deliver("bot1", BotInput::Voice(VoiceNotice::QueueEnded))
+        .unwrap();
+    bot.runtime
+        .configure("bot1", vec![("k".into(), "v".into())])
+        .unwrap();
+    // Restarted (not trapped) so init sees the values.
+    let r = bot.wait_report(|r| {
+        matches!(
+            r,
+            RuntimeReport::Started { .. } | RuntimeReport::Trapped { .. }
+        )
+    });
+    assert!(matches!(r, RuntimeReport::Started { .. }), "{r:?}");
+    assert_eq!(bot.reply("p", "ping"), "pong");
 }

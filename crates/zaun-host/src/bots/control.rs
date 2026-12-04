@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use zaun_community_engine::OperatorBotOp;
 use zaun_community_protocol::command::object::Grants;
 use zaun_community_protocol::ids::{BotId, CommunityId};
-use zaun_community_protocol::signed::{parse_package, verify_package};
+use zaun_community_protocol::signed::{SUPPORTED_WORLDS, parse_package, verify_package};
 
 use crate::control::{BotControl, BotRequest};
 use crate::runtime::AdminJob;
@@ -66,9 +66,16 @@ impl EngineBotControl {
     /// reason (the engine answers only `BAD_REQUEST package`).
     fn package(&self, source: &str) -> Result<Vec<u8>, Value> {
         let bytes = read_source(source)?;
-        parse_package(&bytes)
+        let verified = parse_package(&bytes)
             .and_then(|p| verify_package(p, self.allow_unsigned))
             .map_err(|e| refuse(format!("not a valid package: {e}")))?;
+        let world = &verified.header.world;
+        if !SUPPORTED_WORLDS.contains(&world.as_str()) {
+            return Err(refuse(format!(
+                "the package is built for {world}; this host runs {}",
+                SUPPORTED_WORLDS.join(" and ")
+            )));
+        }
         Ok(bytes)
     }
 

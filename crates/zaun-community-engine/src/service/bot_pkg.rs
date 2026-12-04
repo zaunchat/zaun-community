@@ -5,7 +5,9 @@ use zaun_community_protocol::command::object::Manifest;
 use zaun_community_protocol::crypto::content_hash;
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::ids::{AttachmentId, CommunityId, PublisherId};
-use zaun_community_protocol::signed::{PackageError, parse_package, verify_package};
+use zaun_community_protocol::signed::{
+    PackageError, SUPPORTED_WORLDS, parse_package, verify_package,
+};
 
 use crate::repo::attachments::{self, State};
 use crate::service::{Ctx, ServiceError, body_error};
@@ -30,6 +32,7 @@ pub(crate) struct Package {
 ///
 /// # Errors
 /// `INVALID_SIGNATURE{object:"bot_package"}` for a bad or missing signature;
+/// `BAD_REQUEST{field:"world"}` for a `zaun:bot` world this host does not run;
 /// `BAD_REQUEST{field:"package"}` (or the manifest's field) otherwise.
 pub(crate) fn verify(bytes: Vec<u8>, allow_unsigned: bool) -> Result<Package, ServiceError> {
     let parsed = parse_package(&bytes).map_err(|_| ErrorBody::bad_request(Some("package")))?;
@@ -39,6 +42,10 @@ pub(crate) fn verify(bytes: Vec<u8>, allow_unsigned: bool) -> Result<Package, Se
         }
         _ => ErrorBody::bad_request(Some("package")),
     })?;
+    // A world this host cannot run would install and never load.
+    if !SUPPORTED_WORLDS.contains(&verified.header.world.as_str()) {
+        return Err(ErrorBody::bad_request(Some("world")).into());
+    }
     let manifest: Manifest = serde_json::from_slice(&verified.manifest)
         .map_err(|_| ErrorBody::bad_request(Some("manifest")))?;
     manifest.validate().map_err(|e| body_error(&e))?;

@@ -2,7 +2,7 @@
 //! exercise the sandbox: `fs` (no files), `spin` (CPU deadline), `slow` (auto-defer),
 //! `oom` (memory limit), `store` (storage), `fetch` (network grant), `timer`.
 
-wit_bindgen::generate!({ world: "bot", path: "../../../wit" });
+wit_bindgen::generate!({ world: "bot", path: "../../../wit/0.1.0" });
 
 use zaun::bot::types::{
     ApplicationCommand, ChoiceValue, CommandKind, InteractionData, MessageBody, MessageFlags,

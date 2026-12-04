@@ -17,6 +17,7 @@ use crate::link::HostLink;
 use crate::report::{BotInput, RuntimeReport};
 use crate::state::State;
 use crate::supervisor::{self, Msg};
+use crate::v1::World;
 
 /// Host-wide settings.
 #[derive(Debug, Clone, Default)]
@@ -125,6 +126,7 @@ impl Runtime {
             .shared
             .compile(component)
             .map_err(|e| RuntimeError::Component(format!("{e:#}")))?;
+        let world = World::of(&self.shared.engine, &component).map_err(RuntimeError::Component)?;
         let kv_path = (grants.capabilities.storage_bytes > 0)
             .then(|| self.config.storage_dir.join(bot_id))
             .map(|dir| std::fs::create_dir_all(&dir).map(|()| dir.join("kv.db")))
@@ -146,6 +148,7 @@ impl Runtime {
             reports: self.reports_tx.clone(),
             guard: Arc::default(),
             config,
+            world,
         };
         let (tx, rx) = crossbeam_channel::bounded(limits.queue_len.max(1));
         let thread = std::thread::Builder::new()
@@ -173,6 +176,27 @@ impl Runtime {
             .map_err(|_| RuntimeError::Engine("poisoned".to_owned()))?;
         let bot = bots.get(bot_id).ok_or(RuntimeError::NotLoaded)?;
         bot.tx.try_send(Msg::Input(input)).map_err(|e| match e {
+            TrySendError::Full(_) => RuntimeError::Busy,
+            TrySendError::Disconnected(_) => RuntimeError::NotLoaded,
+        })
+    }
+
+    /// Hands the bot new configuration values (every declared key, as for `init`): a 0.2.0
+    /// bot gets `on-config-change`, a 0.1.0 one restarts.
+    ///
+    /// # Errors
+    /// [`RuntimeError::NotLoaded`], [`RuntimeError::Busy`].
+    pub fn configure(
+        &self,
+        bot_id: &str,
+        config: Vec<(String, String)>,
+    ) -> Result<(), RuntimeError> {
+        let bots = self
+            .bots
+            .lock()
+            .map_err(|_| RuntimeError::Engine("poisoned".to_owned()))?;
+        let bot = bots.get(bot_id).ok_or(RuntimeError::NotLoaded)?;
+        bot.tx.try_send(Msg::Config(config)).map_err(|e| match e {
             TrySendError::Full(_) => RuntimeError::Busy,
             TrySendError::Disconnected(_) => RuntimeError::NotLoaded,
         })

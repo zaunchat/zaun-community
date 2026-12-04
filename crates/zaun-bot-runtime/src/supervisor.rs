@@ -29,6 +29,8 @@ const TRAP_WINDOW: Duration = Duration::from_secs(600);
 #[derive(Debug)]
 pub(crate) enum Msg {
     Input(BotInput),
+    /// New configuration values.
+    Config(Vec<(String, String)>),
     Stop,
 }
 
@@ -79,6 +81,7 @@ pub(crate) fn run(parts: Parts, rx: &Receiver<Msg>) {
         };
         match msg {
             Ok(Msg::Input(input)) => s.handle(input),
+            Ok(Msg::Config(config)) => s.configure(config),
             Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => s.fire_timers(),
         }
@@ -281,6 +284,21 @@ impl Supervisor {
         let _ = self.watch.send(Watch::Disarm);
         if let Ok(mut g) = guard.lock() {
             *g = None;
+        }
+    }
+
+    /// New configuration: `on-config-change` for a running 0.2.0 instance; a 0.1.0 one is
+    /// restarted so `init` sees the values. A stopped instance gets them when it starts.
+    fn configure(&mut self, config: Vec<(String, String)>) {
+        self.parts.config = config;
+        if self.instance.is_none() {
+            return;
+        }
+        let config = self.parts.config.clone();
+        if self.with(|i| i.on_config_change(&config)) == Some(false) {
+            self.instance = None;
+            self.timers.clear();
+            self.ensure();
         }
     }
 
