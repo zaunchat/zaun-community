@@ -58,6 +58,10 @@ impl Guest for Echo {
             "spin" => loop {
                 core::hint::black_box(0);
             },
+            // Quick host calls whose time counts as waiting, forever: the wall cap stops it.
+            "hammer" => loop {
+                let _ = interactions::delete_original("x");
+            },
             "slow" => {
                 let start = std::time::Instant::now();
                 while start.elapsed().as_millis() < 2_800 {

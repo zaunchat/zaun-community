@@ -119,6 +119,11 @@ impl State {
         self.waited.set(Duration::ZERO);
     }
 
+    /// The time since the current call started, host waits included.
+    pub(crate) fn wall_time(&self) -> Duration {
+        crate::clock::now().saturating_duration_since(self.call_started)
+    }
+
     /// The time the current call has run in the guest (wall time minus host waits).
     pub(crate) fn guest_time(&self) -> Duration {
         crate::clock::now()

@@ -19,6 +19,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+zaun-community-protocol.workspace = true
 
 [lints]
 workspace = true

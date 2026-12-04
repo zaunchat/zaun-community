@@ -114,12 +114,19 @@ impl Instance {
         // At the deadline, time spent waiting on the host does not count: the call goes on
         // until its guest time reaches the limit.
         let limit = Duration::from_millis(u64::from(parts.limits.cpu_ms_per_call));
+        let wall = Duration::from_millis(u64::from(
+            parts
+                .limits
+                .wall_ms_per_call
+                .max(parts.limits.cpu_ms_per_call),
+        ));
         store.epoch_deadline_callback(move |ctx| {
             let left = limit.saturating_sub(ctx.data().guest_time());
-            if left.is_zero() {
+            let wall_left = wall.saturating_sub(ctx.data().wall_time());
+            if left.is_zero() || wall_left.is_zero() {
                 return Err(wasmtime::Trap::Interrupt.into());
             }
-            Ok(UpdateDeadline::Continue(ticks_for(left)))
+            Ok(UpdateDeadline::Continue(ticks_for(left.min(wall_left))))
         });
         let bot = match parts.world {
             World::V2 => Exports::V2(Bot::instantiate(

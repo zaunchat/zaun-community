@@ -1,6 +1,7 @@
 //! End-to-end tests with a real guest component (`tests/guests/echo`). Building the guest
 //! needs the `wasm32-wasip2` target, so they run only with `ZAUN_BOT_GUEST_TESTS=1`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::disallowed_methods, reason = "a test measures real time")]
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -343,4 +344,28 @@ fn a_0_1_0_guest_restarts_for_config_and_skips_new_voice_events() {
     });
     assert!(matches!(r, RuntimeReport::Started { .. }), "{r:?}");
     assert_eq!(bot.reply("p", "ping"), "pong");
+}
+
+#[test]
+fn every_call_has_a_wall_clock_cap() {
+    if !enabled() {
+        return;
+    }
+    // Host waits do not count as CPU time, so a loop of quick host calls takes several
+    // seconds to spend 900 ms of CPU; the 1 s wall-clock cap stops it first.
+    let bot = start(
+        Capabilities::default(),
+        Limits {
+            cpu_ms_per_call: 900,
+            wall_ms_per_call: 1_000,
+            ..Limits::default()
+        },
+    );
+    bot.wait_report(|r| matches!(r, RuntimeReport::Started { .. }));
+    let at = std::time::Instant::now();
+    bot.runtime
+        .deliver("bot1", interaction("h", 2, "hammer"))
+        .unwrap();
+    bot.wait_report(|r| matches!(r, RuntimeReport::Trapped { .. }));
+    assert!(at.elapsed() < Duration::from_secs(2), "{:?}", at.elapsed());
 }

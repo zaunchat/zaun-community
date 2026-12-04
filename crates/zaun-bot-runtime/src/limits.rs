@@ -16,6 +16,9 @@ pub struct Limits {
     /// Time one export call may run in the guest, ms (default 500). Time spent waiting on
     /// blocking host calls (engine answers, HTTP, joining voice) does not count.
     pub cpu_ms_per_call: u32,
+    /// Wall time one export call may take at all, host waits included, ms (default 30 000;
+    /// never below `cpu_ms_per_call`): a bot looping on quick host calls is still stopped.
+    pub wall_ms_per_call: u32,
     /// Key-value storage, bytes (0: no storage).
     pub storage_bytes: u64,
     /// Inputs waiting for the bot; beyond it `deliver` reports the bot busy.
@@ -27,6 +30,7 @@ impl Default for Limits {
         Self {
             memory_bytes: 64 << 20,
             cpu_ms_per_call: 500,
+            wall_ms_per_call: 30_000,
             storage_bytes: 0,
             queue_len: 256,
         }
@@ -40,16 +44,19 @@ impl Limits {
         Self {
             memory_bytes: self.memory_bytes.min(ceiling.memory_bytes),
             cpu_ms_per_call: self.cpu_ms_per_call.min(ceiling.cpu_ms_per_call),
+            wall_ms_per_call: self.wall_ms_per_call.min(ceiling.wall_ms_per_call),
             storage_bytes: self.storage_bytes.min(ceiling.storage_bytes),
             queue_len: self.queue_len.min(ceiling.queue_len),
         }
     }
 
-    /// The epoch ticks one call may run (at least one).
+    /// The epoch ticks until a call's first deadline check (at least one): the smaller of
+    /// the CPU and wall limits, so neither is overrun by more than a tick.
     #[must_use]
     pub fn deadline_ticks(self) -> u64 {
         let tick = u64::try_from(EPOCH_TICK.as_millis()).unwrap_or(10).max(1);
-        (u64::from(self.cpu_ms_per_call) / tick).max(1)
+        let ms = self.cpu_ms_per_call.min(self.wall_ms_per_call.max(1));
+        (u64::from(ms) / tick).max(1)
     }
 
     /// The wasmtime store limiter: memory, and a small cap on instances and tables.
@@ -75,12 +82,14 @@ mod tests {
         let a = Limits {
             memory_bytes: 10,
             cpu_ms_per_call: 900,
+            wall_ms_per_call: 5,
             storage_bytes: 5,
             queue_len: 3,
         };
         let b = Limits {
             memory_bytes: 20,
             cpu_ms_per_call: 100,
+            wall_ms_per_call: 9,
             storage_bytes: 1,
             queue_len: 9,
         };
@@ -89,6 +98,7 @@ mod tests {
             Limits {
                 memory_bytes: 10,
                 cpu_ms_per_call: 100,
+                wall_ms_per_call: 5,
                 storage_bytes: 1,
                 queue_len: 3
             }
