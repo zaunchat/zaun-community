@@ -45,6 +45,14 @@ fn contexts_are_distinct_short_and_classified() {
         .filter(|c| c.status() == ContextStatus::V1);
     assert_eq!(v1.count(), 8);
     assert_eq!(Context::Checkpoint.status(), ContextStatus::Experimental);
+    assert_eq!(
+        Context::RegistryCatalog.status(),
+        ContextStatus::Experimental
+    );
+    assert_eq!(
+        Context::RegistryCatalog.as_bytes(),
+        b"zaun/v1/registry-catalog"
+    );
 }
 
 #[test]

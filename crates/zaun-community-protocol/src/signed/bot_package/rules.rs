@@ -89,11 +89,14 @@ fn pre_cmp(a: &str, b: &str) -> Ordering {
             (Some(_), None) => return Ordering::Greater,
             (Some(x), Some(y)) => (x, y),
         };
-        let order = match (x.parse::<u64>(), y.parse::<u64>()) {
-            (Ok(m), Ok(n)) => m.cmp(&n),
-            (Ok(_), Err(_)) => Ordering::Less,
-            (Err(_), Ok(_)) => Ordering::Greater,
-            (Err(_), Err(_)) => x.cmp(y),
+        // Numeric identifiers have no leading zeros, so a longer one is larger; this holds
+        // for numbers of any size, not only those that fit a `u64`.
+        let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+        let order = match (digits(x), digits(y)) {
+            (true, true) => x.len().cmp(&y.len()).then_with(|| x.cmp(y)),
+            (true, false) => Ordering::Less,
+            (false, true) => Ordering::Greater,
+            (false, false) => x.cmp(y),
         };
         if order != Ordering::Equal {
             return order;

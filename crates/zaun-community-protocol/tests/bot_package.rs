@@ -235,6 +235,15 @@ fn versions_follow_semver_precedence() {
     }
     assert_eq!(compare_versions("1.0.0", "1.0.0"), Some(Ordering::Equal));
     assert_eq!(compare_versions("1.0", "1.0.0"), None);
+    // Numeric pre-release identifiers compare as numbers even past u64::MAX.
+    assert_eq!(
+        compare_versions("1.0.0-99999999999999999999", "1.0.0-100000000000000000000"),
+        Some(Ordering::Less)
+    );
+    assert_eq!(
+        compare_versions("1.0.0-18446744073709551616", "1.0.0-a"),
+        Some(Ordering::Less)
+    );
 }
 
 #[test]
