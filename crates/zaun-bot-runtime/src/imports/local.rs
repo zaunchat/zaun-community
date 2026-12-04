@@ -65,7 +65,10 @@ impl http::Host for State {
             timeout_ms: req.timeout_ms,
         };
         let config = Arc::clone(&self.http);
-        match fetch(&config, &self.grants.capabilities, request) {
+        let start = crate::clock::now();
+        let answer = fetch(&config, &self.grants.capabilities, request);
+        self.waited_since(start);
+        match answer {
             Ok(r) => Ok(Response {
                 status: r.status,
                 headers: r.headers,

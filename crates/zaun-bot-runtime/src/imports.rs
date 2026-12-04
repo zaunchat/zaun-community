@@ -29,7 +29,10 @@ impl State {
         channel_id: Option<&str>,
         body: &Value,
     ) -> Result<Value, HostError> {
-        call(self.link.as_ref(), kind, channel_id, body)
+        let start = crate::clock::now();
+        let r = call(self.link.as_ref(), kind, channel_id, body);
+        self.waited_since(start);
+        r
     }
 }
 

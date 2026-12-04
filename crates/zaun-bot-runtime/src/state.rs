@@ -100,6 +100,31 @@ pub(crate) struct State {
     pub(crate) timers: Vec<TimerCmd>,
     pub(crate) next_timer: u64,
     pub(crate) guard: Arc<Mutex<Option<Guard>>>,
+    /// When the current export call started, and the time it has spent waiting on the host
+    /// (engine answers, HTTP, joining voice), which does not count against its CPU limit.
+    pub(crate) call_started: Instant,
+    pub(crate) waited: std::cell::Cell<Duration>,
+}
+
+impl State {
+    /// Adds the time since `start` to the current call's host waits.
+    pub(crate) fn waited_since(&self, start: Instant) {
+        let w = crate::clock::now().saturating_duration_since(start);
+        self.waited.set(self.waited.get() + w);
+    }
+
+    /// Starts counting a new export call.
+    pub(crate) fn begin_call(&mut self) {
+        self.call_started = crate::clock::now();
+        self.waited.set(Duration::ZERO);
+    }
+
+    /// The time the current call has run in the guest (wall time minus host waits).
+    pub(crate) fn guest_time(&self) -> Duration {
+        crate::clock::now()
+            .saturating_duration_since(self.call_started)
+            .saturating_sub(self.waited.get())
+    }
 }
 
 impl std::fmt::Debug for State {

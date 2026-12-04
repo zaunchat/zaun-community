@@ -91,9 +91,13 @@ impl Host for State {
         if !self.grants.capabilities.attachments {
             return Err(not_granted("attachments"));
         }
-        self.link
+        let start = crate::clock::now();
+        let r = self
+            .link
             .upload(&channel_id, &name, &mime, bytes)
-            .map_err(|e| parse_error(&e))
+            .map_err(|e| parse_error(&e));
+        self.waited_since(start);
+        r
     }
 
     fn dm(&mut self, member_id: String, b: MessageBody) -> Result<(String, String), HostError> {

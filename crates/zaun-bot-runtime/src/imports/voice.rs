@@ -32,7 +32,10 @@ impl State {
         if !self.grants.capabilities.voice {
             return Err(not_granted("voice"));
         }
-        self.link.voice(op).map_err(|e| parse_error(&e))
+        let start = crate::clock::now();
+        let r = self.link.voice(op).map_err(|e| parse_error(&e));
+        self.waited_since(start);
+        r
     }
 
     /// Fire and forget: these calls have no result.

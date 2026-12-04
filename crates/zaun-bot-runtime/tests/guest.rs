@@ -20,7 +20,12 @@ struct MockLink(Sent);
 impl HostLink for MockLink {
     fn command(&self, kind: &str, _channel: Option<&str>, body: String) -> Result<String, String> {
         let body: Value = serde_json::from_str(&body).unwrap();
+        // A slow engine answer: waiting on the host does not count against the CPU limit.
+        let slow = body["interaction_id"] == "wait";
         self.0.lock().unwrap().push((kind.to_owned(), body));
+        if slow {
+            std::thread::sleep(Duration::from_millis(400));
+        }
         Ok(match kind {
             "command.set" => json!({"commands": [{"command_id": "AAAAAAAAAAAAAAAAAAAAAQ", "type": 1, "name": "ping"}]}),
             _ => json!({"message_id": "m1"}),
@@ -207,6 +212,14 @@ fn guest_limits_trap_and_crash_loops_disable() {
         },
     );
     assert_eq!(bot.reply("a", "store"), "false:0");
+    assert_eq!(bot.reply("wait", "ping"), "pong");
+    let reports = bot.runtime.reports();
+    while let Ok(r) = reports.recv_timeout(Duration::from_millis(600)) {
+        assert!(
+            !matches!(r, RuntimeReport::Trapped { .. }),
+            "a host wait counted as CPU: {r:?}"
+        );
+    }
     bot.runtime
         .deliver("bot1", interaction("b", 2, "oom"))
         .unwrap();

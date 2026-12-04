@@ -6,8 +6,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use crossbeam_channel::Sender;
-use wasmtime::Store;
+use std::time::Duration;
+
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
+use wasmtime::{Store, UpdateDeadline};
 use wasmtime_wasi::WasiCtxBuilder;
 use wasmtime_wasi::p2::pipe::{MemoryOutputPipe, SinkOutputStream};
 
@@ -24,6 +26,14 @@ use crate::state::{Guard, LogSink, State, TimerCmd};
 
 /// Bytes of stderr one instance may write in its lifetime; writing more traps it.
 const STDERR_MAX: usize = 1 << 20;
+
+/// Epoch ticks for `d` (at least one).
+fn ticks_for(d: Duration) -> u64 {
+    let tick = crate::limits::EPOCH_TICK.as_millis().max(1);
+    u64::try_from(d.as_millis() / tick)
+        .unwrap_or(u64::MAX)
+        .max(1)
+}
 
 /// Everything an instance is built from; kept by the supervisor across restarts.
 pub(crate) struct Parts {
@@ -84,11 +94,23 @@ impl Instance {
             timers: Vec::new(),
             next_timer: 0,
             guard: Arc::clone(&parts.guard),
+            call_started: crate::clock::now(),
+            waited: std::cell::Cell::default(),
         };
         let mut store = Store::new(parts.component.engine(), state);
         store.limiter(|s| &mut s.limits);
         let ticks = parts.limits.deadline_ticks();
         store.set_epoch_deadline(ticks);
+        // At the deadline, time spent waiting on the host does not count: the call goes on
+        // until its guest time reaches the limit.
+        let limit = Duration::from_millis(u64::from(parts.limits.cpu_ms_per_call));
+        store.epoch_deadline_callback(move |ctx| {
+            let left = limit.saturating_sub(ctx.data().guest_time());
+            if left.is_zero() {
+                return Err(wasmtime::Trap::Interrupt.into());
+            }
+            Ok(UpdateDeadline::Continue(ticks_for(left)))
+        });
         let bot = Bot::instantiate(&mut store, &parts.component, &parts.linker)?;
         let mut me = Self {
             store,
@@ -107,6 +129,7 @@ impl Instance {
         f: impl FnOnce(&Bot, &mut Store<State>) -> wasmtime::Result<R>,
     ) -> wasmtime::Result<R> {
         self.store.set_epoch_deadline(self.ticks);
+        self.store.data_mut().begin_call();
         let result = f(&self.bot, &mut self.store);
         self.flush_stderr();
         result

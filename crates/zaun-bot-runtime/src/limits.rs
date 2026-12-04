@@ -13,8 +13,8 @@ pub const EPOCH_TICK: Duration = Duration::from_millis(10);
 pub struct Limits {
     /// Linear memory and tables, bytes (default 64 MiB).
     pub memory_bytes: usize,
-    /// Wall time one export call may run, ms (default 500). Counts time spent in host
-    /// calls too, since it is measured by epoch ticks.
+    /// Time one export call may run in the guest, ms (default 500). Time spent waiting on
+    /// blocking host calls (engine answers, HTTP, joining voice) does not count.
     pub cpu_ms_per_call: u32,
     /// Key-value storage, bytes (0: no storage).
     pub storage_bytes: u64,
