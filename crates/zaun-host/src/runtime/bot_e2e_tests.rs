@@ -445,3 +445,40 @@ fn a_bot_posts_what_it_uploads_and_hears_ready_after_an_update() {
     );
     h.stop();
 }
+
+/// A large bot (a JavaScript one is ~24 MB) compiles for seconds when it starts: meanwhile
+/// another bot still answers. `ZAUN_BOT_LARGE_ZBOT` names the `.zbot` to start.
+#[test]
+fn starting_a_large_bot_does_not_stall_another() {
+    let Some(path) = std::env::var_os("ZAUN_BOT_LARGE_ZBOT") else {
+        eprintln!("set ZAUN_BOT_LARGE_ZBOT to a large .zbot to run");
+        return;
+    };
+    if !enabled() {
+        return;
+    }
+    let mut h = Host::start(false);
+    h.operator(OperatorBotOp::Install {
+        package: package(&guest("echo")),
+        grants: None,
+        role_position: None,
+    });
+    let ping = h.command_id("ping");
+    let card = h.operator(OperatorBotOp::Install {
+        package: std::fs::read(path).unwrap(),
+        grants: None,
+        role_position: None,
+    });
+    let big =
+        zaun_community_protocol::ids::BotId::from_b64(card["bot_id"].as_str().unwrap()).unwrap();
+    for _ in 0..2 {
+        // Started again, it compiles again (no code cache here); the echo bot answers in time.
+        h.operator(OperatorBotOp::Disable(big));
+        h.operator(OperatorBotOp::Enable(big));
+        let at = std::time::Instant::now();
+        let pong = h.run(&ping);
+        assert_eq!(pong["body"]["content"], "pong");
+        assert!(at.elapsed() < Duration::from_secs(3), "{:?}", at.elapsed());
+    }
+    h.stop();
+}
