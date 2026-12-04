@@ -71,6 +71,24 @@ fn ack_after_thirty_seconds_while_frames_arrive() {
     assert_eq!(sent[0].1.member, 1);
 }
 
+/// A lone live event (the host's voice probe, specification §8.12) is acked like any frame,
+/// within 30 s: the host takes a stay's connection that never acks it as gone.
+#[test]
+fn a_lone_live_event_is_acked_within_thirty_seconds() {
+    let (mut host, mut s, c) = bound_setup();
+    s.poll_timeouts(NOW + 60_000);
+    assert!(acks(&mut host, &mut s).is_empty(), "nothing to ack");
+    let t = NOW + 60_000;
+    let body = json!({ "channel_id": "AQEBAQEBAQEBAQEBAQEBAQ", "participant": {
+        "member_id": member_id(), "voice_session": "AgICAgICAgICAgICAgICAg", "self_mute": false,
+        "self_deaf": false, "server_mute": false, "server_deaf": false, "can_speak": true } });
+    let probe = event_value(c, "live", None, None, "voice.updated", body);
+    let events = feed(&mut s, whole(&probe), t);
+    assert!(matches!(events[..], [ClientEvent::Event(_)]), "{events:?}");
+    s.poll_timeouts(t + 30_000 + ACK_LINGER_MS);
+    assert_eq!(acks(&mut host, &mut s).len(), 1);
+}
+
 /// A due ack goes with the next command, in the same flush, instead of on its own before it.
 #[test]
 fn a_due_ack_rides_with_the_next_command() {
