@@ -10,7 +10,7 @@ use zaun_community_protocol::ids::MessageId;
 
 use super::super::{Actor, ChannelView, Ctx, ServiceError};
 use crate::repo::attachments::{self, AttachmentRecord};
-use crate::repo::messages::{self, FLAG_MENTION_EVERYONE, MessageRecord};
+use crate::repo::messages::{self, MessageRecord};
 
 /// A message to post, already checked.
 #[derive(Debug)]
@@ -59,11 +59,8 @@ pub(crate) fn post(
         author: author.id(),
         content: Some(p.content),
         reply_to: p.reply_to,
-        flags: if p.mentions.everyone {
-            FLAG_MENTION_EVERYONE
-        } else {
-            0
-        },
+        // `insert` sets the `@everyone` bit from `mentions`.
+        flags: 0,
         policy_rev: view.rec.history_rev,
         created_at: ctx.now_ms,
         edited_at: None,
@@ -71,6 +68,7 @@ pub(crate) fn post(
         wire_flags: p.wire_flags,
         components: p.components,
         interaction_metadata: p.metadata,
+        mentions: p.mentions,
     };
     messages::insert(ctx.tx, author.community, &rec)?;
     for (position, file) in p.files.iter().enumerate() {

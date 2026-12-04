@@ -2,13 +2,15 @@
 
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use zaun_community_protocol::command::object::{Component, Embed, InteractionMetadata};
+use zaun_community_protocol::command::object::{Component, Embed, InteractionMetadata, Mentions};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, MessageId};
 
+mod mentions;
 mod parts;
 
 pub use super::message_read::{page, reactions};
 use super::sql;
+pub use mentions::set_mentions;
 pub use parts::set_parts;
 
 /// `messages.flags` bit: the `@everyone` mention was honoured.
@@ -45,10 +47,13 @@ pub struct MessageRecord {
     pub components: Vec<Component>,
     /// The interaction this message answers.
     pub interaction_metadata: Option<Box<InteractionMetadata>>,
+    /// The mentions the host honoured. On insert `everyone` sets [`FLAG_MENTION_EVERYONE`];
+    /// on read it comes from that bit.
+    pub mentions: Mentions,
 }
 
 pub(super) const COLUMNS: &str = "message_id, channel_id, created_seq, author_member_id, content, reply_to, \
-    flags, policy_rev, created_at, edited_at, embeds, wire_flags, components, interaction_metadata";
+    flags, policy_rev, created_at, edited_at, embeds, wire_flags, components, interaction_metadata, mentions";
 
 /// The `embeds` column: a JSON array, NULL when there are none.
 pub(crate) fn embeds_column(embeds: &[Embed]) -> rusqlite::Result<Option<String>> {
@@ -76,7 +81,7 @@ pub(crate) fn embeds_of(row: &Row<'_>, idx: usize) -> rusqlite::Result<Vec<Embed
 pub fn insert(conn: &Connection, c: CommunityId, rec: &MessageRecord) -> rusqlite::Result<()> {
     conn.prepare_cached(&format!(
         "INSERT INTO messages (community_id, {COLUMNS}) VALUES \
-             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"
+             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"
     ))?
     .execute(params![
         c.as_bytes(),
@@ -86,7 +91,7 @@ pub fn insert(conn: &Connection, c: CommunityId, rec: &MessageRecord) -> rusqlit
         rec.author.as_bytes(),
         rec.content,
         rec.reply_to.as_ref().map(MessageId::as_bytes),
-        rec.flags,
+        mentions::flags_with(rec.flags, &rec.mentions),
         sql::int(rec.policy_rev)?,
         sql::int(rec.created_at)?,
         sql::opt_int(rec.edited_at)?,
@@ -94,6 +99,7 @@ pub fn insert(conn: &Connection, c: CommunityId, rec: &MessageRecord) -> rusqlit
         i64::from(rec.wire_flags),
         parts::components_column(&rec.components)?,
         parts::metadata_column(rec.interaction_metadata.as_deref())?,
+        mentions::mentions_column(&rec.mentions)?,
     ])?;
     Ok(())
 }
@@ -140,8 +146,8 @@ pub fn edit(
     Ok(())
 }
 
-/// Turns a message into a tombstone (content and embeds removed, `secure_delete` overwrites
-/// them).
+/// Turns a message into a tombstone (content, embeds, components and mentions removed,
+/// `secure_delete` overwrites them).
 ///
 /// # Errors
 /// SQLite errors.
@@ -152,7 +158,8 @@ pub fn tombstone(
     now: u64,
 ) -> rusqlite::Result<()> {
     conn.prepare_cached(
-        "UPDATE messages SET content = NULL, embeds = NULL, components = NULL, deleted_at = ?3 \
+        "UPDATE messages SET content = NULL, embeds = NULL, components = NULL, mentions = NULL, \
+         deleted_at = ?3 \
          WHERE community_id = ?1 AND message_id = ?2",
     )?
     .execute(params![c.as_bytes(), m.as_bytes(), sql::int(now)?])?;
@@ -160,6 +167,7 @@ pub fn tombstone(
 }
 
 pub(super) fn decode(row: &Row<'_>) -> rusqlite::Result<MessageRecord> {
+    let flags: i64 = row.get(6)?;
     Ok(MessageRecord {
         message_id: sql::id(row, 0)?,
         channel_id: sql::id(row, 1)?,
@@ -167,7 +175,7 @@ pub(super) fn decode(row: &Row<'_>) -> rusqlite::Result<MessageRecord> {
         author: sql::id(row, 3)?,
         content: row.get(4)?,
         reply_to: sql::opt_id(row, 5)?,
-        flags: row.get(6)?,
+        flags,
         policy_rev: sql::uint(row, 7)?,
         created_at: sql::uint(row, 8)?,
         edited_at: sql::opt_uint(row, 9)?,
@@ -175,5 +183,6 @@ pub(super) fn decode(row: &Row<'_>) -> rusqlite::Result<MessageRecord> {
         wire_flags: parts::flags_of(row, 11)?,
         components: parts::components_of(row, 12)?,
         interaction_metadata: parts::metadata_of(row, 13)?,
+        mentions: mentions::mentions_of(row, 14, flags)?,
     })
 }

@@ -73,7 +73,7 @@ fn only_present_members_of_the_community_stay_mentioned_in_order() {
         general,
         json!({ "content": "nobody" }),
     ));
-    // Member mentions are not stored; the live event carries the filtered list.
+    // The live event carries the filtered list, as history does.
     let mut viewer = f.members.remove(0);
     viewer.pull(&mut net);
     let live = viewer.events_of("message.created");
@@ -84,5 +84,9 @@ fn only_present_members_of_the_community_stay_mentioned_in_order() {
         .find(|e| e["body"]["content"] == "nobody")
         .unwrap();
     assert_eq!(nobody["body"]["mentions"]["members"], json!([]));
+    let page = ok(&viewer.call(&mut net, "message.history", general, json!({ "limit": 5 })));
+    let stored = page["messages"].as_array().unwrap();
+    let hi = stored.iter().find(|m| m["content"] == "hi").unwrap();
+    assert_eq!(hi["mentions"]["members"], expected);
     assert!(net.engine.take_diagnostics().is_empty());
 }

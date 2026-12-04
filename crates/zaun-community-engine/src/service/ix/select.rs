@@ -106,6 +106,7 @@ fn ephemeral_message(
         wire_flags: m.flags,
         components: m.components,
         interaction_metadata: m.interaction_metadata,
+        mentions: m.mentions,
     })
 }
 

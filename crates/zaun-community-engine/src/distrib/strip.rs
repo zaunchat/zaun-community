@@ -27,6 +27,21 @@ fn author(conn: &Connection, c: CommunityId, id: &Value) -> rusqlite::Result<Opt
     }
 }
 
+/// Whether bot `bot` wrote message `id` or is among its stored member mentions: an edit of
+/// such a message reaches it whole.
+fn wrote_or_mentioned(
+    conn: &Connection,
+    c: CommunityId,
+    id: &Value,
+    bot: MemberId,
+) -> rusqlite::Result<bool> {
+    let Some(id) = id.as_str().and_then(|s| MessageId::from_b64(s).ok()) else {
+        return Ok(false);
+    };
+    Ok(crate::repo::messages::get(conn, c, id)?
+        .is_some_and(|m| m.author == bot || m.mentions.members.contains(&bot)))
+}
+
 /// The author of message `id`.
 ///
 /// # Errors
@@ -78,7 +93,7 @@ pub(crate) fn for_bot(
             .as_array()
             .is_some_and(|l| l.contains(&me))
         || author(conn, c, &body["reply_to"])? == Some(bot)
-        || (kind == "message.updated" && author(conn, c, &body["message_id"])? == Some(bot))
+        || (kind == "message.updated" && wrote_or_mentioned(conn, c, &body["message_id"], bot)?)
         || in_dm(conn, c, &env["channel_id"])?;
     if keep {
         return Ok(json.to_owned());

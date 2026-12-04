@@ -2,8 +2,7 @@
 
 use rusqlite::Connection;
 use zaun_community_protocol::command::object::{
-    self as wire, Channel, CommunityProfile, Member, Mentions, Message, ReactionCount, Retention,
-    Role,
+    self as wire, Channel, CommunityProfile, Member, Message, ReactionCount, Retention, Role,
 };
 use zaun_community_protocol::ids::{CommunityId, DescriptorHash, MemberId};
 use zaun_community_protocol::json::SignedJson;
@@ -13,7 +12,7 @@ use zaun_community_protocol::permissions::{Override, OverrideTarget};
 use super::ChannelView;
 use crate::repo::communities::CommunityRecord;
 use crate::repo::members::MemberRecord;
-use crate::repo::messages::{FLAG_MENTION_EVERYONE, MessageRecord};
+use crate::repo::messages::MessageRecord;
 use crate::repo::roles::RoleRecord;
 use crate::repo::{member_roles, messages};
 
@@ -192,9 +191,7 @@ pub fn descriptor_hash(rec: &CommunityRecord) -> DescriptorHash {
     ))
 }
 
-/// The message object as seen by `viewer`.
-// SPEC: `messages` keeps only whether `@everyone` was honoured (`flags`), so member and role
-// mentions are not part of history; they travel in `message.created`.
+/// The message object as seen by `viewer`, with the mentions the host honoured.
 ///
 /// # Errors
 /// SQLite errors.
@@ -221,11 +218,7 @@ pub fn message(
         flags: r.wire_flags,
         interaction_metadata: r.interaction_metadata.clone(),
         reply_to: r.reply_to,
-        mentions: Mentions {
-            everyone: r.flags & FLAG_MENTION_EVERYONE != 0,
-            members: Vec::new(),
-            roles: Vec::new(),
-        },
+        mentions: r.mentions.clone(),
         attachments: crate::repo::attachments::of_message(conn, c, r.message_id)?
             .iter()
             .map(crate::repo::attachments::AttachmentRecord::object)
