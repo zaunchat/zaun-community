@@ -63,7 +63,7 @@ fn package(component: &[u8]) -> Vec<u8> {
     let header = BotPackage {
         app_id: "org.zaun.echo".into(),
         version: "1.0.0".into(),
-        publisher_key: SecretKey::generate().unwrap().public_key(),
+        publisher_key: Some(SecretKey::generate().unwrap().public_key()),
         world: "zaun:bot/bot@0.1.0".into(),
         manifest_sha3: content_hash(&manifest),
         component_sha3: content_hash(component),

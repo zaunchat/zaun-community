@@ -66,7 +66,7 @@ fn header(
     BotPackage {
         app_id: app.into(),
         version: version.into(),
-        publisher_key: key.public_key(),
+        publisher_key: Some(key.public_key()),
         world: "zaun:bot/bot@0.1.0".into(),
         manifest_sha3: content_hash(manifest),
         component_sha3: content_hash(component),

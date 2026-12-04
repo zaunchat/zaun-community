@@ -15,7 +15,7 @@ pub use rules::{compare_versions, valid_app_id, valid_version, valid_world};
 use super::object::{FORMAT_V1, SignedObject, read_format};
 use crate::crypto::Context;
 use crate::encoding::{Decode, DecodeError, Encode, EncodeError, Reader, Writer};
-use crate::keys::PublicKey;
+use crate::keys::{PUBLIC_KEY_LEN, PublicKey};
 
 /// The package format this header describes.
 pub const PACKAGE_FORMAT: &str = "zaun-bot/v1";
@@ -33,8 +33,9 @@ pub struct BotPackage {
     pub app_id: String,
     /// 4: Semantic Versioning 2.0.0 without build metadata, ≤ 64 bytes.
     pub version: String,
-    /// 5: the publisher key; the signer.
-    pub publisher_key: PublicKey,
+    /// 5: the publisher key; the signer. `None` (written as `PUBLIC_KEY_LEN` zero bytes) only
+    /// in an unsigned development package, whose signature is all zero too.
+    pub publisher_key: Option<PublicKey>,
     /// 6: `zaun:bot/bot@<semver>`, ≤ 64 bytes.
     pub world: String,
     /// 7: `SHA3-256` of the manifest bytes.
@@ -68,7 +69,10 @@ impl Encode for BotPackage {
         w.string(PACKAGE_FORMAT, PACKAGE_FORMAT.len())?;
         w.string(&self.app_id, APP_ID_MAX)?;
         w.string(&self.version, VERSION_MAX)?;
-        w.put(&self.publisher_key)?;
+        match &self.publisher_key {
+            Some(key) => w.put(key)?,
+            None => w.fixed(&[0; PUBLIC_KEY_LEN]),
+        }
         w.string(&self.world, WORLD_MAX)?;
         w.fixed(&self.manifest_sha3);
         w.fixed(&self.component_sha3);
@@ -86,7 +90,7 @@ impl Decode for BotPackage {
         let package = Self {
             app_id: r.string(APP_ID_MAX)?.to_owned(),
             version: r.string(VERSION_MAX)?.to_owned(),
-            publisher_key: r.get()?,
+            publisher_key: read_publisher_key(r)?,
             world: r.string(WORLD_MAX)?.to_owned(),
             manifest_sha3: r.array()?,
             component_sha3: r.array()?,
@@ -95,6 +99,18 @@ impl Decode for BotPackage {
         package.check().map_err(DecodeError::Invalid)?;
         Ok(package)
     }
+}
+
+/// A publisher key, or the all-zero placeholder of an unsigned package (suite byte 0, which
+/// no key has).
+fn read_publisher_key(r: &mut Reader<'_>) -> Result<Option<PublicKey>, DecodeError> {
+    if r.peek_u8()? != 0 {
+        return r.get().map(Some);
+    }
+    if r.fixed(PUBLIC_KEY_LEN)?.iter().any(|b| *b != 0) {
+        return Err(DecodeError::UnknownSuite(0));
+    }
+    Ok(None)
 }
 
 impl SignedObject for BotPackage {

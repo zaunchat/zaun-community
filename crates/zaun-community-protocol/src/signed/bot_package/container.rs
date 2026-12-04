@@ -130,7 +130,17 @@ pub fn verify_package(
         None
     } else {
         let sig = Signature::from_bytes(&parsed.signature).map_err(SignedError::from)?;
-        let key = &parsed.header.publisher_key;
+        // A signature needs a key: the all-zero placeholder is only for unsigned packages.
+        let key = parsed
+            .header
+            .publisher_key
+            .as_ref()
+            .ok_or(PackageError::Signature(SignedError::Signature(
+                crypto::VerifyError::SuiteMismatch {
+                    key: 0,
+                    sig: parsed.signature.first().copied().unwrap_or(0),
+                },
+            )))?;
         crypto::verify(key, &sig, BotPackage::CONTEXT, &parsed.header_bytes, 1)
             .map_err(SignedError::from)?;
         Some(publisher_id(key))

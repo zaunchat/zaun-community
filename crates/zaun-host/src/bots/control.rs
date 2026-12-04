@@ -48,7 +48,37 @@ fn ids(community: &str, bot: Option<&str>) -> Result<(CommunityId, Option<BotId>
     Ok((c, b))
 }
 
+/// The engine's refusal with its details (`field`, `reason`, ...), so the operator sees what
+/// was wrong, not only "malformed request".
+fn engine_refusal(e: &zaun_community_protocol::envelope::ErrorBody) -> String {
+    let mut text = format!("{:?}: {}", e.code, e.message);
+    if let Ok(Value::Object(extras)) = serde_json::to_value(&e.extras) {
+        let details: Vec<String> = extras
+            .iter()
+            .filter(|(_, v)| !v.is_null())
+            .map(|(k, v)| match v {
+                Value::String(s) => format!("{k} {s}"),
+                other => format!("{k} {other}"),
+            })
+            .collect();
+        if !details.is_empty() {
+            text = format!("{text} ({})", details.join(", "));
+        }
+    }
+    text
+}
+
 impl EngineBotControl {
+    /// Reads a package and checks it here first, so a broken one is refused with the exact
+    /// reason (the engine answers only `BAD_REQUEST package`).
+    fn package(&self, source: &str) -> Result<Vec<u8>, Value> {
+        let bytes = read_source(source)?;
+        parse_package(&bytes)
+            .and_then(|p| verify_package(p, self.allow_unsigned))
+            .map_err(|e| refuse(format!("not a valid package: {e}")))?;
+        Ok(bytes)
+    }
+
     fn run(&self, community: CommunityId, op: OperatorBotOp) -> Value {
         let (reply, answer) = bounded(1);
         if self
@@ -64,7 +94,7 @@ impl EngineBotControl {
         }
         match answer.recv_timeout(ANSWER_WAIT) {
             Ok(Ok(v)) => v,
-            Ok(Err(e)) => refuse(format!("{:?}: {}", e.code, e.message)),
+            Ok(Err(e)) => refuse(engine_refusal(&e)),
             Err(_) => refuse("no answer from the engine"),
         }
     }
@@ -143,7 +173,7 @@ impl BotControl for EngineBotControl {
                     grant,
                 } => {
                     let (c, _) = ids(&community, None)?;
-                    let package = read_source(&source)?;
+                    let package = self.package(&source)?;
                     let grants = grant
                         .map(|n| names::choice(&n))
                         .transpose()
@@ -171,7 +201,7 @@ impl BotControl for EngineBotControl {
                     source: Some(source),
                 } => {
                     let (c, b) = ids(&community, Some(&bot))?;
-                    let package = read_source(&source)?;
+                    let package = self.package(&source)?;
                     self.run(
                         c,
                         OperatorBotOp::Update {

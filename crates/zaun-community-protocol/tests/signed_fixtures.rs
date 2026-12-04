@@ -138,7 +138,7 @@ pub fn bot_package() -> BotPackage {
     BotPackage {
         app_id: "chat.zaun.ping".to_owned(),
         version: "1.2.3-beta.1".to_owned(),
-        publisher_key: key(PUBLISHER).public_key(),
+        publisher_key: Some(key(PUBLISHER).public_key()),
         world: "zaun:bot/bot@0.1.0".to_owned(),
         manifest_sha3: [0x51; 32],
         component_sha3: [0x52; 32],

@@ -9,7 +9,7 @@ use std::cmp::Ordering;
 use fixtures::*;
 use zaun_community_protocol::crypto::{self, Context, content_hash, publisher_id};
 use zaun_community_protocol::encoding::DecodeError;
-use zaun_community_protocol::keys::SIGNATURE_LEN;
+use zaun_community_protocol::keys::{PUBLIC_KEY_LEN, SIGNATURE_LEN};
 use zaun_community_protocol::limits::{BOT_COMPONENT_MAX, BOT_MANIFEST_MAX};
 use zaun_community_protocol::signed::{
     BotPackage, PackageError, SignedObject, compare_versions, parse_package, valid_app_id,
@@ -235,4 +235,56 @@ fn versions_follow_semver_precedence() {
     }
     assert_eq!(compare_versions("1.0.0", "1.0.0"), Some(Ordering::Equal));
     assert_eq!(compare_versions("1.0", "1.0.0"), None);
+}
+
+#[test]
+fn an_all_zero_publisher_key_marks_an_unsigned_package() {
+    // `zbot pack --unsigned` writes the key as PUBLIC_KEY_LEN zero bytes.
+    let unsigned = BotPackage {
+        publisher_key: None,
+        ..header()
+    };
+    let bytes = unsigned.to_bytes().unwrap();
+    assert_eq!(BotPackage::decode_unverified(&bytes).unwrap(), unsigned);
+    let file = write_unsigned_package(&unsigned, MANIFEST, COMPONENT).unwrap();
+    assert_eq!(verify(&file, true), Ok(false));
+    assert_eq!(verify(&file, false), Err(PackageError::Unsigned));
+    // A signature needs a real key.
+    let signed = header().sign(&key(PUBLISHER)).unwrap();
+    let mut forged = write_package(&signed, MANIFEST, COMPONENT).unwrap();
+    let at = bytes
+        .windows(PUBLIC_KEY_LEN)
+        .position(|w| w.iter().all(|b| *b == 0))
+        .unwrap();
+    let real = header().to_bytes().unwrap();
+    let mut zeroed = real.clone();
+    zeroed[at..at + PUBLIC_KEY_LEN].fill(0);
+    // The header follows "ZBOT", the container version and its 4-byte length.
+    forged.splice(9..9 + real.len(), zeroed);
+    assert!(matches!(
+        verify(&forged, true),
+        Err(PackageError::Signature(_))
+    ));
+    // Suite byte 0 with anything else after it is not a key.
+    let mut bad = bytes;
+    bad[at + 1_000] = 1;
+    assert!(BotPackage::decode_unverified(&bad).is_err());
+}
+
+#[test]
+fn packages_from_zbot_pack_unsigned_verify() {
+    // The zaun-bot checkout next to this one, when present (its `dist/` holds the examples
+    // `zbot pack --unsigned` wrote); skipped otherwise.
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../zaun-bot/dist");
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        eprintln!("{dir} not present; skipped");
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e == "zbot") {
+            let file = std::fs::read(&path).unwrap();
+            assert_eq!(verify(&file, true), Ok(false), "{}", path.display());
+        }
+    }
 }
