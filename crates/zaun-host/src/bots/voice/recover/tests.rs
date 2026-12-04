@@ -98,6 +98,17 @@ fn transient_failures_are_retried_and_refusals_are_not() {
     assert!(!transient(&host(r#"{"code":"FORBIDDEN"}"#)));
     assert!(!transient(&host(r#"{"code":"NOT_FOUND"}"#)));
     assert!(!transient(&host(r#"{"code":"SOMETHING_NEW"}"#)));
+    // The engine's own error bodies, as the bridge hands them on.
+    let body = |code| {
+        let b = zaun_community_protocol::envelope::ErrorBody {
+            code,
+            message: "m".into(),
+            extras: Box::default(),
+        };
+        host(&serde_json::to_string(&b).unwrap())
+    };
+    assert!(transient(&body(ErrorCode::Busy)));
+    assert!(!transient(&body(ErrorCode::Forbidden)));
 }
 
 #[test]

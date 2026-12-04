@@ -154,8 +154,18 @@ impl VoiceSession {
     }
 
     /// Hands the stay a host event. Returns whether it was the stay's alone (`voice.signal`,
-    /// `voice.keys`), so nothing else needs it.
+    /// `voice.keys`), so nothing else needs it. Another channel's `voice.joined`,
+    /// `voice.updated` and `voice.left` (its viewers hear them too) are not the stay's.
     pub fn host_event(&self, event: &Catalogue) -> bool {
+        let channel = match event {
+            Catalogue::VoiceJoined(j) => Some(j.channel_id),
+            Catalogue::VoiceUpdated(u) => Some(u.channel_id),
+            Catalogue::VoiceLeft(l) => Some(l.channel_id),
+            _ => None,
+        };
+        if channel.is_some_and(|c| c != self.channel) {
+            return false;
+        }
         self.track(event);
         let input = match event {
             Catalogue::VoiceJoined(j) => Input::Joined(j.participant.clone()),
