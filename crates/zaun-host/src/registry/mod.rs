@@ -14,7 +14,6 @@ mod builtin;
 pub mod check;
 mod client;
 mod offline;
-mod proxy;
 pub mod release;
 pub mod resolve;
 pub mod search;
@@ -60,8 +59,8 @@ pub fn load(config: &BotsConfig, log: Logger) -> Result<Registries, HostError> {
 }
 
 /// A client that downloads over https with the registry download rules, through
-/// `http_proxy` when set. Through a proxy no name is looked up locally, and the
-/// private-address check is off: the proxy connects, so only the host lists apply.
+/// `http_proxy` when set. Through a proxy the library looks no name up locally and checks
+/// no address (`Fetch::via_proxy`): the proxy connects, so only the host lists apply.
 #[must_use]
 pub fn network_client(
     registries: Registries,
@@ -69,14 +68,9 @@ pub fn network_client(
     seen: &Path,
     clock: Arc<dyn zaun_community_engine::clock::Clock>,
 ) -> RegistryClient {
-    match proxy {
-        Some(p) => {
-            let fetch = proxy::Proxied(zaun_registry::fetch::HttpFetch::with_proxy(p));
-            RegistryClient::new(registries, Arc::new(fetch), seen, clock).proxied()
-        }
-        None => {
-            let fetch = zaun_registry::fetch::HttpFetch::new();
-            RegistryClient::new(registries, Arc::new(fetch), seen, clock)
-        }
-    }
+    let fetch = proxy.map_or_else(
+        zaun_registry::fetch::HttpFetch::new,
+        zaun_registry::fetch::HttpFetch::with_proxy,
+    );
+    RegistryClient::new(registries, Arc::new(fetch), seen, clock)
 }

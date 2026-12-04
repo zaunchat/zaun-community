@@ -47,8 +47,6 @@ pub struct RegistryClient {
     fetch: Arc<dyn Fetch + Send + Sync>,
     seen: FileSeenStore,
     clock: Arc<dyn Clock>,
-    /// Fetches go through a proxy, which resolves and connects: the address check is off.
-    proxied: bool,
 }
 
 impl std::fmt::Debug for RegistryClient {
@@ -73,22 +71,7 @@ impl RegistryClient {
             fetch,
             seen: FileSeenStore::new(seen),
             clock,
-            proxied: false,
         }
-    }
-
-    /// The same client for a fetcher that goes through a proxy: no address is checked
-    /// locally, because the proxy resolves the name and connects.
-    #[must_use]
-    pub const fn proxied(mut self) -> Self {
-        self.proxied = true;
-        self
-    }
-
-    /// Whether a fetch may reach non-public addresses: a private registry, or any fetch
-    /// through a proxy (which resolves the name itself).
-    const fn private_ok(&self, private: bool) -> bool {
-        private || self.proxied
     }
 
     /// The clock's Unix time, seconds.
@@ -114,11 +97,7 @@ impl RegistryClient {
                 let host = r.url.host().parse::<HostName>().map_err(at)?;
                 let small = |max| {
                     let p = FetchPolicy::small(host.clone(), vec![host.clone()], max);
-                    if self.private_ok(r.private) {
-                        p.allowing_private()
-                    } else {
-                        p
-                    }
+                    if r.private { p.allowing_private() } else { p }
                 };
                 let get = |u: &str, max| {
                     self.fetch
@@ -156,7 +135,7 @@ impl RegistryClient {
                 let base = r.url.as_str().rsplit_once('/').map_or("", |(b, _)| b);
                 let host = r.url.host().parse::<HostName>().map_err(at)?;
                 let mut p = FetchPolicy::small(host.clone(), vec![host], HISTORY_BYTES_MAX as u64);
-                p.allow_private = self.private_ok(r.private);
+                p.allow_private = r.private;
                 self.fetch
                     .get(&format!("{base}/{path}"), &p)
                     .map_err(|d| at(say(&d)))?
@@ -187,21 +166,19 @@ impl RegistryClient {
             }
             None => {
                 let reg = &catalog.catalog.registry;
-                // A private registry reaches private addresses only on its own catalog host;
-                // packages it names on any other host must be public.
+                // A private registry reaches private addresses only on its own catalog host:
+                // when every artifact host is that host. Its redirect hosts are never that
+                // host (a registry may not list a host as both), so then no redirect is
+                // followed. Packages it names on any other host must be public.
                 let own = r.url.host();
-                let internal = r.private
-                    && reg
-                        .artifact_hosts
-                        .iter()
-                        .chain(&reg.redirect_hosts)
-                        .all(|h| h.as_str() == own);
-                let p = package_policy(
-                    &reg.artifact_hosts,
-                    &reg.redirect_hosts,
-                    max,
-                    self.private_ok(internal),
-                );
+                let internal = r.private && reg.artifact_hosts.iter().all(|h| h.as_str() == own);
+                let redirects: Vec<HostName> = if internal {
+                    let same = reg.redirect_hosts.iter().filter(|h| h.as_str() == own);
+                    same.cloned().collect()
+                } else {
+                    reg.redirect_hosts.to_vec()
+                };
+                let p = package_policy(&reg.artifact_hosts, &redirects, max, internal);
                 self.fetch
                     .get(release.url.as_str(), &p)
                     .map_err(|d| at(say(&d)))?
@@ -233,7 +210,7 @@ impl RegistryClient {
             .iter()
             .filter_map(|h| h.parse::<HostName>().ok())
             .collect();
-        let mut p = package_policy(&[], &[], PACKAGE_BYTES_MAX, self.private_ok(false));
+        let mut p = package_policy(&[], &[], PACKAGE_BYTES_MAX, false);
         p.hosts = vec![host];
         p.redirect_hosts = redirects;
         self.fetch

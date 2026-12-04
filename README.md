@@ -79,6 +79,38 @@ with `zaun-host bot install` (or by the community owner from the app).
   An update that asks for more waits for the owner, and the bot keeps running its current
   version meanwhile. A registry can never stop a bot.
 
+```sh
+zaun-host bot search  [--registry NAME] [QUERY]
+zaun-host bot install --community ID [--registry NAME] [--prerelease] [--grant-all | --grant CAP,...] [--yes] APP_ID[@VERSION]
+zaun-host bot install --community ID [--sha3 HEX] [--grant-all | --grant CAP,...] [--yes] FILE|https-URL
+zaun-host bot update  --community ID (BOT [FILE|https-URL] | --all) [--check] [--sha3 HEX]
+zaun-host bot registry list                      # each registry, its key id, mark and stored serial
+zaun-host bot registry reset NAME|KEY_ID [--yes] # forget a registry's stored catalog serial
+```
+
+`search`, `install` and `update` ask the running host. `bot registry` reads the config and the
+data directory, so it works while the host is stopped. Registries are set in `[bots]`:
+
+```toml
+[bots]
+install_policy = "any"        # "any", "registries" (only bots a registry lists) or "publishers"
+trusted_publishers = []       # publisher key ids, for install_policy = "publishers"
+allow_update_checks = false   # true: fetch each registry's catalog once a day and log updates
+auto_update = "off"           # "within-grants" applies updates that ask for nothing new
+default_registries = true     # the built-in official and community registries
+
+[[bots.registry]]
+name = "acme"                                  # a-z, 0-9 and -, not official or community
+url = "https://bots.acme.example/catalog.json" # https only
+key = "<the key value of the registry's .pub file>"
+# mirror_dir = "/srv/acme-registry"            # absolute: read the registry from this directory
+# private = true                               # the catalog may be on a private address
+```
+
+The built-in official and community registries have no keys yet, so the host skips them with a
+note. Until they do, add registries with `[[bots.registry]]`; their bots show the registry's key
+id and name, never Official or Community.
+
 ## What's inside
 
 | Crate | What it does |

@@ -80,7 +80,8 @@ url = "2.5"
 #     cargo build
 #
 # Once both branches are pushed: re-resolve the lock against GitHub, delete the
-# `~/.cargo/git` checkouts the redirect created, and remove the `[patch]` tables.
+# `~/.cargo/git` checkouts the redirect created, and remove the zaun-registry `[patch]`
+# table. Keep the zaun-community one: it keeps one protocol crate in the graph.
 zaun-registry = { git = "https://github.com/zaunchat/zaun-registry", branch = "main", default-features = false, features = ["net"] }
 
 [workspace.lints.rust]
