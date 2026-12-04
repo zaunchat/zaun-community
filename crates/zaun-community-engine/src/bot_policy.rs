@@ -111,6 +111,20 @@ pub struct BotLoad {
     /// The bot member's secret, when it may join voice (ADR-0020): it signs the bot's voice
     /// key packages and sender keys, nothing else.
     pub voice_key: Option<VoiceKey>,
+    /// Its configuration: every declared key with the owner's value or its default.
+    pub config: ConfigValues,
+}
+
+/// A bot's configuration values. `Debug` shows only the keys: a value may be secret.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct ConfigValues(pub Vec<(String, String)>);
+
+impl fmt::Debug for ConfigValues {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list()
+            .entries(self.0.iter().map(|(k, _)| k))
+            .finish()
+    }
 }
 
 /// A hosted bot's member secret, for its voice stays only. `Debug` shows nothing of it.
@@ -140,6 +154,13 @@ pub enum BotEffect {
     Unload {
         /// The bot.
         bot_id: BotId,
+    },
+    /// Its configuration changed while it runs.
+    Config {
+        /// The bot.
+        bot_id: BotId,
+        /// Every declared key with its value, as at load.
+        config: ConfigValues,
     },
 }
 

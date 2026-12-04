@@ -168,6 +168,10 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("bot.disable", json!({"bot_id": A})),
         ("bot.remove", json!({"bot_id": A, "delete_data": false})),
         ("bot.register", json!({"member_id": A, "name": "Relay"})),
+        (
+            "bot.configure",
+            json!({"bot_id": A, "set": {"media_server": "http://x"}, "unset": ["k"]}),
+        ),
         ("bot.list", json!({})),
         ("bot.get", json!({"bot_id": A})),
         (
@@ -309,6 +313,7 @@ fn reserialize(command: &Command) -> Value {
         BotDisable,
         BotRemove,
         BotRegister,
+        BotConfigure,
         BotList,
         BotGet,
         CommandSet,

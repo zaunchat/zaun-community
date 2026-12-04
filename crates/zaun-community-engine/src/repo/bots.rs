@@ -1,11 +1,13 @@
 //! `bots` and `bot_packages` (migration 0006, specification §8.13).
 
+mod config;
 mod packages;
 mod queries;
 mod row;
 mod secret;
 mod wants;
 
+pub use config::{config, retain_config, set_config, unset_config};
 pub use packages::{delete_package_if_unused, package, put_package};
 pub use queries::{commands_of, mark_member, runs};
 pub use row::BotRow;

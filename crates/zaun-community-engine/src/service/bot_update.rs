@@ -78,6 +78,7 @@ pub(crate) fn apply_update(
     }
     row.updated_at = ctx.now_ms;
     bots::save(ctx.tx, c, &row)?;
+    super::card::prune_config(ctx.tx, c, &row)?;
     for old in [stale, older.filter(|o| row.previous_sha3 != Some(*o))]
         .into_iter()
         .flatten()

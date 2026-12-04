@@ -194,3 +194,28 @@ fn bot_ids_may_start_with_a_dash() {
     );
     assert!(p(&["bot", "remove", "--community", "C", "-x"]).is_err());
 }
+
+#[test]
+fn config_sets_and_clears_keys() {
+    let r = request(&[
+        "bot",
+        "config",
+        "--community",
+        "C",
+        "org.example.music",
+        "--set",
+        "media_server=http://127.0.0.1:8787",
+        "--unset",
+        "token",
+    ]);
+    assert_eq!(
+        r,
+        BotRequest::Config {
+            community: "C".into(),
+            bot: "org.example.music".into(),
+            set: vec!["media_server=http://127.0.0.1:8787".into()],
+            unset: vec!["token".into()],
+        }
+    );
+    assert!(p(&["bot", "config", "--community", "C", "b", "--set", "novalue"]).is_err());
+}

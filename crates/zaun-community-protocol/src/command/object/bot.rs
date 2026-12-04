@@ -3,7 +3,9 @@
 mod check;
 pub mod events;
 
-pub use check::{host_pattern_ok, local_address_ok};
+pub use check::{config_key_ok, host_pattern_ok, local_address_ok};
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -133,6 +135,19 @@ pub struct ManifestLimits {
     pub cpu_ms: Option<u32>,
 }
 
+/// One setting a bot declares in its manifest's `config` table; the owner sets its value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfigKey {
+    /// What it is, shown to the owner (1-200 scalars).
+    pub description: String,
+    /// Used while the owner has set nothing (≤ 4 KiB); never for a secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
+    /// Masked wherever it is shown, and never logged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
+}
+
 /// The manifest inside a bot package (§8.13).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
@@ -160,6 +175,10 @@ pub struct Manifest {
     /// Where newer packages are published.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_url: Option<String>,
+    /// Settings the owner sets (`bot.configure`): key (`[a-z][a-z0-9_]{0,63}`, ≤ 32) to
+    /// description, default and whether it is secret.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub config: BTreeMap<String, ConfigKey>,
 }
 
 impl Manifest {
@@ -231,6 +250,10 @@ pub struct BotCard {
     /// Event types delivered to it.
     #[serde(default)]
     pub events: Vec<String>,
+    /// The settings it declares (never their values): a member can see that it is configured
+    /// with, say, an API key.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub config: BTreeMap<String, ConfigKey>,
     /// Install time, ms.
     pub installed_at: u64,
     /// The owner who installed it; none when the operator did.

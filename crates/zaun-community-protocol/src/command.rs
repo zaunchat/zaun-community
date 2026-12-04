@@ -149,6 +149,7 @@ macros::commands! {
     "bot.disable" => BotDisable(bot::Disable) -> BotCard;
     "bot.remove" => BotRemove(bot::Remove) -> Empty;
     "bot.register" => BotRegister(bot::Register) -> BotCard;
+    "bot.configure" => BotConfigure(bot::Configure) -> bot::Configured;
     "bot.list" => BotList(bot::List) -> bot::Bots;
     "bot.get" => BotGet(bot::Target) -> BotCard;
     "command.set" => CommandSet(app::Set) -> app::Commands;

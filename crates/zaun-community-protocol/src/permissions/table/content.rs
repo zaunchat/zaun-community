@@ -162,6 +162,7 @@ pub(super) const ROWS: &[(&str, R)] = &[
     ("bot.disable", R::access(Access::Owner)),
     ("bot.remove", R::access(Access::Owner)),
     ("bot.register", R::access(Access::Owner)),
+    ("bot.configure", R::access(Access::Owner)),
     ("bot.list", MEMBER),
     ("bot.get", MEMBER),
     // §8.14. The bot side is checked by the engine (the actor must be a bot, and the

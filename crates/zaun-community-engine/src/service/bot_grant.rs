@@ -78,6 +78,7 @@ pub(crate) fn apply_grant(
         row.updated_at = ctx.now_ms;
     }
     bots::save(ctx.tx, c, &row)?;
+    super::card::prune_config(ctx.tx, c, &row)?;
     announce(ctx, &row)?;
     ctx.audit(
         "bot.grant",

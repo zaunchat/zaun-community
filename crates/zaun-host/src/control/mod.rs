@@ -101,6 +101,19 @@ pub enum BotRequest {
         /// The bot.
         bot: String,
     },
+    /// Set or clear a bot's settings; answers `{values}` (secrets masked).
+    Config {
+        /// The community id.
+        community: String,
+        /// The bot.
+        bot: String,
+        /// `key=value` pairs to set.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        set: Vec<String>,
+        /// Keys to clear.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        unset: Vec<String>,
+    },
     /// The bot's log lines after `after` (`{lines, next}`).
     Logs {
         /// The community id.

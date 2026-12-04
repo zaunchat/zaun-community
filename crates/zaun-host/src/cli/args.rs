@@ -256,11 +256,14 @@ USAGE:
   zaun-host bot info    --community ID BOT
   zaun-host bot update  --community ID (BOT [FILE|https-URL] | --all)
   zaun-host bot grant   --community ID BOT [--permissions DECIMAL] [--capabilities CAP,...]
+  zaun-host bot config  --community ID BOT [--set KEY=VALUE]... [--unset KEY]... [--list]
   zaun-host bot enable | disable | remove | logs [--follow]  --community ID BOT
       Hosted bots (ADR-0019), through the running host's control socket
-      (<data_dir>/control.sock). install shows what the bot asks for in plain words and
-      asks first unless --yes. CAP: message_content, members, presence, timers, attachments,
-      storage:<MiB>, network:<host>. Every bot option also takes --config F | --data-dir D.
+      (<data_dir>/control.sock). BOT is its id or app id. install shows what the bot asks for
+      in plain words and asks first unless --yes. config sets the settings the bot's
+      manifest declares (secret values print as ••••). CAP: message_content, members,
+      presence, timers, attachments, voice, dms, storage:<MiB>, network:<host>,
+      local_network:<host:port>. Every bot option also takes --config F | --data-dir D.
   zaun-host help | version
 
 The config defaults to $ZAUN_HOST_CONFIG, else /etc/zaun-host/zaun-host.toml.

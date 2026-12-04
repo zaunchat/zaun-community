@@ -59,6 +59,8 @@ pub const TABLES: &[(&str, Kind)] = &[
     ("bot_packages", Kind::Plain),
     ("bots", Kind::Plain),
     ("app_commands", Kind::Plain),
+    // Settings' values, secrets included: the bundle is encrypted.
+    ("bot_config", Kind::Plain),
     // Direct messages (§8.15): after their channels and members.
     ("dm_channels", Kind::Plain),
     ("member_settings", Kind::Plain),

@@ -4,6 +4,8 @@
 
 #[path = "bot_card.rs"]
 mod card;
+#[path = "bot_config.rs"]
+mod config;
 #[path = "bot_events.rs"]
 mod events;
 #[path = "bot_grant.rs"]
@@ -24,6 +26,7 @@ mod state;
 mod update;
 
 pub(crate) use card::{card_for, load_effect};
+pub(crate) use config::apply_config;
 pub(crate) use grant::apply_grant;
 pub(crate) use install::install_package;
 pub(crate) use pkg::{Package, verify as verify_package};
@@ -53,6 +56,7 @@ pub fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
         Command::BotDisable(b) => state::set_enabled(ctx, &policy, b.bot_id, false),
         Command::BotRemove(b) => remove::remove(ctx, b.bot_id, b.delete_data.unwrap_or(true)),
         Command::BotRegister(b) => register::register(ctx, b),
+        Command::BotConfigure(b) => config::configure(ctx, b),
         Command::BotList(_) => {
             let (c, owner) = viewer(ctx)?;
             let rows = bots::list(ctx.tx, c)?;

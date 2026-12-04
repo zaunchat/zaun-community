@@ -19,6 +19,13 @@ impl Bridge {
             LocalOutbound::Text { to, text } => self.frame(&to, &text),
             LocalOutbound::Control(Control::Bot(BotEffect::Load(load))) => self.load(*load),
             LocalOutbound::Control(Control::Bot(BotEffect::Unload { bot_id })) => self.stop(bot_id),
+            LocalOutbound::Control(Control::Bot(BotEffect::Config { bot_id, config })) => {
+                let key = bot_id.to_b64();
+                if let Err(e) = self.runtime.configure(&key, config.0) {
+                    self.log
+                        .warn(format_args!("bot {key}: new configuration: {e}"));
+                }
+            }
             LocalOutbound::Control(Control::Close(to)) => {
                 if let Some(bot) = self.bot_of(&to) {
                     self.stop(bot);
@@ -83,7 +90,7 @@ impl Bridge {
             convert::grants(&load),
             convert::limits(&load),
             link,
-            Vec::new(),
+            load.config.0.clone(),
         );
         match loaded {
             Ok(()) => self

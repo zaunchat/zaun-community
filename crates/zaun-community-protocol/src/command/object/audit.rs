@@ -49,6 +49,7 @@ pub const AUDIT_ACTIONS: &[&str] = &[
     "bot.disable",
     "bot.remove",
     "bot.register",
+    "bot.configure",
     "bot.crashed",
 ];
 

@@ -7,7 +7,7 @@ use zaun_community_protocol::command::object::{BotCard, Manifest, ManifestLimits
 use zaun_community_protocol::ids::CommunityId;
 use zaun_community_protocol::signed::parse_package;
 
-use crate::bot_policy::{BotEffect, BotLoad, BotPolicy, ComponentBytes, VoiceKey};
+use crate::bot_policy::{BotEffect, BotLoad, BotPolicy, ComponentBytes, ConfigValues, VoiceKey};
 use crate::repo::bots::{self, BotRow};
 use crate::service::ServiceError;
 use crate::transport::Control;
@@ -48,6 +48,7 @@ pub(crate) fn card_for(row: &BotRow, owner: bool) -> BotCard {
         capabilities: row.grants.capabilities.clone(),
         requested,
         events: manifest(row).map(|m| m.events).unwrap_or_default(),
+        config: manifest(row).map(|m| m.config).unwrap_or_default(),
         installed_at: row.installed_at,
         installed_by: row.installed_by,
         updated_at: row.updated_at,
@@ -60,6 +61,36 @@ pub(crate) fn manifest(row: &BotRow) -> Option<Manifest> {
     row.manifest
         .as_deref()
         .and_then(|m| serde_json::from_str(m).ok())
+}
+
+/// What the bot receives as its configuration: every key the running manifest declares, with
+/// the owner's value or else its default; keys with neither are left out.
+///
+/// # Errors
+/// SQLite errors.
+pub(crate) fn config_values(
+    tx: &Connection,
+    c: CommunityId,
+    row: &BotRow,
+) -> rusqlite::Result<Vec<(String, String)>> {
+    let Some(m) = manifest(row) else {
+        return Ok(Vec::new());
+    };
+    let set = bots::config(tx, c, row.bot_id)?;
+    Ok(m.config
+        .into_iter()
+        .filter_map(|(k, d)| set.get(&k).cloned().or(d.default).map(|v| (k, v)))
+        .collect())
+}
+
+/// Drops the values of keys the running manifest no longer declares (after an update).
+///
+/// # Errors
+/// SQLite errors.
+pub(crate) fn prune_config(tx: &Connection, c: CommunityId, row: &BotRow) -> rusqlite::Result<()> {
+    let declared = manifest(row).map(|m| m.config).unwrap_or_default();
+    let keys: Vec<&str> = declared.keys().map(String::as_str).collect();
+    bots::retain_config(tx, c, row.bot_id, &keys)
 }
 
 /// The manifest's limits capped by the operator's.
@@ -111,6 +142,7 @@ pub(crate) fn load_effect(
         limits: limits(m.as_ref().and_then(|m| m.limits), policy),
         events: m.map(|m| m.events).unwrap_or_default(),
         voice_key,
+        config: ConfigValues(config_values(tx, c, row)?),
     })))))
 }
 

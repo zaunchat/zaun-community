@@ -207,6 +207,10 @@ pub const BOT_COMPONENT_MAX: usize = 64 << 20;
 pub const BOT_DESCRIPTION_MAX: usize = 400;
 /// Network hosts a bot may ask for.
 pub const BOT_NETWORK_HOSTS: usize = 32;
+/// Settings a bot may declare (`config`).
+pub const BOT_CONFIG_KEYS: usize = 32;
+/// A setting's value or default, bytes.
+pub const BOT_CONFIG_VALUE_MAX: usize = 4_096;
 /// `local_network` addresses a bot may ask for.
 pub const BOT_LOCAL_NETWORK: usize = 8;
 /// A bot's key-value storage quota, bytes.

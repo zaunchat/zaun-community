@@ -48,6 +48,9 @@ pub enum OperatorBotOp {
         /// Also delete its packages.
         delete_data: bool,
     },
+    /// Set or clear a bot's settings (`zaun-host bot config`); answers the values, secrets
+    /// masked.
+    Configure(zaun_community_protocol::command::bot::Configure),
     /// Every bot of the community, as owner cards.
     List,
     /// One bot's owner card.
@@ -103,6 +106,10 @@ impl Engine {
                     let row = svc::found(ctx, c, bot)?;
                     svc::remove_row(ctx, c, &row, delete_data)?;
                     to_json(&Empty {})?
+                }
+                OperatorBotOp::Configure(body) => {
+                    let row = svc::found(ctx, c, body.bot_id)?;
+                    to_json(&svc::apply_config(ctx, c, &row, &body)?)?
                 }
                 OperatorBotOp::List => to_json(&Bots {
                     bots: bots::list(ctx.tx, c)?.iter().map(owner).collect(),

@@ -79,6 +79,8 @@ struct BotOpts {
     capabilities: Vec<String>,
     all: bool,
     follow: bool,
+    set: Vec<String>,
+    unset: Vec<String>,
     positional: Vec<String>,
 }
 
@@ -86,7 +88,7 @@ struct BotOpts {
 pub(super) fn parse(rest: &[String]) -> Result<Command, ArgError> {
     let Some((sub, rest)) = rest.split_first() else {
         return err(
-            "bot needs a subcommand: install, list, info, update, grant, enable, disable, remove, logs",
+            "bot needs a subcommand: install, list, info, update, grant, config, enable, disable, remove, logs",
         );
     };
     let mut o = BotOpts::default();
@@ -118,6 +120,15 @@ pub(super) fn parse(rest: &[String]) -> Result<Command, ArgError> {
             }
             "--capabilities" => o.capabilities = list(&value()?)?,
             "--all" => o.all = true,
+            "--set" => {
+                let v = value()?;
+                if !v.contains('=') {
+                    return err("--set takes KEY=VALUE");
+                }
+                o.set.push(v);
+            }
+            "--unset" => o.unset.push(value()?),
+            "--list" => {}
             "--follow" | "-f" => o.follow = true,
             "-h" | "--help" => return Ok(Command::Help),
             other if !other.starts_with('-') || looks_like_id(other) => {
@@ -194,6 +205,15 @@ impl BotOpts {
                     bot,
                     permissions,
                     capabilities,
+                }
+            }
+            "config" => {
+                let (community, bot) = bot(&mut self)?;
+                BotRequest::Config {
+                    community,
+                    bot,
+                    set: std::mem::take(&mut self.set),
+                    unset: std::mem::take(&mut self.unset),
                 }
             }
             "enable" | "disable" | "remove" | "logs" => {

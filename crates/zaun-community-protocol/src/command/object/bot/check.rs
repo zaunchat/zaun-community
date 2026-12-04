@@ -1,10 +1,11 @@
 //! State-free rules of manifests and grants (§4.9, §8.13).
 
-use super::{Capabilities, Grants, Manifest};
+use super::{Capabilities, ConfigKey, Grants, Manifest};
 use crate::command::object::embed::link;
 use crate::command::{BodyError, Validate, check};
 use crate::limits::{
-    BOT_DESCRIPTION_MAX, BOT_LOCAL_NETWORK, BOT_NETWORK_HOSTS, BOT_STORAGE_MAX, DISPLAY_NAME,
+    BOT_CONFIG_KEYS, BOT_CONFIG_VALUE_MAX, BOT_DESCRIPTION_MAX, BOT_LOCAL_NETWORK,
+    BOT_NETWORK_HOSTS, BOT_STORAGE_MAX, DISPLAY_NAME,
 };
 use crate::signed::{valid_app_id, valid_version};
 
@@ -50,6 +51,38 @@ pub fn local_address_ok(addr: &str) -> bool {
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         });
     port_ok && (ipv6 || name)
+}
+
+/// A `config` key: `[a-z][a-z0-9_]{0,63}`.
+#[must_use]
+pub fn config_key_ok(key: &str) -> bool {
+    let mut bytes = key.bytes();
+    key.len() <= 64
+        && bytes.next().is_some_and(|b| b.is_ascii_lowercase())
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// ≤ 32 keys, each named by [`config_key_ok`] with a 1-200 scalar description and a default
+/// of ≤ 4 KiB, none on a secret.
+fn check_config(config: &std::collections::BTreeMap<String, ConfigKey>) -> Result<(), BodyError> {
+    check::count("manifest.config", config.len(), BOT_CONFIG_KEYS)?;
+    for (key, k) in config {
+        let field = format!("manifest.config.{key}");
+        if !config_key_ok(key) {
+            return Err(BodyError::bad(&field, "is not a lowercase key"));
+        }
+        check::text(&format!("{field}.description"), &k.description, (1, 200))?;
+        match &k.default {
+            Some(_) if k.secret => {
+                return Err(BodyError::bad(&field, "a secret has no default"));
+            }
+            Some(d) if d.len() > BOT_CONFIG_VALUE_MAX => {
+                return Err(BodyError::bad(&format!("{field}.default"), "is over 4 KiB"));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 impl Capabilities {
@@ -121,7 +154,7 @@ impl Validate for Manifest {
         if let Some(url) = &self.update_url {
             link("manifest.update_url", url)?;
         }
-        Ok(())
+        check_config(&self.config)
     }
 }
 

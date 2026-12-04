@@ -8,6 +8,7 @@ use std::time::Duration;
 use crossbeam_channel::{Sender, bounded};
 use serde_json::{Value, json};
 use zaun_community_engine::OperatorBotOp;
+use zaun_community_protocol::command::bot::Configure;
 use zaun_community_protocol::command::object::Grants;
 use zaun_community_protocol::ids::{BotId, CommunityId};
 use zaun_community_protocol::signed::{SUPPORTED_WORLDS, parse_package, verify_package};
@@ -275,6 +276,26 @@ impl BotControl for EngineBotControl {
                             delete_data: true,
                         },
                     )
+                }
+                BotRequest::Config {
+                    community,
+                    bot,
+                    set,
+                    unset,
+                } => {
+                    let (c, b) = self.ids(&community, Some(&bot))?;
+                    let mut body = Configure {
+                        bot_id: b.ok_or_else(|| refuse("bot"))?,
+                        set: std::collections::BTreeMap::new(),
+                        unset,
+                    };
+                    for pair in set {
+                        let (k, v) = pair
+                            .split_once('=')
+                            .ok_or_else(|| refuse("--set takes KEY=VALUE"))?;
+                        body.set.insert(k.to_owned(), v.to_owned());
+                    }
+                    self.run(c, OperatorBotOp::Configure(body))
                 }
                 BotRequest::Logs {
                     community,
