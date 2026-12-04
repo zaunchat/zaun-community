@@ -8,9 +8,7 @@ use zaun_community_protocol::command::object::IceServer;
 use zaun_community_protocol::crypto::SecretKey;
 
 use crate::budget::TEXT_BUDGET;
-use crate::config::{
-    BotsConfig, DEFAULT_MAX_CONNECTIONS, FileConfig, IceCredentials, VoiceFile, is_turn,
-};
+use crate::config::{BotsConfig, DEFAULT_MAX_CONNECTIONS, FileConfig, VoiceFile, is_turn};
 use crate::error::HostError;
 use crate::keyfile;
 use crate::log::Level;
@@ -51,28 +49,26 @@ pub struct HostConfig {
     pub attachments: Option<AttachmentLimits>,
     /// Voice channels; `None` turns them off. `Debug` redacts TURN credentials.
     pub voice: Option<VoiceConfig>,
+    /// The TURN credentials file (`[voice] ice_credentials_file`), re-read whenever
+    /// `voice.join` hands ICE servers out so a rewritten file needs no restart. `None` hands
+    /// out `voice`'s servers as they are.
+    pub ice_credentials_file: Option<PathBuf>,
     /// Bots (`[bots]`): the ceiling on every bot's grants.
     pub bots: BotsConfig,
 }
 
-/// Largest TURN credentials file.
-const ICE_CREDENTIALS_MAX: usize = 4_096;
-
 /// The engine's voice configuration from `[voice]`, with the TURN credentials (if a file is
-/// named) on every TURN URL.
+/// named) on every TURN URL. The host re-reads the file on each `voice.join`
+/// ([`HostConfig::ice_credentials_file`]); these are the ones read at start.
 ///
 /// # Errors
 /// [`HostError`] when the credentials file is unsafe or malformed.
 pub fn voice_config(file: &VoiceFile) -> Result<VoiceConfig, HostError> {
-    let credentials = match &file.ice_credentials_file {
-        Some(path) => {
-            let bytes = crate::private_file::read(path, ICE_CREDENTIALS_MAX)
-                .map_err(HostError::IceCredentials)?;
-            let text = std::str::from_utf8(&bytes).map_err(|_| BAD_CREDENTIALS)?;
-            Some(IceCredentials::parse(text).ok_or(BAD_CREDENTIALS)?)
-        }
-        None => None,
-    };
+    let credentials = file
+        .ice_credentials_file
+        .as_deref()
+        .map(crate::ice_credentials::read)
+        .transpose()?;
     let ice_servers = file
         .ice_servers
         .iter()
@@ -91,10 +87,6 @@ pub fn voice_config(file: &VoiceFile) -> Result<VoiceConfig, HostError> {
         ice_policy: file.ice_policy,
     })
 }
-
-const BAD_CREDENTIALS: HostError = HostError::Invalid(
-    "voice.ice_credentials_file must hold username = \"...\" and credential = \"...\"",
-);
 
 impl HostConfig {
     /// A configuration with defaults: the store in `<data_dir>/simplex`, closed creation.
@@ -120,6 +112,7 @@ impl HostConfig {
             log_level: Level::Info,
             attachments: Some(AttachmentLimits::default()),
             voice: Some(VoiceConfig::default()),
+            ice_credentials_file: None,
             bots: BotsConfig::default(),
         }
     }
@@ -147,6 +140,10 @@ impl HostConfig {
         config.log_level = file.log_level;
         config.attachments = file.attachments;
         config.voice = file.voice.as_ref().map(voice_config).transpose()?;
+        config.ice_credentials_file = file
+            .voice
+            .as_ref()
+            .and_then(|v| v.ice_credentials_file.clone());
         config.bots = file.bots.clone();
         Ok(config)
     }

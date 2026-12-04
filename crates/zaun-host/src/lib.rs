@@ -31,6 +31,7 @@ mod error;
 pub mod files;
 mod host;
 mod host_config;
+mod ice_credentials;
 pub mod keyfile;
 pub mod layout;
 pub mod lock;

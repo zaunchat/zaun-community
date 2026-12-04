@@ -35,6 +35,8 @@ pub struct HostInfo {
     pub bots: Option<crate::bot_policy::BotPolicy>,
     /// Where `bot.install` and `bot.update` read package bytes from.
     pub packages: crate::bot_policy::PackageSlot,
+    /// Where `voice.join` reads changing TURN credentials from.
+    pub ice_credentials: crate::IceCredentialSlot,
     /// Live presence (§10.5), in memory only.
     pub presences: std::cell::RefCell<super::presence_state::Presences>,
 }

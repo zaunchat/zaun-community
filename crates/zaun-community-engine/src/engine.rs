@@ -75,10 +75,20 @@ impl VoiceConfig {
     /// Whether any listed server is a TURN relay.
     #[must_use]
     pub fn has_turn(&self) -> bool {
-        self.ice_servers
-            .iter()
-            .flat_map(|s| &s.urls)
-            .any(|u| u.starts_with("turn:") || u.starts_with("turns:"))
+        self.ice_servers.iter().any(is_turn)
+    }
+
+    /// The ICE servers to hand out now: with `fresh` credentials, when the host has them, on
+    /// every TURN server.
+    pub(crate) fn ice_servers_with(&self, fresh: Option<(String, String)>) -> Vec<IceServer> {
+        let mut servers = self.ice_servers.clone();
+        if let Some((username, credential)) = fresh {
+            for s in servers.iter_mut().filter(|s| is_turn(s)) {
+                s.username = Some(username.clone());
+                s.credential = Some(credential.clone());
+            }
+        }
+        servers
     }
 
     /// The policy clients are told: `direct` without a TURN server, whatever was asked.
@@ -89,6 +99,45 @@ impl VoiceConfig {
         } else {
             IcePolicy::Direct
         }
+    }
+}
+
+/// Whether `server` lists a `turn:` or `turns:` URL.
+fn is_turn(server: &IceServer) -> bool {
+    server
+        .urls
+        .iter()
+        .any(|u| u.starts_with("turn:") || u.starts_with("turns:"))
+}
+
+/// TURN credentials that change while the host runs: a hosted TURN service's expire, and a
+/// timer rewrites them. `voice.join` asks for them each time it hands ICE servers out. The
+/// engine does no file I/O itself; the host provides this over its credentials file.
+pub trait IceCredentialSource: Send {
+    /// The username and credential for every TURN server now, or `None` to hand the servers
+    /// out as configured.
+    fn current(&self) -> Option<(String, String)>;
+}
+
+/// The engine's [`IceCredentialSource`], if the host set one.
+#[derive(Default)]
+pub struct IceCredentialSlot(pub Option<Box<dyn IceCredentialSource>>);
+
+impl IceCredentialSlot {
+    /// The source's credentials now, if a source is set and has some.
+    #[must_use]
+    pub fn current(&self) -> Option<(String, String)> {
+        self.0.as_ref().and_then(|s| s.current())
+    }
+}
+
+impl std::fmt::Debug for IceCredentialSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "IceCredentialSlot(set)"
+        } else {
+            "IceCredentialSlot(none)"
+        })
     }
 }
 
@@ -220,6 +269,7 @@ impl Engine {
             }),
             bots: config.bots.clone(),
             packages: crate::bot_policy::PackageSlot::default(),
+            ice_credentials: IceCredentialSlot::default(),
             presences: std::cell::RefCell::default(),
         };
         crate::repo::attachments::reset_sends(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
@@ -238,6 +288,12 @@ impl Engine {
             next_sweep_ms,
             guard: crate::pipeline::Guard::default(),
         })
+    }
+
+    /// Where `voice.join` reads the TURN credentials from each time it hands ICE servers out,
+    /// in place of the ones in [`VoiceConfig::ice_servers`].
+    pub fn set_ice_credentials(&mut self, source: Box<dyn IceCredentialSource>) {
+        self.host.ice_credentials.0 = Some(source);
     }
 
     /// This host's id.

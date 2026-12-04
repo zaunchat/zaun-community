@@ -254,7 +254,7 @@ pub fn join(ctx: &mut Ctx<'_>, body: &Join) -> Handled {
         channel_id: ch,
         voice_session: rec.session,
         participants,
-        ice_servers: cfg.ice_servers.clone(),
+        ice_servers: cfg.ice_servers_with(ctx.host.ice_credentials.current()),
         ice_policy: cfg.policy(),
         mesh_max: cfg.mesh_max,
     })

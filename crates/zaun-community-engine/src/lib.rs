@@ -28,7 +28,8 @@ mod distrib;
 mod engine;
 pub mod export;
 pub use engine::{
-    AttachmentLimits, CreationPolicy, Engine, EngineConfig, EngineError, VoiceConfig,
+    AttachmentLimits, CreationPolicy, Engine, EngineConfig, EngineError, IceCredentialSlot,
+    IceCredentialSource, VoiceConfig,
 };
 mod files;
 mod pipeline;

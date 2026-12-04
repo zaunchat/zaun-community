@@ -52,9 +52,15 @@ enabled = true
 mesh_max = 8              # participants per voice channel, 2..=10
 ice_servers = []          # e.g. ["stun:stun.example.net:3478", "turn:turn.example.net:3478"]
 # ice_policy = "relay"    # "relay" (TURN only; needs a turn: server) or "all"
+# URLs may carry an RFC 7065 transport, e.g. "turn:turn.example.net:3478?transport=udp" or
+# "turns:turn.example.net:5349?transport=tcp".
 # TURN username and credential live in their own file (mode 0600), never here:
 #   username = "..."
 #   credential = "..."
+# The host re-reads it whenever it hands ICE servers out, so short-lived credentials can be
+# rewritten on a timer (write a new 0600 file and rename it over) without a restart; systemd
+# copies LoadCredential= files only at start, so point a rotated path at the timer's own file.
+# A bad rewrite keeps the last good credentials and logs one warning.
 # ice_credentials_file = "/run/credentials/zaun-host.service/turn.toml"
 
 # Bots (ADR-0019): WebAssembly packages this host runs for its communities, installed only by

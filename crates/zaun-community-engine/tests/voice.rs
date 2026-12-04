@@ -10,7 +10,7 @@ use lockdown_util::grant;
 use serde_json::{Value, json};
 use support::{Client, Net, code, community, ok};
 use zaun_community_engine::transport::Inbound;
-use zaun_community_engine::{CreationPolicy, EngineConfig, VoiceConfig};
+use zaun_community_engine::{CreationPolicy, EngineConfig, IceCredentialSource, VoiceConfig};
 use zaun_community_protocol::b64;
 use zaun_community_protocol::bits::Permissions as P;
 use zaun_community_protocol::command::object::{IcePolicy, IceServer};
@@ -239,6 +239,62 @@ fn without_turn_the_policy_is_direct() {
     let r = ok(&join(&mut net, &mut f.owner, ch));
     assert_eq!(r["ice_policy"], "direct");
     assert_eq!(r["ice_servers"], json!([]));
+}
+
+/// TURN credentials the test changes while the engine runs, as a timer rewrites a file.
+#[derive(Clone, Default)]
+struct Rotating(std::sync::Arc<std::sync::Mutex<Option<(String, String)>>>);
+
+impl Rotating {
+    fn set(&self, username: &str, credential: &str) {
+        *self.0.lock().unwrap() = Some((username.to_owned(), credential.to_owned()));
+    }
+}
+
+impl IceCredentialSource for Rotating {
+    fn current(&self) -> Option<(String, String)> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+#[test]
+fn every_join_hands_out_the_current_turn_credentials() {
+    let stun = IceServer {
+        urls: vec!["stun:stun.example.net:3478".into()],
+        username: None,
+        credential: None,
+    };
+    let mut net = net_with(Some(VoiceConfig {
+        mesh_max: 4,
+        ice_servers: vec![stun, turn()],
+        ice_policy: IcePolicy::Relay,
+    }));
+    let source = Rotating::default();
+    net.engine.set_ice_credentials(Box::new(source.clone()));
+    let mut f = community(&mut net, "Rotate", 1);
+    let ch = voice_channel(&mut net, &mut f.owner, None);
+    let creds = |r: &Value, i: usize| {
+        let s = &r["ice_servers"][i];
+        (s["username"].clone(), s["credential"].clone())
+    };
+
+    // No credentials from the source yet: the configured ones.
+    let r = ok(&join(&mut net, &mut f.owner, ch));
+    assert_eq!(creds(&r, 1), (json!("zaun"), json!("not-a-real-secret")));
+    ok(&f.owner.call(&mut net, "voice.leave", None, json!({})));
+
+    // Rotated: the next join gets the new ones, on the TURN server only.
+    source.set("1733300000:zaun", "fresh");
+    let r = ok(&join(&mut net, &mut f.owner, ch));
+    assert_eq!(creds(&r, 1), (json!("1733300000:zaun"), json!("fresh")));
+    assert!(
+        r["ice_servers"][0]
+            .get("username")
+            .is_none_or(Value::is_null)
+    );
+    source.set("1733343200:zaun", "fresher");
+    let r = ok(&join(&mut net, &mut f.members[0], ch));
+    assert_eq!(creds(&r, 1), (json!("1733343200:zaun"), json!("fresher")));
 }
 
 #[test]

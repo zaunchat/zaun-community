@@ -13,6 +13,7 @@ use zaun_community_protocol::keys::PublicKey;
 use crate::error::HostError;
 use crate::files::Files;
 use crate::host_config::HostConfig;
+use crate::ice_credentials::CredentialsFile;
 use crate::lock::StoreLock;
 use crate::log::Logger;
 use crate::runtime::{Core, LocalLink, Pipeline};
@@ -48,9 +49,19 @@ impl Host {
         let engine_config = config.engine_config();
         let engine_clock = Arc::clone(&clock);
         let packages = Files::new(&config.simplex_dir);
+        let ice = match (&config.voice, &config.ice_credentials_file) {
+            (Some(_), Some(path)) => Some(CredentialsFile::open(
+                path.clone(),
+                Logger::new(config.log_level),
+            )?),
+            _ => None,
+        };
         Self::start_with(config, clock, move || {
             let mut engine = Engine::open(&db, key, engine_config, engine_clock)?;
             engine.set_package_files(Box::new(crate::bots::AttachmentPackages(packages)));
+            if let Some(ice) = ice {
+                engine.set_ice_credentials(Box::new(ice));
+            }
             Ok(engine)
         })
     }

@@ -192,6 +192,21 @@ fn voice_defaults_on_and_checks_its_servers_and_policy() {
         let text = format!("{base}[voice]\n{bad}\n");
         assert!(FileConfig::parse(&text).is_err(), "{bad}");
     }
+    // Cloudflare's TURN URLs: RFC 7065 transports in a query string.
+    let text = format!(
+        "{base}[voice]\nice_servers = [\"stun:stun.cloudflare.com:3478\", \
+         \"turn:turn.cloudflare.com:3478?transport=udp\", \
+         \"turn:turn.cloudflare.com:3478?transport=tcp\", \
+         \"turns:turn.cloudflare.com:5349?transport=tcp\", \
+         \"turns:turn.cloudflare.com:443?transport=tcp\"]\n"
+    );
+    let v = FileConfig::parse(&text).unwrap().voice.unwrap();
+    assert_eq!(v.ice_servers.len(), 5);
+    assert_eq!(v.ice_policy, IcePolicy::Relay);
+    assert_eq!(
+        v.ice_servers[1],
+        "turn:turn.cloudflare.com:3478?transport=udp"
+    );
     // A URL with a username never reaches the config, and the error does not repeat it.
     let text = format!("{base}[voice]\nice_servers = [\"turn:alice:hunter2@turn.example.net\"]\n");
     let e = FileConfig::parse(&text).unwrap_err().to_string();
