@@ -6,13 +6,13 @@ mod edit;
 pub(super) use edit::edit_channel;
 
 use zaun_community_protocol::command::interaction::{Followup, OriginalEdit, Replied};
-use zaun_community_protocol::command::object::Message;
+use zaun_community_protocol::command::object::{Message, MessageBody};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{EphemeralOp, Event, MessageDeleted};
-use zaun_community_protocol::ids::InteractionId;
+use zaun_community_protocol::ids::{InteractionId, MessageId};
 use zaun_community_protocol::limits::INTERACTION_FOLLOWUPS;
 
-use super::super::{Ctx, Handled, ServiceError, ok};
+use super::super::{Actor, Ctx, Handled, ServiceError, ok};
 use super::{invalid_state, own_interaction, reply};
 use crate::repo::{interactions, messages};
 
@@ -47,30 +47,66 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &OriginalEdit) -> Handled {
     let (bot, mut row) = own_interaction(ctx, body.interaction_id)?;
     let original = row.original_id.ok_or_else(invalid_state)?;
     if row.ephemeral {
-        let text = row.ephemeral_message.clone().ok_or_else(invalid_state)?;
-        let mut m: Message =
-            serde_json::from_str(&text).map_err(|e| ServiceError::Internal(e.to_string()))?;
-        let b = &body.body;
-        if let Some(c) = &b.content {
-            m.content.clone_from(c);
-        }
-        if let Some(e) = &b.embeds {
-            m.embeds.clone_from(e);
-        }
-        if let Some(c) = &b.components {
-            m.components.clone_from(c);
-        }
-        m.flags = edit::new_flags(m.flags, b.flags);
-        m.edited_at = Some(ctx.now_ms);
-        row.ephemeral_message = reply::ephemeral(ctx, &row, EphemeralOp::Updated, Some(m))?;
+        edit_ephemeral(ctx, &mut row, &body.body)?;
     } else {
-        edit_channel(ctx, &bot, &row, original, &body.body)?;
+        edit_message(ctx, &bot, &row, original, &body.body)?;
     }
     if row.state == "deferred" {
         row.state = "answered".to_owned();
     }
     interactions::save(ctx.tx, bot.community, &row)?;
     ok(&serde_json::json!({}))
+}
+
+/// Edits `row`'s ephemeral original response (absent fields stay); the invoker sees the
+/// update under `row`'s interaction id.
+fn edit_ephemeral(
+    ctx: &mut Ctx<'_>,
+    row: &mut interactions::InteractionRow,
+    b: &MessageBody,
+) -> Result<(), ServiceError> {
+    let text = row.ephemeral_message.clone().ok_or_else(invalid_state)?;
+    let mut m: Message =
+        serde_json::from_str(&text).map_err(|e| ServiceError::Internal(e.to_string()))?;
+    if let Some(c) = &b.content {
+        m.content.clone_from(c);
+    }
+    if let Some(e) = &b.embeds {
+        m.embeds.clone_from(e);
+    }
+    if let Some(c) = &b.components {
+        m.components.clone_from(c);
+    }
+    m.flags = edit::new_flags(m.flags, b.flags);
+    m.edited_at = Some(ctx.now_ms);
+    row.ephemeral_message = reply::ephemeral(ctx, row, EphemeralOp::Updated, Some(m))?;
+    Ok(())
+}
+
+/// Edits message `target` of a component interaction `row`: the bot's channel message, or
+/// the ephemeral reply (to the same invoker) that held the component.
+pub(super) fn edit_message(
+    ctx: &mut Ctx<'_>,
+    bot: &Actor,
+    row: &interactions::InteractionRow,
+    target: MessageId,
+    body: &MessageBody,
+) -> Result<(), ServiceError> {
+    let source = interactions::ephemeral_source(
+        ctx.tx,
+        bot.community,
+        row.channel_id,
+        row.invoker,
+        target,
+        ctx.now_ms,
+    )?;
+    match source {
+        Some(mut src) if src.bot_id == row.bot_id => {
+            edit_ephemeral(ctx, &mut src, body)?;
+            interactions::save(ctx.tx, bot.community, &src).map_err(ServiceError::from)
+        }
+        _ => edit_channel(ctx, bot, row, target, body),
+    }
 }
 
 /// `interaction.original.delete`.

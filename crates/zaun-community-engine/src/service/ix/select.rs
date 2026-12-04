@@ -1,6 +1,8 @@
 //! Interactions of type 3: a button or select on a bot's message (§8.14).
 
-use zaun_community_protocol::command::object::{Component, InteractionData, find_interactive};
+use zaun_community_protocol::command::object::{
+    Component, InteractionData, Message, find_interactive,
+};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::MessageId;
 
@@ -8,6 +10,7 @@ use super::super::{Actor, ChannelView, Ctx, ServiceError};
 use super::create::Prepared;
 use super::entities::Lookup;
 use crate::repo::interactions;
+use crate::repo::messages::MessageRecord;
 
 fn bad(field: &str) -> ServiceError {
     ErrorBody::bad_request(Some(field)).into()
@@ -69,6 +72,43 @@ pub(super) fn values(
     }
 }
 
+/// The ephemeral original response `message_id` shown to `invoker`, as a message record.
+fn ephemeral_message(
+    ctx: &Ctx<'_>,
+    invoker: &Actor,
+    view: &ChannelView,
+    message_id: MessageId,
+) -> Result<MessageRecord, ServiceError> {
+    let row = interactions::ephemeral_source(
+        ctx.tx,
+        invoker.community,
+        view.id(),
+        invoker.id(),
+        message_id,
+        ctx.now_ms,
+    )?
+    .ok_or_else(ErrorBody::not_found)?;
+    let text = row.ephemeral_message.ok_or_else(ErrorBody::not_found)?;
+    let m: Message =
+        serde_json::from_str(&text).map_err(|e| ServiceError::Internal(e.to_string()))?;
+    Ok(MessageRecord {
+        message_id: m.message_id,
+        channel_id: view.id(),
+        created_seq: 0,
+        author: m.author_id,
+        content: Some(m.content),
+        reply_to: None,
+        flags: 0,
+        policy_rev: view.rec.history_rev,
+        created_at: m.created_at,
+        edited_at: m.edited_at,
+        embeds: m.embeds,
+        wire_flags: m.flags,
+        components: m.components,
+        interaction_metadata: m.interaction_metadata,
+    })
+}
+
 /// A component interaction: the message is readable by the invoker and was sent by an
 /// enabled bot, and holds an enabled interactive component with `custom_id`.
 pub(super) fn component(
@@ -80,9 +120,12 @@ pub(super) fn component(
     chosen: &[String],
 ) -> Result<Prepared, ServiceError> {
     let mut lookup = Lookup::new(ctx, invoker);
-    let msg = lookup
-        .readable_message(message_id, view)?
-        .ok_or_else(ErrorBody::not_found)?;
+    let msg = match lookup.readable_message(message_id, view)? {
+        Some(m) => m,
+        // An ephemeral reply to this invoker: never stored as a channel message, but kept
+        // with its interaction while that lives.
+        None => ephemeral_message(ctx, invoker, view, message_id)?,
+    };
     let bot = interactions::bot_of_member(ctx.tx, invoker.community, msg.author)?
         .ok_or_else(|| bad("data.message_id"))?;
     let found =

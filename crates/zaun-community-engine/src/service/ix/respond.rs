@@ -45,7 +45,7 @@ pub fn respond(ctx: &mut Ctx<'_>, body: &Respond) -> Handled {
     match (&body.data, body.kind) {
         (ResponseData::Message(b), ResponseType::UpdateMessage) => {
             let target = row.message_id.ok_or_else(invalid_state)?;
-            original::edit_channel(ctx, &bot, &row, target, b)?;
+            original::edit_message(ctx, &bot, &row, target, b)?;
             row.original_id = Some(target);
             message_id = Some(target);
         }

@@ -183,3 +183,45 @@ fn a_modal_is_shown_then_submitted_once() {
     ok(&w.respond(&id, 4, json!({"content": "thanks", "flags": 64})));
     assert_eq!(err(&submit(&mut w, good)), "CONFLICT");
 }
+
+#[test]
+fn components_on_an_ephemeral_reply_work_for_its_invoker() {
+    let mut w = World::new();
+    let cmd = ping(&mut w);
+    let id = w.invoke(1, &cmd, json!([]));
+    ok(&w.respond(
+        &id,
+        4,
+        json!({"content": "Pick", "flags": 64, "components": buttons(false)}),
+    ));
+    let shown = w.last(1, "interaction.message").unwrap();
+    let message = shown["body"]["message"]["message_id"].clone();
+    // Nobody else can use it.
+    let other = w.call(
+        2,
+        "interaction.create",
+        json!({"type": 3, "data": {"message_id": message, "custom_id": "yes"}}),
+    );
+    assert_eq!(err(&other), "NOT_FOUND");
+    let click_id = ok(&click(&mut w, &message, "yes"))["interaction_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.pull();
+    let got = w.last(0, "interaction.created").unwrap();
+    assert_eq!(got["body"]["message"]["message_id"], message);
+    assert_eq!(got["body"]["message"]["content"], "Pick");
+    // UPDATE_MESSAGE edits the ephemeral reply, under its own interaction.
+    ok(&w.respond(
+        &click_id,
+        7,
+        json!({"content": "Picked yes", "components": []}),
+    ));
+    let updated = w.last(1, "interaction.message").unwrap();
+    assert_eq!(updated["body"]["op"], "updated");
+    assert_eq!(updated["body"]["interaction_id"], json!(id));
+    assert_eq!(updated["body"]["message"]["content"], "Picked yes");
+    // After the original interaction's 15 minutes, the reply is gone.
+    w.net.advance(16 * 60_000);
+    assert_eq!(err(&click(&mut w, &message, "yes")), "NOT_FOUND");
+}

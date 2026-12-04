@@ -121,6 +121,37 @@ pub fn get(
     .optional()
 }
 
+/// The live interaction whose ephemeral original response is message `message` shown to
+/// `invoker` in `channel` (its components can be used while the interaction lives).
+///
+/// # Errors
+/// SQLite errors.
+pub fn ephemeral_source(
+    conn: &Connection,
+    c: CommunityId,
+    channel: ChannelId,
+    invoker: MemberId,
+    message: MessageId,
+    now: u64,
+) -> rusqlite::Result<Option<InteractionRow>> {
+    conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM interactions WHERE community_id = ?1 AND channel_id = ?2 \
+         AND invoker_id = ?3 AND original_id = ?4 AND ephemeral = 1 \
+         AND ephemeral_message IS NOT NULL AND expires_at > ?5"
+    ))?
+    .query_row(
+        params![
+            c.as_bytes(),
+            channel.as_bytes(),
+            invoker.as_bytes(),
+            message.as_bytes(),
+            sql::int(now)?
+        ],
+        decode,
+    )
+    .optional()
+}
+
 /// Interactions still `waiting` whose answer time passed, host-wide.
 ///
 /// # Errors
