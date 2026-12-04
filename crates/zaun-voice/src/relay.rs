@@ -59,6 +59,7 @@ pub(crate) enum Leg {
 }
 
 /// A TURN server this client can use, with credentials.
+#[derive(Clone)]
 pub(crate) struct TurnServer {
     pub(crate) addr: SocketAddr,
     pub(crate) leg: Leg,

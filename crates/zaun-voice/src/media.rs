@@ -1,12 +1,22 @@
-//! The media thread of one stay: a str0m connection per other participant over one UDP
-//! socket, the roster and keys, and the frames in and out.
+//! The media thread of one stay: a str0m connection per other participant, the roster and
+//! keys, and the frames in and out.
 //!
 //! str0m is sans-IO: every change to a connection is followed by draining its output until it
 //! asks for a timeout. The thread waits on one channel for the network, the host's voice
 //! events, the application's frames and the next timeout, whichever comes first.
 //!
-//! When the stay relays (the default), the thread first takes a TURN allocation and offers
-//! only its relayed address; every datagram then leaves through [`Wire`] to the TURN server.
+//! When the stay relays (the default), the thread first takes a TURN allocation, so a join
+//! returns only once the relay works. Every connection then relays through an allocation of
+//! its own, as a browser's does: the first connection takes the join's, each other one a new
+//! allocation on the same server, from its own socket (or TCP connection), released when the
+//! connection closes. A connection offers only its relayed address, so it offers or answers
+//! once that is up, and every datagram leaves through [`Wire`] to the TURN server.
+//!
+//! One allocation for every connection runs out: a TURN server may serve only so many peer
+//! addresses per allocation (Cloudflare's, about ten, drops the rest without a word), a
+//! browser offers a relay candidate per TURN transport (five with Cloudflare's URLs), and
+//! TURN cannot take a permission back. A stay that stays, like a hosted bot's, then went
+//! silent for everyone who joined after the first two browsers.
 
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
@@ -44,14 +54,20 @@ const IDLE: Duration = Duration::from_millis(500);
 const ALLOCATE_EACH: Duration = Duration::from_secs(4);
 /// How long all of them have.
 pub(crate) const ALLOCATE_WITHIN: Duration = Duration::from_secs(8);
+/// The stay's first socket: the join's allocation and any direct path use it.
+const FIRST: u32 = 0;
+/// A peer's signals kept while its connection waits for its allocation.
+const QUEUED_MAX: usize = 8;
 
 /// What the media thread hears.
 pub(crate) enum Input {
+    /// A datagram on the stay's socket `sock`.
     Udp {
+        sock: u32,
         from: SocketAddr,
         data: Vec<u8>,
     },
-    /// Bytes from the TCP connection to the TURN server `leg` (the allocation attempt).
+    /// Bytes from the TCP connection to the TURN server `leg` (an allocation's).
     Tcp {
         leg: u32,
         data: Vec<u8>,
@@ -127,6 +143,34 @@ struct Link {
     /// It was connected once in this stay.
     was_up: bool,
     timeout: Instant,
+    /// Its TURN allocation, when the stay relays.
+    turn: Option<Turn>,
+    /// Its allocation is up (or the stay does not relay): it may offer and answer.
+    ready: bool,
+    /// It makes the offer, once ready.
+    offers: bool,
+    /// The peer's signals that came before it was ready.
+    queued: Vec<Signal>,
+}
+
+/// One of the stay's UDP sockets, and the flag that stops its reader.
+struct Sock {
+    socket: Arc<UdpSocket>,
+    local: SocketAddr,
+    stop: Arc<AtomicBool>,
+}
+
+/// One TURN allocation: a connection's, or the join's until a connection takes it.
+struct Turn {
+    relay: Relay,
+    /// The socket it uses ([`FIRST`] over TCP, where it sends nothing).
+    sock: u32,
+    /// The TURN server's address, over UDP.
+    server: Option<SocketAddr>,
+    /// Its TCP connection, over TCP or TLS.
+    tcp: Option<u32>,
+    /// When it must be up.
+    due: Instant,
 }
 
 /// Where a connection's output goes.
@@ -145,18 +189,23 @@ struct Media {
     /// The roster, keys and rules; this thread is its transport.
     stay: Stay,
     paths: Paths,
-    socket: Arc<UdpSocket>,
+    /// The stay's sockets: [`FIRST`], and one per connection relaying over UDP.
+    sockets: BTreeMap<u32, Sock>,
+    /// The first socket's address.
     local: SocketAddr,
+    /// The TURN servers the join tries in order.
     turn: Vec<TurnServer>,
+    /// The one that gave the join its allocation: every connection's comes from it too.
+    server: Option<TurnServer>,
     tls: Option<Arc<rustls::ClientConfig>>,
-    /// The TURN server the stay talks to over UDP, once one was chosen.
-    turn_server: Option<SocketAddr>,
-    /// The allocation attempt whose TCP connection is current; others' bytes are stale.
-    tcp_leg: u32,
-    /// Where the TCP reader hands what it reads.
+    /// The id the next socket or TCP connection gets; another's bytes are stale.
+    next_id: u32,
+    /// Where the readers hand what they read.
     inputs: Sender<Input>,
-    relay: Option<Relay>,
-    relay_lost: bool,
+    /// The join's allocation, until a connection takes it.
+    spare: Option<Turn>,
+    /// Why an allocation went away or never came: the stay ends (unless it may go direct).
+    relay_lost: Option<&'static str>,
     stranded: Stranded,
     /// The TURN client's clock starts here.
     base: Instant,
@@ -198,7 +247,7 @@ pub(crate) fn spawn(
     let socket = Arc::new(socket);
     let stop = Arc::new(AtomicBool::new(false));
     let inputs = tx.clone();
-    let reader = spawn_reader(Arc::clone(&socket), tx, Arc::clone(&stop))
+    let reader = spawn_reader(Arc::clone(&socket), tx, FIRST, Arc::clone(&stop))
         .map_err(|e| format!("thread: {e}"))?;
     let turn = start
         .turn
@@ -212,18 +261,23 @@ pub(crate) fn spawn(
         start.self_mute,
         start.self_deaf,
     );
+    let first = Sock {
+        socket,
+        local,
+        stop: Arc::clone(&stop),
+    };
     let mut media = Media {
         stay,
         paths: start.paths,
-        socket,
+        sockets: BTreeMap::from([(FIRST, first)]),
         local,
         turn,
+        server: None,
         tls: start.tls,
-        turn_server: None,
-        tcp_leg: 0,
+        next_id: FIRST + 1,
         inputs,
-        relay: None,
-        relay_lost: false,
+        spare: None,
+        relay_lost: None,
         stranded: Stranded::new(start.stranded),
         base: now(),
         links: BTreeMap::new(),
@@ -269,10 +323,12 @@ pub(crate) fn spawn(
             }
             media.stop.store(true, Ordering::Relaxed);
             media.can_send.store(false, Ordering::Relaxed);
-            for link in media.links.values_mut() {
-                link.rtc.disconnect();
+            for session in media.links.keys().copied().collect::<Vec<_>>() {
+                media.close(session);
             }
-            media.release_relay();
+            if let Some(turn) = media.spare.take() {
+                media.release(turn);
+            }
         })
         .map_err(|e| {
             stop.store(true, Ordering::Relaxed);
@@ -287,6 +343,34 @@ const fn wire(socket: &UdpSocket, paths: Paths, turn: Option<SocketAddr>) -> Wir
         socket,
         direct: paths.host,
         turn,
+    }
+}
+
+/// The way out of socket `sock` for an allocation on `server`: only to the TURN server, but
+/// for a direct path on the first socket.
+fn turn_wire(
+    sockets: &BTreeMap<u32, Sock>,
+    paths: Paths,
+    sock: u32,
+    server: Option<SocketAddr>,
+) -> Option<Wire<'_>> {
+    sockets.get(&sock).map(|s| Wire {
+        socket: &s.socket,
+        direct: sock == FIRST && paths.host,
+        turn: server,
+    })
+}
+
+/// Runs an allocation's timers and sends what it has due.
+fn drive_turn(
+    turn: &mut Turn,
+    sockets: &BTreeMap<u32, Sock>,
+    paths: Paths,
+    t: Instant,
+) -> Vec<RelayNews> {
+    match turn_wire(sockets, paths, turn.sock, turn.server) {
+        Some(w) => turn.relay.drive(&w, t),
+        None => Vec::new(),
     }
 }
 
@@ -308,8 +392,12 @@ impl Media {
             ));
         }
         let mut why = None;
+        let Some(socket) = self.sockets.get(&FIRST).map(|s| Arc::clone(&s.socket)) else {
+            return Err(Allocation::Stopped);
+        };
         for server in &servers {
-            self.tcp_leg += 1;
+            let leg = self.next_id;
+            self.next_id += 1;
             let (mut relay, reader) =
                 match Relay::allocate(self.local, server, self.base, self.tls.as_ref()) {
                     Ok(r) => r,
@@ -318,9 +406,10 @@ impl Media {
                         continue;
                     }
                 };
-            self.turn_server = (server.leg == Leg::Udp).then_some(server.addr);
+            let turn_server = (server.leg == Leg::Udp).then_some(server.addr);
+            let tcp = reader.is_some().then_some(leg);
             if let Some(stream) = reader
-                && spawn_tcp_reader(stream, self.inputs.clone(), self.tcp_leg).is_err()
+                && spawn_tcp_reader(stream, self.inputs.clone(), leg).is_err()
             {
                 why = Some("the TCP connection to the host's TURN relay could not be read");
                 continue;
@@ -328,9 +417,16 @@ impl Media {
             let give_up = (now() + ALLOCATE_EACH).min(all_by);
             loop {
                 let t = now();
-                let news = relay.drive(&wire(&self.socket, self.paths, self.turn_server), t);
+                let news = relay.drive(&wire(&socket, self.paths, turn_server), t);
                 if news.iter().any(|n| matches!(n, RelayNews::Allocated(_))) {
-                    self.relay = Some(relay);
+                    self.spare = Some(Turn {
+                        relay,
+                        sock: FIRST,
+                        server: turn_server,
+                        tcp,
+                        due: t,
+                    });
+                    self.server = Some(server.clone());
                     return Ok(());
                 }
                 if news.contains(&RelayNews::Failed) || t >= give_up {
@@ -339,13 +435,15 @@ impl Media {
                 }
                 let wake = relay.wake().unwrap_or(t + IDLE).min(give_up);
                 match rx.recv_timeout(wake.saturating_duration_since(t)) {
-                    Ok(Input::Udp { from, data }) if Some(from) == self.turn_server => {
+                    Ok(Input::Udp { sock, from, data })
+                        if sock == FIRST && Some(from) == turn_server =>
+                    {
                         let _ = relay.recv(from, self.local, &data, now());
                     }
-                    Ok(Input::Tcp { leg, data }) if leg == self.tcp_leg => {
+                    Ok(Input::Tcp { leg: l, data }) if Some(l) == tcp => {
                         let _ = relay.recv_tcp(&data, now());
                     }
-                    Ok(Input::TcpClosed { leg }) if leg == self.tcp_leg => {
+                    Ok(Input::TcpClosed { leg: l }) if Some(l) == tcp => {
                         why = Some(
                             relay
                                 .failure()
@@ -366,7 +464,6 @@ impl Media {
                 break;
             }
         }
-        self.turn_server = None;
         Err(Allocation::Failed(
             why.unwrap_or(
                 "the host's TURN relay gave no allocation (unreachable, or it refused the \
@@ -376,37 +473,181 @@ impl Media {
         ))
     }
 
-    /// Runs the relay's timers and sends what it has due.
-    fn drive_relay(&mut self) {
-        let Some(relay) = self.relay.as_mut() else {
-            return;
-        };
-        let news = relay.drive(&wire(&self.socket, self.paths, self.turn_server), now());
-        for n in news {
-            match n {
-                RelayNews::Failed => self.relay_lost = true,
-                RelayNews::PermissionRefused => {
-                    let _ = self.events.try_send(VoiceEvent::Warning(
-                        "the media relay refused to reach a participant".into(),
-                    ));
+    /// Runs every allocation's timers, sends what they have due, and acts on what they say:
+    /// a connection whose allocation came up offers or answers, one that never came or went
+    /// away ends the stay (unless it may go direct).
+    fn drive_relays(&mut self) {
+        let t = now();
+        let mut news: Vec<(Option<VoiceSessionId>, RelayNews)> = Vec::new();
+        if let Some(turn) = self.spare.as_mut() {
+            for n in drive_turn(turn, &self.sockets, self.paths, t) {
+                news.push((None, n));
+            }
+        }
+        for (session, link) in &mut self.links {
+            let Some(turn) = link.turn.as_mut() else {
+                continue;
+            };
+            for n in drive_turn(turn, &self.sockets, self.paths, t) {
+                news.push((Some(*session), n));
+            }
+            if !link.ready && turn.relay.relayed().is_none() && turn.due <= t {
+                news.push((Some(*session), RelayNews::Failed));
+            }
+        }
+        for (session, n) in news {
+            match (session, n) {
+                (Some(session), RelayNews::Allocated(_)) => self.link_ready(session),
+                (_, RelayNews::Allocated(_)) => {}
+                (_, RelayNews::PermissionRefused) => self.emit(VoiceEvent::Warning(
+                    "the media relay refused to reach a participant".into(),
+                )),
+                (Some(session), RelayNews::Failed) => self.turn_failed(session),
+                (None, RelayNews::Failed) => {
+                    self.relay_lost = Some("the media relay ended the allocation");
                 }
-                RelayNews::Allocated(_) => {}
             }
         }
     }
 
-    fn release_relay(&mut self) {
-        if let Some(relay) = self.relay.as_mut() {
-            relay.release(&wire(&self.socket, self.paths, self.turn_server), now());
+    /// A connection's allocation never came, or went away.
+    fn turn_failed(&mut self, session: VoiceSessionId) {
+        let Some(link) = self.links.get_mut(&session) else {
+            return;
+        };
+        let up = link.ready;
+        if self.paths.host {
+            // The application accepted a direct path: the connection goes on without a relay.
+            if let Some(turn) = link.turn.take() {
+                self.release(turn);
+            }
+            if !up {
+                self.link_ready(session);
+            }
+            return;
+        }
+        self.relay_lost = Some(if up {
+            "the media relay ended the allocation"
+        } else {
+            "the media relay gave no allocation for a participant"
+        });
+    }
+
+    /// An allocation for a new connection: the join's, if no connection took it yet, else a
+    /// new one on the same server from a socket (or TCP connection) of its own.
+    fn new_turn(&mut self) -> Result<Turn, &'static str> {
+        if let Some(turn) = self.spare.take() {
+            return Ok(turn);
+        }
+        let Some(server) = self.server.clone() else {
+            return Err("the stay has no TURN relay to allocate on");
+        };
+        let id = self.next_id;
+        self.next_id += 1;
+        let due = now() + ALLOCATE_EACH;
+        if server.leg == Leg::Udp {
+            let socket = UdpSocket::bind(SocketAddr::new(self.local.ip(), 0))
+                .map_err(|_| "a socket for the media relay could not be opened")?;
+            let local = socket
+                .local_addr()
+                .map_err(|_| "a socket for the media relay could not be opened")?;
+            let socket = Arc::new(socket);
+            let (relay, _) = Relay::allocate(local, &server, self.base, self.tls.as_ref())?;
+            let stop = Arc::new(AtomicBool::new(false));
+            spawn_reader(
+                Arc::clone(&socket),
+                self.inputs.clone(),
+                id,
+                Arc::clone(&stop),
+            )
+            .map_err(|_| "a socket for the media relay could not be read")?;
+            self.sockets.insert(
+                id,
+                Sock {
+                    socket,
+                    local,
+                    stop,
+                },
+            );
+            return Ok(Turn {
+                relay,
+                sock: id,
+                server: Some(server.addr),
+                tcp: None,
+                due,
+            });
+        }
+        let (relay, reader) = Relay::allocate(self.local, &server, self.base, self.tls.as_ref())?;
+        if let Some(stream) = reader {
+            spawn_tcp_reader(stream, self.inputs.clone(), id)
+                .map_err(|_| "the TCP connection to the host's TURN relay could not be read")?;
+        }
+        Ok(Turn {
+            relay,
+            sock: FIRST,
+            server: None,
+            tcp: Some(id),
+            due,
+        })
+    }
+
+    /// Gives up an allocation (best effort) and stops its socket's reader.
+    fn release(&mut self, mut turn: Turn) {
+        if let Some(w) = turn_wire(&self.sockets, self.paths, turn.sock, turn.server) {
+            turn.relay.release(&w, now());
+        }
+        if turn.sock != FIRST
+            && let Some(sock) = self.sockets.remove(&turn.sock)
+        {
+            sock.stop.store(true, Ordering::Relaxed);
         }
     }
 
-    /// Lets every address in a peer's candidates reach the allocation.
-    fn permit(&mut self, candidates: &[Candidate]) {
-        if let Some(relay) = self.relay.as_mut() {
+    /// Closes a connection and gives up its allocation.
+    fn close(&mut self, session: VoiceSessionId) {
+        if let Some(mut link) = self.links.remove(&session) {
+            link.rtc.disconnect();
+            if let Some(turn) = link.turn.take() {
+                self.release(turn);
+            }
+        }
+    }
+
+    /// A connection's allocation is up (or it goes without one): it offers its relayed
+    /// address, and makes its offer or answers the one that came meanwhile.
+    fn link_ready(&mut self, session: VoiceSessionId) {
+        let paths = self.paths;
+        let Some(link) = self.links.get_mut(&session) else {
+            return;
+        };
+        if link.ready {
+            return;
+        }
+        link.ready = true;
+        if let Some(turn) = link.turn.as_ref()
+            && let Some(relayed) = turn.relay.relayed()
+            && let Some(base) = self.sockets.get(&turn.sock).map(|s| s.local)
+            && let Ok(c) = Candidate::relayed(relayed, base, "udp")
+            && policy::admits(paths, &c)
+        {
+            link.rtc.add_local_candidate(c);
+        }
+        let offers = link.offers;
+        let queued = std::mem::take(&mut link.queued);
+        if offers {
+            self.offer(session);
+        }
+        for signal in queued {
+            self.on_signal(session, signal);
+        }
+    }
+
+    /// Lets every address in a peer's candidates reach its connection's allocation.
+    fn permit(&mut self, session: VoiceSessionId, candidates: &[Candidate]) {
+        if let Some(turn) = self.links.get_mut(&session).and_then(|l| l.turn.as_mut()) {
             let t = now();
             for c in candidates {
-                relay.permit(c.addr().ip(), t);
+                turn.relay.permit(c.addr().ip(), t);
             }
         }
     }
@@ -439,6 +680,20 @@ impl Media {
                     member,
                     offer,
                 } => {
+                    let turn = if self.paths.relay {
+                        match self.new_turn() {
+                            Ok(turn) => Some(turn),
+                            Err(_) if self.paths.host => None,
+                            Err(why) => {
+                                self.relay_lost = Some(why);
+                                continue;
+                            }
+                        }
+                    } else {
+                        None
+                    };
+                    // The join's allocation is up already; a new one comes up in a moment.
+                    let up = turn.as_ref().is_none_or(|t| t.relay.relayed().is_some());
                     let link = Link {
                         member,
                         rtc: self.new_rtc(),
@@ -447,17 +702,18 @@ impl Media {
                         connected: false,
                         was_up: false,
                         timeout: now(),
+                        turn,
+                        ready: false,
+                        offers: offer,
+                        queued: Vec::new(),
                     };
+                    self.close(session);
                     self.links.insert(session, link);
-                    if offer {
-                        self.offer(session);
+                    if up {
+                        self.link_ready(session);
                     }
                 }
-                Act::Close(session) => {
-                    if let Some(mut link) = self.links.remove(&session) {
-                        link.rtc.disconnect();
-                    }
-                }
+                Act::Close(session) => self.close(session),
                 Act::Signal(session, signal) => self.on_signal(session, signal),
                 Act::Tell {
                     session,
@@ -478,17 +734,13 @@ impl Media {
         true
     }
 
+    /// A connection with this stay's host candidate, if direct paths are allowed; its relayed
+    /// one comes with its allocation ([`link_ready`](Self::link_ready)).
     fn new_rtc(&self) -> Rtc {
         let mut rtc = RtcConfig::new()
             .clear_codecs()
             .enable_opus(true, false)
             .build(now());
-        if let Some(relayed) = self.relay.as_ref().and_then(Relay::relayed)
-            && let Ok(c) = Candidate::relayed(relayed, self.local, "udp")
-            && policy::admits(self.paths, &c)
-        {
-            rtc.add_local_candidate(c);
-        }
         if let Ok(c) = Candidate::host(self.local, "udp")
             && policy::admits(self.paths, &c)
         {
@@ -534,12 +786,10 @@ impl Media {
             }
         }
         loop {
-            self.drive_relay();
-            if self.relay_lost && !self.paths.host {
+            self.drive_relays();
+            if let Some(why) = self.relay_lost.filter(|_| !self.paths.host) {
                 // Never fall back to a direct path: the stay ends.
-                self.emit(VoiceEvent::Warning(
-                    "the media relay ended the allocation".into(),
-                ));
+                self.emit(VoiceEvent::Warning(why.into()));
                 return self.emit(VoiceEvent::Ended {
                     reason: None,
                     moved_to: None,
@@ -558,12 +808,23 @@ impl Media {
             }
             let activate = (self.stay.next_deadline())
                 .map(|at| t + Duration::from_millis(at.saturating_sub(self.wall())));
+            let turns = self
+                .links
+                .values()
+                .filter_map(|l| l.turn.as_ref())
+                .chain(self.spare.as_ref());
+            let relays: Vec<Instant> = turns
+                .flat_map(|turn| {
+                    let due = turn.relay.relayed().is_none().then_some(turn.due);
+                    turn.relay.wake().into_iter().chain(due)
+                })
+                .collect();
             let deadline = self
                 .links
                 .values()
                 .map(|l| l.timeout)
                 .chain(activate)
-                .chain(self.relay.as_ref().and_then(Relay::wake))
+                .chain(relays)
                 .min()
                 .unwrap_or(t + IDLE)
                 .min(t + IDLE);
@@ -596,19 +857,25 @@ impl Media {
     fn step(&mut self, input: Input) -> bool {
         let host = match input {
             Input::Stop => return false,
-            Input::Udp { from, data } => {
-                self.on_udp(from, &data);
+            Input::Udp { sock, from, data } => {
+                self.on_udp(sock, from, &data);
                 return true;
             }
             Input::Tcp { leg, data } => {
-                if leg == self.tcp_leg {
-                    self.on_tcp(&data);
-                }
+                self.on_tcp(leg, &data);
                 return true;
             }
             Input::TcpClosed { leg } => {
-                if leg == self.tcp_leg && self.relay.is_some() {
-                    self.relay_lost = true;
+                let spare = self.spare.as_ref().is_some_and(|t| t.tcp == Some(leg));
+                let link = self
+                    .links
+                    .iter()
+                    .find(|(_, l)| l.turn.as_ref().is_some_and(|t| t.tcp == Some(leg)))
+                    .map(|(s, _)| *s);
+                if spare {
+                    self.relay_lost = Some("the host's TURN relay closed the TCP connection");
+                } else if let Some(session) = link {
+                    self.turn_failed(session);
                 }
                 return true;
             }
@@ -634,7 +901,14 @@ impl Media {
 
     fn on_signal(&mut self, session: VoiceSessionId, signal: Signal) {
         let paths = self.paths;
-        if !self.links.contains_key(&session) {
+        let Some(link) = self.links.get_mut(&session) else {
+            return;
+        };
+        if !link.ready {
+            // Answered (and its candidates permitted) once the allocation is up.
+            if link.queued.len() < QUEUED_MAX {
+                link.queued.push(signal);
+            }
             return;
         }
         // A peer's candidates are its own choice; the relay needs a permission for each.
@@ -644,7 +918,7 @@ impl Media {
             // The stay's own; never handed to a connection.
             Signal::Keyed { .. } => return,
         };
-        self.permit(&theirs);
+        self.permit(session, &theirs);
         let Some(link) = self.links.get_mut(&session) else {
             return;
         };
@@ -700,36 +974,83 @@ impl Media {
         }
     }
 
-    fn on_udp(&mut self, from: SocketAddr, data: &[u8]) {
-        if self.turn_server == Some(from) {
-            let Some(relay) = self.relay.as_mut() else {
+    /// A datagram on socket `sock`: from the TURN server, for the allocation there (the peers'
+    /// datagrams go to its connection), or on a direct path.
+    fn on_udp(&mut self, sock: u32, from: SocketAddr, data: &[u8]) {
+        let Some(local) = self.sockets.get(&sock).map(|s| s.local) else {
+            return;
+        };
+        let ours = |t: &Turn| t.sock == sock && t.server == Some(from);
+        let owner = self
+            .links
+            .iter()
+            .find(|(_, l)| l.turn.as_ref().is_some_and(ours))
+            .map(|(s, _)| *s);
+        if let Some(session) = owner {
+            let Some(turn) = self.links.get_mut(&session).and_then(|l| l.turn.as_mut()) else {
                 return;
             };
-            let Some(relayed) = relay.relayed() else {
-                return;
-            };
-            for (peer, bytes) in relay.recv(from, self.local, data, now()) {
-                self.feed(peer, relayed, &bytes);
+            let relayed = turn.relay.relayed();
+            let got = turn.relay.recv(from, local, data, now());
+            if let Some(relayed) = relayed {
+                for (peer, bytes) in got {
+                    self.feed_link(session, peer, relayed, &bytes);
+                }
             }
             return;
         }
+        if let Some(turn) = self.spare.as_mut().filter(|t| ours(t)) {
+            // Nobody to hand a peer's datagram to yet; the server's answers keep it up.
+            let _ = turn.relay.recv(from, local, data, now());
+            return;
+        }
         // Relayed only: nothing but the TURN server may reach this stay.
-        if self.paths.host {
+        if self.paths.host && sock == FIRST {
             self.feed(from, self.local, data);
         }
     }
 
-    /// Bytes from the TURN server's TCP connection: the peers' datagrams it relayed.
-    fn on_tcp(&mut self, data: &[u8]) {
-        let Some(relay) = self.relay.as_mut() else {
+    /// Bytes from TCP connection `leg` to the TURN server: the peers' datagrams it relayed.
+    fn on_tcp(&mut self, leg: u32, data: &[u8]) {
+        let owner = self
+            .links
+            .iter()
+            .find(|(_, l)| l.turn.as_ref().is_some_and(|t| t.tcp == Some(leg)))
+            .map(|(s, _)| *s);
+        let Some(session) = owner else {
+            if let Some(turn) = self.spare.as_mut().filter(|t| t.tcp == Some(leg)) {
+                let _ = turn.relay.recv_tcp(data, now());
+            }
             return;
         };
-        let Some(relayed) = relay.relayed() else {
+        let Some(turn) = self.links.get_mut(&session).and_then(|l| l.turn.as_mut()) else {
             return;
         };
-        for (peer, bytes) in relay.recv_tcp(data, now()) {
-            self.feed(peer, relayed, &bytes);
+        let relayed = turn.relay.relayed();
+        let got = turn.relay.recv_tcp(data, now());
+        if let Some(relayed) = relayed {
+            for (peer, bytes) in got {
+                self.feed_link(session, peer, relayed, &bytes);
+            }
         }
+    }
+
+    /// A datagram a connection's own allocation relayed from its peer.
+    fn feed_link(
+        &mut self,
+        session: VoiceSessionId,
+        from: SocketAddr,
+        to: SocketAddr,
+        data: &[u8],
+    ) {
+        let Ok(r) = Receive::new(Protocol::Udp, from, to, data) else {
+            return;
+        };
+        if let Some(link) = self.links.get_mut(&session) {
+            // A stray or damaged datagram is the network's, not a reason to end the stay.
+            let _ = link.rtc.handle_input(RtcInput::Receive(now(), r));
+        }
+        self.drain(session);
     }
 
     /// Hands a datagram that arrived at `to` (the socket, or the relayed address) to its
@@ -816,16 +1137,13 @@ impl Media {
             links,
             stay,
             refused,
-            socket,
+            sockets,
             local,
             paths,
-            turn_server,
-            relay,
             events,
             ..
         } = self;
         let out = Out { events };
-        let wire = wire(socket, *paths, *turn_server);
         let Some(link) = links.get_mut(&session) else {
             return;
         };
@@ -836,13 +1154,17 @@ impl Media {
                     return;
                 }
                 Ok(Output::Transmit(t)) => {
-                    match relay.as_mut() {
-                        Some(r) if r.relayed() == Some(t.source) => {
-                            r.send(&wire, t.destination, &t.contents, now());
+                    match link.turn.as_mut() {
+                        Some(turn) if turn.relay.relayed() == Some(t.source) => {
+                            if let Some(w) = turn_wire(sockets, *paths, turn.sock, turn.server) {
+                                turn.relay.send(&w, t.destination, &t.contents, now());
+                            }
                         }
                         // Refused by the wire unless a direct path was accepted.
                         _ if t.source == *local => {
-                            wire.send(t.destination, &t.contents);
+                            if let Some(w) = turn_wire(sockets, *paths, FIRST, None) {
+                                w.send(t.destination, &t.contents);
+                            }
                         }
                         _ => {}
                     }
@@ -939,6 +1261,7 @@ fn spawn_tcp_reader(
 fn spawn_reader(
     socket: Arc<UdpSocket>,
     tx: Sender<Input>,
+    sock: u32,
     stop: Arc<AtomicBool>,
 ) -> std::io::Result<JoinHandle<()>> {
     socket.set_read_timeout(Some(Duration::from_millis(200)))?;
@@ -950,7 +1273,7 @@ fn spawn_reader(
                 match socket.recv_from(&mut buf) {
                     Ok((n, from)) => {
                         let data = buf[..n].to_vec();
-                        if tx.send(Input::Udp { from, data }).is_err() {
+                        if tx.send(Input::Udp { sock, from, data }).is_err() {
                             return;
                         }
                     }

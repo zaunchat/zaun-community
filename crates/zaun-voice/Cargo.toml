@@ -29,3 +29,5 @@ workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# A loopback TURN relay for the tests (`tests/relay_peers.rs`).
+turn-server-proto = { version = "=0.8.0", default-features = false, features = ["std"] }
