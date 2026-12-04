@@ -292,6 +292,7 @@ fn start_bots(
         host_key: config.host_key.public_key(),
         files: Arc::new(Files::new(&config.simplex_dir)),
         clock,
+        voice_direct: config.bots.voice_direct,
         crashed: Box::new(move |bot| drop(crash_tx.send(AdminJob::Crashed(bot)))),
     };
     let bots = crate::bots::Bots::start(setup, log)?;

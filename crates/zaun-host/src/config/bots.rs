@@ -23,6 +23,7 @@ pub(super) struct RawBots {
     max_storage_mb: u64,
     allow_update_checks: bool,
     allow_voice: bool,
+    voice_direct: bool,
     allow_dms: bool,
     http_proxy: Option<String>,
 }
@@ -42,6 +43,7 @@ impl Default for RawBots {
             max_storage_mb: d.max_storage_mb,
             allow_update_checks: d.allow_update_checks,
             allow_voice: d.allow_voice,
+            voice_direct: d.voice_direct,
             allow_dms: d.allow_dms,
             http_proxy: d.http_proxy,
         }
@@ -74,6 +76,10 @@ pub struct BotsConfig {
     /// Whether any bot may be granted `voice`: join voice channels and play audio (ADR-0020).
     /// Media goes through this host's TURN relay, end-to-end encrypted like a member's.
     pub allow_voice: bool,
+    /// Let bots' voice media go straight to listeners when `[voice]` has no TURN relay. That
+    /// shows this host's IP address to everyone in the channel, so it is off: without it, bots
+    /// need a `turn:` server in `[voice] ice_servers`.
+    pub voice_direct: bool,
     /// Whether any bot may be granted direct messages with members (specification §8.15).
     pub allow_dms: bool,
     /// Route bot requests through this proxy (`socks5h://` or `http://`, no credentials).
@@ -94,6 +100,7 @@ impl Default for BotsConfig {
             max_storage_mb: 64,
             allow_update_checks: false,
             allow_voice: true,
+            voice_direct: false,
             allow_dms: true,
             http_proxy: None,
         }
@@ -167,6 +174,7 @@ impl RawBots {
             max_storage_mb: self.max_storage_mb,
             allow_update_checks: self.allow_update_checks,
             allow_voice: self.allow_voice,
+            voice_direct: self.voice_direct,
             allow_dms: self.allow_dms,
             http_proxy: self.http_proxy,
         })

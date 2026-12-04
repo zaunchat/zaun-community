@@ -134,4 +134,62 @@ pub(super) fn check(config: &FileConfig, report: &mut Report) {
         &xftp_servers,
         "none (no file transfer, and never the XFTP presets)",
     );
+    bot_voice(config, report);
+}
+
+/// Bots join voice through a TURN relay; without one they cannot, unless the operator lets
+/// them send directly (showing this host's address).
+fn bot_voice(config: &FileConfig, report: &mut Report) {
+    let Some(voice) = config.voice.as_ref() else {
+        return;
+    };
+    if !config.bots.enabled || !config.bots.allow_voice {
+        return;
+    }
+    let label = "bots voice";
+    if voice.ice_servers.iter().any(|u| crate::config::is_turn(u)) {
+        report.ok(label, "bots join voice through the TURN relay");
+    } else if config.bots.voice_direct {
+        report.warn(
+            label,
+            "no turn: server in [voice]: bots send media directly, showing this host's IP \
+             address to listeners ([bots] voice_direct)",
+        );
+    } else {
+        report.warn(
+            label,
+            "no turn: server in [voice] ice_servers: bots cannot join voice (add a TURN \
+             server, or set [bots] voice_direct = true to show this host's address)",
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn voice_check(text: &str) -> Option<(super::super::Level, String)> {
+        let config = FileConfig::parse(&format!("data_dir = \"/d\"\n{text}")).unwrap();
+        let mut report = Report::default();
+        bot_voice(&config, &mut report);
+        report
+            .get("bots voice")
+            .map(|c| (c.level, c.detail.clone()))
+    }
+
+    #[test]
+    fn bots_in_voice_without_turn_warn() {
+        use super::super::Level;
+        assert!(voice_check("[voice]\nenabled = false\n").is_none(), "voice off");
+        let (level, detail) = voice_check("").unwrap();
+        assert_eq!(level, Level::Warn);
+        assert!(detail.contains("cannot join"), "{detail}");
+        let (level, detail) = voice_check("[voice]\n[bots]\nvoice_direct = true\n").unwrap();
+        assert_eq!(level, Level::Warn);
+        assert!(detail.contains("IP address"), "{detail}");
+        let turn = "[voice]\nice_servers = [\"turn:turn.example.org:3478\"]\n\
+                    ice_credentials_file = \"/d/turn\"\n";
+        assert_eq!(voice_check(turn).map(|c| c.0), Some(Level::Ok));
+        assert!(voice_check("[voice]\n[bots]\nallow_voice = false\n").is_none());
+    }
 }

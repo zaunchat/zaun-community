@@ -126,6 +126,7 @@ impl Worker {
             // A music bot listens to nobody: incoming audio is never decrypted.
             options: VoiceOptions {
                 self_deaf: true,
+                allow_direct: self.setup.direct,
                 ..VoiceOptions::default()
             },
             pins: Box::new(TrustHost::default()),
@@ -135,6 +136,10 @@ impl Worker {
         let session = VoiceSession::join(link, config).map_err(|e| match e {
             // The engine's refusal is already an error object.
             zaun_voice::Error::Host(json) if json.starts_with('{') => json,
+            // No TURN relay and `[bots] voice_direct` is off.
+            zaun_voice::Error::Voice(text) if text.contains("no media relay") => {
+                refuse("CONFLICT", Some("no_relay"))
+            }
             other => refuse("INTERNAL", Some(&other.to_string())),
         })?;
         session.subscribe(&self.player);

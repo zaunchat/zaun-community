@@ -20,13 +20,14 @@ fn every_bots_key_parses() {
         "enabled = false\nallow_remote_install = false\nallow_unsigned = true\nmax_bots = 50\n\
          allow_network = true\nnetwork_allow_list = [\"api.example.org\", \"*.example.net\"]\n\
          max_memory_mb = 128\ncpu_ms_per_call = 1000\nmax_storage_mb = 16\n\
-         allow_update_checks = true\nhttp_proxy = \"socks5h://127.0.0.1:9050\"\n",
+         allow_update_checks = true\nvoice_direct = true\nhttp_proxy = \"socks5h://127.0.0.1:9050\"\n",
     )
     .unwrap()
     .bots;
     assert!(!c.enabled && !c.allow_remote_install && c.allow_unsigned && c.allow_network);
     assert_eq!(c.network_allow_list.len(), 2);
     assert_eq!(c.max_bots, 50);
+    assert!(c.voice_direct);
     assert_eq!(c.http_proxy.as_deref(), Some("socks5h://127.0.0.1:9050"));
 }
 

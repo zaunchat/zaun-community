@@ -32,6 +32,8 @@ pub(crate) struct VoiceSetup {
     pub(crate) http: Arc<HttpConfig>,
     pub(crate) caps: Capabilities,
     pub(crate) clock: Arc<dyn Clock>,
+    /// Media may go directly to listeners when the host has no relay.
+    pub(crate) direct: bool,
     pub(crate) notices: Sender<(BotId, VoiceNotice)>,
 }
 

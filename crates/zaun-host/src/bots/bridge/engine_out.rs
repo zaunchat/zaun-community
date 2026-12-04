@@ -117,6 +117,7 @@ impl Bridge {
                 http: Arc::new(self.setup.runtime.http.clone()),
                 caps: convert::grants(load).capabilities,
                 clock: Arc::clone(&self.setup.clock),
+                direct: self.setup.voice_direct,
                 notices: self.notices.0.clone(),
             };
             match BotVoice::start(setup, self.req_tx.clone()) {

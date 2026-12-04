@@ -53,6 +53,8 @@ pub struct BotsSetup {
     pub files: Arc<Files>,
     /// The host clock.
     pub clock: Arc<dyn Clock>,
+    /// `[bots] voice_direct`: bots may send voice media without a relay.
+    pub voice_direct: bool,
     /// Where crash reports go: the engine's admin queue.
     pub crashed: Box<dyn Fn(zaun_community_protocol::ids::BotId) + Send>,
 }

@@ -193,6 +193,7 @@ fn a_hosted_bot_answers_a_slash_command() {
         host_key: host_pk.clone(),
         files: Arc::new(Files::new(dir.path())),
         clock: Arc::clone(&clock),
+        voice_direct: false,
         crashed: Box::new(|_| {}),
     };
     let bots = Bots::start(setup, log).unwrap();
