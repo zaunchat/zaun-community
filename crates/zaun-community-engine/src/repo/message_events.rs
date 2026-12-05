@@ -128,13 +128,18 @@ fn edited(kind: &str, payload: &str, rec: &MessageRecord) -> String {
     serde_json::to_string(&env).unwrap_or_else(|_| payload.to_owned())
 }
 
+/// Events read per page while [`backfill`] sets subject ids.
+const PAGE: i64 = 1_000;
+
 /// Sets `subject_id` on every stored message event that lacks it and redacts the events of
 /// every message already deleted, removed or edited, once: only while migration 0015's
-/// `host_meta` row asks for it, which this removes. Returns whether it ran.
+/// `host_meta` row asks for it, which this removes. Returns `None` when it was not asked,
+/// else the messages left as they were because their row does not decode (their events keep
+/// their text; the caller reports them).
 ///
 /// # Errors
 /// SQLite errors.
-pub fn backfill(conn: &Connection) -> rusqlite::Result<bool> {
+pub fn backfill(conn: &Connection) -> rusqlite::Result<Option<usize>> {
     let asked = conn
         .query_row(
             "SELECT 1 FROM host_meta WHERE k = ?1",
@@ -143,20 +148,30 @@ pub fn backfill(conn: &Connection) -> rusqlite::Result<bool> {
         )
         .optional()?;
     if asked.is_none() {
-        return Ok(false);
+        return Ok(None);
     }
-    let rows: Vec<(i64, String, String)> = conn
-        .prepare(
-            "SELECT event_id, type, payload FROM events WHERE stream = 'channel' \
-             AND subject_id IS NULL \
-             AND type IN ('message.created', 'message.updated', 'message.deleted')",
-        )?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, text(row.get(2)?))))?
-        .collect::<rusqlite::Result<_>>()?;
+    let mut read = conn.prepare(
+        "SELECT event_id, type, payload FROM events WHERE event_id > ?1 \
+         AND stream = 'channel' AND subject_id IS NULL \
+         AND type IN ('message.created', 'message.updated', 'message.deleted') \
+         ORDER BY event_id LIMIT ?2",
+    )?;
     let mut set = conn.prepare("UPDATE events SET subject_id = ?2 WHERE event_id = ?1")?;
-    for (id, kind, payload) in rows {
-        if let Some(m) = subject_of(&kind, &payload) {
-            set.execute(params![id, m.as_bytes()])?;
+    let mut after = 0_i64;
+    loop {
+        let page: Vec<(i64, String, String)> = read
+            .query_map(params![after, PAGE], |row| {
+                Ok((row.get(0)?, row.get(1)?, text(row.get(2)?)))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let Some(last) = page.last().map(|r| r.0) else {
+            break;
+        };
+        after = last;
+        for (id, kind, payload) in page {
+            if let Some(m) = subject_of(&kind, &payload) {
+                set.execute(params![id, m.as_bytes()])?;
+            }
         }
     }
     // Messages deleted or edited, and messages whose row is gone.
@@ -171,9 +186,15 @@ pub fn backfill(conn: &Connection) -> rusqlite::Result<bool> {
         ))?
         .query_map([], |row| Ok((sql::id(row, 0)?, sql::id(row, 1)?)))?
         .collect::<rusqlite::Result<_>>()?;
+    let mut skipped = 0;
     for (c, m) in targets {
-        redact(conn, c, m)?;
+        match redact(conn, c, m) {
+            Ok(_) => {}
+            // One damaged row must not keep the host from starting.
+            Err(rusqlite::Error::FromSqlConversionFailure(..)) => skipped += 1,
+            Err(e) => return Err(e),
+        }
     }
     conn.execute("DELETE FROM host_meta WHERE k = ?1", [BACKFILL_KEY])?;
-    Ok(true)
+    Ok(Some(skipped))
 }

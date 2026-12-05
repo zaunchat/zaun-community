@@ -42,6 +42,7 @@ fn a_version_14_database_upgrades_and_redacts_its_history() {
     let live = ChannelId::random().unwrap();
     let gone_channel = ChannelId::random().unwrap();
     let (kept, deleted) = (MessageId::random().unwrap(), MessageId::random().unwrap());
+    let damaged = MessageId::random().unwrap();
     {
         let conn = at_version_14(&path);
         communities::insert(&conn, c, &common::community_record(None)).unwrap();
@@ -82,8 +83,22 @@ fn a_version_14_database_upgrades_and_redacts_its_history() {
             )
             .unwrap();
         }
+        // An edited message whose stored interaction does not decode.
+        conn.execute(
+            "INSERT INTO messages (community_id, channel_id, message_id, created_seq, \
+             author_member_id, content, policy_rev, created_at, edited_at, \
+             interaction_metadata) VALUES (?1, ?2, ?3, 5, ?4, 'damaged words', 1, 1, 2, '{}')",
+            params![
+                c.as_bytes(),
+                live.as_bytes(),
+                damaged.as_bytes(),
+                author.as_bytes()
+            ],
+        )
+        .unwrap();
         let events = [
             (live, 1, "message.created", kept, "old words"),
+            (live, 5, "message.created", damaged, "damaged words"),
             (live, 2, "message.created", deleted, "regretted words"),
             (live, 3, "message.updated", kept, "new words"),
             (live, 4, "message.deleted", deleted, ""),
@@ -127,11 +142,10 @@ fn a_version_14_database_upgrades_and_redacts_its_history() {
     }
     let mut w = Writer::open(&path).unwrap();
     assert_eq!(w.schema_version().unwrap(), 15);
-    assert!(w.transaction(|tx| message_events::backfill(tx)).unwrap());
-    assert!(
-        !w.transaction(|tx| message_events::backfill(tx)).unwrap(),
-        "once"
-    );
+    let skipped = w.transaction(|tx| message_events::backfill(tx)).unwrap();
+    assert_eq!(skipped, Some(1), "the damaged row is reported, not fatal");
+    let again = w.transaction(|tx| message_events::backfill(tx)).unwrap();
+    assert_eq!(again, None, "once");
 
     let conn = w.conn();
     let mut stmt = conn
@@ -150,7 +164,7 @@ fn a_version_14_database_upgrades_and_redacts_its_history() {
         .unwrap()
         .collect::<rusqlite::Result<_>>()
         .unwrap();
-    assert_eq!(rows.len(), 4, "the deleted channel's event is gone");
+    assert_eq!(rows.len(), 5, "the deleted channel's event is gone");
     let kinds: Vec<&str> = rows.iter().map(|r| r.1.as_str()).collect();
     assert_eq!(
         kinds,
@@ -158,13 +172,14 @@ fn a_version_14_database_upgrades_and_redacts_its_history() {
             "message.created",
             "message.deleted",
             "message.updated",
-            "message.deleted"
+            "message.deleted",
+            "message.created"
         ]
     );
     assert_eq!(rows[0].2["body"]["content"], "new words");
     assert_eq!(rows[1].2["body"], json!({ "message_id": deleted }));
     assert_eq!(rows[1].2["type"], "message.deleted");
-    for (_, _, _, subject) in &rows[..3] {
+    for (_, _, _, subject) in &rows {
         assert_eq!(subject.len(), 16);
     }
     assert_eq!(rows[0].3, kept.as_bytes());

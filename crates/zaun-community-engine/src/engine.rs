@@ -246,8 +246,15 @@ impl Engine {
     ) -> Result<Self, EngineError> {
         let mut db = crate::db::Writer::open(db_path)?;
         // Migration 0015: redact the stored events of messages deleted or edited before it.
-        db.transaction(|tx| crate::repo::message_events::backfill(tx))
+        let skipped = db
+            .transaction(|tx| crate::repo::message_events::backfill(tx))
             .map_err(|e| EngineError::Db(e.into()))?;
+        let diagnostics = match skipped {
+            Some(n) if n > 0 => vec![format!(
+                "migration 0015: {n} message(s) whose row does not decode keep their event text"
+            )],
+            _ => Vec::new(),
+        };
         let public = host_key.public_key();
         let id = zaun_community_protocol::crypto::host_id(&public);
         let window = config
@@ -287,7 +294,7 @@ impl Engine {
             clock,
             db,
             conns,
-            diagnostics: Vec::new(),
+            diagnostics,
             next_sweep_ms,
             guard: crate::pipeline::Guard::default(),
         })
