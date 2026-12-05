@@ -239,8 +239,8 @@ fn voice_rules() {
     bad("voice.join", json!({"key_package": ""}), "key_package");
     bad("voice.update", json!({}), "body");
     let signal = |n: usize| json!({"to": A, "voice_session": B, "data": blob(n)});
-    parse("voice.signal", &signal(8_192)).unwrap();
-    too_large("voice.signal", signal(8_193), "data");
+    parse("voice.signal", &signal(12_712)).unwrap();
+    too_large("voice.signal", signal(12_713), "data");
     let entry = |to: &str| json!({"to": to, "wrapped": blob(1_168)});
     let keys = |sender: usize, list: Vec<Value>| json!({"epoch": 1, "sender_keys": blob(sender), "keys": list});
     parse("voice.keys", &keys(5_468, vec![entry(A), entry(B)])).unwrap();

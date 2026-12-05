@@ -66,7 +66,7 @@ pub struct VoiceSignal {
     pub from: MemberId,
     /// The sender's stay.
     pub voice_session: VoiceSessionId,
-    /// SDP or ICE, opaque.
+    /// SDP or ICE sealed to this participant (`crypto::voice::SignalRoute`), opaque.
     pub data: Opaque,
 }
 

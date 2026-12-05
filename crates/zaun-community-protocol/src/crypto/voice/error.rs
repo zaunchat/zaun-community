@@ -34,6 +34,10 @@ pub enum VoiceError {
     /// HPKE failed: the wrapped key was not made for this recipient or was altered.
     #[error("the wrapped key does not open")]
     Unwrap,
+    /// A sealed signal does not open: not made for this participant, from another sender or
+    /// altered.
+    #[error("the signal does not open")]
+    Signal,
     /// The wrapped key's hash is not the one the sender signed for this recipient.
     #[error("the wrapped key is not the one the sender signed")]
     WrappedHash,

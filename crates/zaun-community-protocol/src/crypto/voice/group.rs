@@ -13,13 +13,16 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use zeroize::Zeroizing;
+
 use super::identity::VoiceIdentity;
 use super::package::{KeyPackage, PackageExpectation, SignedKeyPackage};
 use super::sender::{
     RecipientEntry, SenderKey, SenderKeys, SenderKeysExpectation, WrapContext, WrappedKey,
 };
 use super::session::VoiceSessionId;
-use super::sframe::{FrameOpener, FrameSealer, Header, kid_for, session_tag};
+use super::sframe::{FrameOpener, FrameSealer, Header, ReplayWindow, kid_for, session_tag};
+use super::signal::SignalRoute;
 use super::{MAX_RECIPIENTS, VoiceError};
 use crate::crypto::SecretKey;
 use crate::ids::{ChannelId, CommunityId, MemberId};
@@ -33,6 +36,12 @@ struct Peer {
     listens: bool,
     current: Option<(u32, FrameOpener)>,
     previous: Option<(u32, FrameOpener)>,
+    /// Signals to it: the route and the next counter.
+    to_it: SignalRoute,
+    sent: u64,
+    /// Signals from it: the route and the counters seen.
+    from_it: SignalRoute,
+    seen: ReplayWindow,
 }
 
 impl Peer {
@@ -186,6 +195,8 @@ impl GroupKeys {
         {
             return Err(VoiceError::KidCollision);
         }
+        let to_it = SignalRoute::between(&self.own, &package)?;
+        let from_it = SignalRoute::between(&package, &self.own)?;
         self.peers.insert(
             session,
             Peer {
@@ -195,6 +206,10 @@ impl GroupKeys {
                 listens: true,
                 current: None,
                 previous: None,
+                to_it,
+                sent: 0,
+                from_it,
+                seen: ReplayWindow::default(),
             },
         );
         self.needs_rekey = true;
@@ -325,6 +340,51 @@ impl GroupKeys {
         let opener = FrameOpener::new(&base, k.kid);
         peer.previous = peer.current.replace((k.epoch, opener));
         Ok(k.epoch)
+    }
+
+    /// Seals a signal for a peer (`voice.signal` `data`), signed with `member_key`; each one
+    /// to the same peer takes the next counter. Deafened peers are signalled too: they get no
+    /// keys, but still connect.
+    ///
+    /// # Errors
+    /// [`VoiceError::UnknownPeer`], and as [`SignalRoute::seal`].
+    pub fn seal_signal(
+        &mut self,
+        member_key: &SecretKey,
+        to: &VoiceSessionId,
+        payload: &[u8],
+    ) -> Result<Vec<u8>, VoiceError> {
+        let peer = self.peers.get_mut(to).ok_or(VoiceError::UnknownPeer)?;
+        let sealed = peer
+            .to_it
+            .seal(member_key, &peer.package, peer.sent, payload)?;
+        peer.sent = peer.sent.checked_add(1).ok_or(VoiceError::Exhausted)?;
+        Ok(sealed)
+    }
+
+    /// Opens a peer's signal: its member key must have signed it, for this participant's
+    /// package, and its counter must be new. A counter is recorded only once the signal opened;
+    /// up to [`super::REPLAY_WINDOW`] counters may come out of order.
+    ///
+    /// # Errors
+    /// [`VoiceError::UnknownPeer`], [`VoiceError::Replay`] for a counter already seen or too
+    /// old, and as [`SignalRoute::open`].
+    pub fn open_signal(
+        &mut self,
+        from: &VoiceSessionId,
+        wire: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, VoiceError> {
+        let peer = self.peers.get_mut(from).ok_or(VoiceError::UnknownPeer)?;
+        let opened = peer.from_it.open(
+            &self.identity,
+            &self.own,
+            &peer.member_key,
+            self.min_suite,
+            wire,
+        )?;
+        peer.seen.check(opened.counter)?;
+        peer.seen.mark(opened.counter);
+        Ok(opened.payload)
     }
 
     /// Opens a frame from whichever peer's KID it carries.

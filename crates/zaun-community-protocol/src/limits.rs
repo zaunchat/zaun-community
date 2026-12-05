@@ -177,8 +177,9 @@ pub const DAY_MS: u64 = 86_400_000;
 /// Largest `key_package` of `voice.join`, decoded bytes (opaque to the host; the media
 /// layer's packages are 4 680 bytes).
 pub const VOICE_KEY_PACKAGE_MAX: usize = 6_144;
-/// Largest `data` of `voice.signal` (WebRTC SDP or ICE), decoded bytes.
-pub const VOICE_SIGNAL_MAX: usize = 8_192;
+/// Largest `data` of `voice.signal`, decoded bytes: a sealed signal (ADR-0018 §6), up to
+/// 8 192 bytes of SDP or ICE sealed to the target's key package and signed, 12 712 bytes.
+pub const VOICE_SIGNAL_MAX: usize = crate::crypto::voice::SIGNAL_WIRE_MAX;
 /// Largest `sender_keys` of `voice.keys`, decoded bytes: the sender's signed message for one
 /// epoch, the same for every recipient (the media layer's are at most 5 468 bytes).
 pub const VOICE_SENDER_KEYS_MAX: usize = 6_144;
@@ -387,4 +388,8 @@ mod tests {
         B64_SENDER + (VOICE_MESH_MAX as usize - 1) * (B64_WRAPPED + 64) + 1_024 < MAX_COMMAND
     );
     const _: () = assert!(IN_FLIGHT_MIN <= IN_FLIGHT_DEFAULT && IN_FLIGHT_DEFAULT <= IN_FLIGHT_MAX);
+    // The largest sealed `voice.signal` fits in one command and its event in one frame.
+    const B64_SIGNAL: usize = VOICE_SIGNAL_MAX.div_ceil(3) * 4;
+    const _: () = assert!(VOICE_SIGNAL_MAX == 12_712);
+    const _: () = assert!(B64_SIGNAL + 1_024 < MAX_COMMAND);
 }

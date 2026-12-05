@@ -4,8 +4,9 @@
 //! mesh of at most `mesh_max`), and the host only:
 //! - decides who may be in which voice channel (`CONNECT`, `SPEAK`, the moderation bits,
 //!   timeouts, lockdown, `user_limit`);
-//! - relays `voice.signal` (SDP and ICE) and `voice.keys` (media keys wrapped for one
-//!   participant) to the one participant they name, live and never stored;
+//! - relays `voice.signal` (SDP and ICE, sealed to one participant) and `voice.keys` (media
+//!   keys wrapped for one participant) to the one participant they name, live and never
+//!   stored;
 //! - tells clients its ICE servers and whether direct paths are allowed ([`IcePolicy`]).
 //!
 //! Key packages and wrapped keys are opaque here: their format and cryptography are the
@@ -88,7 +89,8 @@ pub struct Signal {
     pub to: MemberId,
     /// That participant's current stay; a stale one is refused.
     pub voice_session: VoiceSessionId,
-    /// SDP or ICE, opaque, at most 8 KiB.
+    /// SDP or ICE sealed to that participant (`crypto::voice::SignalRoute`), opaque, at most
+    /// [`VOICE_SIGNAL_MAX`] bytes.
     pub data: Opaque,
 }
 
