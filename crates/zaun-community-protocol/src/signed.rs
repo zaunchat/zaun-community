@@ -32,7 +32,7 @@ pub use bot_package::{
 pub use delegation::{HostDelegation, Scopes};
 pub use descriptor::{
     AdmissionMode, AdmissionSummary, CommunityDescriptor, DelegationRef, Discovery,
-    VerificationLevel,
+    VerificationLevel, claimed_embedded_rotation,
 };
 pub use error::{RegistrationError, RotationError, SessionProofError, SignedError, ValidityError};
 pub use export_manifest::{

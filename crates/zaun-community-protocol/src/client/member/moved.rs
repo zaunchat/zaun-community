@@ -8,8 +8,8 @@ use crate::event::DescriptorUpdated;
 use crate::ids::{Challenge, CommunityId, HostId};
 use crate::keys::PublicKey;
 use crate::signed::{
-    AcceptedState, CommunityDescriptor, MemberReauth, SignedObject, SignedRootRotation, ValidPair,
-    ValidityError, validate_pair,
+    AcceptedState, MemberReauth, SignedObject, SignedRootRotation, ValidPair, ValidityError,
+    claimed_embedded_rotation, validate_pair,
 };
 
 use super::BuildError;
@@ -88,12 +88,13 @@ pub fn moved(
     current_host: HostId,
     now_ms: u64,
 ) -> Result<Option<Moved>, ValidityError> {
+    // §3.6: only field 5 is read before verification, to extend the candidate chain;
+    // `validate_pair` then verifies it link by link with the descriptor.
     let mut links = chain.to_vec();
-    if let Ok(candidate) = CommunityDescriptor::decode_unverified(&event.descriptor.bytes)
-        && let Some(link) = candidate.rotations.last()
+    if let Ok(Some(link)) = claimed_embedded_rotation(&event.descriptor.bytes)
         && links.last().map(|l| &l.bytes) != Some(&link.bytes)
     {
-        links.push(link.clone());
+        links.push(link);
     }
     let pair = validate_pair(
         community_id,

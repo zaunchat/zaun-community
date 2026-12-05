@@ -6,9 +6,10 @@ mod rules;
 
 pub use parts::{AdmissionMode, AdmissionSummary, DelegationRef, Discovery, VerificationLevel};
 
-use super::object::SignedObject;
+use super::object::{SignedObject, read_format};
 use super::rotation::SignedRootRotation;
 use crate::crypto::Context;
+use crate::encoding::{DecodeError, Reader};
 use crate::ids::CommunityId;
 use crate::keys::PublicKey;
 
@@ -63,4 +64,25 @@ pub struct CommunityDescriptor {
 
 impl SignedObject for CommunityDescriptor {
     const CONTEXT: Context = Context::Descriptor;
+}
+
+/// The descriptor's **claimed** latest rotation (field 5), read from unverified bytes at its
+/// fixed offset (after `format`, `community_id`, `revision` and `root_public_key`); nothing
+/// after field 5 is decoded.
+///
+/// It only chooses the candidate rotation chain. That chain and the descriptor are then
+/// authenticated by [`super::verify_chain`] and the descriptor's signature, before the
+/// descriptor is decoded (§3.6).
+///
+/// # Errors
+/// [`DecodeError`] when fields 1–5 do not read.
+pub fn claimed_embedded_rotation(
+    descriptor_bytes: &[u8],
+) -> Result<Option<SignedRootRotation>, DecodeError> {
+    let mut r = Reader::new(descriptor_bytes);
+    read_format(&mut r)?;
+    let _community: CommunityId = r.get()?;
+    let _revision = r.u64()?;
+    let _root: PublicKey = r.get()?;
+    Ok(r.list(rules::ROTATIONS_MAX, Reader::get)?.pop())
 }

@@ -5,9 +5,7 @@ use zaun_community_protocol::command::community::{DescriptorPublish, Published};
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::event::{DescriptorUpdated, Event};
 use zaun_community_protocol::json::SignedJson;
-use zaun_community_protocol::signed::{
-    CommunityDescriptor, Signed, SignedObject, validate_descriptor, validate_pair,
-};
+use zaun_community_protocol::signed::{Signed, claimed_embedded_rotation, validate_descriptor};
 
 use super::checks::{accepted_state, icon, operates, owner_of, record, refusal};
 use super::{chain, operated, store};
@@ -34,37 +32,28 @@ pub(super) fn publish(ctx: &mut Ctx<'_>, body: &DescriptorPublish) -> Handled {
     let mut links = chain::stored(ctx.tx, c)?;
     let state = accepted_state(&rec, &current, &links);
     // SPEC: the body carries no chain, so the only new rotation the host can learn is the
-    // one embedded in the descriptor (§4.1 field 5). It is read before the descriptor's
-    // signature is checked only to build the candidate chain, which `validate_*` then
-    // verifies link by link (§4.6) together with the descriptor.
-    let candidate = CommunityDescriptor::decode_unverified(&body.descriptor.bytes)
-        .map_err(|_| ErrorBody::invalid_signature("descriptor"))?;
-    if let Some(link) = candidate.rotations.last()
+    // one embedded in the descriptor (§4.1 field 5). Only that field is read before the
+    // descriptor's signature is checked (§3.6), to build the candidate chain, which
+    // `validate_descriptor` then verifies link by link (§4.6) together with the descriptor.
+    if let Ok(Some(link)) = claimed_embedded_rotation(&body.descriptor.bytes)
         && links.last().map(|l| &l.bytes) != Some(&link.bytes)
     {
-        links.push(link.clone());
+        links.push(link);
     }
     let stored = SignedJson {
         bytes: rec.delegation.clone(),
         sig: rec.delegation_sig.clone(),
     };
     let given = body.delegation.as_ref().unwrap_or(&stored);
-    let (descriptor, delegation) = if candidate.delegation.is_some() {
-        let pair = validate_pair(
-            &c,
-            &body.descriptor,
-            given,
-            &links,
-            Some(&state),
-            ctx.now_ms,
-        )
-        .map_err(refusal)?;
+    let valid = validate_descriptor(&c, &body.descriptor, &links, Some(&state)).map_err(refusal)?;
+    let (descriptor, delegation) = if valid.descriptor().object().delegation.is_some() {
+        let pair = valid
+            .with_delegation(given, Some(&state), ctx.now_ms)
+            .map_err(refusal)?;
         (pair.descriptor().clone(), Some(pair.delegation().clone()))
     } else {
         // SPEC: a descriptor without a delegation suspends the community (§4.1 field 21,
         // §4.3): it is accepted on rule 1 and rule 5 alone, and this host stops operating.
-        let valid =
-            validate_descriptor(&c, &body.descriptor, &links, Some(&state)).map_err(refusal)?;
         (valid.descriptor().clone(), None)
     };
     let d = descriptor.object();

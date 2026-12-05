@@ -8,7 +8,7 @@ use crate::encoding::{Decode, DecodeError, Encode, EncodeError, Reader, Writer};
 use crate::keys::{KeyEncodingError, SIGNATURE_LEN, Signature};
 use crate::limits::MAX_CANONICAL_FIELD;
 use crate::signed::error::SignedError;
-use crate::signed::object::SignedObject;
+use crate::signed::object::{SignedObject, read_format};
 
 /// A rotation with both signatures, unverified (verify with [`super::verify_chain`]).
 ///
@@ -56,6 +56,19 @@ impl Decode for SignedRootRotation {
 type SignFn = fn(&SecretKey, Context, &[u8]) -> Result<Signature, SignError>;
 
 impl SignedRootRotation {
+    /// The **claimed** `rotation_seq` (field 3), read from the unverified `bytes` at its fixed
+    /// offset (after `format` and `community_id`); nothing else is decoded. It only places
+    /// the link in a candidate chain, which [`super::verify_chain`] then verifies.
+    ///
+    /// # Errors
+    /// [`DecodeError`] when the bytes are too short or the format is unknown.
+    pub fn claimed_seq(&self) -> Result<u64, DecodeError> {
+        let mut r = Reader::new(&self.bytes);
+        read_format(&mut r)?;
+        r.fixed(32)?;
+        r.u64()
+    }
+
     /// Encodes `rotation` once and signs it (hedged) with the retiring key `old` and the new
     /// key `new`, proving possession of both.
     ///
