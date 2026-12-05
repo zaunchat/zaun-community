@@ -10,6 +10,17 @@ use support::*;
 use zaun_community_protocol::bits::Permissions;
 
 #[test]
+fn owner_only_commands_refuse_other_members_before_anything_else() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "OwnerOnly", 1);
+    // Refused for who sends it, before the body is even read (permissions §6).
+    for kind in ["community.descriptor.publish", "bot.install", "bot.remove"] {
+        let resp = f.members[0].call(&mut net, kind, None, json!({ "nonsense": true }));
+        assert_eq!(code(&resp), "FORBIDDEN", "{kind}: {resp}");
+    }
+}
+
+#[test]
 fn publish_is_owner_only_and_needs_a_newer_revision() {
     let mut net = Net::new();
     let mut f = community(&mut net, "Publish", 2);

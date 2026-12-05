@@ -6,7 +6,7 @@ use rusqlite::Connection;
 use zaun_community_protocol::command::Command;
 use zaun_community_protocol::envelope::{CommandEnvelope, ErrorBody, ResponseEnvelope};
 use zaun_community_protocol::ids::RequestId;
-use zaun_community_protocol::permissions::{UNBOUND_ONLY, gate, gate_unbound};
+use zaun_community_protocol::permissions::{Access, UNBOUND_ONLY, gate, gate_unbound, required};
 
 use super::guard::rl_limiter::Limiter;
 use super::idem::{gate_error, lookup, record};
@@ -112,6 +112,12 @@ pub(crate) fn run(tx: &Connection, inp: &Input<'_>, limiter: &mut Limiter) -> Re
                 return Ok(step);
             }
             gate(a.state(), kind).map_err(|d| TxErr::Early(gate_error(d, a)))?;
+            // An owner-only row admits nobody else, whatever its bits (permissions §6),
+            // checked here once for every such command; handlers keep their own check. The
+            // host operator's bot commands do not come through here.
+            if required(kind).is_some_and(|r| r.access == Access::Owner) && !a.is_owner {
+                return Err(TxErr::Early(ErrorBody::forbidden(None, None)));
+            }
         }
         _ => gate_unbound(kind).map_err(|_| TxErr::Early(ErrorBody::not_bound()))?,
     }
