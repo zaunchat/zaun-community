@@ -80,7 +80,7 @@ fn edit_ephemeral(
     if let Some(c) = &b.components {
         m.components.clone_from(c);
     }
-    m.flags = edit::new_flags(m.flags, b.flags);
+    m.flags = edit::new_flags(m.flags, b.flags)?;
     m.edited_at = Some(ctx.now_ms);
     row.ephemeral_message = reply::ephemeral(ctx, row, EphemeralOp::Updated, Some(m))?;
     Ok(())

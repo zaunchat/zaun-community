@@ -1,6 +1,8 @@
 //! Test bot for the runtime's guest tests. `/ping` answers `pong`; other command names
 //! exercise the sandbox: `fs` (no files), `spin` (CPU deadline), `slow` (auto-defer),
-//! `oom` (memory limit), `store` (storage), `fetch` (network grant), `timer`.
+//! `oom` (memory limit), `store` (storage), `fetch` (network grant), `timer`; `secret`
+//! answers `slow`ly and ephemerally. A click on a component `slow` answers late with a
+//! message.
 
 wit_bindgen::generate!({ world: "bot", path: "../../../wit/0.1.0" });
 
@@ -13,14 +15,26 @@ use zaun::bot::{http, interactions, log, storage, timers};
 struct Echo;
 
 fn say(text: &str) -> Response {
+    say_with(text, MessageFlags::empty())
+}
+
+fn say_with(text: &str, flags: MessageFlags) -> Response {
     Response::Message(MessageBody {
         content: Some(text.to_owned()),
         embeds: Vec::new(),
         components: Vec::new(),
         attachments: Vec::new(),
         mentions: None,
-        flags: MessageFlags::empty(),
+        flags,
     })
+}
+
+/// Runs for 2.8 s, past the runtime's auto-defer.
+fn busy() {
+    let start = std::time::Instant::now();
+    while start.elapsed().as_millis() < 2_800 {
+        core::hint::black_box(0);
+    }
 }
 
 fn command(name: &str) -> ApplicationCommand {
@@ -47,8 +61,20 @@ impl Guest for Echo {
     }
 
     fn on_interaction(i: Interaction) {
-        let InteractionData::Command(c) = &i.data else { return };
         let id = &i.interaction_id;
+        if let InteractionData::Component(c) = &i.data {
+            if c.custom_id == "slow" {
+                busy();
+                let _ = interactions::respond(id, &say("clicked"));
+            }
+            return;
+        }
+        let InteractionData::Command(c) = &i.data else { return };
+        if c.name == "secret" {
+            busy();
+            let _ = interactions::respond(id, &say_with("hush", MessageFlags::EPHEMERAL));
+            return;
+        }
         let text = match c.name.as_str() {
             "ping" => "pong".to_owned(),
             "fs" => match std::fs::read("/etc/passwd") {
@@ -63,10 +89,7 @@ impl Guest for Echo {
                 let _ = interactions::delete_original("x");
             },
             "slow" => {
-                let start = std::time::Instant::now();
-                while start.elapsed().as_millis() < 2_800 {
-                    core::hint::black_box(0);
-                }
+                busy();
                 "late".to_owned()
             }
             "oom" => {

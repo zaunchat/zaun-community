@@ -16,11 +16,20 @@ use crate::repo::{attachments, messages};
 
 /// The flags after an edit: `LOADING` ends; given flags replace the settable ones, and
 /// `IS_COMPONENTS_V2` is never removed.
-pub(super) fn new_flags(old: u32, given: Option<u32>) -> u32 {
+///
+/// # Errors
+/// `BAD_REQUEST{field:"flags"}` when given flags would add or remove `EPHEMERAL`: a private
+/// reply never becomes a channel message, nor the reverse.
+// SPEC: §8.14 does not say what an edit's EPHEMERAL bit means; dropping it silently posted a
+// slow bot's private answer publicly (audit A2), so a change is refused.
+pub(super) fn new_flags(old: u32, given: Option<u32>) -> Result<u32, ServiceError> {
     let kept = old & flags::IS_COMPONENTS_V2;
     match given {
-        Some(f) => (f & flags::SETTABLE & !flags::EPHEMERAL) | kept | (old & flags::EPHEMERAL),
-        None => old & !flags::LOADING,
+        Some(f) if (f ^ old) & flags::EPHEMERAL != 0 => {
+            Err(ErrorBody::bad_request(Some("flags")).into())
+        }
+        Some(f) => Ok((f & flags::SETTABLE) | kept),
+        None => Ok(old & !flags::LOADING),
     }
 }
 
@@ -43,7 +52,7 @@ pub(crate) fn edit_channel(
         .unwrap_or_else(|| msg.content.clone().unwrap_or_default());
     let embeds = body.embeds.as_deref().unwrap_or(&msg.embeds);
     let components = body.components.as_deref().unwrap_or(&msg.components);
-    let wire = new_flags(msg.wire_flags, body.flags);
+    let wire = new_flags(msg.wire_flags, body.flags)?;
     let v2 = wire & flags::IS_COMPONENTS_V2 != 0;
     if v2 && (!content.is_empty() || !embeds.is_empty()) {
         return Err(ErrorBody::bad_request(Some("content")).into());

@@ -234,16 +234,66 @@ fn guest_end_to_end() {
     let ac = bot.wait_sent(|k, b| k == "interaction.respond" && b["interaction_id"] == "i6");
     assert_eq!(ac["type"], 8);
     assert_eq!(ac["data"]["choices"][0]["value"], 1);
-    // A handler still running at 2.5 s is deferred, and its answer becomes an edit.
+    slow_handlers_are_deferred_privately(&bot);
+}
+
+/// A handler still running at 2.5 s is deferred ephemerally (audit A2): nothing reaches the
+/// channel before the bot says whether its answer is private.
+fn slow_handlers_are_deferred_privately(bot: &Bot) {
+    let sent_of = |id: &str| -> Vec<(String, Value)> {
+        let all = bot.sent.lock().unwrap();
+        all.iter()
+            .filter(|(_, b)| b["interaction_id"] == id)
+            .cloned()
+            .collect()
+    };
+    // A public answer: a follow-up, then the ephemeral loading message goes.
     bot.runtime
         .deliver("bot1", interaction("i7", 2, "slow"))
         .unwrap();
     bot.wait_report(|r| matches!(r, RuntimeReport::AutoDeferred { interaction_id, .. } if interaction_id == "i7"));
-    let deferred = bot.wait_sent(|k, b| k == "interaction.respond" && b["interaction_id"] == "i7");
-    assert_eq!(deferred["type"], 5);
+    bot.wait_sent(|k, b| k == "interaction.original.delete" && b["interaction_id"] == "i7");
+    let calls = sent_of("i7");
+    let kinds: Vec<&str> = calls.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "interaction.respond",
+            "interaction.followup",
+            "interaction.original.delete"
+        ]
+    );
+    assert_eq!(calls[0].1["type"], 5);
+    assert_eq!(calls[0].1["data"]["flags"], 64);
+    assert_eq!(calls[1].1["content"], "late");
+    // An ephemeral answer edits the ephemeral loading message.
+    bot.runtime
+        .deliver("bot1", interaction("i8", 2, "secret"))
+        .unwrap();
     let edit =
-        bot.wait_sent(|k, b| k == "interaction.original.edit" && b["interaction_id"] == "i7");
-    assert_eq!(edit["content"], "late");
+        bot.wait_sent(|k, b| k == "interaction.original.edit" && b["interaction_id"] == "i8");
+    assert_eq!(edit["content"], "hush");
+    assert_eq!(edit["flags"], 64);
+    let kinds: Vec<String> = sent_of("i8").into_iter().map(|(k, _)| k).collect();
+    assert_eq!(kinds, ["interaction.respond", "interaction.original.edit"]);
+    // A component click is deferred invisibly; a late message is a follow-up, never an edit
+    // of the message holding the component.
+    let click = json!({
+        "interaction_id": "i9", "type": 3, "bot_id": "bot1", "channel_id": "c1",
+        "member": {"member_id": "u1", "display_name": "u", "role_ids": [], "joined_at": 0},
+        "app_permissions": "0",
+        "data": {"custom_id": "slow", "component_type": 2},
+        "created_at": 0
+    });
+    bot.runtime
+        .deliver("bot1", BotInput::Interaction(click.to_string()))
+        .unwrap();
+    let follow = bot.wait_sent(|k, b| k == "interaction.followup" && b["interaction_id"] == "i9");
+    assert_eq!(follow["content"], "clicked");
+    let calls = sent_of("i9");
+    assert_eq!(calls[0].0, "interaction.respond");
+    assert_eq!(calls[0].1["type"], 6);
+    assert_eq!(calls.len(), 2, "{calls:?}");
 }
 
 #[test]

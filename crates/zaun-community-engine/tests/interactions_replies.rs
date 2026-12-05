@@ -228,3 +228,38 @@ fn components_on_an_ephemeral_reply_work_for_its_invoker() {
     w.net.advance(16 * 60_000);
     assert_eq!(err(&click(&mut w, &message, "yes")), "NOT_FOUND");
 }
+
+#[test]
+fn an_original_edit_cannot_change_ephemeral() {
+    let mut w = World::new();
+    let cmd = ping(&mut w);
+    // A deferred ephemeral reply stays ephemeral: an edit without EPHEMERAL is refused,
+    // and nothing reaches the channel.
+    let id = w.invoke(1, &cmd, json!([]));
+    ok(&w.respond(&id, 5, json!({"flags": 64})));
+    let public = w.call(
+        0,
+        "interaction.original.edit",
+        json!({"interaction_id": id, "content": "secret", "flags": 4}),
+    );
+    assert_eq!(err(&public), "BAD_REQUEST");
+    assert_eq!(public["error"]["field"], "flags");
+    w.pull();
+    assert!(w.last(2, "message.created").is_none());
+    assert!(w.last(2, "message.updated").is_none());
+    ok(&w.call(
+        0,
+        "interaction.original.edit",
+        json!({"interaction_id": id, "content": "secret", "flags": 64}),
+    ));
+    // A channel reply cannot become ephemeral.
+    let id = w.invoke(1, &cmd, json!([]));
+    ok(&w.respond(&id, 5, Value::Null));
+    let private = w.call(
+        0,
+        "interaction.original.edit",
+        json!({"interaction_id": id, "content": "x", "flags": 64}),
+    );
+    assert_eq!(err(&private), "BAD_REQUEST");
+    assert_eq!(private["error"]["field"], "flags");
+}
