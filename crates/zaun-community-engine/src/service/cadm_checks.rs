@@ -51,8 +51,8 @@ pub(super) fn refusal(e: ValidityError) -> ServiceError {
 
 /// The member the descriptor's `owner_member_key` binds (ADR-0005).
 // SPEC: §8.1 allows transferring ownership through a new descriptor but names no check; the
-// key must belong to an admitted member here, else `BAD_REQUEST{descriptor}`, so the stored
-// owner never disagrees with the descriptor.
+// key must belong to an admitted member here and must not be the root key, else
+// `BAD_REQUEST{descriptor}`, so the stored owner never disagrees with the descriptor.
 ///
 /// # Errors
 /// `BAD_REQUEST{descriptor}`, SQLite errors.
@@ -61,8 +61,12 @@ pub(super) fn owner_of(
     c: CommunityId,
     d: &CommunityDescriptor,
 ) -> Result<MemberId, ServiceError> {
-    let hash = content_hash(d.owner_member_key.as_bytes());
     let bad = || ServiceError::from(ErrorBody::bad_request(Some("descriptor")));
+    // One key per role (§3.5): the root key is never also the owner's member key.
+    if d.owner_member_key == d.root_public_key {
+        return Err(bad());
+    }
+    let hash = content_hash(d.owner_member_key.as_bytes());
     let m = member_state::by_key_hash(conn, c, &hash)?.ok_or_else(bad)?;
     match members::get(conn, c, m)? {
         Some(rec) if rec.state.is_admitted() => Ok(m),

@@ -11,7 +11,7 @@ mod session;
 #[allow(unused_imports)]
 pub use client::{Client, code, ok};
 #[allow(unused_imports)]
-pub use genesis::{Genesis, genesis, registration};
+pub use genesis::{Genesis, genesis, genesis_with_root, registration};
 #[allow(unused_imports)]
 pub use session::secret_of;
 

@@ -61,6 +61,7 @@ pub fn delegate(
 /// descriptor revision 1 naming it, with `owner_member_key` as the owner binding.
 ///
 /// # Errors
+/// [`BuildError::OwnerIsRoot`] when `owner_member_key` is the root key;
 /// [`BuildError::Signed`] for a field rule or a signing failure.
 pub fn genesis(
     root: &SecretKey,
@@ -70,6 +71,9 @@ pub fn genesis(
     now_ms: u64,
 ) -> Result<Genesis, BuildError> {
     let root_public_key = root.public_key();
+    if *owner_member_key == root_public_key {
+        return Err(BuildError::OwnerIsRoot);
+    }
     let community_id = crypto::community_id(&root_public_key);
     let delegation = delegate(root, community_id, host, 1, None, now_ms)?;
     let descriptor = CommunityDescriptor {

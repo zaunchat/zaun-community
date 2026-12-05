@@ -102,6 +102,9 @@ pub enum BuildError {
     /// The member key is not the descriptor's `owner_member_key`.
     #[error("the member key is not the owner binding")]
     OwnerKey,
+    /// The descriptor's `owner_member_key` is its root key: the two roles need two keys.
+    #[error("the owner's member key is the root key")]
+    OwnerIsRoot,
     /// A field breaks its rule, or signing failed.
     #[error(transparent)]
     Signed(#[from] SignedError),

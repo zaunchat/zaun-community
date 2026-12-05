@@ -115,3 +115,24 @@ fn create_body_rejects_a_non_owner_key() {
     let err = owner::create_body(&g, &key(OTHER), challenge, "Owner", NOW).unwrap_err();
     assert_eq!(err, BuildError::OwnerKey);
 }
+
+/// The root key never doubles as the owner's member key: a member key is used on every
+/// connection, the root key should stay offline (§3.5, one key per role).
+#[test]
+fn the_root_key_cannot_be_the_owner_member_key() {
+    let content = owner::DescriptorContent::new("Zaun Test");
+    let err = owner::genesis(
+        &key(ROOT),
+        &key(ROOT).public_key(),
+        content,
+        &host_info(),
+        NOW,
+    )
+    .unwrap_err();
+    assert_eq!(err, BuildError::OwnerIsRoot);
+    let g = make_genesis();
+    let mut next = owner::next_revision(g.descriptor.object(), NOW + 1);
+    next.owner_member_key = key(ROOT).public_key();
+    let err = owner::publish_body(next, &key(ROOT), None, None).unwrap_err();
+    assert_eq!(err, BuildError::OwnerIsRoot);
+}

@@ -125,7 +125,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
 }
 
 /// §8.1: the delegation names this host and key with every v1 scope, revision 1, and the
-/// owner binding is the registering key.
+/// owner binding is the registering key, which is not the root key.
 fn check_pair(ctx: &Ctx<'_>, pair: &ValidPair, body: &Create) -> Result<(), ServiceError> {
     let g = pair.delegation().object();
     // SPEC: §8.1 does not name the error for a delegation to another host or without the v1
@@ -142,7 +142,9 @@ fn check_pair(ctx: &Ctx<'_>, pair: &ValidPair, body: &Create) -> Result<(), Serv
     }
     // The owner binding (ADR-0005): only the key the root signed may become the owner.
     // SPEC: §8.1 names no error for a mismatch; `BAD_REQUEST{member_public_key}` is used.
-    if d.owner_member_key != body.member_public_key {
+    // SPEC: §3.5 gives each key one role, but §8.1 does not say a root key may not also be
+    // the owner's member key; it is refused with the same error.
+    if d.owner_member_key != body.member_public_key || d.owner_member_key == d.root_public_key {
         return Err(ErrorBody::bad_request(Some("member_public_key")).into());
     }
     Ok(())

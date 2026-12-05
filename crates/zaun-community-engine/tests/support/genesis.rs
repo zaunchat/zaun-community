@@ -19,7 +19,23 @@ pub struct Genesis {
 
 /// Signs revision 1 of a descriptor naming `owner_member` as owner, delegated to `host`.
 pub fn genesis(host: &PublicKey, owner_member: &PublicKey, name: &str, now: u64) -> Genesis {
-    let root = SecretKey::generate().unwrap();
+    genesis_with_root(
+        SecretKey::generate().unwrap(),
+        host,
+        owner_member,
+        name,
+        now,
+    )
+}
+
+/// As [`genesis`], signed by the given `root`.
+pub fn genesis_with_root(
+    root: SecretKey,
+    host: &PublicKey,
+    owner_member: &PublicKey,
+    name: &str,
+    now: u64,
+) -> Genesis {
     let root_pk = root.public_key();
     let community_id = crypto::community_id(&root_pk);
     let delegation = HostDelegation {
