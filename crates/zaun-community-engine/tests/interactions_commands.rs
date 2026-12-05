@@ -224,3 +224,23 @@ fn external_bots_take_grants_get_stripped_history_and_cannot_report() {
     );
     assert_eq!(err(&report), "FORBIDDEN");
 }
+
+/// A bot sets its commands on every start: an unchanged list sends no `command.updated`.
+#[test]
+fn an_unchanged_command_list_is_not_announced_again() {
+    let mut w = World::new();
+    let list = json!([{"name": "ping", "description": "Ping"}]);
+    w.set_commands(list.clone());
+    w.pull();
+    let before = w.fx.members[1].events_of("command.updated").len();
+    assert_eq!(before, 1);
+    w.set_commands(list);
+    w.pull();
+    assert_eq!(w.fx.members[1].events_of("command.updated").len(), before);
+    w.set_commands(json!([{"name": "pong", "description": "Pong"}]));
+    w.pull();
+    assert_eq!(
+        w.fx.members[1].events_of("command.updated").len(),
+        before + 1
+    );
+}
