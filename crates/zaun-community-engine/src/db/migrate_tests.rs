@@ -254,6 +254,7 @@ fn migration_0017_fills_in_each_communitys_delegation_expiry() {
     assert_eq!(expiry(2), None);
     assert_eq!(expiry(3), Some(i64::MAX));
     assert_eq!(expiry(4), Some(0), "a corrupt delegation counts as expired");
+}
 
 #[test]
 fn migration_0018_keeps_bot_settings_in_the_clear_for_the_engine_to_seal() {

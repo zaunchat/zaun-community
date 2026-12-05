@@ -137,20 +137,6 @@ impl Writer {
         &self.conn
     }
 
-    /// Copies the write-ahead log into the database and truncates it to zero bytes
-    /// (`PRAGMA wal_checkpoint(TRUNCATE)`), so text deleted since the last checkpoint leaves
-    /// `host.db-wal` too (`secure_delete` already overwrote it in the database). Returns
-    /// whether the checkpoint completed; a reader still using the log makes it partial.
-    ///
-    /// # Errors
-    /// An SQLite error.
-    pub fn checkpoint(&self) -> Result<bool, DbError> {
-        let busy: i64 = self
-            .conn
-            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
-        Ok(busy == 0)
-    }
-
     /// The schema version recorded in the database.
     ///
     /// # Errors
