@@ -18,10 +18,11 @@ pub enum Level {
     Error,
     /// Recoverable problems.
     Warn,
-    /// Start, stop, connections opened and closed (the default).
+    /// Start, stop and bots loaded (the default). Nothing per connection: when members come
+    /// and go is theirs, not the operator's log.
     #[default]
     Info,
-    /// Every transport event, by id only.
+    /// Every transport event, by id only, connections opened and closed included.
     Debug,
 }
 

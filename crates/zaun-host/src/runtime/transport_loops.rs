@@ -173,7 +173,7 @@ pub fn read(
                 None
             }
             TransportEvent::Opened(id, pq) => {
-                log.info(format_args!("connection {id} opened"));
+                log.debug(format_args!("connection {id} opened"));
                 gate.opened(port, id, pq, log)
             }
             TransportEvent::Changed(id, pq) => gate.changed(port, id, pq, log),
@@ -188,7 +188,7 @@ pub fn read(
                 None
             }
             TransportEvent::Closed(id) => {
-                log.info(format_args!("connection {id} closed"));
+                log.debug(format_args!("connection {id} closed"));
                 gate.closed(id).then(|| Inbound::Closed(transport_ref(id)))
             }
             TransportEvent::FileOffered {
@@ -446,7 +446,7 @@ pub fn send<P: Port>(
             match control {
                 Control::Close(to) => match friend_id(&to) {
                     Some(friend) => {
-                        log.info(format_args!("closing connection {friend}"));
+                        log.debug(format_args!("closing connection {friend}"));
                         if let Err(e) = port.remove(friend) {
                             log.warn(format_args!("connection {friend}: close failed: {e}"));
                         }
