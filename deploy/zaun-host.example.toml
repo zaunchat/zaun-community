@@ -65,9 +65,9 @@ ice_servers = []          # e.g. ["stun:stun.example.net:3478", "turn:turn.examp
 # Or, with your own coturn (use-auth-secret, static-auth-secret=...), name a file (mode 0600)
 # holding that shared secret instead: every voice.join then gets credentials of its own,
 # "<expiry>:<random>" with HMAC-SHA1 of it (the TURN REST API), naming no member and expiring
-# after turn_credential_ttl_s (60..=604800, default 6 h): past it the TURN server refuses to
-# refresh a stay's allocations or open new ones, so a stay longer than that ends and is joined
-# again (hosted bots rejoin by themselves). Never set both files.
+# after turn_credential_ttl_s (60..=604800, default 6 h). Past it the TURN server refuses the
+# stay new allocations (each participant who joins later needs one) and may refuse refreshes;
+# the stay then ends and is joined again (hosted bots rejoin by themselves). Never set both.
 # turn_secret_file = "/run/credentials/zaun-host.service/turn-secret"
 # turn_credential_ttl_s = 21600
 

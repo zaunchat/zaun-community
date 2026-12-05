@@ -25,8 +25,9 @@ pub(super) struct RawVoice {
     turn_credential_ttl_s: u64,
 }
 
-/// How long minted TURN credentials last by default: 6 h, longer than most stays (past it the
-/// TURN server refuses the stay's refreshes and new allocations, and the stay ends).
+/// How long minted TURN credentials last by default: 6 h, longer than most stays. Past it the
+/// TURN server refuses the stay new allocations (one per participant who joins later) and may
+/// refuse refreshes; the stay then ends, and a hosted bot's joins again.
 pub const TURN_CREDENTIAL_TTL_S: u64 = 21_600;
 /// The shortest and longest `turn_credential_ttl_s`: a minute to a week.
 const TURN_CREDENTIAL_TTL_RANGE: (u64, u64) = (60, 604_800);
