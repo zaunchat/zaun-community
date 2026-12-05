@@ -74,6 +74,11 @@ pub struct VoiceOptions {
     /// empty channel, does not count. `None` (the default) never ends the stay for this:
     /// one participant's network failing looks the same.
     pub end_when_stranded: Option<Duration>,
+    /// The peers' candidate addresses a direct path may try; `None` tries all of them. A
+    /// stay that runs inside a server (a hosted bot's) passes a check for public addresses, so
+    /// a peer cannot make the server probe its own network. Paths through the relay are the
+    /// TURN server's to police.
+    pub direct_peers: Option<fn(IpAddr) -> bool>,
 }
 
 /// What a stay needs besides its link.

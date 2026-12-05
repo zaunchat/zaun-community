@@ -35,6 +35,8 @@ impl Worker {
                 never_listen: true,
                 allow_direct: self.setup.direct,
                 end_when_stranded: Some(STRANDED),
+                // A peer's candidates must not make the host probe its own network.
+                direct_peers: Some(zaun_bot_runtime::http::addr::is_public),
                 ..VoiceOptions::default()
             },
             pins: Box::new(TrustHost::default()),

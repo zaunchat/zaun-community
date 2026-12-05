@@ -58,6 +58,10 @@ pub(crate) const ALLOCATE_WITHIN: Duration = Duration::from_secs(8);
 const FIRST: u32 = 0;
 /// A peer's signals kept while its connection waits for its allocation.
 const QUEUED_MAX: usize = 8;
+/// A peer's candidates one connection tries, SDP and trickled together: a browser offers a
+/// few per network interface and TURN transport, and each one takes a relay permission and
+/// connectivity checks, so a peer cannot make this stay probe without end.
+const REMOTE_CANDIDATES_MAX: usize = 16;
 
 /// What the media thread hears.
 pub(crate) enum Input {
@@ -125,6 +129,8 @@ pub(crate) struct Start {
     pub(crate) wall: Box<dyn Fn() -> u64 + Send>,
     /// End the stay once every participant it reached was unreachable this long.
     pub(crate) stranded: Option<Duration>,
+    /// The peers' addresses a direct path may try (all when `None`).
+    pub(crate) reach: Option<fn(IpAddr) -> bool>,
 }
 
 #[allow(
@@ -153,6 +159,8 @@ struct Link {
     offers: bool,
     /// The peer's signals that came before it was ready.
     queued: Vec<Signal>,
+    /// The peer's candidates tried so far (at most [`REMOTE_CANDIDATES_MAX`]).
+    remote: usize,
 }
 
 /// One of the stay's UDP sockets, and the flag that stops its reader.
@@ -209,6 +217,8 @@ struct Media {
     /// Why an allocation went away or never came: the stay ends (unless it may go direct).
     relay_lost: Option<&'static str>,
     stranded: Stranded,
+    /// The peers' addresses a direct path may try (all when `None`).
+    reach: Option<fn(IpAddr) -> bool>,
     /// The TURN client's clock starts here.
     base: Instant,
     links: BTreeMap<VoiceSessionId, Link>,
@@ -282,6 +292,7 @@ pub(crate) fn spawn(
         spare: None,
         relay_lost: None,
         stranded: Stranded::new(start.stranded),
+        reach: start.reach,
         base: now(),
         links: BTreeMap::new(),
         refused: start.refused,
@@ -709,6 +720,7 @@ impl Media {
                         ready: false,
                         offers: offer,
                         queued: Vec::new(),
+                        remote: 0,
                     };
                     self.close(session);
                     self.links.insert(session, link);
@@ -914,13 +926,27 @@ impl Media {
             }
             return;
         }
-        // A peer's candidates are its own choice; the relay needs a permission for each.
-        let theirs = match &signal {
-            Signal::Offer { sdp } | Signal::Answer { sdp } => policy::candidates(sdp),
-            Signal::Candidate { c } => Candidate::from_sdp_string(c).into_iter().collect(),
+        // A peer's candidates are its own choice: this stay tries only so many, directly only
+        // where it may reach, and the relay needs a permission for each.
+        let room = REMOTE_CANDIDATES_MAX.saturating_sub(link.remote);
+        let reach = self.reach.filter(|_| paths.host);
+        let (signal, theirs) = match signal {
+            Signal::Offer { sdp } => {
+                let (sdp, theirs) = policy::remote_sdp(&sdp, reach, room);
+                (Signal::Offer { sdp }, theirs)
+            }
+            Signal::Answer { sdp } => {
+                let (sdp, theirs) = policy::remote_sdp(&sdp, reach, room);
+                (Signal::Answer { sdp }, theirs)
+            }
+            Signal::Candidate { c } => match policy::remote_candidate(&c, reach, room) {
+                Some(cand) => (Signal::Candidate { c }, vec![cand]),
+                None => return,
+            },
             // The stay's own; never handed to a connection.
             Signal::Keyed { .. } => return,
         };
+        link.remote += theirs.len();
         self.permit(session, &theirs);
         let Some(link) = self.links.get_mut(&session) else {
             return;

@@ -108,6 +108,7 @@ impl VoiceSession {
             never_listen: options.never_listen,
             wall,
             stranded: options.end_when_stranded,
+            reach: options.direct_peers,
         };
         let spawned = media::spawn(
             start,
