@@ -2,7 +2,6 @@
 
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::{History, HistoryPage};
-use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::limits::PAGE_BYTES;
 use zaun_community_protocol::model::HistoryAccess;
 
@@ -67,14 +66,14 @@ pub fn readable(
 // with `after` it is the oldest above it. Either way the page is returned in ascending order.
 ///
 /// # Errors
-/// `NOT_FOUND` (no such channel), `FORBIDDEN` (no `VIEW_CHANNEL` + `READ_MESSAGE_HISTORY`,
-/// §10.4; `reason: "lockdown"` for a page beyond `restrict_expensive`'s line), `INTERNAL`.
+/// `NOT_FOUND` (no such channel, or one the member cannot view), `FORBIDDEN` (no
+/// `READ_MESSAGE_HISTORY`, §10.4; `reason: "lockdown"` for a page beyond `restrict_expensive`'s
+/// line), `INTERNAL`.
 pub fn history(ctx: &mut Ctx<'_>, body: &History) -> Handled {
     let ch = channel_of(ctx)?;
     let actor = ctx.actor()?.clone();
-    let view = ChannelView::load(ctx.tx, actor.community, ch)?
-        .filter(|v| !v.hides_from(actor.id()))
-        .ok_or_else(ErrorBody::not_found)?;
+    // A channel the member cannot view does not exist for it (§11, permissions §6).
+    let view = ctx.visible_channel(ch)?;
     ctx.require(Some(&view), false, Permissions::empty())?;
     let head = counters::channel(ctx.tx, actor.community, ch)?.head;
     let floor = floor_of(ctx.tx, &actor, ch)?.max(policy_low(view.rec.history, head));

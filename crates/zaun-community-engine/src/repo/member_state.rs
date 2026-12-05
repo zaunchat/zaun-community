@@ -116,7 +116,7 @@ pub fn readmit(conn: &Connection, c: CommunityId, rec: &MemberRecord) -> rusqlit
 }
 
 /// Moves a member to `left` (`community.leave`) and drops what membership granted: role
-/// assignments, read floors and slowmode rows.
+/// assignments, read floors, slowmode rows and a pending request.
 ///
 /// # Errors
 /// SQLite errors.
@@ -127,7 +127,12 @@ pub fn leave(conn: &Connection, c: CommunityId, m: MemberId, now: u64) -> rusqli
          WHERE community_id = ?1 AND member_id = ?2",
     )?
     .execute(params![c.as_bytes(), m.as_bytes(), sql::int(now)?])?;
-    for table in ["member_roles", "member_channel_floor", "slowmode_state"] {
+    for table in [
+        "member_roles",
+        "member_channel_floor",
+        "slowmode_state",
+        "membership_requests",
+    ] {
         conn.prepare_cached(&format!(
             "DELETE FROM {table} WHERE community_id = ?1 AND member_id = ?2"
         ))?

@@ -77,7 +77,8 @@ pub(super) fn channel_page(
 /// exceeds `PAGE_BYTES` (at least one event), with `has_more`.
 ///
 /// # Errors
-/// `BAD_REQUEST`, `NOT_FOUND`, `FORBIDDEN` (no `VIEW_CHANNEL` + `READ_MESSAGE_HISTORY` now),
+/// `BAD_REQUEST`, `NOT_FOUND` (also a channel the member cannot view), `FORBIDDEN` (no
+/// `READ_MESSAGE_HISTORY` now),
 /// `RESYNC_REQUIRED`, `INTERNAL`.
 pub fn events(ctx: &mut Ctx<'_>, body: &Events) -> Handled {
     let actor = ctx.actor()?.clone();
@@ -97,9 +98,8 @@ pub fn events(ctx: &mut Ctx<'_>, body: &Events) -> Handled {
                 .channel_id
                 .or(ctx.envelope.channel_id)
                 .ok_or_else(|| ErrorBody::bad_request(Some("channel_id")))?;
-            let view = ChannelView::load(ctx.tx, actor.community, ch)?
-                .filter(|v| !v.hides_from(actor.id()))
-                .ok_or_else(ErrorBody::not_found)?;
+            // A channel the member cannot view does not exist for it (§11, permissions §6).
+            let view = ctx.visible_channel(ch)?;
             ctx.require(
                 Some(&view),
                 false,

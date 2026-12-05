@@ -12,9 +12,7 @@ use zaun_community_protocol::model::ChannelKind;
 
 use super::message::channel_of;
 use super::message_history::readable;
-use super::{
-    Audience, ChannelView, Ctx, Handled, ServiceError, event_envelope, ok, resolve_audience,
-};
+use super::{Audience, Ctx, Handled, ServiceError, event_envelope, ok, resolve_audience};
 
 use crate::AttachmentLimits;
 use crate::repo::attachments::{self, AttachmentRecord, State};
@@ -91,9 +89,8 @@ pub fn download(ctx: &mut Ctx<'_>, body: &Download) -> Handled {
     let limits = limits(ctx)?;
     let ch = channel_of(ctx)?;
     let actor = ctx.actor()?.clone();
-    let view = ChannelView::load(ctx.tx, actor.community, ch)?
-        .filter(|v| !v.hides_from(actor.id()))
-        .ok_or_else(ErrorBody::not_found)?;
+    // A channel the member cannot view does not exist for it (§11, permissions §6).
+    let view = ctx.visible_channel(ch)?;
     ctx.require(Some(&view), false, Permissions::empty())?;
     let not_found = || ServiceError::from(ErrorBody::not_found());
     let rec = attachments::get(ctx.tx, actor.community, body.attachment_id)?

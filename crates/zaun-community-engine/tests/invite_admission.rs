@@ -81,3 +81,36 @@ fn approvers_see_an_invited_request_with_its_state_and_admission() {
     assert_eq!(body["admission"]["via"], "invite");
     assert!(body["admission"]["invite_id"].is_string());
 }
+
+#[test]
+fn a_withdrawn_request_is_told_only_to_approvers() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Withdraw", 1);
+    let c = f.genesis.community_id;
+    let link = invite_with(&mut net, &mut f.owner, json!({ "requires_approval": true }));
+    let mut joiner = net.connect("joiner");
+    ok(&joiner.redeem(&mut net, c, &link, "joiner"));
+    let who = member_of(&joiner);
+    f.members[0].pull(&mut net);
+    f.owner.pull(&mut net);
+    let before = f.members[0].events.len();
+    ok(&joiner.call(&mut net, "community.leave", None, json!({})));
+    f.members[0].pull(&mut net);
+    f.owner.pull(&mut net);
+    // A member who never saw the request never hears of its withdrawal (§11).
+    let heard: Vec<_> = f.members[0].events[before..]
+        .iter()
+        .filter(|e| e.to_string().contains(json!(who).as_str().unwrap()))
+        .collect();
+    assert!(heard.is_empty(), "{heard:?}");
+    assert!(f.owner.events_of("member.left").is_empty());
+    let updated = f.owner.events_of("membership.updated");
+    assert_eq!(updated.len(), 1);
+    assert_eq!(updated[0]["body"]["member_id"], json!(who));
+    assert_eq!(updated[0]["body"]["state"]["t"], "left");
+    // The approval queue no longer lists it.
+    let queued: i64 = raw(&net)
+        .query_row("SELECT count(*) FROM membership_requests", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(queued, 0);
+}

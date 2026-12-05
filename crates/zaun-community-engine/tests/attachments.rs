@@ -506,7 +506,7 @@ fn a_posted_file_is_prepared_once_and_every_download_is_still_checked() {
         Some(ch),
         json!({"attachment_id": id}),
     );
-    assert_eq!(code(&denied), "FORBIDDEN");
+    assert_eq!(code(&denied), "NOT_FOUND");
     assert!(take_controls(&mut net).is_empty());
 
     // The message deleted: the upload is dropped with the bytes, and nobody gets it again.
