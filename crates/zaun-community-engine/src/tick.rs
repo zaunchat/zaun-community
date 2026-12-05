@@ -48,6 +48,10 @@ impl Engine {
         if now >= self.next_sweep_ms {
             self.next_sweep_ms = now.saturating_add(SWEEP_MS);
             self.retention(now);
+            // Deletions since the last pass (retention, tombstones, edits) leave the log.
+            if let Err(e) = self.db.checkpoint() {
+                self.note(format!("checkpoint: {e}"));
+            }
             if let Err(e) = self.db.transaction(|tx| rl_quota::prune(tx, now)) {
                 self.note(format!("rate counters: {e}"));
             }

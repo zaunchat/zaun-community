@@ -57,6 +57,7 @@ fn connection_settings_match_schema_md() {
     assert_eq!(int("foreign_keys"), 1);
     assert_eq!(int("synchronous"), 1, "NORMAL");
     assert_eq!(int("secure_delete"), 1);
+    assert_eq!(int("journal_size_limit"), 8 * 1024 * 1024);
     assert_eq!(int("busy_timeout"), 5_000);
 }
 

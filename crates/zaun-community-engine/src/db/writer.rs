@@ -11,6 +11,8 @@ use super::{BUSY_TIMEOUT_MS, DbError, MIGRATIONS, SCHEMA_VERSION, file, migrate}
 
 /// Compiled statements kept per connection.
 const STATEMENT_CACHE: usize = 256;
+/// The most bytes `host.db-wal` keeps after a checkpoint (8 MiB).
+const JOURNAL_SIZE_LIMIT: i64 = 8 * 1024 * 1024;
 
 /// Owns the write connection to `host.db`. `Send` but not `Sync`: it lives on the writer
 /// thread, and only it mutates community state.
@@ -69,6 +71,20 @@ impl Writer {
         &self.conn
     }
 
+    /// Copies the write-ahead log into the database and truncates it to zero bytes
+    /// (`PRAGMA wal_checkpoint(TRUNCATE)`), so text deleted since the last checkpoint leaves
+    /// `host.db-wal` too (`secure_delete` already overwrote it in the database). Returns
+    /// whether the checkpoint completed; a reader still using the log makes it partial.
+    ///
+    /// # Errors
+    /// An SQLite error.
+    pub fn checkpoint(&self) -> Result<bool, DbError> {
+        let busy: i64 = self
+            .conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+        Ok(busy == 0)
+    }
+
     /// The schema version recorded in the database.
     ///
     /// # Errors
@@ -96,7 +112,28 @@ fn configure(conn: &Connection) -> Result<(), DbError> {
     // execution: a cached per-member statement was re-prepared each time it ran. No query
     // here relies on a bound value for its plan (partial indexes are matched by literals).
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG, true)?;
-    conn.pragma_update(None, "secure_delete", "ON")?;
+    let secure: i64 =
+        conn.pragma_update_and_check(None, "secure_delete", "ON", |row| row.get(0))?;
+    if secure != 1 {
+        return Err(DbError::Setting {
+            pragma: "secure_delete",
+            actual: secure.to_string(),
+            expected: "1",
+        });
+    }
+    // Deleted text must not linger in `host.db-wal`: a checkpoint shrinks the file back to
+    // this size, and the ticker truncates it after each retention pass (`Writer::checkpoint`).
+    let limit: i64 =
+        conn.pragma_update_and_check(None, "journal_size_limit", JOURNAL_SIZE_LIMIT, |row| {
+            row.get(0)
+        })?;
+    if limit != JOURNAL_SIZE_LIMIT {
+        return Err(DbError::Setting {
+            pragma: "journal_size_limit",
+            actual: limit.to_string(),
+            expected: "8388608",
+        });
+    }
     conn.pragma_update(None, "foreign_keys", "ON")?;
     let fk: i64 = conn.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
     if fk != 1 {

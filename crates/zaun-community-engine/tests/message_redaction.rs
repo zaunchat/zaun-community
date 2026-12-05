@@ -314,3 +314,36 @@ fn a_messages_events_are_found_through_their_index() {
         .unwrap();
     assert!(plan.contains("events_by_subject"), "{plan}");
 }
+
+#[test]
+fn the_next_retention_pass_leaves_no_deleted_text_on_disk() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Disk", 1);
+    let g = f.general;
+    let id = send(
+        &mut net,
+        &mut f.members[0],
+        g,
+        "a confession nobody should keep",
+    );
+    ok(&f.members[0].call(
+        &mut net,
+        "message.delete",
+        Some(g),
+        json!({ "message_id": id }),
+    ));
+    let wal = net.path.with_extension("db-wal");
+    let needle = "a confession nobody should keep";
+    let on_disk = |p: &std::path::Path| std::fs::read(p).map(|b| contains(&b, needle));
+    assert!(
+        on_disk(&wal).unwrap(),
+        "the log holds the text before the pass"
+    );
+    net.advance(60_000);
+    assert_eq!(
+        std::fs::metadata(&wal).unwrap().len(),
+        0,
+        "the log is truncated"
+    );
+    assert!(!on_disk(&net.path).unwrap(), "secure_delete overwrote it");
+}
