@@ -41,11 +41,29 @@ fn official_and_community_come_only_from_the_built_in_keys() {
     );
 }
 
+#[cfg(not(feature = "test-registry-keys"))]
+#[test]
+fn the_compiled_keys_make_both_built_in_registries_usable() {
+    let (compiled, warning) = BuiltinKeys::compiled().unwrap();
+    assert_eq!(warning, None);
+    let (official, community) = (
+        compiled.official_id().unwrap(),
+        compiled.community_id().unwrap(),
+    );
+    let regs = Registries::new(&crate::config::BotsConfig::default(), compiled);
+    let names: Vec<&str> = regs.list().iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["official", "community"]);
+    assert!(regs.notes().is_empty());
+    assert_eq!(regs.kind(&official), SourceKind::Official);
+    assert_eq!(regs.kind(&community), SourceKind::Community);
+}
+
 #[test]
 fn built_in_registries_without_a_real_key_are_skipped_with_a_note() {
-    let (compiled, warning) = BuiltinKeys::compiled().unwrap();
-    assert_eq!((compiled.clone(), warning), (BuiltinKeys::default(), None));
-    let regs = Registries::new(&crate::config::BotsConfig::default(), compiled);
+    let regs = Registries::new(
+        &crate::config::BotsConfig::default(),
+        BuiltinKeys::default(),
+    );
     assert!(regs.list().is_empty());
     assert_eq!(
         regs.notes(),
