@@ -48,11 +48,13 @@ fn override_bits() {
         set(bits(Permissions::ADMINISTRATOR), "0".into()),
         "set",
     );
-    bad(
+    // An unknown bit passes the body check: the host rejects only newly set ones, as
+    // stored unknown bits pass through unchanged (permissions §1.2, §2.2).
+    parse(
         "channel.permissions.update",
-        set("0".into(), (1u64 << 60).to_string()),
-        "set",
-    );
+        &set("0".into(), (1u64 << 60).to_string()),
+    )
+    .unwrap();
     let twice = json!({"set": [{"target": {"t": "member", "c": A}, "allow": "1", "deny": "0"}], "remove": [{"t": "member", "c": A}]});
     bad("channel.permissions.update", twice, "remove");
     bad(

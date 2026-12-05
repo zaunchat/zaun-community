@@ -166,3 +166,61 @@ fn editing_a_synced_channel_copies_the_category_and_unsyncs() {
     assert_eq!(gained(&f.members[0], other), 1);
     assert_eq!(gained(&f.members[0], child), 1);
 }
+
+#[test]
+fn stored_unknown_bits_pass_through_and_new_ones_are_refused() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Unknown", 1);
+    let c = f.genesis.community_id;
+    let ch = f.general;
+    let m0 = member_of(&f.members[0]);
+    let future = P::from_bits_retain(1 << 60);
+    ok(&f.owner.call(
+        &mut net,
+        "channel.permissions.update",
+        Some(ch),
+        set(json!([role(
+            RoleId::EVERYONE,
+            P::empty(),
+            P::SEND_MESSAGES
+        )])),
+    ));
+    // A newer peer stored an unknown bit (permissions §1.2).
+    raw(&net)
+        .execute(
+            "UPDATE permission_overwrites SET deny = deny | (1 << 60) \
+             WHERE community_id = ?1 AND channel_id = ?2",
+            rusqlite::params![c.as_bytes(), ch.as_bytes()],
+        )
+        .unwrap();
+    // Sent back unchanged, it passes through (§2.2).
+    let kept = ok(&f.owner.call(
+        &mut net,
+        "channel.permissions.update",
+        Some(ch),
+        set(json!([role(
+            RoleId::EVERYONE,
+            P::empty(),
+            P::SEND_MESSAGES | P::ADD_REACTIONS | future
+        )])),
+    ));
+    let everyone = kept["overrides"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["target"]["t"] == "role")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        everyone["deny"],
+        bits(P::SEND_MESSAGES | P::ADD_REACTIONS | future)
+    );
+    // Newly set on another target, it is refused.
+    let fresh = f.owner.call(
+        &mut net,
+        "channel.permissions.update",
+        Some(ch),
+        set(json!([member(m0, P::empty(), future)])),
+    );
+    assert_eq!(code(&fresh), "BAD_REQUEST");
+}
