@@ -69,6 +69,19 @@ fn bot_voice(
     }))
 }
 
+/// [`access`], and for a bot its `voice` grant too: a bot whose grant is gone may not stay.
+fn may_stay(
+    tx: &Connection,
+    a: &Actor,
+    view: &ChannelView,
+    now: u64,
+) -> Result<Option<bool>, ServiceError> {
+    if bot_voice(tx, a.community, a.id())?.is_some_and(|b| !b.granted) {
+        return Ok(None);
+    }
+    Ok(access(a, view, now))
+}
+
 /// The wire participant of a stay; `with_key` adds its key package.
 fn participant(
     tx: &Connection,
@@ -417,7 +430,7 @@ pub fn moderate(ctx: &mut Ctx<'_>, body: &Moderate) -> Handled {
             ctx.require(Some(&dest), false, P::MOVE_MEMBERS)?;
             let full = voice::in_channel(ctx.tx, c, to)?.len()
                 >= usize::try_from(cfg.mesh_max).unwrap_or(usize::MAX);
-            if access(&target, &dest, now).is_none() || full {
+            if may_stay(ctx.tx, &target, &dest, now)?.is_none() || full {
                 return Err(not_in_voice());
             }
             Some(to)
@@ -477,10 +490,11 @@ pub fn probe(
 }
 
 /// Ends the stays in `c` that may no longer last, and announces changed `can_speak` values:
-/// a member no longer admitted, a channel gone or no longer visible, `CONNECT` lost (timeout,
-/// lockdown, roles, overrides), or a stay whose joining connection closed or no longer binds
-/// the member (`live(member, conn_id)` answers that). Runs after every command that can
-/// change access, when a connection closes, and once a second.
+/// a member no longer admitted, a bot without its `voice` grant, a channel gone or no longer
+/// visible, `CONNECT` lost (timeout, lockdown, roles, overrides), or a stay whose joining
+/// connection closed or no longer binds the member (`live(member, conn_id)` answers that).
+/// Runs after every command that can change access, when a connection closes, and once a
+/// second.
 ///
 /// # Errors
 /// SQLite or serialisation errors.
@@ -494,10 +508,10 @@ pub fn reconcile(
     for rec in voice::of_community(tx, c)? {
         let actor = Actor::load(tx, c, rec.member, now)?;
         let view = ChannelView::load(tx, c, rec.channel)?;
-        let speak = actor
-            .as_ref()
-            .zip(view.as_ref())
-            .and_then(|(a, v)| access(a, v, now));
+        let speak = match actor.as_ref().zip(view.as_ref()) {
+            Some((a, v)) => may_stay(tx, a, v, now)?,
+            None => None,
+        };
         // Lost access first: a kick or ban also closes the connection.
         let reason = match speak {
             None => VoiceLeftReason::Access,

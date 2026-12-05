@@ -255,3 +255,23 @@ fn a_hosted_bot_is_always_deafened_so_members_wrap_it_no_keys() {
     assert_eq!(code(&undeafen), "BAD_REQUEST");
     ok(&bot.call(&mut net, "voice.update", None, json!({"self_mute": true})));
 }
+
+#[test]
+fn losing_the_voice_grant_ends_the_bots_stay() {
+    let (mut net, mut f, card, _bot, _) = bot_in_voice();
+    f.owner.pull(&mut net);
+    f.owner.events.clear();
+    ok(&f.owner.call(
+        &mut net,
+        "bot.grant",
+        None,
+        json!({"bot_id": card["bot_id"], "capabilities": {"voice": false}}),
+    ));
+    f.owner.pull(&mut net);
+    let left = f.owner.events_of("voice.left");
+    let bot_left = left
+        .iter()
+        .find(|e| e["body"]["member_id"] == card["member_id"])
+        .expect("the bot's stay ended");
+    assert_eq!(bot_left["body"]["reason"], "access");
+}
