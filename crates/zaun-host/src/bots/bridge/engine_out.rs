@@ -149,6 +149,9 @@ impl Bridge {
                 clock: Arc::clone(&self.setup.clock),
                 direct: self.setup.voice_direct,
                 notices: self.notices.0.clone(),
+                ogg_budget: convert::limits(load)
+                    .memory_bytes
+                    .min(crate::bots::voice::OGG_BUDGET_MAX),
             };
             match BotVoice::start(setup, self.req_tx.clone()) {
                 Ok(v) => conn.voice = Some(v),

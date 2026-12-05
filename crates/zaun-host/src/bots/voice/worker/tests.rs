@@ -30,6 +30,7 @@ fn worker() -> (Worker, Receiver<(BotId, VoiceNotice)>) {
         clock: Arc::new(SystemClock),
         direct: false,
         notices,
+        ogg_budget: 10,
     };
     let link = Arc::new(SessionLink {
         bot,
@@ -181,4 +182,23 @@ fn a_bot_moved_by_a_moderator_joins_the_destination_and_keeps_its_queue() {
     assert_eq!(s.current.as_deref(), Some("a"));
     assert_eq!(s.queued, [Some("b".to_owned())]);
     assert_eq!(w.channel, Some(to));
+}
+
+#[test]
+fn ogg_tracks_held_at_once_stay_within_the_budget() {
+    let (mut w, _) = worker();
+    let ogg = |n: usize| VoiceTrack {
+        source: VoiceSource::Ogg(vec![0; n]),
+        title: None,
+    };
+    w.op(VoiceOp::Play(ogg(4))).unwrap();
+    w.op(VoiceOp::Enqueue(ogg(5))).unwrap();
+    // 4 playing + 5 queued + 2 is over 10.
+    let refused = w.op(VoiceOp::Enqueue(ogg(2))).unwrap_err();
+    assert!(refused.contains("limit_reached"), "{refused}");
+    // Playing replaces the current track: 5 queued + 5 fits.
+    w.op(VoiceOp::Play(ogg(5))).unwrap();
+    assert!(w.op(VoiceOp::Play(ogg(6))).is_err());
+    // An empty track holds nothing.
+    w.op(VoiceOp::Enqueue(track("named"))).unwrap();
 }

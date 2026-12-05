@@ -41,7 +41,14 @@ pub(crate) struct VoiceSetup {
     /// Media may go directly to listeners when the host has no relay.
     pub(crate) direct: bool,
     pub(crate) notices: Sender<(BotId, VoiceNotice)>,
+    /// Most bytes of Ogg tracks the bot may have handed over at once (queued and playing):
+    /// its memory grant, at most [`OGG_BUDGET_MAX`]. They live in the host, outside the
+    /// bot's own memory limit.
+    pub(crate) ogg_budget: usize,
 }
+
+/// The largest [`VoiceSetup::ogg_budget`].
+pub(crate) const OGG_BUDGET_MAX: usize = 64 << 20;
 
 pub(super) struct Worker {
     setup: VoiceSetup,

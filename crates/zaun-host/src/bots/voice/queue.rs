@@ -30,6 +30,14 @@ impl Entry {
     fn replayable(&self) -> bool {
         !matches!(self.src, Src::Stream)
     }
+
+    /// The bytes an Ogg track holds; 0 for the others.
+    pub(super) fn ogg_len(&self) -> usize {
+        match &self.src {
+            Src::Ogg(b) => b.len(),
+            _ => 0,
+        }
+    }
 }
 
 /// What the player does after a track ended.
@@ -93,6 +101,15 @@ impl Queue {
 
     pub(super) fn clear(&mut self) {
         self.items.clear();
+    }
+
+    /// Bytes of the Ogg tracks queued and playing.
+    pub(super) fn ogg_bytes(&self) -> usize {
+        self.items
+            .iter()
+            .chain(self.current.as_ref().map(|(_, e)| e))
+            .map(Entry::ogg_len)
+            .sum()
     }
 
     pub(super) fn titles(&self) -> Vec<Option<String>> {
