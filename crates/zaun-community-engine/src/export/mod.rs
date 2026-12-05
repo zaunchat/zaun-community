@@ -498,6 +498,9 @@ fn verify(source: &mut dyn RecordSource) -> Result<Signed<ExportManifest>, Impor
     }
     let record = manifest.ok_or_else(|| bad("no manifest: the bundle is truncated"))?;
     let (bytes, sig) = codec::decode_manifest(&record).map_err(|e| bad(e.to_string()))?;
+    // SPEC: §3.3 applies the community's `min_suite`, which is unknown until the bundle's
+    // rows are read; the lowest suite is accepted here and `load` checks the manifest's
+    // suite against the `min_suite` in force once the community is adopted.
     let signed = ExportManifest::verify_self_signed(&SignedJson { bytes, sig }, 1)
         .map_err(|_| ImportError::Signature)?;
     let m = signed.object();
@@ -589,8 +592,21 @@ fn load(
         return Err(bad("fewer chunks than the manifest lists"));
     }
     loader.end_files()?;
+    // The signed manifest names the revision and epoch the exporter held: the community row
+    // the bundle carries must be that one, not another the chunks were swapped for.
+    let row = communities::get(tx, c)?.ok_or_else(|| bad("the bundle has no community row"))?;
+    if row.revision != m.revision || row.delegation_epoch != m.delegation_epoch {
+        return Err(bad(
+            "the community row is not the revision and epoch the manifest names",
+        ));
+    }
     let authority = authority.map(|a| (&a.descriptor, &a.delegation));
     let adopted = crate::service::adopt(tx, host, c, &m.host_public_key, authority, now)?;
+    // §3.3: the manifest was verified before the community's `min_suite` was known; a
+    // signature below the `min_suite` in force is refused now.
+    if manifest.signature().suite().byte() < adopted.min_suite {
+        return Err(ImportError::Signature);
+    }
     let broken: i64 = tx.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
         r.get(0)
     })?;

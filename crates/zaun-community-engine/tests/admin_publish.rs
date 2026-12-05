@@ -110,3 +110,22 @@ fn a_bad_signature_is_invalid_signature() {
     );
     assert_eq!(code(&resp), "INVALID_SIGNATURE");
 }
+
+/// A stored descriptor that no longer decodes is a corrupt row: commands that need its
+/// `min_suite` answer `INTERNAL`, never fall back to suite 1 (§3.3).
+#[test]
+fn a_stored_descriptor_that_does_not_decode_is_internal() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Corrupt", 0);
+    let c = f.genesis.community_id;
+    let link = invite(&mut net, &mut f.owner);
+    raw(&net)
+        .execute(
+            "UPDATE communities SET descriptor = x'01' WHERE community_id = ?1",
+            [c.as_bytes()],
+        )
+        .unwrap();
+    let mut joiner = net.connect("joiner");
+    let resp = joiner.redeem(&mut net, c, &link, "Joiner");
+    assert_eq!(code(&resp), "INTERNAL");
+}

@@ -112,6 +112,11 @@ impl Net {
     pub fn host_public_key(&self) -> zaun_community_protocol::keys::PublicKey {
         self.engine.host_public_key().clone()
     }
+
+    /// The host's secret key, to forge what only this host could sign.
+    pub fn host_key(&self) -> SecretKey {
+        SecretKey::from_bytes(&self.host_key)
+    }
 }
 
 /// A community: its owner, `members` joined by one invitation, and the `general` channel.

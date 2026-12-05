@@ -683,3 +683,74 @@ fn a_descriptor_update_tells_a_member_where_the_community_went() {
         "{err:?}"
     );
 }
+
+/// Replaces the bundle's manifest with `edit` of it, signed by `key`.
+fn resign_manifest(bundle: &mut Bundle, key: &SecretKey, edit: impl FnOnce(&mut ExportManifest)) {
+    let Some(Record::Manifest(record)) = bundle.records.pop() else {
+        panic!("no manifest")
+    };
+    let len = u32::from_be_bytes(record[..4].try_into().unwrap()) as usize;
+    let mut m = ExportManifest::decode_unverified(&record[4..4 + len]).unwrap();
+    edit(&mut m);
+    let signed = m.sign(key).unwrap();
+    let mut resigned = Vec::new();
+    for part in [signed.bytes(), signed.signature().as_bytes()] {
+        resigned.extend_from_slice(&u32::try_from(part.len()).unwrap().to_be_bytes());
+        resigned.extend_from_slice(part);
+    }
+    bundle.records.push(Record::Manifest(resigned));
+}
+
+/// The manifest's revision and epoch are those of the community row the bundle carries.
+#[test]
+fn a_manifest_naming_another_revision_or_epoch_is_refused() {
+    let mut b = before();
+    let c = b.f.genesis.community_id;
+    let mut new = host();
+    let authority = hand_off(&b, &new);
+    publish(&mut b, &authority);
+    let bundle = export(&mut b);
+    let exporter = b.old.host_key();
+    let edits: [fn(&mut ExportManifest); 2] = [|m| m.revision += 1, |m| m.delegation_epoch -= 1];
+    for edit in edits {
+        let mut forged = bundle.clone();
+        resign_manifest(&mut forged, &exporter, edit);
+        let err = new
+            .engine
+            .import_community(&mut forged, &mut Disk::default(), None)
+            .unwrap_err();
+        assert!(matches!(err, ImportError::Format(_)), "{err}");
+    }
+    let rows: i64 = raw(&new)
+        .query_row(
+            "SELECT count(*) FROM communities WHERE community_id = ?1",
+            [c.as_bytes()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(rows, 0);
+}
+
+/// After a takeover, a stored descriptor that does not decode is a corrupt row:
+/// `migration.reauth` answers `INTERNAL`, never falls back to suite 1 (§3.3).
+#[test]
+fn reauth_against_a_corrupt_stored_descriptor_is_internal() {
+    let mut b = before();
+    let c = b.f.genesis.community_id;
+    let mut new = host();
+    let authority = hand_off(&b, &new);
+    publish(&mut b, &authority);
+    let mut bundle = export(&mut b);
+    new.engine
+        .import_community(&mut bundle, &mut Disk::default(), None)
+        .unwrap();
+    raw(&new)
+        .execute(
+            "UPDATE communities SET descriptor = x'01' WHERE community_id = ?1",
+            [c.as_bytes()],
+        )
+        .unwrap();
+    let key = SecretKey::from_bytes(b.f.members[0].key.expose_secret());
+    let (_, resp) = reauth(&mut new, "member 0", &key, c, 2);
+    assert_eq!(code(&resp), "INTERNAL");
+}

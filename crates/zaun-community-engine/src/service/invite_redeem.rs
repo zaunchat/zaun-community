@@ -47,8 +47,11 @@ pub fn redeem(ctx: &mut Ctx<'_>, body: &Redeem) -> Handled {
         .session
         .challenge
         .ok_or_else(|| ErrorBody::invalid_signature("registration"))?;
-    let min_suite =
-        CommunityDescriptor::decode_unverified(&rec.descriptor).map_or(1, |d| d.min_suite);
+    // The stored descriptor was verified when accepted: one that does not decode is a
+    // corrupt row (`INTERNAL`), never a reason to accept any suite (§3.3).
+    let min_suite = CommunityDescriptor::decode_unverified(&rec.descriptor)
+        .map_err(|e| ServiceError::Internal(e.to_string()))?
+        .min_suite;
     let expected = RegistrationExpectation {
         purpose: Purpose::JoinByInvitation,
         community_id: c,

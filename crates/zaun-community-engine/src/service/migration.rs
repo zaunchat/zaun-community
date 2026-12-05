@@ -13,7 +13,7 @@ use zaun_community_protocol::signed::{
 };
 
 use super::invite_join::cursors;
-use super::{Ctx, Handled, ok, views};
+use super::{Ctx, Handled, ServiceError, ok, views};
 use crate::repo::communities::{self, CommunityState};
 use crate::repo::{connections, delivery, member_state, members};
 
@@ -40,8 +40,11 @@ pub fn reauth(ctx: &mut Ctx<'_>, body: &Reauth) -> Handled {
         .session
         .challenge
         .ok_or_else(|| ErrorBody::invalid_signature("reauth"))?;
-    let min_suite =
-        CommunityDescriptor::decode_unverified(&rec.descriptor).map_or(1, |d| d.min_suite);
+    // The stored descriptor was verified when accepted: one that does not decode is a
+    // corrupt row (`INTERNAL`), never a reason to accept any suite (§3.3).
+    let min_suite = CommunityDescriptor::decode_unverified(&rec.descriptor)
+        .map_err(|e| ServiceError::Internal(e.to_string()))?
+        .min_suite;
     let expected = ReauthExpectation {
         community_id: c,
         host_id: ctx.host.id,

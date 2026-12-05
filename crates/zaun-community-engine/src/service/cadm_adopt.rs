@@ -60,6 +60,9 @@ pub struct Adopted {
     pub revision: u64,
     /// The delegation epoch in force.
     pub epoch: u64,
+    /// The `min_suite` of the descriptor in force: every signature of the community, the
+    /// bundle's manifest included, must meet it (§3.3).
+    pub min_suite: u8,
 }
 
 /// Checks the imported rows of `c` and makes this host its operator.
@@ -135,6 +138,7 @@ pub(crate) fn adopt(
     Ok(Adopted {
         revision: d.revision,
         epoch: g.epoch,
+        min_suite: d.min_suite,
     })
 }
 
