@@ -72,7 +72,8 @@ impl interactions::Host for State {
                     let answer =
                         self.send("interaction.followup", None, &with_id(b, &interaction_id))?;
                     let gone = json!({ "interaction_id": interaction_id });
-                    self.send("interaction.original.delete", None, &gone)?;
+                    // The answer is posted: a failed delete must not make the bot resend it.
+                    let _ = self.send("interaction.original.delete", None, &gone);
                     Ok(message_id(&answer))
                 }
                 Response::UpdateMessage(b) => self

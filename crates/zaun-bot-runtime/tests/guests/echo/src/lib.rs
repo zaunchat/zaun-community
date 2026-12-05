@@ -51,7 +51,7 @@ fn command(name: &str) -> ApplicationCommand {
 
 impl Guest for Echo {
     fn init(_config: Vec<(String, String)>) -> Registration {
-        Registration { commands: vec![command("ping")] }
+        Registration { commands: vec![command("ping"), command("slow"), command("secret")] }
     }
 
     fn on_event(event: Event) {
