@@ -107,9 +107,9 @@ key = "<the key value of the registry's .pub file>"
 # private = true                               # the catalog may be on a private address
 ```
 
-The built-in official and community registries have no keys yet, so the host skips them with a
-note. Until they do, add registries with `[[bots.registry]]`; their bots show the registry's key
-id and name, never Official or Community.
+The official and community registries are built in, with their keys compiled into the host.
+Registries you add with `[[bots.registry]]` show their key id and name on their bots, never
+Official or Community.
 
 ## What's inside
 
