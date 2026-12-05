@@ -253,3 +253,35 @@ fn member_list_paging_is_refused_only_during_the_lockdown() {
     assert_eq!(listed(&all), total);
     ok(&list(&mut net, &mut f.members[0], next));
 }
+
+#[test]
+fn reactions_and_report_evidence_keep_to_the_same_line() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "ExpensiveReads", 1);
+    let g = Some(f.general);
+    let first = ok(&f
+        .owner
+        .call(&mut net, "message.send", g, json!({ "content": "old" })));
+    let old = first["message_id"].clone();
+    post(&mut net, &mut f, DEPTH as usize + 5);
+    let react = |net: &mut Net, who: &mut Client| {
+        who.call(
+            net,
+            "reaction.add",
+            g,
+            json!({ "message_id": old, "emoji": "👍" }),
+        )
+    };
+    let report = |net: &mut Net, who: &mut Client| {
+        let body = json!({ "category": { "t": "rules" },
+            "target": { "t": "message", "c": old }, "evidence_message_ids": [] });
+        who.call(net, "report.create", None, body)
+    };
+    restrict(&mut net, &mut f);
+    // Beyond the line, the message is out of reach as in `message.history`.
+    assert_eq!(code(&react(&mut net, &mut f.members[0])), "NOT_FOUND");
+    assert_eq!(code(&report(&mut net, &mut f.members[0])), "NOT_FOUND");
+    lift(&mut net, &mut f);
+    ok(&react(&mut net, &mut f.members[0]));
+    ok(&report(&mut net, &mut f.members[0]));
+}

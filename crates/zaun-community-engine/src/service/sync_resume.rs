@@ -6,8 +6,7 @@ use zaun_community_protocol::command::sync::{ChannelEvents, EventsPage, Resume, 
 use zaun_community_protocol::limits::{PAGE_BYTES, RESUME_EVENTS_PER_STREAM};
 
 use super::budget::{Budget, json_len};
-use super::chan::floor_of;
-use super::message_history::policy_low;
+use super::history_rule::Window;
 use super::sync_read::{channel_page, member_page};
 use super::{ChannelView, Ctx, Handled, ok};
 use crate::repo::counters;
@@ -100,9 +99,9 @@ pub fn resume(ctx: &mut Ctx<'_>, body: &Resume) -> Handled {
     }
     for view in all.iter().filter(|v| v.visible_to(&actor, ctx.now_ms)) {
         if !body.channels.iter().any(|l| l.channel_id == view.id()) {
-            let head = counters::channel(ctx.tx, actor.community, view.id())?.head;
-            let floor =
-                floor_of(ctx.tx, &actor, view.id())?.max(policy_low(view.rec.history, head));
+            let window = Window::load(ctx.tx, &actor, view)?;
+            let head = window.head;
+            let floor = window.stream_floor(ctx.tx, &actor, view)?;
             out.new.push(ChannelHead {
                 channel_id: view.id(),
                 head_seq: head,

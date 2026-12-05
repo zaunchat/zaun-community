@@ -3,65 +3,63 @@
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::{History, HistoryPage};
 use zaun_community_protocol::limits::PAGE_BYTES;
-use zaun_community_protocol::model::HistoryAccess;
 
 use super::budget::{Budget, json_len};
-use super::chan::floor_of;
+use super::history_rule::Window;
 use super::message::channel_of;
 use super::moderation::lock_query::{expensive_cut, lockdown_denial};
-use super::{ChannelView, Ctx, Handled, ok, views};
-use crate::repo::{channels, counters, messages};
+use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok, views};
+use crate::repo::messages;
 
-/// The lowest sequence a policy hides at head `head`: `last_n(n)` hides up to `head − n`;
-/// the other policies are expressed by the member's floor alone.
-#[must_use]
-pub fn policy_low(policy: HistoryAccess, head: u64) -> u64 {
-    match policy {
-        HistoryAccess::LastN(n) => head.saturating_sub(u64::from(n)),
-        HistoryAccess::Full | HistoryAccess::SinceJoined | HistoryAccess::None => 0,
-    }
-}
-
-/// `message.history`: live messages above the member's floor, allowed by both the stamped
-/// and the current history policy; `has_more` in the requested direction. A page stops
-/// before its messages exceed `PAGE_BYTES` of JSON, so it always fits one frame;
-/// `has_more` is then true. Under a lockdown's
-/// `restrict_expensive` only the newest `EXPENSIVE_HISTORY_DEPTH` sequences are served to
-/// anyone but the owner (`lock_query`).
-/// Whether `actor` may read message `m` of `view`'s channel now under the history rules of
-/// `message.history` (§10.6): above the member's floor, allowed by the policy stamped on the
-/// message and by the current one, and within a lockdown's `restrict_expensive` window. The
-/// caller has checked `VIEW_CHANNEL` + `READ_MESSAGE_HISTORY`.
+/// Whether `actor` may read live message `m` of `view`'s channel now under the history rules
+/// of `message.history` (§10.6, `history_rule`), and within a lockdown's
+/// `restrict_expensive` window (§8.10). Every path that hands a member a message it names
+/// (reactions, report evidence, attachments, interactions) uses this, so none reveals more
+/// than `message.history` would. The caller has checked `VIEW_CHANNEL` +
+/// `READ_MESSAGE_HISTORY`.
 ///
 /// # Errors
 /// SQLite errors.
 pub fn readable(
     ctx: &Ctx<'_>,
-    actor: &super::Actor,
+    actor: &Actor,
     view: &ChannelView,
     m: &messages::MessageRecord,
-) -> Result<bool, super::ServiceError> {
+) -> Result<bool, ServiceError> {
     if m.content.is_none() {
         return Ok(false);
     }
-    let ch = view.id();
-    let head = counters::channel(ctx.tx, actor.community, ch)?.head;
-    let floor = floor_of(ctx.tx, actor, ch)?.max(policy_low(view.rec.history, head));
-    if m.created_seq <= floor {
+    let window = Window::load(ctx.tx, actor, view)?;
+    if expensive_cut(actor, window.head, ctx.now_ms).is_some_and(|cut| m.created_seq <= cut) {
         return Ok(false);
     }
-    if expensive_cut(actor, head, ctx.now_ms).is_some_and(|cut| m.created_seq <= cut) {
-        return Ok(false);
-    }
-    let stamped = if m.policy_rev == view.rec.history_rev {
-        view.rec.history
-    } else {
-        channels::policy(ctx.tx, actor.community, ch, m.policy_rev)?
-            .unwrap_or(HistoryAccess::LastN(0))
-    };
-    Ok(m.created_seq > policy_low(stamped, head))
+    Ok(window.allows(ctx.tx, actor, view, m)?)
 }
 
+/// [`readable`] without the lockdown's `restrict_expensive` window: whether live message
+/// `m` is above the member's floor and allowed by the stamped and current policies. For a
+/// reply, which reads nothing but must not confirm a message the member cannot see.
+///
+/// # Errors
+/// SQLite errors.
+pub fn within_history(
+    ctx: &Ctx<'_>,
+    actor: &Actor,
+    view: &ChannelView,
+    m: &messages::MessageRecord,
+) -> Result<bool, ServiceError> {
+    if m.content.is_none() {
+        return Ok(false);
+    }
+    let window = Window::load(ctx.tx, actor, view)?;
+    Ok(window.allows(ctx.tx, actor, view, m)?)
+}
+
+/// `message.history`: live messages above the member's floor, allowed by both the stamped
+/// and the current history policy; `has_more` in the requested direction. A page stops
+/// before its messages exceed `PAGE_BYTES` of JSON, so it always fits one frame;
+/// `has_more` is then true. Under a lockdown's `restrict_expensive` only the newest
+/// `EXPENSIVE_HISTORY_DEPTH` sequences are served to anyone but the owner (`lock_query`).
 // SPEC: when only `before` (or nothing) is given the page is the newest messages below it;
 // with `after` it is the oldest above it. Either way the page is returned in ascending order.
 ///
@@ -75,8 +73,8 @@ pub fn history(ctx: &mut Ctx<'_>, body: &History) -> Handled {
     // A channel the member cannot view does not exist for it (§11, permissions §6).
     let view = ctx.visible_channel(ch)?;
     ctx.require(Some(&view), false, Permissions::empty())?;
-    let head = counters::channel(ctx.tx, actor.community, ch)?.head;
-    let floor = floor_of(ctx.tx, &actor, ch)?.max(policy_low(view.rec.history, head));
+    let window = Window::load(ctx.tx, &actor, &view)?;
+    let (head, floor) = (window.head, window.floor());
     let low = floor.max(body.after.unwrap_or(0));
     let high = body.before.unwrap_or(u64::MAX);
     let ascending = body.after.is_some();
@@ -122,14 +120,7 @@ pub fn history(ctx: &mut Ctx<'_>, body: &History) -> Handled {
         && view.dm.is_none()
         && crate::distrib::strip::needs_stripping(ctx.tx, actor.community, actor.id())?;
     for m in &page {
-        let stamped = if m.policy_rev == view.rec.history_rev {
-            view.rec.history
-        } else {
-            // A missing revision fails closed: `last_n(0)` hides everything.
-            channels::policy(ctx.tx, actor.community, ch, m.policy_rev)?
-                .unwrap_or(HistoryAccess::LastN(0))
-        };
-        if m.created_seq > policy_low(stamped, head) {
+        if window.allows(ctx.tx, &actor, &view, m)? {
             let mut message = views::message(ctx.tx, actor.community, m, actor.id())?;
             if strip {
                 let replied = match message.reply_to {

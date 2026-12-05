@@ -124,7 +124,7 @@ fn gain(
     let head = counters::channel(ctx.tx, c, ch)?.head;
     let floor = initial_floor_seq(view.rec.history, head);
     for m in members {
-        delivery::set_floor(ctx.tx, c, *m, ch, floor, ctx.now_ms)?;
+        delivery::set_floor(ctx.tx, c, *m, ch, floor, head, ctx.now_ms)?;
     }
     let event = Event::ChannelCreated(Box::new(ChannelCreated {
         channel: views::channel(&view, None),

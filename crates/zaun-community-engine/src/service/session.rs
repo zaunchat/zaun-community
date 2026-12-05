@@ -8,6 +8,7 @@ use zaun_community_protocol::signed::{HostSessionProof, SignedObject};
 
 use super::{Ctx, Handled, defaults, ok, views};
 use crate::repo::communities::{self, CommunityState};
+use crate::repo::delivery;
 
 /// Negotiates the version, issues a fresh challenge and proves the host key over the client's
 /// nonce. A retry of the same hello (same `request_id` and body) keeps the challenge it was
@@ -84,6 +85,11 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
             file_servers: ctx.host.file_servers.clone(),
         }),
     };
+    // A hello on a bound connection starts the member's new session: `none` channels show
+    // only what is posted from now on (§10.6).
+    if let Some((c, m)) = ctx.session.binding {
+        delivery::start_none_sessions(ctx.tx, c, m)?;
+    }
     ctx.changes.hello = Some((version, challenge));
     ctx.changes.held_pair = held;
     ok(&welcome)

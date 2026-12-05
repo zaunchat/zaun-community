@@ -141,7 +141,7 @@ fn a_version_14_database_upgrades_and_redacts_its_history() {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     }
     let mut w = Writer::open(&path).unwrap();
-    assert_eq!(w.schema_version().unwrap(), 15);
+    assert_eq!(w.schema_version().unwrap(), 16);
     let skipped = w.transaction(|tx| message_events::backfill(tx)).unwrap();
     assert_eq!(skipped, Some(1), "the damaged row is reported, not fatal");
     let again = w.transaction(|tx| message_events::backfill(tx)).unwrap();

@@ -14,6 +14,7 @@ use zaun_community_protocol::permissions::Resolved;
 use super::error::body_error;
 use super::ix::post::{Post, component_files, post};
 use super::mentions::honoured_mentions;
+use super::message_history::within_history;
 use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
 use crate::repo::attachments::{self, AttachmentRecord, State as AttachmentState};
 use crate::repo::messages;
@@ -73,9 +74,17 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
     component_files(&body.components, &files)?;
     check_slowmode(ctx, &actor, &view, &chp)?;
     if let Some(r) = body.reply_to {
-        match messages::get(ctx.tx, actor.community, r)? {
-            Some(m) if m.channel_id == ch && m.content.is_some() => {}
-            _ => return Err(ErrorBody::not_found().into()),
+        // Only a message the sender could read here: a reply never confirms that a message
+        // hidden by its floor or a history policy exists (§10.6, §11).
+        // SPEC: §8.5 names no check on `reply_to`; a lockdown's `restrict_expensive` window
+        // is not applied, as a reply reads nothing.
+        let found = messages::get(ctx.tx, actor.community, r)?.filter(|m| m.channel_id == ch);
+        let readable = match &found {
+            Some(m) => within_history(ctx, &actor, &view, m)?,
+            None => false,
+        };
+        if !readable {
+            return Err(ErrorBody::not_found().into());
         }
     }
     let mentions = honoured_mentions(ctx, &actor, &chp, body.mentions.clone().unwrap_or_default())?;

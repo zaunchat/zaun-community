@@ -103,7 +103,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
     counters::create_channel(ctx.tx, c, general)?;
     counters::create_member(ctx.tx, c, owner)?;
     delivery::create(ctx.tx, c, owner)?;
-    delivery::set_floor(ctx.tx, c, owner, general, 1, now)?;
+    delivery::set_floor(ctx.tx, c, owner, general, 1, 0, now)?;
     connections::bind(ctx.tx, ctx.session.conn_id, c, owner, now)?;
     ctx.changes.bind = Some((c, owner));
     ctx.changes.consume_challenge = true;

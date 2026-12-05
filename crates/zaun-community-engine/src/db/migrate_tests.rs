@@ -120,3 +120,40 @@ fn migration_0011_gives_everyone_bot_commands_unless_an_owner_took_them_away() {
     assert_eq!(perms(2, true), 1, "the owner's choice stays");
     assert_eq!(perms(3, true), 134_217_729, "already there");
 }
+
+/// The tables migration 0015 reads and changes, with only the columns it touches.
+const BEFORE_0015: &str = "
+    CREATE TABLE member_channel_floor (community_id BLOB, member_id BLOB, channel_id BLOB,
+        floor_seq INTEGER NOT NULL CHECK (floor_seq >= 1), set_at INTEGER NOT NULL) STRICT;
+    CREATE TABLE messages (community_id BLOB, channel_id BLOB, created_seq INTEGER,
+        policy_rev INTEGER, created_at INTEGER);";
+
+#[test]
+fn migration_0015_backfills_access_from_the_head_at_access_time() {
+    let conn = conn();
+    conn.execute_batch(BEFORE_0015).unwrap();
+    conn.execute_batch(
+        "INSERT INTO messages VALUES (x'01', x'0a', 1, 1, 100), (x'01', x'0a', 2, 1, 200),
+             (x'01', x'0a', 3, 2, 200), (x'01', x'0a', 4, 2, 300);
+         -- Joined a `full` channel at 250: floor 1, head then 3.
+         INSERT INTO member_channel_floor VALUES (x'01', x'01', x'0a', 1, 250);
+         -- Its floor was raised past the head at access (a `since_joined` switch).
+         INSERT INTO member_channel_floor VALUES (x'01', x'02', x'0a', 5, 150);
+         -- Joined before any message.
+         INSERT INTO member_channel_floor VALUES (x'01', x'03', x'0a', 1, 50);",
+    )
+    .unwrap();
+    let m = MIGRATIONS.iter().find(|m| m.version == 16).unwrap();
+    conn.execute_batch(m.sql).unwrap();
+    let access = |member: u8| -> i64 {
+        conn.query_row(
+            "SELECT access_seq FROM member_channel_floor WHERE member_id = ?1",
+            [[member]],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(access(1), 3, "the head when it joined");
+    assert_eq!(access(2), 4, "never below the floor");
+    assert_eq!(access(3), 0, "nothing preceded it");
+}

@@ -57,7 +57,9 @@ pub fn grant(path: &Path, c: CommunityId, m: MemberId, p: Permissions, position:
 
 /// Sets member `m`'s history floor in `ch`: it reads only messages from `floor_seq` on.
 pub fn set_floor(path: &Path, c: CommunityId, m: MemberId, ch: ChannelId, floor_seq: u64) {
-    zaun_community_engine::repo::delivery::set_floor(&open(path), c, m, ch, floor_seq, 0).unwrap();
+    let head = floor_seq.saturating_sub(1);
+    zaun_community_engine::repo::delivery::set_floor(&open(path), c, m, ch, floor_seq, head, 0)
+        .unwrap();
 }
 
 /// Times member `m` out until `until`.

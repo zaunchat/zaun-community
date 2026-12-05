@@ -9,8 +9,7 @@ use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::limits::PAGE_BYTES;
 
 use super::budget::{Budget, json_len};
-use super::chan::floor_of;
-use super::message_history::policy_low;
+use super::history_rule::Window;
 use super::moderation::lock_query::expensive_cut;
 use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok, render_event};
 use crate::repo::events::StreamEvent;
@@ -48,7 +47,9 @@ pub(super) fn member_page(
     rendered(rows, limit).map(Some)
 }
 
-/// The channel page above `max(after, floor)` and the floor reported with it; `None` also
+/// The channel page above `max(after, floor)` and the floor reported with it (the stream
+/// floor of `history_rule`, which also withholds history a policy change must not expose);
+/// `None` also
 /// when a lockdown's `restrict_expensive` hides the cursor's range from `actor`.
 pub(super) fn channel_page(
     ctx: &Ctx<'_>,
@@ -58,7 +59,7 @@ pub(super) fn channel_page(
     limit: usize,
 ) -> Result<(Page, u64), ServiceError> {
     let counter = counters::channel(ctx.tx, actor.community, view.id())?;
-    let floor = floor_of(ctx.tx, actor, view.id())?.max(policy_low(view.rec.history, counter.head));
+    let floor = Window::load(ctx.tx, actor, view)?.stream_floor(ctx.tx, actor, view)?;
     let start = after.max(floor);
     if start.saturating_add(1) < counter.low {
         return Ok((None, floor));

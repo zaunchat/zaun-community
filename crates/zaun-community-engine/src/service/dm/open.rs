@@ -152,7 +152,8 @@ fn create(ctx: &mut Ctx<'_>, c: CommunityId, p: &Pair) -> Result<ChannelId, Serv
         },
     )?;
     for m in [p.bot, p.person] {
-        delivery::set_floor(ctx.tx, c, m, id, 1, now)?;
+        // A DM participant has had access since the DM began (§8.15).
+        delivery::set_floor(ctx.tx, c, m, id, 1, 0, now)?;
     }
     announce(ctx, c, id, vec![p.bot, p.person])?;
     Ok(id)

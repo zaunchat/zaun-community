@@ -11,7 +11,7 @@ use zaun_community_protocol::permissions::Resolved;
 use super::visibility::{Viewers, settle};
 use super::{announce, audit, changes, object, reload, store, sync, target};
 use crate::repo::channels::ChannelRecord;
-use crate::repo::overrides;
+use crate::repo::{counters, delivery, overrides};
 use crate::service::{ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// `channel.update`: `VIEW_CHANNEL` + `MANAGE_CHANNELS` in the channel; a new parent must be
@@ -147,11 +147,18 @@ fn set_history(
     h: HistoryAccess,
 ) -> Result<(), ServiceError> {
     let c = ctx.community()?;
+    let leaving_none = rec.history == HistoryAccess::None;
     rec.history = h;
     rec.history_rev = rec.history_rev.saturating_add(1);
     store::add_policy(ctx.tx, c, rec.channel_id, (rec.history_rev, h), ctx.now_ms)?;
     if matches!(h, HistoryAccess::SinceJoined | HistoryAccess::None) {
         store::raise_floors_to_access(ctx.tx, c, rec.channel_id)?;
+    }
+    if leaving_none {
+        // What was posted under `none` was live-only; the stricter stamp keeps it out of
+        // history after the change (§10.6).
+        let head = counters::channel(ctx.tx, c, rec.channel_id)?.head;
+        delivery::raise_access(ctx.tx, c, rec.channel_id, head)?;
     }
     Ok(())
 }

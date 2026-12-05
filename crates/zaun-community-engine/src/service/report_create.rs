@@ -5,16 +5,16 @@ use zaun_community_protocol::command::object::{ReportStatus, ReportTarget};
 use zaun_community_protocol::command::report::{Create, Created};
 use zaun_community_protocol::envelope::{ErrorBody, RateCategory, RateScope};
 use zaun_community_protocol::ids::{MessageId, ReportId};
-use zaun_community_protocol::model::{HistoryAccess, MembershipState as S};
+use zaun_community_protocol::model::MembershipState as S;
 
-use super::message_history::policy_low;
+use super::message_history::readable as readable_message;
 use super::mod_evidence::{self, EvidenceRow};
 use super::mod_report_ops;
 use super::mod_reports::{self, ReportRow};
 use super::report_view::announce;
-use super::{Actor, ChannelView, Ctx, Handled, ServiceError, floor_of, ok};
+use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
+use crate::repo::members;
 use crate::repo::messages::{self, MessageRecord};
-use crate::repo::{channels, counters, members};
 
 /// Reports one member may file per 24 h.
 const PER_DAY: u64 = 10;
@@ -49,8 +49,7 @@ fn limits(ctx: &Ctx<'_>, actor: &Actor) -> Result<(), ServiceError> {
 }
 
 /// Message `id` if `actor` can read it now: live, in a channel it can view with
-/// `READ_MESSAGE_HISTORY`, above its floor and allowed by the channel's current and stamped
-/// history policies (as `message.history`); else `NOT_FOUND`.
+/// `READ_MESSAGE_HISTORY`, and readable there as in `message.history`; else `NOT_FOUND`.
 fn readable(ctx: &Ctx<'_>, actor: &Actor, id: MessageId) -> Result<MessageRecord, ServiceError> {
     let c = actor.community;
     let msg = messages::get(ctx.tx, c, id)?.filter(|m| m.content.is_some());
@@ -64,17 +63,8 @@ fn readable(ctx: &Ctx<'_>, actor: &Actor, id: MessageId) -> Result<MessageRecord
     };
     let read = Permissions::VIEW_CHANNEL | Permissions::READ_MESSAGE_HISTORY;
     let chp = actor.resolver(ctx.now_ms).channel(&view.input());
-    let head = counters::channel(ctx.tx, c, view.id())?.head;
-    let floor = floor_of(ctx.tx, actor, view.id())?.max(policy_low(view.rec.history, head));
-    // As `message.history`: the policy stamped on the message applies too; a missing
-    // revision fails closed.
-    let stamped = if msg.policy_rev == view.rec.history_rev {
-        view.rec.history
-    } else {
-        channels::policy(ctx.tx, c, view.id(), msg.policy_rev)?.unwrap_or(HistoryAccess::LastN(0))
-    };
-    let floor = floor.max(policy_low(stamped, head));
-    if chp.has(read) && msg.created_seq > floor {
+    // As `message.history`, `restrict_expensive` included (`message_history::readable`).
+    if chp.has(read) && readable_message(ctx, actor, &view, &msg)? {
         Ok(msg)
     } else {
         Err(ErrorBody::not_found().into())

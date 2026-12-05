@@ -164,6 +164,47 @@ pub fn policy(
     .optional()
 }
 
+/// The highest `created_seq` at or below `upto` of a message accepted under a
+/// `since_joined` or `none` revision of the channel; 0 when none. One seek per such revision
+/// (`messages_by_rev`); a channel that never had one costs one primary-key range read.
+///
+/// # Errors
+/// SQLite errors.
+pub fn last_restricted_message(
+    conn: &Connection,
+    community: CommunityId,
+    channel: ChannelId,
+    upto: u64,
+) -> rusqlite::Result<u64> {
+    let strict = conn
+        .prepare_cached(
+            "SELECT rev FROM channel_history_policies WHERE community_id = ?1 \
+             AND channel_id = ?2 AND access IN ('since_joined', 'none')",
+        )?
+        .query_map(params![community.as_bytes(), channel.as_bytes()], |row| {
+            sql::uint(row, 0)
+        })?
+        .collect::<rusqlite::Result<Vec<u64>>>()?;
+    let mut last = conn.prepare_cached(
+        "SELECT max(created_seq) FROM messages WHERE community_id = ?1 AND channel_id = ?2 \
+         AND policy_rev = ?3 AND created_seq <= ?4",
+    )?;
+    let mut out = 0;
+    for rev in strict {
+        let seq: Option<i64> = last.query_row(
+            params![
+                community.as_bytes(),
+                channel.as_bytes(),
+                sql::int(rev)?,
+                sql::int(upto)?
+            ],
+            |row| row.get(0),
+        )?;
+        out = out.max(seq.map_or(0, |s| u64::try_from(s).unwrap_or(0)));
+    }
+    Ok(out)
+}
+
 fn decode(row: &Row<'_>) -> rusqlite::Result<ChannelRecord> {
     let access: String = row.get(10)?;
     Ok(ChannelRecord {

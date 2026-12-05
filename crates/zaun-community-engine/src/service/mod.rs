@@ -25,6 +25,7 @@ mod dm;
 mod emit;
 mod error;
 mod event_json;
+mod history_rule;
 mod invite;
 mod invite_join;
 mod invite_link;

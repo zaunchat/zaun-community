@@ -74,6 +74,8 @@ pub fn reauth(ctx: &mut Ctx<'_>, body: &Reauth) -> Handled {
     }
     delivery::create(ctx.tx, c, m)?;
     connections::bind(ctx.tx, ctx.session.conn_id, c, m, now)?;
+    // A new session on this host: `none` channels start at the head (§10.6).
+    delivery::start_none_sessions(ctx.tx, c, m)?;
     ctx.changes.bind = Some((c, m));
     ctx.changes.consume_challenge = true;
     let mut start = cursors(ctx, c, m)?;
