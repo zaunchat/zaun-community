@@ -161,3 +161,78 @@ fn a_package_that_does_not_match_its_bot_does_not_start() {
     .unwrap();
     assert!(!net.engine.hosted_bots().iter().any(|l| l.bot_id == bot));
 }
+
+/// An operator's `*.` allow-list entry covers the names under it (audit L7).
+#[test]
+fn a_wildcard_ceiling_covers_the_names_under_it() {
+    let mut policy = dev_policy();
+    policy.ceiling.capabilities.network = vec!["*.example.org".to_owned()];
+    let (mut net, files) = net(policy);
+    let mut f = community(&mut net, "wild", 0);
+    let caps = json!({"network": ["api.example.org", "evil.test"]});
+    let pkg = package(
+        "org.example.web",
+        "1.0.0",
+        None,
+        &manifest("org.example.web", "1.0.0", SEND, caps),
+    );
+    let card = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        f.general,
+        &pkg,
+        json!({}),
+    ));
+    assert_eq!(card["capabilities"]["network"], json!(["api.example.org"]));
+    ok(&f.owner.call(
+        &mut net,
+        "bot.grant",
+        None,
+        json!({"bot_id": card["bot_id"], "capabilities": {"network": ["api.example.org"]}}),
+    ));
+}
+
+/// With bots off the owner still lists, reads and removes bots (audit L7).
+#[test]
+fn bots_can_be_listed_and_removed_with_bots_off() {
+    let (mut net, files) = net(dev_policy());
+    let mut f = community(&mut net, "off", 0);
+    let pkg = package(
+        "org.example.old",
+        "1.0.0",
+        None,
+        &manifest("org.example.old", "1.0.0", SEND, json!({})),
+    );
+    let card = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        f.general,
+        &pkg,
+        json!({}),
+    ));
+    net.config.bots = None;
+    net.restart();
+    f.owner.hello(&mut net, f.owner.community);
+    let listed = ok(&f.owner.call(&mut net, "bot.list", None, json!({})));
+    assert_eq!(listed["bots"].as_array().unwrap().len(), 1);
+    ok(&f
+        .owner
+        .call(&mut net, "bot.get", None, json!({"bot_id": card["bot_id"]})));
+    let enable = f.owner.call(
+        &mut net,
+        "bot.enable",
+        None,
+        json!({"bot_id": card["bot_id"]}),
+    );
+    assert_eq!(code(&enable), "UNSUPPORTED_FEATURE");
+    ok(&f.owner.call(
+        &mut net,
+        "bot.remove",
+        None,
+        json!({"bot_id": card["bot_id"]}),
+    ));
+    let listed = ok(&f.owner.call(&mut net, "bot.list", None, json!({})));
+    assert!(listed["bots"].as_array().unwrap().is_empty());
+}

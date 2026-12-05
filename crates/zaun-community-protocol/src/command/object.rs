@@ -37,7 +37,7 @@ pub use audit::{AUDIT_ACTIONS, AuditChange, AuditEntry, AuditTarget};
 pub use bot::events as bot_events;
 pub use bot::{
     BotCard, BotKind, BotState, Capabilities, ConfigKey, Grants, Manifest, ManifestLimits,
-    config_key_ok, host_pattern_ok, local_address_ok,
+    config_key_ok, host_covers, host_matches, host_pattern_ok, local_address_ok,
 };
 pub use channel::{Channel, ChannelPosition, Override, OverrideTarget, Retention};
 pub use community::{Binding, CommunityProfile, Empty, NewProfile, SignedRotation};
