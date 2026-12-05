@@ -53,6 +53,12 @@ pub struct HostConfig {
     /// `voice.join` hands ICE servers out so a rewritten file needs no restart. `None` hands
     /// out `voice`'s servers as they are.
     pub ice_credentials_file: Option<PathBuf>,
+    /// The TURN shared-secret file (`[voice] turn_secret_file`): each `voice.join` gets
+    /// credentials of its own, valid [`HostConfig::turn_credential_ttl_s`]. Never set with
+    /// [`HostConfig::ice_credentials_file`].
+    pub turn_secret_file: Option<PathBuf>,
+    /// How long minted TURN credentials last, in seconds.
+    pub turn_credential_ttl_s: u64,
     /// Bots (`[bots]`): the ceiling on every bot's grants.
     pub bots: BotsConfig,
 }
@@ -113,6 +119,8 @@ impl HostConfig {
             attachments: Some(AttachmentLimits::default()),
             voice: Some(VoiceConfig::default()),
             ice_credentials_file: None,
+            turn_secret_file: None,
+            turn_credential_ttl_s: crate::config::TURN_CREDENTIAL_TTL_S,
             bots: BotsConfig::default(),
         }
     }
@@ -144,6 +152,10 @@ impl HostConfig {
             .voice
             .as_ref()
             .and_then(|v| v.ice_credentials_file.clone());
+        if let Some(v) = &file.voice {
+            config.turn_secret_file.clone_from(&v.turn_secret_file);
+            config.turn_credential_ttl_s = v.turn_credential_ttl_s;
+        }
         config.bots = file.bots.clone();
         Ok(config)
     }
@@ -302,6 +314,8 @@ mod tests {
             ],
             ice_policy: IcePolicy::Relay,
             ice_credentials_file: Some(path.clone()),
+            turn_secret_file: None,
+            turn_credential_ttl_s: crate::config::TURN_CREDENTIAL_TTL_S,
         };
         let v = voice_config(&file).unwrap();
         assert_eq!(v.mesh_max, 6);

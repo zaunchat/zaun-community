@@ -51,6 +51,10 @@ pub enum ConfigError {
     /// An ICE server URL carries a username: credentials go in `ice_credentials_file`.
     #[error("voice.ice_servers[{0}] carries credentials; put them in ice_credentials_file")]
     IceCredentialInUrl(usize),
+    /// Both `ice_credentials_file` and `turn_secret_file`: only one may say what TURN
+    /// credentials clients get.
+    #[error("voice.ice_credentials_file and voice.turn_secret_file are both set; keep one")]
+    TwoTurnCredentialSources,
     /// `ice_policy = "relay"` with no TURN server listed.
     #[error("voice.ice_policy is relay but voice.ice_servers lists no turn: or turns: server")]
     RelayWithoutTurn,

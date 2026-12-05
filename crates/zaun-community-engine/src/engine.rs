@@ -111,8 +111,9 @@ fn is_turn(server: &IceServer) -> bool {
 }
 
 /// TURN credentials that change while the host runs: a hosted TURN service's expire, and a
-/// timer rewrites them. `voice.join` asks for them each time it hands ICE servers out. The
-/// engine does no file I/O itself; the host provides this over its credentials file.
+/// timer rewrites them; or the host mints short-lived ones per join from a secret it shares
+/// with its TURN server. `voice.join` asks for them each time it hands ICE servers out. The
+/// engine does no file I/O itself; the host provides this.
 pub trait IceCredentialSource: Send {
     /// The username and credential for every TURN server now, or `None` to hand the servers
     /// out as configured.

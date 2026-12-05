@@ -3904,12 +3904,15 @@ name = "zaun-host"
 version = "0.4.2"
 dependencies = [
  "argon2",
+ "base64 0.23.1",
  "chacha20poly1305",
  "crossbeam-channel",
  "getrandom 0.3.4",
+ "hmac",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha1",
  "simplex-client",
  "tempfile",
  "thiserror",

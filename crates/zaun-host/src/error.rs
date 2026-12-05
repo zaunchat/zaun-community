@@ -39,6 +39,9 @@ pub enum HostError {
     /// The TURN credentials file is missing, too open or too large.
     #[error("voice.ice_credentials_file: {0}")]
     IceCredentials(PrivateFileError),
+    /// The TURN shared-secret file is missing, too open or too large.
+    #[error("voice.turn_secret_file: {0}")]
+    TurnSecret(PrivateFileError),
     /// The host configuration is unusable (for example, no SMP server).
     #[error("{0}")]
     Invalid(&'static str),
