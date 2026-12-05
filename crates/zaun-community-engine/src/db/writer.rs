@@ -113,6 +113,15 @@ impl Writer {
         Ok(())
     }
 
+    /// `VACUUM` (outside any transaction), then [`Writer::checkpoint`].
+    ///
+    /// # Errors
+    /// SQLite errors.
+    pub fn compact(&self) -> Result<(), DbError> {
+        self.conn.execute_batch("VACUUM")?;
+        self.checkpoint()
+    }
+
     /// The connection, for reads outside a transaction (and for inspection in tests).
     #[must_use]
     pub const fn conn(&self) -> &Connection {

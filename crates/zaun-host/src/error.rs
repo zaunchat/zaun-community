@@ -1,7 +1,8 @@
 //! Why the host could not start or run.
 
-use zaun_community_engine::EngineError;
+use zaun_community_engine::db::DbError;
 use zaun_community_engine::export::{ExportError, ImportError};
+use zaun_community_engine::{EngineError, PurgeError};
 
 use crate::bundle::BundleError;
 use crate::private_file::PrivateFileError;
@@ -63,6 +64,12 @@ pub enum HostError {
     /// The import failed; nothing was written.
     #[error("import: {0}")]
     Import(#[from] ImportError),
+    /// The purge failed; nothing was deleted.
+    #[error("purge: {0}")]
+    Purge(#[from] PurgeError),
+    /// `host.db` could not be compacted.
+    #[error("host.db: {0}")]
+    Db(#[from] DbError),
     /// The running host refused a `zaun-host bot` request.
     #[error("bot control: {0}")]
     Control(String),

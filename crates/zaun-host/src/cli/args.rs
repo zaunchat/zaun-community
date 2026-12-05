@@ -65,6 +65,17 @@ pub enum Command {
         /// `--dry-run`: verify the bundle and print what it would bring in, keeping nothing.
         dry_run: bool,
     },
+    /// `purge --community ID --yes`: delete a community for good, with the host stopped.
+    Purge {
+        /// The host's configuration.
+        source: ConfigSource,
+        /// The community id (base64url).
+        community: String,
+        /// `--yes`: the operator means it.
+        yes: bool,
+    },
+    /// `compact`: `VACUUM` `host.db` and truncate its WAL, with the host stopped.
+    Compact(ConfigSource),
     /// `bot <subcommand> …`: manage hosted bots through the running host's control socket.
     Bot {
         /// The host's configuration.
@@ -117,7 +128,7 @@ pub fn parse(args: &[String]) -> Result<Command, ArgError> {
             "--data-dir" | "-d" => set_once(&mut opts.data_dir, value()?.into(), flag)?,
             "--smp" if command == "init" => opts.smp.push(value()?),
             "--xftp" if command == "init" => opts.xftp.push(value()?),
-            "--community" if command == "export" => {
+            "--community" if command == "export" || command == "purge" => {
                 set_once(&mut opts.community, value()?.into(), flag)?;
             }
             "--out" if command == "export" => set_once(&mut opts.out, value()?.into(), flag)?,
@@ -128,6 +139,7 @@ pub fn parse(args: &[String]) -> Result<Command, ArgError> {
                 set_once(&mut opts.descriptor, value()?.into(), flag)?;
             }
             "--dry-run" if command == "import" => opts.dry_run = true,
+            "--yes" | "-y" if command == "purge" => opts.yes = true,
             "-h" | "--help" => return Ok(Command::Help),
             other if command == "import" && !other.starts_with('-') => {
                 set_once(&mut opts.bundle, other.into(), "the bundle file")?;
@@ -144,6 +156,8 @@ pub fn parse(args: &[String]) -> Result<Command, ArgError> {
         "doctor" => Ok(Command::Doctor(opts.source()?)),
         "export" => opts.export(),
         "import" => opts.import(),
+        "purge" => opts.purge(),
+        "compact" => Ok(Command::Compact(opts.source()?)),
         "help" | "-h" | "--help" => Ok(Command::Help),
         "version" | "-V" | "--version" => Ok(Command::Version),
         other => err(format!("unknown command {other:?}")),
@@ -169,6 +183,7 @@ struct Options {
     descriptor: Option<PathBuf>,
     bundle: Option<PathBuf>,
     dry_run: bool,
+    yes: bool,
 }
 
 impl Options {
@@ -197,6 +212,21 @@ impl Options {
             community,
             out,
             passphrase_file,
+        })
+    }
+
+    fn purge(mut self) -> Result<Command, ArgError> {
+        let Some(community) = self.community.take() else {
+            return err("purge needs --community");
+        };
+        let Some(community) = community.to_str().map(str::to_owned) else {
+            return err("--community is not text");
+        };
+        let yes = self.yes;
+        Ok(Command::Purge {
+            source: self.source()?,
+            community,
+            yes,
         })
     }
 
@@ -262,6 +292,13 @@ USAGE:
       export, else give it as F (JSON with `descriptor` and `delegation`). Stop `run` first.
       --dry-run checks everything and prints who could run the community and which bots
       come with what grants, then keeps nothing.
+  zaun-host purge [--config F | --data-dir D] --community ID --yes
+      Delete a community for good: every row (history, members, bans, audit log, bots),
+      its attachment files and its bots' storage, then compact host.db. Stop `run` first.
+      Copies members already received are not reachable from here.
+  zaun-host compact [--config F | --data-dir D]
+      VACUUM host.db and truncate its WAL, so deleted rows leave no copy in free pages.
+      Stop `run` first.
   zaun-host bot install --community ID [--grant-all | --grant CAP,...] [--yes] FILE|https-URL
       Without --grant, what the bot asks for is shown and granted on yes; --grant-all grants
       it without asking; --yes alone grants nothing (add grants later with `bot grant`).

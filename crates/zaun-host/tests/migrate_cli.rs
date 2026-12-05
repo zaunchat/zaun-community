@@ -397,3 +397,33 @@ fn a_host_the_owner_did_not_name_refuses_the_bundle() {
         .unwrap();
     assert_eq!(rows, 0);
 }
+
+#[test]
+fn a_community_is_purged_through_the_command_line() {
+    let (_root, a, b, _) = dirs();
+    let made = make_and_hand_off(&a, &b);
+    let c = made.c.to_b64();
+    let a_s = a.to_str().unwrap();
+    let files = a.join("simplex").join("zaun-attachments").join(&c);
+    std::fs::create_dir_all(&files).unwrap();
+    std::fs::write(files.join("photo"), b"bytes").unwrap();
+    let purge = ["purge", "--data-dir", a_s, "--community", &c, "--yes"];
+    // Refused while a host holds the store, and without --yes.
+    {
+        let _running = StoreLock::acquire(&a.join("simplex")).unwrap();
+        assert_eq!(cli(&purge), ExitCode::FAILURE);
+    }
+    assert_eq!(cli(&purge[..5]), ExitCode::FAILURE);
+    assert!(files.exists(), "nothing deleted yet");
+    let db = std::fs::read(a.join("host.db")).unwrap();
+    assert!(db.windows(10).any(|w| w == b"moving day"));
+
+    assert_eq!(cli(&purge), ExitCode::SUCCESS);
+    assert!(!files.exists(), "the attachment files went too");
+    let mut on_disk = std::fs::read(a.join("host.db")).unwrap();
+    on_disk.extend(std::fs::read(a.join("host.db-wal")).unwrap_or_default());
+    assert!(!on_disk.windows(10).any(|w| w == b"moving day"));
+    // Gone: a second purge finds nothing; compact still works.
+    assert_eq!(cli(&purge), ExitCode::FAILURE);
+    assert_eq!(cli(&["compact", "--data-dir", a_s]), ExitCode::SUCCESS);
+}

@@ -38,7 +38,8 @@ fn passphrase(path: &Path) -> Result<Zeroizing<Vec<u8>>, HostError> {
     Ok(bytes)
 }
 
-fn engine(config: &FileConfig) -> Result<(StoreLock, Engine), HostError> {
+/// The store lock (so `run` is not serving) and the engine on `host.db`.
+pub(super) fn engine(config: &FileConfig) -> Result<(StoreLock, Engine), HostError> {
     let layout = config.layout();
     let lock = StoreLock::acquire(&layout.simplex_dir())?;
     let key = keyfile::load(&layout.host_key())?;
