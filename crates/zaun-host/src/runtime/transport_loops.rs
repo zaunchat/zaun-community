@@ -214,9 +214,12 @@ pub fn read(
             }
             TransportEvent::FileSendEnded { friend, caption } => parse_caption(&caption)
                 .and_then(|id| files.sent(friend, id))
-                .map(|file| Inbound::FileSent {
-                    to: transport_ref(friend),
-                    file,
+                .map(|file| {
+                    log.debug(format_args!("connection {friend}: attachment send ended"));
+                    Inbound::FileSent {
+                        to: transport_ref(friend),
+                        file,
+                    }
                 }),
             TransportEvent::Offline(offline) => {
                 let state = if offline { "unreachable" } else { "reachable" };
@@ -303,6 +306,7 @@ fn file_control(
             let Some(friend) = friend_id(&to) else {
                 return;
             };
+            log.debug(format_args!("connection {friend}: sending an attachment"));
             files.sending(friend, file);
             let upload = upload_name(file);
             match port.send_file(friend, &upload, &files.path(file), &caption) {
