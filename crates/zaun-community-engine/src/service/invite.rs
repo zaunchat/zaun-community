@@ -36,6 +36,8 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
     let policy = admission::get(ctx.tx, c)?
         .ok_or_else(|| ServiceError::Internal("no admission policy".into()))?;
     let role_ids = body.default_role_ids.clone().unwrap_or_default();
+    // A bot's managed role is assigned only with its bot (permissions §2.1).
+    super::bot::unmanaged(ctx, &role_ids)?;
     let mut default_roles = Vec::new();
     for id in &role_ids {
         let r = roles::get(ctx.tx, c, *id)?.ok_or_else(ErrorBody::not_found)?;

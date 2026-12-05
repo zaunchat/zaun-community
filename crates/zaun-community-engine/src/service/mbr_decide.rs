@@ -8,15 +8,15 @@ use zaun_community_protocol::command::object::{AdmissionOverrides, Empty};
 use zaun_community_protocol::event::{Event, MemberRemoved, RemovalReason};
 use zaun_community_protocol::ids::{CommunityId, InviteId};
 use zaun_community_protocol::model::MembershipState as S;
-use zaun_community_protocol::permissions::invites::redeemable_roles;
 use zaun_community_protocol::permissions::{ConflictReason, Refusal, Role, members};
 
 use super::super::chan::grant_floors;
+use super::super::invite_join::redeemable_defaults;
 use super::super::{
     Actor, Audience, Ctx, Handled, REMOVED_KEEP_MS, ServiceError, event_envelope, ok, views,
 };
 use super::{mbr_queue, mbr_sql, mbr_view};
-use crate::repo::{admission, connections, invites, member_roles, roles};
+use crate::repo::{admission, connections, invites, member_roles};
 
 /// Approves a `pending` member (→ `probation`, or `active` with `skip_probation` or no
 /// probation period) or ends a `probation` early (→ `active`).
@@ -138,22 +138,5 @@ fn default_roles(
     let Some(invite) = via.and_then(|i| invites::get(ctx.tx, c, i).ok().flatten()) else {
         return Ok(Vec::new());
     };
-    let mut held = Vec::new();
-    for id in invites::roles(ctx.tx, c, invite.invite_id)? {
-        if let Some(r) = roles::get(ctx.tx, c, id)? {
-            let position = u32::try_from(r.position).unwrap_or(0);
-            held.push(Role {
-                id,
-                permissions: r.permissions,
-                position,
-            });
-        }
-    }
-    let Some(issuer) = Actor::load(ctx.tx, c, invite.created_by, ctx.now_ms)? else {
-        return Ok(Vec::new());
-    };
-    let resolver = issuer.resolver(ctx.now_ms);
-    let (party, cp) = (resolver.party(), resolver.community().effective);
-    let keep: Vec<_> = redeemable_roles(&party, cp, &held).collect();
-    Ok(held.into_iter().filter(|r| keep.contains(&r.id)).collect())
+    redeemable_defaults(ctx, c, &invite)
 }

@@ -17,16 +17,30 @@ pub(super) fn apply_default_roles(
     m: MemberId,
     invite: &InviteRecord,
 ) -> Result<(), ServiceError> {
+    for role in redeemable_defaults(ctx, c, invite)? {
+        member_roles::add(ctx.tx, c, m, role.id)?;
+    }
+    Ok(())
+}
+
+/// The invitation's default roles that still exist, are not a bot's managed role
+/// (permissions §2.1) and that its issuer could still assign now (§4.7), checked when a
+/// member is admitted through it (redemption or approval).
+pub(super) fn redeemable_defaults(
+    ctx: &Ctx<'_>,
+    c: CommunityId,
+    invite: &InviteRecord,
+) -> Result<Vec<Role>, ServiceError> {
     let ids = invites::roles(ctx.tx, c, invite.invite_id)?;
     if ids.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let Some(issuer) = Actor::load(ctx.tx, c, invite.created_by, ctx.now_ms)? else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let mut held = Vec::new();
     for id in ids {
-        if let Some(r) = roles::get(ctx.tx, c, id)? {
+        if let Some(r) = roles::get(ctx.tx, c, id)?.filter(|r| r.managed_by.is_none()) {
             held.push(Role {
                 id,
                 permissions: r.permissions,
@@ -36,10 +50,8 @@ pub(super) fn apply_default_roles(
     }
     let resolver = issuer.resolver(ctx.now_ms);
     let (party, cp) = (resolver.party(), resolver.community().effective);
-    for role in redeemable_roles(&party, cp, &held) {
-        member_roles::add(ctx.tx, c, m, role)?;
-    }
-    Ok(())
+    let keep: Vec<_> = redeemable_roles(&party, cp, &held).collect();
+    Ok(held.into_iter().filter(|r| keep.contains(&r.id)).collect())
 }
 
 /// The new member's starting cursors: its member-stream head and, per visible channel, its
