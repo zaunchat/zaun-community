@@ -17,7 +17,7 @@ use zaun_community_protocol::ids::{Challenge, CommunityId, DescriptorHash, Membe
 use crate::service::HelloProof;
 use crate::transport::TransportRef;
 
-pub use flow::{ACTIVE_MS, Flow, QUEUE_MAX, Queued, STALL_MS};
+pub use flow::{ACTIVE_MS, Flow, PERSIST_ACK_MS, QUEUE_MAX, Queued, STALL_MS};
 pub use fragments::{UNBOUND_BUFFERED, UNBOUND_FRAME, unbound_reassembler};
 pub use table::ConnTable;
 

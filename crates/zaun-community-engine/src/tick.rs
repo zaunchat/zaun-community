@@ -33,7 +33,9 @@ impl Engine {
             .map(|c| (c.tref.clone(), c.conn_id))
             .collect();
         for (tref, id) in due {
-            self.conns.remove(&tref);
+            if let Some(mut state) = self.conns.remove(&tref) {
+                self.persist_ack_of(&mut state, now);
+            }
             if let Err(e) = connections::delete(self.db.conn(), id) {
                 self.note(format!("expire connection: {e}"));
             }
@@ -45,6 +47,7 @@ impl Engine {
             }
         }
         self.conns.expire_fragments(now);
+        self.persist_acks(now, false);
         if now >= self.next_sweep_ms {
             self.next_sweep_ms = now.saturating_add(SWEEP_MS);
             self.retention(now);

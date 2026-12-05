@@ -14,6 +14,9 @@ pub const ACTIVE_MS: u64 = 5 * 60_000;
 pub const STALL_MS: u64 = 2 * 60_000;
 /// Events queued for one member beyond this stall it (bounded memory).
 pub const QUEUE_MAX: usize = 1_000;
+/// The acknowledged member cursor is written to `delivery_state` at most this often while
+/// the connection lasts, and when it closes.
+pub const PERSIST_ACK_MS: u64 = 30_000;
 
 /// One event waiting to be framed for a member.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,7 +46,11 @@ pub struct Flow {
     used: u32,
     entries: VecDeque<InFlight>,
     acked_member: u64,
+    /// Acked channel cursors, kept only for channels in flight or queued: an id the member
+    /// acks that is neither is ignored, so the map is bounded by what was sent.
     acked_channels: BTreeMap<ChannelId, u64>,
+    /// The member cursor last written to `delivery_state`, and when.
+    persisted: (u64, u64),
     /// No pushes while set (§10.5).
     pub stalled: bool,
     /// Last command or ack.
@@ -64,6 +71,7 @@ impl Flow {
             entries: VecDeque::new(),
             acked_member: 0,
             acked_channels: BTreeMap::new(),
+            persisted: (0, 0),
             stalled: true,
             last_active_ms: 0,
             last_ack_ms: 0,
@@ -71,10 +79,13 @@ impl Flow {
         }
     }
 
-    /// A new session (`session.hello`): nothing in flight, not stalled, active.
+    /// A new session (`session.hello`): nothing in flight, not stalled, active. The cursor
+    /// still to be written survives it.
     pub fn start_session(&mut self, now: u64) {
-        let window = self.window;
+        let (window, acked, persisted) = (self.window, self.acked_member, self.persisted);
         *self = Self::new(window);
+        self.acked_member = acked;
+        self.persisted = persisted;
         self.stalled = false;
         self.last_active_ms = now;
         self.last_ack_ms = now;
@@ -107,6 +118,10 @@ impl Flow {
         now: u64,
     ) {
         self.used = self.used.saturating_add(msgs);
+        // A channel event the member already acked (it read past it with `sync.*` while the
+        // event waited here) is covered from the start.
+        let mut channels = channels;
+        channels.retain(|(ch, s)| self.acked_channels.get(ch).is_none_or(|a| s > a));
         self.entries.push_back(InFlight {
             msgs,
             member_seq,
@@ -131,8 +146,10 @@ impl Flow {
     pub fn ack(&mut self, member: u64, channels: &[(ChannelId, u64)], now: u64) {
         self.acked_member = self.acked_member.max(member);
         for (ch, seq) in channels {
-            let e = self.acked_channels.entry(*ch).or_insert(0);
-            *e = (*e).max(*seq);
+            if self.acked_channels.contains_key(ch) || self.carries(*ch) {
+                let e = self.acked_channels.entry(*ch).or_insert(0);
+                *e = (*e).max(*seq);
+            }
         }
         let (am, ac) = (self.acked_member, &self.acked_channels);
         let covered = |f: &InFlight| {
@@ -155,6 +172,33 @@ impl Flow {
         if self.used < self.window {
             self.stalled = false;
         }
+        let acked = std::mem::take(&mut self.acked_channels);
+        self.acked_channels = acked
+            .into_iter()
+            .filter(|(ch, _)| self.carries(*ch))
+            .collect();
+    }
+
+    /// Whether an event of channel `ch` is in flight or queued.
+    fn carries(&self, ch: ChannelId) -> bool {
+        self.entries
+            .iter()
+            .any(|f| f.channels.iter().any(|(c, _)| *c == ch))
+            || self
+                .queue
+                .iter()
+                .any(|q| q.channel.is_some_and(|(c, _)| c == ch))
+    }
+
+    /// The acknowledged member cursor, if it moved past what was written and the last write
+    /// is [`PERSIST_ACK_MS`] old (or `now` is the close: `force`). Marks it written.
+    pub fn ack_to_persist(&mut self, now: u64, force: bool) -> Option<u64> {
+        let (written, at) = self.persisted;
+        let due = force || now.saturating_sub(at) >= PERSIST_ACK_MS;
+        (self.acked_member > written && due).then(|| {
+            self.persisted = (self.acked_member, now);
+            self.acked_member
+        })
     }
 
     /// `sync.resume`: the member re-read its streams from its cursors, so nothing sent before

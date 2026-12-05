@@ -1,7 +1,7 @@
 //! Per-(member, channel) and per-member delivery state: read floors (ADR-0014), slowmode
-//! (§8.7) and acknowledged cursors (`delivery_state`, ADR-0009).
-
-use std::collections::BTreeMap;
+//! (§8.7) and the acknowledged member cursor (`delivery_state`, ADR-0009). Its
+//! `acked_channels`, `last_ack_at` and `last_active_at` columns are no longer written:
+//! channel cursors and activity live in memory with the connection (`conn::Flow`).
 
 use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
@@ -180,55 +180,22 @@ pub fn create(conn: &Connection, c: CommunityId, m: MemberId) -> rusqlite::Resul
     Ok(())
 }
 
-/// Records an acknowledgement: the member cursor and the channel cursors, each only moving
-/// forward. Channel cursors are stored as a canonical list of `channel_id ‖ seq (u64 BE)`
-/// sorted by channel id.
+/// Writes the member's acknowledged member-stream cursor, only forward (`delivery_state`,
+/// read when the member re-authenticates after a move, §8.9). The engine keeps acks in
+/// memory and writes this at most every 30 s and when the connection closes.
 ///
 /// # Errors
 /// SQLite errors.
-pub fn record_ack(
+pub fn persist_ack(
     conn: &Connection,
     c: CommunityId,
     m: MemberId,
     member_seq: u64,
-    channels: &[(ChannelId, u64)],
-    now: u64,
 ) -> rusqlite::Result<()> {
-    let stored: Vec<u8> = conn
-        .prepare_cached(
-            "SELECT acked_channels FROM delivery_state WHERE community_id = ?1 AND member_id = ?2",
-        )?
-        .query_row(params![c.as_bytes(), m.as_bytes()], |row| row.get(0))
-        .optional()?
-        .unwrap_or_default();
-    let mut merged: BTreeMap<[u8; 16], u64> = stored
-        .as_chunks::<24>()
-        .0
-        .iter()
-        .filter_map(|e| {
-            let (ch, seq) = e.split_first_chunk::<16>()?;
-            Some((*ch, u64::from_be_bytes(seq.try_into().ok()?)))
-        })
-        .collect();
-    for (ch, seq) in channels {
-        let e = merged.entry(*ch.as_bytes()).or_insert(0);
-        *e = (*e).max(*seq);
-    }
-    let blob: Vec<u8> = merged
-        .into_iter()
-        .flat_map(|(ch, seq)| ch.into_iter().chain(seq.to_be_bytes()))
-        .collect();
     conn.prepare_cached(
-        "UPDATE delivery_state SET acked_member_seq = max(acked_member_seq, ?3), \
-         acked_channels = ?4, last_ack_at = ?5, last_active_at = ?5 \
+        "UPDATE delivery_state SET acked_member_seq = max(acked_member_seq, ?3) \
          WHERE community_id = ?1 AND member_id = ?2",
     )?
-    .execute(params![
-        c.as_bytes(),
-        m.as_bytes(),
-        sql::int(member_seq)?,
-        blob,
-        sql::int(now)?
-    ])?;
+    .execute(params![c.as_bytes(), m.as_bytes(), sql::int(member_seq)?])?;
     Ok(())
 }

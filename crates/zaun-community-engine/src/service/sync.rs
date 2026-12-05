@@ -11,7 +11,7 @@ use zaun_community_protocol::model::ChannelKind;
 
 use super::budget::{Budget, json_len};
 use super::{ChannelView, Ctx, Handled, ok, views};
-use crate::repo::{communities, counters, delivery, roles};
+use crate::repo::{communities, counters, roles};
 
 /// `sync.snapshot`: one part, paged by id (§10.1): at most `limit` items, cut sooner when
 /// their JSON would pass `PAGE_BYTES` (the first always goes), `next` resuming after the
@@ -115,20 +115,19 @@ impl Page {
     }
 }
 
-/// `sync.ack`: records the cursors (forward only) and frees the in-flight window (§10.5).
-/// Not idempotency-recorded.
+/// `sync.ack`: frees the in-flight window with the cursors (forward only, §10.5); the member
+/// cursor is written later (`pipeline/ack.rs`). Not idempotency-recorded. A bound, live
+/// connection's ack does not come here (`Engine::fast_ack`); this answers the others.
 ///
 /// # Errors
 /// `INTERNAL`.
 pub fn ack(ctx: &mut Ctx<'_>, body: &Ack) -> Handled {
-    let actor = ctx.actor()?;
-    let (c, m) = (actor.community, actor.id());
+    ctx.actor()?;
     let channels: Vec<_> = body
         .channels
         .iter()
         .map(|x| (x.channel_id, x.seq))
         .collect();
-    delivery::record_ack(ctx.tx, c, m, body.member, &channels, ctx.now_ms)?;
     ctx.changes.ack = Some((body.member, channels));
     ok(&Empty {})
 }

@@ -126,8 +126,8 @@ impl Engine {
                 conn.closing = true;
                 conn.deadline = Some(now.saturating_add(crate::service::END_GRACE_MS));
             }
-            if let Some((member, channels)) = ch.ack {
-                conn.flow.ack(member, &channels, now);
+            if let Some((member, channels)) = &ch.ack {
+                conn.flow.ack(*member, channels, now);
             }
             if ch.resynced {
                 conn.flow.resync(now);

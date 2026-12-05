@@ -1,6 +1,7 @@
 //! The command pipeline for one connection: framing (§5) → envelope (§7) → the transaction
 //! of `step.rs` → connection changes → the framed response.
 
+mod ack;
 mod apply;
 mod guard;
 mod idem;
@@ -67,9 +68,10 @@ impl Engine {
 
     /// The transport removed the connection: its state and row go; the member stays.
     pub(crate) fn on_closed(&mut self, tref: &TransportRef, now: u64, out: &mut Effects) {
-        let Some(state) = self.conns.remove(tref) else {
+        let Some(mut state) = self.conns.remove(tref) else {
             return;
         };
+        self.persist_ack_of(&mut state, now);
         if let Err(e) = connections::delete(self.db.conn(), state.conn_id) {
             self.note(format!("close connection: {e}"));
         }
@@ -190,6 +192,9 @@ impl Engine {
         if !negotiated && env.kind != "session.hello" {
             let r = ResponseEnvelope::error(Some(request_id), ErrorBody::hello_required());
             self.respond(tref, &r, out);
+            return;
+        }
+        if env.kind == "sync.ack" && self.fast_ack(tref, &env, now, out) {
             return;
         }
         let reply = self.execute(tref, &env, request_id, now);
