@@ -6,7 +6,7 @@ use zaun_community_protocol::envelope::{VersionRange, negotiate};
 use zaun_community_protocol::ids::Challenge;
 use zaun_community_protocol::signed::{HostSessionProof, SignedObject};
 
-use super::{Ctx, Handled, defaults, ok, views};
+use super::{Ctx, Handled, HelloProof, defaults, ok, views};
 use crate::repo::communities;
 use crate::repo::delivery;
 
@@ -24,9 +24,9 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
         max: body.versions.max,
     };
     let version = negotiate(client, VersionRange::CURRENT)?;
-    let challenge = match ctx.session.retried_hello {
-        Some(c) => c,
-        None => ctx.new_id(Challenge::random)?,
+    let (challenge, signed) = match &ctx.session.retried_hello {
+        Some((c, proof)) => (*c, proof.clone()),
+        None => (ctx.new_id(Challenge::random)?, None),
     };
     // SPEC: a bound connection's hello may name another community; the binding wins, since
     // a later hello "does not change the binding" (§6.2).
@@ -37,15 +37,26 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
             .map(|r| (c, r)),
         None => None,
     };
-    let proof = HostSessionProof {
-        host_id: ctx.host.id,
-        client_nonce: body.client_nonce,
-        host_challenge: challenge,
-        community_id: hosted.as_ref().map(|(c, _)| *c),
-        delegation_epoch: hosted.as_ref().map(|(_, r)| r.delegation_epoch),
-        issued_at: ctx.now_ms,
-    }
-    .sign(&ctx.host.key)?;
+    let community_id = hosted.as_ref().map(|(c, _)| *c);
+    let delegation_epoch = hosted.as_ref().map(|(_, r)| r.delegation_epoch);
+    // A resend of the same hello (same nonce, same challenge) gets the proof its first send
+    // was given while that names the same community and epoch: signing costs far more than
+    // anything else a connection can ask for before it binds (§6.2).
+    let proof = match signed
+        .filter(|p| p.community_id == community_id && p.delegation_epoch == delegation_epoch)
+    {
+        Some(p) => p.proof,
+        None => HostSessionProof {
+            host_id: ctx.host.id,
+            client_nonce: body.client_nonce,
+            host_challenge: challenge,
+            community_id,
+            delegation_epoch,
+            issued_at: ctx.now_ms,
+        }
+        .sign(&ctx.host.key)?
+        .to_json(),
+    };
     let capabilities = body
         .capabilities
         .iter()
@@ -68,7 +79,7 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
         host_public_key: ctx.host.public.clone(),
         host_id: ctx.host.id,
         host_challenge: challenge,
-        proof: proof.to_json(),
+        proof: proof.clone(),
         capabilities,
         limits: defaults::limits(ctx.host.window),
         binding: ctx
@@ -91,6 +102,11 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
         delivery::start_none_sessions(ctx.tx, c, m)?;
     }
     ctx.changes.hello = Some((version, challenge));
+    ctx.changes.hello_proof = Some(HelloProof {
+        community_id,
+        delegation_epoch,
+        proof,
+    });
     ctx.changes.held_pair = held;
     ok(&welcome)
 }

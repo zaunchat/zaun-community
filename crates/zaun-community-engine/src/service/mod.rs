@@ -69,7 +69,7 @@ pub(crate) use invite_link::{redact_response, restore_response};
 pub(crate) use ix::timers::interaction_timers;
 pub(crate) use moderation::lock_expire::moderation_tick;
 pub(crate) use presence::status_timers;
-pub use types::{EnvelopeInfo, HostInfo, LiveEvent, SessionChanges, SessionInfo};
+pub use types::{EnvelopeInfo, HelloProof, HostInfo, LiveEvent, SessionChanges, SessionInfo};
 pub use voice::{probe as voice_probe, reconcile as voice_reconcile, roster as voice_roster};
 
 use serde::Serialize;

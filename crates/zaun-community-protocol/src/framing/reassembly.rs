@@ -1,7 +1,8 @@
 //! Bounded fragment reassembly, one per connection (§5.2).
 //!
-//! Memory is bounded by construction: at most [`MAX_OPEN_REASSEMBLIES`] open reassemblies,
-//! each holding at most `max_frame` bytes of chunks in at most [`MAX_FRAGMENTS`] slots.
+//! Memory is bounded by construction: at most [`MAX_OPEN_REASSEMBLIES`] open reassemblies
+//! (or fewer, [`Reassembler::with_limits`]), each holding at most `max_frame` bytes of chunks
+//! in at most [`MAX_FRAGMENTS`] slots.
 
 use super::{FragId, Fragment};
 use crate::limits::{FRAGMENT_TIMEOUT_MS, MAX_FRAGMENTS, MAX_FRAME, MAX_OPEN_REASSEMBLIES};
@@ -52,6 +53,7 @@ pub struct Reassembler {
     /// Open reassemblies in order of their first fragment's arrival (oldest first).
     open: Vec<Open>,
     max_frame: usize,
+    max_open: usize,
 }
 
 impl Default for Reassembler {
@@ -70,9 +72,19 @@ impl Reassembler {
     /// A reassembler with a stricter host `max_frame` (§12); never above [`MAX_FRAME`].
     #[must_use]
     pub fn with_max_frame(max_frame: usize) -> Self {
+        Self::with_limits(max_frame, MAX_OPEN_REASSEMBLIES)
+    }
+
+    /// A reassembler with a stricter `max_frame` and at most `max_open` open reassemblies
+    /// (at least one, at most [`MAX_OPEN_REASSEMBLIES`]): a host gives a connection that has
+    /// not bound yet less (§5.2 sets the most a receiver keeps, not the least).
+    #[must_use]
+    pub fn with_limits(max_frame: usize, max_open: usize) -> Self {
+        let max_open = max_open.clamp(1, MAX_OPEN_REASSEMBLIES);
         Self {
-            open: Vec::with_capacity(MAX_OPEN_REASSEMBLIES),
+            open: Vec::with_capacity(max_open),
             max_frame: max_frame.min(MAX_FRAME),
+            max_open,
         }
     }
 
@@ -132,11 +144,25 @@ impl Reassembler {
         self.open.iter().map(|o| o.bytes).sum()
     }
 
+    /// When the oldest open reassembly's first fragment arrived.
+    #[must_use]
+    pub fn oldest_started(&self) -> Option<u64> {
+        self.open.first().map(|o| o.started_ms)
+    }
+
+    /// Discards the oldest open reassembly; the chunk bytes it held.
+    pub fn drop_oldest(&mut self) -> usize {
+        if self.open.is_empty() {
+            return 0;
+        }
+        self.open.remove(0).bytes
+    }
+
     fn start(&mut self, fragment: Fragment<'_>, now_ms: u64) -> Pushed {
         if fragment.chunk.len() > self.max_frame {
             return Pushed::Discarded(DiscardReason::TooLarge);
         }
-        if self.open.len() == MAX_OPEN_REASSEMBLIES {
+        if self.open.len() >= self.max_open {
             // A fifth reassembly discards the oldest (§5.2).
             self.open.remove(0);
         }

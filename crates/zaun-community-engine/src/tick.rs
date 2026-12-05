@@ -43,8 +43,8 @@ impl Engine {
             if conn.flow.stall_due(now) {
                 conn.flow.stall();
             }
-            conn.reassembler.expire(now);
         }
+        self.conns.expire_fragments(now);
         if now >= self.next_sweep_ms {
             self.next_sweep_ms = now.saturating_add(SWEEP_MS);
             self.retention(now);

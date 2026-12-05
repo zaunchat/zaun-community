@@ -2,9 +2,11 @@
 
 use std::collections::HashMap;
 
+use zaun_community_protocol::framing::{Fragment, Pushed, Reassembler};
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 
 use super::ConnState;
+use super::fragments::{UNBOUND_BUFFERED, UnboundFragments, unbound_reassembler};
 use crate::repo::connections::ConnRow;
 use crate::transport::TransportRef;
 
@@ -20,6 +22,8 @@ use crate::transport::TransportRef;
 pub struct ConnTable {
     map: HashMap<TransportRef, ConnState>,
     bound: HashMap<(CommunityId, MemberId), Vec<TransportRef>>,
+    /// Fragments buffered for unbound connections (`fragments.rs`).
+    unbound_fragments: UnboundFragments,
 }
 
 impl ConnTable {
@@ -67,6 +71,9 @@ impl ConnTable {
     pub fn remove(&mut self, tref: &TransportRef) -> Option<ConnState> {
         let state = self.map.remove(tref)?;
         self.unindex(tref, state.binding);
+        if state.binding.is_none() {
+            self.release(state.reassembler.buffered_bytes());
+        }
         Some(state)
     }
 
@@ -82,9 +89,111 @@ impl ConnTable {
             self.unindex(tref, old);
             self.index(tref.clone(), Some(binding));
         }
+        if old.is_none() {
+            // Bound now: the §5.2 limits, and its unbound bytes leave the shared budget.
+            let held = self
+                .map
+                .get(tref)
+                .map_or(0, |c| c.reassembler.buffered_bytes());
+            self.release(held);
+        }
         let conn = self.map.get_mut(tref)?;
+        if old.is_none() {
+            conn.reassembler = Reassembler::new();
+        }
         conn.binding = Some(binding);
         Some(conn)
+    }
+
+    /// Gives connection `tref` a fresh reassembler: the §5.2 one when bound, the unbound one
+    /// (`open_creation`: whether others may create communities here) otherwise.
+    pub fn reset_reassembler(&mut self, tref: &TransportRef, open_creation: bool) {
+        let Some(conn) = self.map.get_mut(tref) else {
+            return;
+        };
+        let fresh = if conn.binding.is_some() {
+            Reassembler::new()
+        } else {
+            unbound_reassembler(open_creation)
+        };
+        let old = std::mem::replace(&mut conn.reassembler, fresh);
+        if conn.binding.is_none() {
+            self.release(old.buffered_bytes());
+        }
+    }
+
+    /// Pushes a fragment received on `tref` (§5.2). An unbound connection's bytes count
+    /// against the shared budget, and past it the oldest unbound reassembly is discarded
+    /// (possibly this one).
+    pub fn push_fragment(
+        &mut self,
+        tref: &TransportRef,
+        fragment: Fragment<'_>,
+        now: u64,
+    ) -> Option<Pushed> {
+        let conn = self.map.get_mut(tref)?;
+        if conn.binding.is_some() {
+            return Some(conn.reassembler.push(fragment, now));
+        }
+        let (before, first) = (
+            conn.reassembler.buffered_bytes(),
+            conn.reassembler.oldest_started(),
+        );
+        let pushed = conn.reassembler.push(fragment, now);
+        let (after, started) = (
+            conn.reassembler.buffered_bytes(),
+            conn.reassembler.oldest_started(),
+        );
+        let budget = &mut self.unbound_fragments;
+        budget.bytes = budget.bytes.saturating_sub(before).saturating_add(after);
+        if let Some(at) = started.filter(|s| Some(*s) != first) {
+            let map = &self.map;
+            budget.started(at, tref.clone(), |(at, t)| {
+                map.get(t).is_some_and(|c| {
+                    c.binding.is_none() && c.reassembler.oldest_started() == Some(*at)
+                })
+            });
+        }
+        while self.unbound_fragments.bytes > UNBOUND_BUFFERED && self.evict_oldest() {}
+        Some(pushed)
+    }
+
+    /// Discards the oldest unbound reassembly still open; `false` when there is none.
+    fn evict_oldest(&mut self) -> bool {
+        while let Some((at, tref)) = self.unbound_fragments.starts.pop_front() {
+            let Some(conn) = self.map.get_mut(&tref) else {
+                continue;
+            };
+            if conn.binding.is_none() && conn.reassembler.oldest_started() == Some(at) {
+                let freed = conn.reassembler.drop_oldest();
+                self.release(freed);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Expires every connection's reassemblies at `now` (§5.2) and recounts the unbound
+    /// bytes.
+    pub fn expire_fragments(&mut self, now: u64) {
+        let mut bytes = 0;
+        for conn in self.map.values_mut() {
+            conn.reassembler.expire(now);
+            if conn.binding.is_none() {
+                bytes += conn.reassembler.buffered_bytes();
+            }
+        }
+        self.unbound_fragments.bytes = bytes;
+    }
+
+    /// Fragment bytes buffered for unbound connections.
+    #[must_use]
+    pub const fn unbound_fragment_bytes(&self) -> usize {
+        self.unbound_fragments.bytes()
+    }
+
+    fn release(&mut self, bytes: usize) {
+        self.unbound_fragments.bytes = self.unbound_fragments.bytes.saturating_sub(bytes);
     }
 
     /// Every connection.
