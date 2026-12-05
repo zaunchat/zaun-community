@@ -26,16 +26,27 @@ pub const CATEGORIES: &[(&str, K)] = &[
     ("voice", K::Voice),
     ("community_create", K::CommunityCreate),
     ("reports", K::Reports),
+    ("interactions", K::Interactions),
+    ("hello", K::Hello),
+    ("profile", K::Profile),
 ];
 
 /// The default in-memory rules: `(scope, category, burst, window_ms)`.
 // SPEC: governance.md marks every default provisional. Sustained rates follow it (commands
 // 20/s, messages 2/s, reactions 1/s, history 30/min) with larger bursts; every rule applies
-// to owners and administrators too (§12).
+// to owners and administrators too (§12). Sync is raised above governance's 30/min: a
+// reconnect pages up to 5 `sync.resume` chunks, a `sync.events` for every stream left with
+// `has_more` and, after a resync, 9 snapshot pages; the in-flight window, not this bucket,
+// paces how fast those pages reach the member.
 pub const DEFAULTS: &[(&str, K, u32, u64)] = &[
     ("connection", K::Commands, 120, 6 * SECOND),
     ("member", K::Commands, 120, 6 * SECOND),
     ("host", K::Commands, 5_000, SECOND),
+    // `session.hello` signs a proof (§6.2); before a binding only the connection and the host
+    // bound it.
+    ("connection", K::Hello, 6, MINUTE),
+    ("member", K::Hello, 6, MINUTE),
+    ("host", K::Hello, 100, SECOND),
     ("connection", K::MembershipRequest, 5, MINUTE),
     ("community", K::MembershipRequest, 60, MINUTE),
     ("host", K::MembershipRequest, 600, MINUTE),
@@ -55,10 +66,20 @@ pub const DEFAULTS: &[(&str, K, u32, u64)] = &[
     ("channel", K::Reactions, 100, SECOND),
     ("community", K::Reactions, 300, SECOND),
     ("member", K::Voice, 300, MINUTE),
+    ("member_keys", K::Voice, 20, MINUTE),
+    ("member_target", K::Voice, 60, MINUTE),
     ("community", K::Voice, 3_000, MINUTE),
     ("host", K::Voice, 2_000, SECOND),
     ("member", K::History, 30, MINUTE),
-    ("member", K::Sync, 60, MINUTE),
+    ("community", K::History, 600, MINUTE),
+    ("host", K::History, 100, SECOND),
+    ("member", K::Sync, 240, MINUTE),
+    ("community", K::Sync, 6_000, MINUTE),
+    ("host", K::Sync, 300, SECOND),
+    ("member", K::Interactions, 60, MINUTE),
+    ("community", K::Interactions, 1_200, MINUTE),
+    ("member", K::Profile, 5, MINUTE),
+    ("community", K::Profile, 300, MINUTE),
 ];
 
 /// The persisted quotas (`rate_counters`): `(scope, limit, fixed window)`. The community
@@ -95,6 +116,8 @@ impl Default for Rules {
 const SCOPES: &[&str] = &[
     "connection",
     "member",
+    "member_keys",
+    "member_target",
     "invite",
     "channel",
     "community",
