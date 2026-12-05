@@ -1,12 +1,14 @@
 //! The result of a verified rotation chain.
 
+use super::SignedRootRotation;
 use crate::keys::PublicKey;
 
-/// Every root key of a verified chain, `K₀` (genesis) to `Kₙ` (current). Only
-/// [`super::verify_chain`] creates one.
+/// Every root key of a verified chain, `K₀` (genesis) to `Kₙ` (current), and the rotations
+/// that verified. Only [`super::verify_chain`] creates one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainHead {
     keys: Vec<PublicKey>,
+    links: Vec<SignedRootRotation>,
     suite: u8,
 }
 
@@ -16,14 +18,23 @@ impl ChainHead {
         let suite = genesis.suite().byte();
         Self {
             keys: vec![genesis],
+            links: Vec::new(),
             suite,
         }
     }
 
-    /// Appends `Kᵢ` after rotation `i` has been verified.
-    pub(super) fn push(&mut self, key: PublicKey, suite: u8) {
+    /// Appends `Kᵢ` after rotation `i` (`link`) has been verified.
+    pub(super) fn push(&mut self, link: SignedRootRotation, key: PublicKey, suite: u8) {
+        self.links.push(link);
         self.keys.push(key);
         self.suite = suite;
+    }
+
+    /// The verified rotations, in `rotation_seq` order: the full chain from the genesis key
+    /// (§4.6). Store it to verify later descriptors, which embed only the latest rotation.
+    #[must_use]
+    pub fn links(&self) -> &[SignedRootRotation] {
+        &self.links
     }
 
     /// `K₀`, from which the community id derives.

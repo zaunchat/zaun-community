@@ -31,6 +31,9 @@ impl Session {
                 self.binding = verified.binding;
                 if let Some(pair) = &verified.community {
                     self.config.accepted = Some(pair.state().clone());
+                    // The chain that verified, extended by an embedded rotation: the next
+                    // descriptor embeds only its own latest rotation (§4.1 field 5).
+                    self.config.rotations = pair.chain().links().to_vec();
                     self.config.held_pair =
                         Some((pair.descriptor().to_json(), pair.delegation().to_json()));
                 }

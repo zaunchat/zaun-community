@@ -42,7 +42,9 @@ pub struct SessionConfig {
     pub binding: Option<Binding>,
     /// The caller's stored anti-rollback state for the community (§4.3 rule 5).
     pub accepted: Option<AcceptedState>,
-    /// The full rotation chain from the genesis key, if the caller has it (§4.6).
+    /// The full rotation chain from the genesis key, if the caller has it (§4.6). A verified
+    /// welcome replaces it with the chain that verified (`ValidPair::chain().links()`), which
+    /// the caller persists with [`Self::accepted`].
     pub rotations: Vec<SignedRootRotation>,
     /// The signed descriptor and delegation of the community, as verified before (a stored
     /// [`crate::signed::ValidPair`]): the hello names it and the host may leave it out of the

@@ -58,7 +58,8 @@ pub fn reauth_body(
 /// A verified move: the new pair (store its state) and how to reach the new host.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Moved {
-    /// The verified descriptor and delegation; [`ValidPair::state`] is the state to store.
+    /// The verified descriptor and delegation; [`ValidPair::state`] is the state to store,
+    /// and `pair.chain().links()` the rotation chain to keep for the next one.
     pub pair: ValidPair,
     /// The new host.
     pub host_id: HostId,

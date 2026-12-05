@@ -94,7 +94,7 @@ pub fn verify_chain(
             rotation.new_suite,
         )
         .map_err(|e| signed(SignedError::Signature(e)))?;
-        head.push(rotation.new_root, rotation.new_suite);
+        head.push(link.clone(), rotation.new_root, rotation.new_suite);
     }
     Ok(head)
 }
