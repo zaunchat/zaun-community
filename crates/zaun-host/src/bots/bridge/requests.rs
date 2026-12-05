@@ -215,17 +215,20 @@ impl Bridge {
                     )),
                 }
             }
-            // A sequenced stream skipped: what follows is held until `sync.resume` fills the
-            // hole, and a hole that never fills would leave the bot hearing nothing more.
-            ClientEvent::Gap(g) => self.log.warn(format_args!(
-                "bot {}: event stream gap ({:?} {:?}: expected {}, got {}); later events wait \
+            // A sequenced stream skipped: what follows on it is held until `sync.resume` fills
+            // the hole. (Interactions are live, never held.) Once a minute per bot.
+            ClientEvent::Gap(g) if self.gap_warned.due(bot, self.setup.clock.now_ms()) => {
+                self.log.warn(format_args!(
+                    "bot {}: event stream gap ({:?} {:?}: expected {}, got {}); later events wait \
                  for the resume",
-                bot.to_b64(),
-                g.stream,
-                g.channel_id.map(|c| c.to_b64()),
-                g.expected,
-                g.received
-            )),
+                    bot.to_b64(),
+                    g.stream,
+                    g.channel_id.map(|c| c.to_b64()),
+                    g.expected,
+                    g.received
+                ))
+            }
+            ClientEvent::Gap(_) => {}
             other => self
                 .log
                 .debug(format_args!("bot {}: {other:?}", bot.to_b64())),

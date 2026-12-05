@@ -102,6 +102,29 @@ impl Watch {
     }
 }
 
+/// A bot thread in one call longer than this is logged even with nothing pending: the
+/// runtime's auto-defer answers the interaction a hung handler holds, so only the ones queued
+/// behind it would show. A call's wall limit is 30 s by default.
+pub(super) const BUSY_MS: u64 = 35_000;
+
+/// One log line per bot per [`WARN_EVERY_MS`] at most.
+#[derive(Default)]
+pub(super) struct Every(HashMap<BotId, u64>);
+
+impl Every {
+    /// Whether a line for `bot` may go now (and it counts as gone).
+    pub(super) fn due(&mut self, bot: BotId, now_ms: u64) -> bool {
+        let quiet = self
+            .0
+            .get(&bot)
+            .is_none_or(|t| now_ms.saturating_sub(*t) >= WARN_EVERY_MS);
+        if quiet {
+            self.0.insert(bot, now_ms);
+        }
+        quiet
+    }
+}
+
 /// Where an unanswered interaction stopped, from the bot thread's status.
 pub(super) fn stage(status: Option<BotStatus>) -> String {
     match status {
@@ -171,6 +194,15 @@ mod tests {
         assert!(w.stuck(2_000 + STUCK_MS + 2 * WARN_EVERY_MS).is_empty());
         w.forget_bot(bot(1));
         assert!(w.pending.is_empty());
+    }
+
+    #[test]
+    fn lines_per_bot_are_rate_limited() {
+        let mut e = Every::default();
+        assert!(e.due(bot(1), 0));
+        assert!(!e.due(bot(1), WARN_EVERY_MS - 1));
+        assert!(e.due(bot(2), 1));
+        assert!(e.due(bot(1), WARN_EVERY_MS));
     }
 
     #[test]

@@ -39,6 +39,9 @@ pub(super) struct Bridge {
     watch: watch::Watch,
     /// When engine output for a `bot:` connection the bridge does not know was last logged.
     unknown_warned_ms: Option<u64>,
+    /// Bots whose thread was logged as stuck in one call, and those whose stream gapped.
+    busy_warned: watch::Every,
+    gap_warned: watch::Every,
 }
 
 impl Bridge {
@@ -59,6 +62,8 @@ impl Bridge {
             log,
             watch: watch::Watch::default(),
             unknown_warned_ms: None,
+            busy_warned: watch::Every::default(),
+            gap_warned: watch::Every::default(),
         }
     }
 
@@ -120,6 +125,22 @@ impl Bridge {
                 s.interaction,
                 s.age_ms / 1_000,
             ));
+        }
+        let bots: Vec<BotId> = self.conns.keys().copied().collect();
+        for bot in bots {
+            let key = bot.to_b64();
+            let Some(status) = self.runtime.status(&key) else {
+                continue;
+            };
+            let long = status
+                .busy_for
+                .is_some_and(|d| d.as_millis() >= u128::from(watch::BUSY_MS));
+            if long && self.busy_warned.due(bot, now) {
+                self.log.warn(format_args!(
+                    "bot {key}: {}",
+                    watch::stage(Some(status))
+                ));
+            }
         }
     }
 
