@@ -146,9 +146,11 @@ impl fmt::Debug for VoiceKey {
     }
 }
 
+/// Keys compare by their public halves: a secret is never read for a comparison (which would
+/// not run in constant time), and a public key names its secret.
 impl PartialEq for VoiceKey {
     fn eq(&self, other: &Self) -> bool {
-        self.0.expose_secret() == other.0.expose_secret()
+        self.0.public_key() == other.0.public_key()
     }
 }
 
