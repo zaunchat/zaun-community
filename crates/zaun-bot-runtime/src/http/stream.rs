@@ -22,7 +22,7 @@ pub fn open_stream(
     url: &str,
     max_bytes: u64,
 ) -> Result<Box<dyn Read + Send>, HttpError> {
-    let t = target(url, caps)?;
+    let t = target(url, caps, config.proxy.is_some())?;
     let agent = agent(config, &t, |b| {
         b.timeout_connect(Some(OPEN_TIMEOUT))
             .timeout_recv_response(Some(OPEN_TIMEOUT))
