@@ -32,7 +32,7 @@ pub(super) fn grant(ctx: &mut Ctx<'_>, policy: &BotPolicy, body: &Grant) -> Hand
             .unwrap_or_else(|| row.grants.capabilities.clone()),
     };
     let row = apply_grant(ctx, c, policy, row, grants)?;
-    ok(&card_for(&row, true))
+    ok(&card_for(&row, Some(policy), true))
 }
 
 /// Applies new grants (shared with the operator path).

@@ -1,0 +1,163 @@
+//! The operator's ceiling and package checks apply whenever a bot is loaded, not only when it
+//! is installed (specification §8.13, audit A8).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod bot_kit;
+mod support;
+
+use bot_kit::{bot_id, dev_policy, install, manifest, net, package};
+use serde_json::json;
+use support::{code, community, ok};
+use zaun_community_protocol::crypto::SecretKey;
+
+const SEND: u64 = 1 << 16 | 1;
+
+#[test]
+fn a_lowered_ceiling_narrows_installed_bots() {
+    let (mut net, files) = net(dev_policy());
+    let mut f = community(&mut net, "ceiling", 0);
+    let caps = json!({"dms": true, "storage_bytes": 1_048_576});
+    let pkg = package(
+        "org.example.big",
+        "1.0.0",
+        None,
+        &manifest("org.example.big", "1.0.0", SEND, caps),
+    );
+    let card = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        f.general,
+        &pkg,
+        json!({}),
+    ));
+    assert_eq!(card["capabilities"]["dms"], true);
+
+    let bots = net.config.bots.as_mut().unwrap();
+    bots.ceiling.capabilities.dms = false;
+    bots.ceiling.capabilities.storage_bytes = 1_024;
+    net.restart();
+    f.owner.hello(&mut net, f.owner.community);
+    let loads = net.engine.hosted_bots();
+    let load = loads.iter().find(|l| l.bot_id == bot_id(&card)).unwrap();
+    assert!(!load.grants.capabilities.dms);
+    assert_eq!(load.grants.capabilities.storage_bytes, 1_024);
+    let seen = ok(&f
+        .owner
+        .call(&mut net, "bot.get", None, json!({"bot_id": card["bot_id"]})));
+    assert_eq!(seen["capabilities"]["dms"], false);
+    assert_eq!(seen["capabilities"]["storage_bytes"], 1_024);
+    // Nobody can open a DM with it now.
+    let opened = f.owner.call(
+        &mut net,
+        "dm.open",
+        None,
+        json!({"member_id": card["member_id"]}),
+    );
+    assert_ne!(opened["ok"], true, "{opened}");
+}
+
+#[test]
+fn unsigned_bots_stop_when_the_host_stops_allowing_them() {
+    let (mut net, files) = net(dev_policy());
+    let mut f = community(&mut net, "unsigned", 0);
+    let unsigned = package(
+        "org.example.dev",
+        "1.0.0",
+        None,
+        &manifest("org.example.dev", "1.0.0", SEND, json!({})),
+    );
+    let key = SecretKey::generate().unwrap();
+    let signed = package(
+        "org.example.pub",
+        "1.0.0",
+        Some(&key),
+        &manifest("org.example.pub", "1.0.0", SEND, json!({})),
+    );
+    let dev = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        f.general,
+        &unsigned,
+        json!({}),
+    ));
+    let public = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        f.general,
+        &signed,
+        json!({}),
+    ));
+    net.config.bots.as_mut().unwrap().allow_unsigned = false;
+    net.restart();
+    f.owner.hello(&mut net, f.owner.community);
+    let started: Vec<_> = net.engine.hosted_bots().iter().map(|l| l.bot_id).collect();
+    assert_eq!(started, [bot_id(&public)]);
+    assert!(!net.engine.take_diagnostics().is_empty());
+    // Enabling it again is refused like installing it would be.
+    ok(&f.owner.call(
+        &mut net,
+        "bot.disable",
+        None,
+        json!({"bot_id": dev["bot_id"]}),
+    ));
+    let enabled = f.owner.call(
+        &mut net,
+        "bot.enable",
+        None,
+        json!({"bot_id": dev["bot_id"]}),
+    );
+    assert_eq!(code(&enabled), "INVALID_SIGNATURE");
+}
+
+#[test]
+fn a_package_that_does_not_match_its_bot_does_not_start() {
+    let (mut net, files) = net(dev_policy());
+    let mut f = community(&mut net, "tampered", 0);
+    let c = f.owner.community.unwrap();
+    let pkg = package(
+        "org.example.small",
+        "1.0.0",
+        None,
+        &manifest("org.example.small", "1.0.0", SEND, json!({})),
+    );
+    let card = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        f.general,
+        &pkg,
+        json!({}),
+    ));
+    let bot = bot_id(&card);
+    assert!(net.engine.hosted_bots().iter().any(|l| l.bot_id == bot));
+    // The row's manifest no longer is the package's (as a hostile bundle could write it).
+    let db = rusqlite::Connection::open(&net.path).unwrap();
+    db.execute(
+        "UPDATE bots SET manifest = replace(manifest, '\"permissions\"', '\"events\":[\"*\"],\"permissions\"') \
+         WHERE community_id = ?1 AND bot_id = ?2",
+        rusqlite::params![c.as_bytes(), bot.as_bytes()],
+    )
+    .unwrap();
+    assert!(!net.engine.hosted_bots().iter().any(|l| l.bot_id == bot));
+    // Bytes that are not the package the row names.
+    let other = package(
+        "org.example.small",
+        "1.0.1",
+        None,
+        &manifest("org.example.small", "1.0.1", SEND, json!({})),
+    );
+    db.execute(
+        "UPDATE bots SET manifest = (SELECT manifest FROM bots WHERE bot_id = ?2) WHERE bot_id = ?2",
+        rusqlite::params![c.as_bytes(), bot.as_bytes()],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE bot_packages SET bytes = ?2 WHERE community_id = ?1",
+        rusqlite::params![c.as_bytes(), other],
+    )
+    .unwrap();
+    assert!(!net.engine.hosted_bots().iter().any(|l| l.bot_id == bot));
+}

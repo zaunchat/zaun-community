@@ -700,6 +700,11 @@ fn load(
     }
     // The bundle carries bot secrets opened; seal them under this host's key.
     crate::db::secrets::seal_plaintext(tx)?;
+    // SPEC: §8.13 does not say how bots arrive with a migrated community. The bundle's rows
+    // (grants, packages, state) come from the old host and are not this operator's choice:
+    // every bot, hosted or external, arrives disabled, and starts once the owner or the
+    // operator enables it, under this host's ceiling and package checks.
+    crate::repo::bots::disable_all(tx, c)?;
     let authority = authority.map(|a| (&a.descriptor, &a.delegation));
     let adopted = crate::service::adopt(tx, host, c, &m.host_public_key, authority, now)?;
     // §3.3: the manifest was verified before the community's `min_suite` was known; a

@@ -61,12 +61,15 @@ pub fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
             let (c, owner) = viewer(ctx)?;
             let rows = bots::list(ctx.tx, c)?;
             ok(&zaun_community_protocol::command::bot::Bots {
-                bots: rows.iter().map(|r| card_for(r, owner)).collect(),
+                bots: rows
+                    .iter()
+                    .map(|r| card_for(r, Some(&policy), owner))
+                    .collect(),
             })
         }
         Command::BotGet(b) => {
             let (c, owner) = viewer(ctx)?;
-            ok(&card_for(&found(ctx, c, b.bot_id)?, owner))
+            ok(&card_for(&found(ctx, c, b.bot_id)?, Some(&policy), owner))
         }
         _ => not_yet(),
     }

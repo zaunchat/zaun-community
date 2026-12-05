@@ -34,7 +34,7 @@ pub(super) fn install(ctx: &mut Ctx<'_>, policy: &BotPolicy, body: &Install) -> 
         body.grants.as_ref(),
         body.role_position,
     )?;
-    ok(&card(&row))
+    ok(&card(&row, Some(policy)))
 }
 
 /// Installs a verified package in community `c`: the member, its managed role, the row, the

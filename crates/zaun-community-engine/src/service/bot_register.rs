@@ -75,5 +75,5 @@ pub(super) fn register(ctx: &mut Ctx<'_>, body: &Register) -> Handled {
         None,
         &json!({"bot_id": bot_id}),
     )?;
-    ok(&card(&row))
+    ok(&card(&row, ctx.host.bots.as_ref()))
 }

@@ -62,9 +62,12 @@ fn bot_voice(
     tx: &Connection,
     c: CommunityId,
     m: MemberId,
+    policy: Option<&crate::bot_policy::BotPolicy>,
 ) -> Result<Option<BotVoice>, ServiceError> {
     Ok(crate::repo::bots::of_member(tx, c, m)?.map(|b| BotVoice {
-        granted: b.grants.capabilities.voice,
+        granted: crate::bot_policy::effective(policy, &b.grants)
+            .capabilities
+            .voice,
         hosted: b.kind == BotKind::Hosted,
     }))
 }
@@ -76,7 +79,7 @@ fn may_stay(
     view: &ChannelView,
     now: u64,
 ) -> Result<Option<bool>, ServiceError> {
-    if bot_voice(tx, a.community, a.id())?.is_some_and(|b| !b.granted) {
+    if bot_voice(tx, a.community, a.id(), None)?.is_some_and(|b| !b.granted) {
         return Ok(None);
     }
     Ok(access(a, view, now))
@@ -228,7 +231,7 @@ pub fn join(ctx: &mut Ctx<'_>, body: &Join) -> Handled {
     let actor = ctx.actor()?.clone();
     let (c, me, now) = (actor.community, actor.id(), ctx.now_ms);
     // A bot joins voice only with the `voice` capability (ADR-0020), on top of CONNECT.
-    let bot = bot_voice(ctx.tx, c, me)?;
+    let bot = bot_voice(ctx.tx, c, me, ctx.host.bots.as_ref())?;
     if bot.as_ref().is_some_and(|b| !b.granted) {
         return Err(ErrorBody::forbidden(None, Some(Reason::Ceiling)).into());
     }
@@ -326,7 +329,7 @@ pub fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
     let actor = ctx.actor()?.clone();
     let c = actor.community;
     let mut rec = voice::get(ctx.tx, c, actor.id())?.ok_or_else(not_in_voice)?;
-    if body.self_deaf == Some(false) && bot_voice(ctx.tx, c, rec.member)?.is_some_and(|b| b.hosted)
+    if body.self_deaf == Some(false) && bot_voice(ctx.tx, c, rec.member, None)?.is_some_and(|b| b.hosted)
     {
         return Err(ErrorBody::bad_request(Some("self_deaf")).into());
     }

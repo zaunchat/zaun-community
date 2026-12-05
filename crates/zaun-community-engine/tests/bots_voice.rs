@@ -132,6 +132,70 @@ fn the_operator_ceiling_can_forbid_voice() {
     assert_eq!(code(&asked), "FORBIDDEN");
 }
 
+/// The operator's ceiling applies to bots already installed (audit A8): after `[bots]`
+/// stops allowing voice, the bot loads without its secret, its card says so, and
+/// `voice.join` is refused; raising the ceiling again restores what the owner granted.
+#[test]
+fn a_lowered_ceiling_takes_voice_from_an_installed_bot() {
+    let (mut net, files) = net();
+    let mut f = community(&mut net, "lowered", 0);
+    let c = f.owner.community.unwrap();
+    let lounge = ok(&f.owner.call(
+        &mut net,
+        "channel.create",
+        None,
+        json!({"kind": {"t": "voice"}, "name": "Lounge"}),
+    ));
+    let lounge: ChannelId = serde_json::from_value(lounge["channel_id"].clone()).unwrap();
+    let dj = manifest(
+        "org.example.dj",
+        "1.0.0",
+        VOICE_BITS,
+        json!({"voice": true}),
+    );
+    let dj = package("org.example.dj", "1.0.0", None, &dj);
+    let card = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        f.general,
+        &dj,
+        json!({}),
+    ));
+    let bot = bot_id(&card);
+
+    let mut lowered = net.config.clone();
+    lowered.bots.as_mut().unwrap().ceiling.capabilities.voice = false;
+    let raised = std::mem::replace(&mut net.config, lowered);
+    net.restart();
+    f.owner.hello(&mut net, Some(c));
+    let load = net
+        .engine
+        .hosted_bots()
+        .into_iter()
+        .find(|l| l.bot_id == bot)
+        .expect("the bot still starts");
+    assert!(!load.grants.capabilities.voice);
+    assert!(load.voice_key.is_none());
+    let seen = ok(&f
+        .owner
+        .call(&mut net, "bot.get", None, json!({"bot_id": card["bot_id"]})));
+    assert_eq!(seen["capabilities"]["voice"], false);
+    let mut dj_bot = connect_bot(&mut net, &card, c);
+    let refused = dj_bot.call(&mut net, "voice.join", Some(lounge), join_body());
+    assert_eq!(code(&refused), "FORBIDDEN");
+
+    net.config = raised;
+    net.restart();
+    let load = net
+        .engine
+        .hosted_bots()
+        .into_iter()
+        .find(|l| l.bot_id == bot)
+        .unwrap();
+    assert!(load.voice_key.is_some());
+}
+
 #[test]
 fn updates_grants_and_state_changes_keep_the_member_secret() {
     let (mut net, files) = net();

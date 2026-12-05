@@ -41,6 +41,18 @@ pub const fn runs(row: &BotRow) -> bool {
         && matches!(row.state, BotState::Enabled | BotState::PendingApproval)
 }
 
+/// Disables every bot of `c` that is not already disabled (an imported community's bots).
+///
+/// # Errors
+/// SQLite errors.
+pub fn disable_all(conn: &Connection, community: CommunityId) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "UPDATE bots SET state = 'disabled' WHERE community_id = ?1 AND state <> 'disabled'",
+    )?
+    .execute(params![community.as_bytes()])?;
+    Ok(())
+}
+
 /// Sets or clears `members.bot_id` of member `m`.
 ///
 /// # Errors

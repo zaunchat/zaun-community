@@ -4,25 +4,28 @@ use std::sync::Arc;
 
 use rusqlite::Connection;
 use zaun_community_protocol::command::object::{BotCard, Manifest, ManifestLimits};
+use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::CommunityId;
-use zaun_community_protocol::signed::parse_package;
 
-use crate::bot_policy::{BotEffect, BotLoad, BotPolicy, ComponentBytes, ConfigValues, VoiceKey};
+use crate::bot_policy::{
+    BotEffect, BotLoad, BotPolicy, ComponentBytes, ConfigValues, VoiceKey, effective,
+};
 use crate::repo::bots::{self, BotRow};
 use crate::service::ServiceError;
 use crate::transport::Control;
 
 /// The public card of `row`: `requested` only while an update waits for grants.
 #[must_use]
-pub(crate) fn card(row: &BotRow) -> BotCard {
-    card_for(row, false)
+pub(crate) fn card(row: &BotRow, policy: Option<&BotPolicy>) -> BotCard {
+    card_for(row, policy, false)
 }
 
 /// The card as `owner` (the owner or the operator) sees it: `requested` is always the
 /// manifest's full request (the waiting version's while one waits), so grants narrowed earlier
-/// can be widened again.
+/// can be widened again. Grants are the effective ones, within the operator's ceiling.
 #[must_use]
-pub(crate) fn card_for(row: &BotRow, owner: bool) -> BotCard {
+pub(crate) fn card_for(row: &BotRow, policy: Option<&BotPolicy>, owner: bool) -> BotCard {
+    let grants = effective(policy, &row.grants);
     let pending = row
         .pending_manifest
         .as_deref()
@@ -44,8 +47,8 @@ pub(crate) fn card_for(row: &BotRow, owner: bool) -> BotCard {
         signed: row.signed,
         kind: row.kind,
         state: row.state,
-        permissions: row.grants.permissions,
-        capabilities: row.grants.capabilities.clone(),
+        permissions: grants.permissions,
+        capabilities: grants.capabilities,
         requested,
         events: manifest(row).map(|m| m.events).unwrap_or_default(),
         config: manifest(row).map(|m| m.config).unwrap_or_default(),
@@ -110,10 +113,18 @@ fn limits(asked: Option<ManifestLimits>, policy: &BotPolicy) -> ManifestLimits {
     }
 }
 
-/// `Control::Bot(Load)` for a hosted bot that runs, from its stored package.
+/// `Control::Bot(Load)` for a hosted bot that runs, from its stored package, with its
+/// effective grants (within the operator's ceiling as it is now).
+///
+/// The stored package is verified again as at install, under the host's current
+/// `allow_unsigned`, and must be the one the row names (its `SHA3-256`, its publisher and its
+/// manifest): a row from a migration bundle, or a host database changed behind the engine's
+/// back, never runs a package this host would not install.
 ///
 /// # Errors
-/// SQLite errors; a stored package that no longer parses is `INTERNAL`.
+/// `INVALID_SIGNATURE{object:"bot_package"}` for an unsigned package the host no longer
+/// allows, or a signature that fails; `INTERNAL` for a missing package or one that does not
+/// match its row; SQLite errors.
 pub(crate) fn load_effect(
     tx: &Connection,
     c: CommunityId,
@@ -125,22 +136,38 @@ pub(crate) fn load_effect(
     };
     let bytes = bots::package(tx, c, sha3)?
         .ok_or_else(|| ServiceError::Internal("bot package missing".into()))?;
-    let parsed = parse_package(&bytes).map_err(|e| ServiceError::Internal(e.to_string()))?;
-    let m = manifest(row);
-    let voice_key = if row.grants.capabilities.voice {
+    let p = super::pkg::verify(bytes, policy.allow_unsigned).map_err(|e| match e {
+        ServiceError::Reply(r) if r.code == ErrorBody::invalid_signature("bot_package").code => {
+            ServiceError::Reply(r)
+        }
+        other => ServiceError::Internal(format!("stored bot package fails its checks: {other:?}")),
+    })?;
+    if p.sha3 != sha3
+        || p.publisher != row.publisher
+        || p.manifest.app_id != row.app_id
+        || row.manifest.as_deref() != Some(p.manifest_json.as_str())
+    {
+        return Err(ServiceError::Internal(
+            "stored bot package does not match its bot".into(),
+        ));
+    }
+    let grants = policy.cap(&row.grants);
+    let voice_key = if grants.capabilities.voice {
         bots::secret(tx, c, row.bot_id)?.map(|k| VoiceKey(Arc::new(k)))
     } else {
         None
     };
+    let parsed = zaun_community_protocol::signed::parse_package(&p.bytes)
+        .map_err(|e| ServiceError::Internal(e.to_string()))?;
     Ok(Some(Control::Bot(BotEffect::Load(Box::new(BotLoad {
         community: c,
         bot_id: row.bot_id,
         member_id: row.member_id,
         app_id: row.app_id.clone(),
         component: ComponentBytes(Arc::from(parsed.component)),
-        grants: row.grants.clone(),
-        limits: limits(m.as_ref().and_then(|m| m.limits), policy),
-        events: m.map(|m| m.events).unwrap_or_default(),
+        grants,
+        limits: limits(p.manifest.limits, policy),
+        events: p.manifest.events,
         voice_key,
         config: ConfigValues(config_values(tx, c, row)?),
     })))))

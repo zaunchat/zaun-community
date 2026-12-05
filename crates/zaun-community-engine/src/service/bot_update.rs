@@ -43,7 +43,7 @@ pub(super) fn update(
     let row = hosted(ctx, c, bot)?;
     let p = from_attachment(ctx, c, package, policy.allow_unsigned)?;
     let row = apply_update(ctx, c, policy, row, p)?;
-    ok(&card_for(&row, true))
+    ok(&card_for(&row, Some(policy), true))
 }
 
 /// Applies a verified update to `row` (shared with the operator path).

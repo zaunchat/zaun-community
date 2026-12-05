@@ -93,6 +93,15 @@ impl BotPolicy {
     }
 }
 
+/// The grants a bot has now: its stored grants within the operator's current ceiling, or as
+/// stored when bots are off. The ceiling applies when grants are read, not only when they are
+/// granted, so lowering `[bots]` limits takes effect for bots already installed or imported,
+/// and raising them again restores what the owner granted.
+#[must_use]
+pub fn effective(policy: Option<&BotPolicy>, grants: &Grants) -> Grants {
+    policy.map_or_else(|| grants.clone(), |p| p.cap(grants))
+}
+
 /// A WebAssembly component's bytes, shared without copying; `Debug` shows only the length.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ComponentBytes(pub Arc<[u8]>);

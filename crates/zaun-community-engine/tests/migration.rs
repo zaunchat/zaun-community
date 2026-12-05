@@ -165,6 +165,26 @@ fn upload_photo(net: &mut Net, who: &mut Client, ch: ChannelId, disk: &mut Disk)
 fn before() -> Before {
     let mut old = host();
     let mut f = community(&mut old, "Moving", 3);
+    // Member 1 is an enabled external bot; it must arrive disabled (audit A8).
+    {
+        let db = rusqlite::Connection::open(&old.path).unwrap();
+        let c = f.genesis.community_id;
+        let m = f.members[1].member.unwrap();
+        let bot = zaun_community_protocol::ids::BotId::random().unwrap();
+        db.execute(
+            "UPDATE members SET bot_id = ?3 WHERE community_id = ?1 AND member_id = ?2",
+            rusqlite::params![c.as_bytes(), m.as_bytes(), bot.as_bytes()],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO bots (community_id, bot_id, member_id, kind, app_id, name, version, \
+             signed, grants, state, installed_at, updated_at, granted_at) VALUES \
+             (?1, ?2, ?3, 'external', 'org.example.moved', 'Moved', '', 0, \
+             '{\"permissions\":\"0\",\"capabilities\":{\"dms\":true}}', 'enabled', 0, 0, 0)",
+            rusqlite::params![c.as_bytes(), bot.as_bytes(), m.as_bytes()],
+        )
+        .unwrap();
+    }
     let root = Root::of(&f.genesis);
     let mut disk = Disk::default();
     let ch = f.general;
@@ -354,6 +374,15 @@ fn a_community_moves_with_its_bans_policy_roles_messages_and_files() {
         attachment: b.photo,
     };
     assert_eq!(disk.files.get(&photo).map(Vec::as_slice), Some(PHOTO));
+    // Bots arrive disabled: the old host's grants are not this operator's choice.
+    let states: Vec<String> = raw(&new)
+        .prepare("SELECT state FROM bots")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(states, ["disabled"]);
 
     // Members bind to their old member ids by their member keys.
     let (mut owner, resp) = reauth(&mut new, "owner-new", &b.f.owner.key, c, 2);
