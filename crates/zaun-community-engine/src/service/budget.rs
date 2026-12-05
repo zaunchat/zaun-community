@@ -4,7 +4,6 @@
 //! single item fit on its own), except in `sync.resume`, which continues with `sync.events`.
 
 use serde::Serialize;
-use serde_json::value::RawValue;
 
 /// What is left of a response's budget.
 #[derive(Debug, Clone, Copy)]
@@ -40,18 +39,6 @@ impl Budget {
         self.left = self.left.saturating_sub(size);
         self.taken = true;
         true
-    }
-
-    /// Keeps the leading `events` that fit; `has_more` when any is cut.
-    pub(super) fn trim(&mut self, events: &mut Vec<Box<RawValue>>, has_more: &mut bool) {
-        let keep = events
-            .iter()
-            .position(|e| !self.take(e.get().len()))
-            .unwrap_or(events.len());
-        if keep < events.len() {
-            events.truncate(keep);
-            *has_more = true;
-        }
     }
 }
 
