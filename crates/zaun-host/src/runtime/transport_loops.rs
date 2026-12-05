@@ -154,14 +154,23 @@ fn arrived(
     })
 }
 
+/// What the reader admits by, and where it notes member traffic.
+pub struct Limits<'a> {
+    /// `[host] max_connections`.
+    pub max_connections: usize,
+    /// Every admitted frame is noted here, for the silence watchdog.
+    pub silence: &'a super::silence::Silence,
+}
+
 pub fn read(
     events: impl Iterator<Item = TransportEvent>,
     port: &impl Port,
     files: &Files,
     inbound: &Sender<Inbound>,
-    max_connections: usize,
+    limits: &Limits<'_>,
     log: Logger,
 ) {
+    let max_connections = limits.max_connections;
     let mut gate = Gate::default();
     if !reannounce(port, &mut gate, inbound, log) {
         return;
@@ -178,6 +187,7 @@ pub fn read(
             }
             TransportEvent::Changed(id, pq) => gate.changed(port, id, pq, log),
             TransportEvent::Frame(id, frame) if gate.admits(id) => {
+                limits.silence.heard();
                 log.debug(format_args!("connection {id}: {} bytes in", frame.len()));
                 Some(Inbound::Text(transport_ref(id), frame))
             }
@@ -588,7 +598,14 @@ mod tests {
                 code: "SX-CHT-006".to_owned(),
             },
         ];
-        read(events.into_iter(), &port, &files, &inbound_tx, 10, log);
+        let silence = super::super::silence::Silence::new(std::sync::Arc::new(
+            zaun_community_engine::clock::ManualClock::new(0),
+        ));
+        let limits = Limits {
+            max_connections: 10,
+            silence: &silence,
+        };
+        read(events.into_iter(), &port, &files, &inbound_tx, &limits, log);
         assert_eq!(
             inbound.try_iter().collect::<Vec<_>>(),
             [Inbound::FileSent {

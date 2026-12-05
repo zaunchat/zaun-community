@@ -43,6 +43,8 @@ pub struct Inputs {
     pub stop: Receiver<()>,
     /// Operator jobs and bot crash reports.
     pub admin: Receiver<AdminJob>,
+    /// When the last member frame arrived (`silence.rs`), checked on every tick.
+    pub silence: Arc<super::silence::Silence>,
 }
 
 /// Runs until `stop` fires or is dropped, the reader hangs up, or the sender goes away.
@@ -59,6 +61,7 @@ pub fn run<C: Core>(
         reports,
         stop,
         admin,
+        silence,
     } = inputs;
     let mut last_tick = None;
     let mut reports = reports.clone();
@@ -66,7 +69,9 @@ pub fn run<C: Core>(
     loop {
         let wait = wait_ms(&core, clock.now_ms(), last_tick);
         let out = if wait == 0 {
-            last_tick = Some(clock.now_ms());
+            let now = clock.now_ms();
+            last_tick = Some(now);
+            log_silence(silence.check(), log);
             core.tick()
         } else {
             select! {
@@ -99,6 +104,21 @@ pub fn run<C: Core>(
         if !out.is_empty() && effects.send(out).is_err() {
             return;
         }
+    }
+}
+
+fn log_silence(notice: Option<super::silence::Notice>, log: Logger) {
+    match notice {
+        Some(super::silence::Notice::Silent { for_ms }) => log.warn(format_args!(
+            "no frame from any member for {} min. A quiet community looks the same, but if \
+             members are online the host is not hearing them: look above for `another client \
+             took its queue` or `relays unreachable`. A restart subscribes every queue again",
+            for_ms / 60_000
+        )),
+        Some(super::silence::Notice::Back) => {
+            log.warn(format_args!("member frames arrive again"));
+        }
+        None => {}
     }
 }
 
