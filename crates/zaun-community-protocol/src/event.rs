@@ -19,8 +19,8 @@ pub use body::{
 
 use crate::command::BodyError;
 use crate::command::object::{
-    Attachment, BotCard, Channel, CommunityProfile, Interaction, LockdownView, Member, PolicyView,
-    Report, Role, Stream,
+    Attachment, BotCard, Channel, CommunityProfile, Empty, Interaction, LockdownView, Member,
+    PolicyView, Report, Role, Stream,
 };
 pub use crate::limits::BULK_DELETE_MAX;
 pub use voice::{VoiceJoined, VoiceKeys, VoiceLeft, VoiceLeftReason, VoiceSignal, VoiceUpdated};
@@ -77,6 +77,9 @@ macros::events! {
     // Direct messages (§8.15).
     "dm.created" => DmCreated(Box<Channel>) [Member];
     "dm.closed" => DmClosed(DmClosed) [Member];
+    // Flow control (§10.5): the host left out pushes (a stall, or a member gone inactive);
+    // the client catches up with `sync.resume`.
+    "sync.resume_hint" => SyncResumeHint(Empty) [Live];
 }
 
 /// The result of decoding an event: known, or an unknown `type` that the client ignores

@@ -5,8 +5,12 @@
 //! Recipients: for a channel-stream event, every pushable connection of the community whose
 //! member is admitted, can view the channel now and whose floor is below the event; for a
 //! member-stream event, the `member_stream` rows. Only active, unstalled, negotiated
-//! sessions get pushes; everyone else catches up with `sync.resume`. A row is `done` once
-//! handed to the connection queues.
+//! sessions get pushes; everyone else catches up with `sync.resume`, and a session left out
+//! is told so when it next speaks (`Flow::missed`, `sync.resume_hint`). A row is `done` once
+//! handed to the connection queues: the event itself stays in its stream, which is where a
+//! member who missed it reads it (`sync.*`).
+// SPEC: §10.5 "outbox rows stay": the stored event and the member's cursor are what
+// guarantee delivery (§10.4); the outbox row only drives the one push attempt.
 //!
 //! Per drain batch, the community-wide inputs of permission resolution (owner, roles,
 //! admission policy, lockdown) are read once per community, each channel once and each
@@ -116,6 +120,7 @@ impl Engine {
             if pending.is_empty() {
                 return Ok(());
             }
+            self.note_missed(&pending, now);
             let mut cache = Cache::default();
             for p in &pending {
                 for (c, m, item) in self.recipients(p, now, &mut cache)? {
@@ -126,6 +131,25 @@ impl Engine {
             self.db.transaction(|tx| events::mark_done(tx, &ids, now))?;
             if pending.len() < BATCH as usize {
                 return Ok(());
+            }
+        }
+    }
+
+    /// Marks every session of the batch's communities that cannot be pushed to now
+    /// (inactive or stalled) as having missed pushes.
+    fn note_missed(&mut self, pending: &[Pending], now: u64) {
+        let mut communities: Vec<CommunityId> = pending.iter().map(|p| p.community).collect();
+        communities.sort_unstable();
+        communities.dedup();
+        for conn in self.conns.iter_mut() {
+            let session = conn.version.is_some() && !conn.closing;
+            if session
+                && conn
+                    .binding
+                    .is_some_and(|(c, _)| communities.binary_search(&c).is_ok())
+                && !conn.pushable(now)
+            {
+                conn.flow.missed = true;
             }
         }
     }

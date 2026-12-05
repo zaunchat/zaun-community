@@ -173,6 +173,7 @@ fn samples() -> Vec<(&'static str, Value)> {
             dm
         }),
         ("dm.closed", json!({"channel_id": A})),
+        ("sync.resume_hint", json!({})),
     ]
 }
 

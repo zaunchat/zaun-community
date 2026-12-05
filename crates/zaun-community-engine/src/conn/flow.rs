@@ -51,8 +51,14 @@ pub struct Flow {
     acked_channels: BTreeMap<ChannelId, u64>,
     /// The member cursor last written to `delivery_state`, and when.
     persisted: (u64, u64),
-    /// No pushes while set (§10.5).
+    /// No pushes while set (§10.5): from a stall until the next `sync.resume` or
+    /// `session.hello`.
     pub stalled: bool,
+    /// Pushes were left out since the member last caught up (a stall, or events while it
+    /// was inactive): it is owed a `sync.resume_hint`.
+    pub missed: bool,
+    /// The hint was sent; not again before the member catches up.
+    hinted: bool,
     /// Last command or ack.
     pub last_active_ms: u64,
     /// Last ack (or session start).
@@ -73,6 +79,8 @@ impl Flow {
             acked_channels: BTreeMap::new(),
             persisted: (0, 0),
             stalled: true,
+            missed: false,
+            hinted: false,
             last_active_ms: 0,
             last_ack_ms: 0,
             queue: VecDeque::new(),
@@ -109,7 +117,8 @@ impl Flow {
         self.used.saturating_add(cost) <= self.window
     }
 
-    /// Records a frame sent at `now`; a full window stalls the member.
+    /// Records a frame sent at `now`. A full window does not stall: what does not fit waits
+    /// in the queue (§10.5), and a response always goes.
     pub fn record(
         &mut self,
         msgs: u32,
@@ -128,21 +137,26 @@ impl Flow {
             channels,
             sent_ms: now,
         });
-        if self.used >= self.window {
-            self.stall();
-        }
     }
 
-    /// Stops pushing and drops queued events; the member resyncs from its cursors.
+    /// Stops pushing and drops queued events: the member catches up from its cursors with
+    /// `sync.resume` (§10.5), which it is told to do the next time it speaks
+    /// ([`Flow::owes_hint`]).
     pub fn stall(&mut self) {
         self.stalled = true;
+        self.missed = true;
         self.queue.clear();
     }
 
-    /// Applies `sync.ack` cursors (only forward) and frees covered messages. An ack that
-    /// leaves room in the window lifts a stall.
-    // SPEC: §10.5 lifts a stall only at the next `session.hello`; the task brief lets an ack
-    // or a resync lift it too. Events dropped meanwhile show up as a gap the client repairs.
+    /// Whether the member is owed a `sync.resume_hint` now; marks it sent.
+    pub fn owes_hint(&mut self) -> bool {
+        let owed = self.missed && !self.hinted;
+        self.hinted |= owed;
+        owed
+    }
+
+    /// Applies `sync.ack` cursors (only forward) and frees covered messages. An ack does not
+    /// lift a stall: what was left out meanwhile is only caught up by `sync.resume`.
     pub fn ack(&mut self, member: u64, channels: &[(ChannelId, u64)], now: u64) {
         self.acked_member = self.acked_member.max(member);
         for (ch, seq) in channels {
@@ -169,9 +183,6 @@ impl Flow {
         self.used = self.used.saturating_sub(freed);
         self.last_ack_ms = now;
         self.last_active_ms = now;
-        if self.used < self.window {
-            self.stalled = false;
-        }
         let acked = std::mem::take(&mut self.acked_channels);
         self.acked_channels = acked
             .into_iter()
@@ -207,6 +218,8 @@ impl Flow {
         self.entries.clear();
         self.used = 0;
         self.stalled = false;
+        self.missed = false;
+        self.hinted = false;
         self.last_ack_ms = now;
         self.last_active_ms = now;
     }

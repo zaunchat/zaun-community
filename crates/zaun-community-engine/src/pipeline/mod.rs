@@ -161,6 +161,7 @@ impl Engine {
         };
         if env.is_signal() {
             self.on_signal(tref, &env, now, out);
+            self.hint_resume(tref, &env.kind, now, out);
             return;
         }
         let Some(request_id) = env.request_id else {
@@ -215,6 +216,7 @@ impl Engine {
         {
             conn.note_answered(answered);
         }
+        self.hint_resume(tref, &env.kind, now, out);
         let community = self.conns.get(tref).and_then(|s| s.binding).map(|b| b.0);
         self.voice_after(&env.kind, community, now);
     }

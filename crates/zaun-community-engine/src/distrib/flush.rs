@@ -21,7 +21,7 @@ impl Engine {
 /// Sends batches while the window has room: each batch takes queued events in order while its
 /// JSON fits one transport message, measured as the frame encoder does ([`escaped_len`]); at
 /// least one event, which may then be fragmented. A batch that does not fit the remaining
-/// window waits; a full window stalls the member.
+/// window waits in the queue until an ack frees room (a queue past `QUEUE_MAX` stalls).
 // SPEC: §10.5 coalesces "for up to 100 ms"; the engine is sans-IO and drains after every
 // input, so a batch holds what is queued at that moment.
 fn flush(conn: &mut ConnState, budget: usize, now: u64, out: &mut Effects) {
