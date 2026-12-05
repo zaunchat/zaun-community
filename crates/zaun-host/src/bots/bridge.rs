@@ -3,6 +3,7 @@
 mod engine_out;
 mod presence;
 mod requests;
+mod watch;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -34,6 +35,10 @@ pub(super) struct Bridge {
     notices: (Sender<Notice>, Receiver<Notice>),
     logs: std::sync::Arc<super::BotLogs>,
     log: Logger,
+    /// Interactions handed to bots and not answered yet (`watch.rs`).
+    watch: watch::Watch,
+    /// When engine output for a `bot:` connection the bridge does not know was last logged.
+    unknown_warned_ms: Option<u64>,
 }
 
 impl Bridge {
@@ -52,6 +57,8 @@ impl Bridge {
             notices: crossbeam_channel::bounded(1_024),
             logs,
             log,
+            watch: watch::Watch::default(),
+            unknown_warned_ms: None,
         }
     }
 
@@ -95,6 +102,24 @@ impl Bridge {
             self.session_events(bot, events);
             self.transmit(bot);
             self.flush_presence(bot);
+        }
+        self.check_stuck(now);
+    }
+
+    /// Logs the interactions bots were handed and have not answered (`watch.rs`).
+    fn check_stuck(&mut self, now: u64) {
+        for s in self.watch.stuck(now) {
+            let key = s.bot.to_b64();
+            let stage = watch::stage(self.runtime.status(&key));
+            let others = match s.others {
+                0 => String::new(),
+                n => format!(" ({n} more of its interactions too)"),
+            };
+            self.log.warn(format_args!(
+                "bot {key}: interaction {} not answered {} s after it was delivered{others};                  stopped at {stage}",
+                s.interaction,
+                s.age_ms / 1_000,
+            ));
         }
     }
 

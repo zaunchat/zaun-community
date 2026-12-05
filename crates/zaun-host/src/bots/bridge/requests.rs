@@ -21,6 +21,11 @@ impl Bridge {
         let bot = match &req {
             Request::Command { bot, .. } | Request::Upload { bot, .. } => *bot,
         };
+        if let Request::Command { kind, body, .. } = &req
+            && let Some(id) = super::watch::interaction_of(kind, body)
+        {
+            self.watch.answered(&id);
+        }
         let Some(conn) = self.conns.get_mut(&bot) else {
             let reply = match req {
                 Request::Command { reply, .. } | Request::Upload { reply, .. } => reply,
@@ -178,6 +183,9 @@ impl Bridge {
                     return;
                 }
                 let kind = ev.envelope.kind.as_str();
+                let interaction = (kind == "interaction.created")
+                    .then(|| super::watch::interaction_of("interaction.", ev.envelope.body.get()))
+                    .flatten();
                 let input = if kind == "interaction.created" {
                     BotInput::Interaction(ev.envelope.body.get().to_owned())
                 } else if convert::wants(&conn.events, &conn.caps, kind) {
@@ -188,13 +196,36 @@ impl Bridge {
                 } else {
                     return;
                 };
-                if let Err(e) = self.runtime.deliver(&bot.to_b64(), input) {
-                    self.log.debug(format_args!(
+                let kind = kind.to_owned();
+                match self.runtime.deliver(&bot.to_b64(), input) {
+                    Ok(()) => {
+                        if let Some(id) = interaction {
+                            let now = self.setup.clock.now_ms();
+                            self.watch.delivered(bot, id, now);
+                        }
+                    }
+                    // A member waits on an interaction: its loss is not routine.
+                    Err(e) if kind == "interaction.created" => self.log.warn(format_args!(
+                        "bot {}: an interaction was not delivered: {e}",
+                        bot.to_b64()
+                    )),
+                    Err(e) => self.log.debug(format_args!(
                         "bot {}: {kind} not delivered: {e}",
                         bot.to_b64()
-                    ));
+                    )),
                 }
             }
+            // A sequenced stream skipped: what follows is held until `sync.resume` fills the
+            // hole, and a hole that never fills would leave the bot hearing nothing more.
+            ClientEvent::Gap(g) => self.log.warn(format_args!(
+                "bot {}: event stream gap ({:?} {:?}: expected {}, got {}); later events wait \
+                 for the resume",
+                bot.to_b64(),
+                g.stream,
+                g.channel_id.map(|c| c.to_b64()),
+                g.expected,
+                g.received
+            )),
             other => self
                 .log
                 .debug(format_args!("bot {}: {other:?}", bot.to_b64())),
