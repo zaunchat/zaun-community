@@ -116,7 +116,11 @@ pub fn main_with(args: &[String]) -> ExitCode {
             request,
             yes,
             follow,
-        } => load(&source).and_then(|(_, c)| bot::bot(&c, request, yes, follow)),
+            value_files,
+        } => load(&source).and_then(|(_, c)| {
+            let request = bot::with_value_files(request, &value_files)?;
+            bot::bot(&c, request, yes, follow)
+        }),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

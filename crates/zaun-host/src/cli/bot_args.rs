@@ -81,6 +81,7 @@ struct BotOpts {
     follow: bool,
     set: Vec<String>,
     unset: Vec<String>,
+    value_files: Vec<(String, PathBuf)>,
     positional: Vec<String>,
 }
 
@@ -127,6 +128,20 @@ pub(super) fn parse(rest: &[String]) -> Result<Command, ArgError> {
                 }
                 o.set.push(v);
             }
+            "--value-file" => {
+                // `-` is read from stdin, so `--value-file token=-` needs no special case.
+                let v = match it.next() {
+                    Some(v) => v.clone(),
+                    None => return err("--value-file needs KEY=FILE"),
+                };
+                let Some((key, file)) = v
+                    .split_once('=')
+                    .filter(|(k, f)| !k.is_empty() && !f.is_empty())
+                else {
+                    return err("--value-file takes KEY=FILE (FILE - reads stdin)");
+                };
+                o.value_files.push((key.to_owned(), PathBuf::from(file)));
+            }
             "--unset" => o.unset.push(value()?),
             "--list" => {}
             "--follow" | "-f" => o.follow = true,
@@ -165,10 +180,18 @@ impl BotOpts {
                 }
                 let community = self.community(sub)?;
                 let source = source_path(self.one(sub, "FILE or https:// URL")?);
+                // `None` grants everything the manifest asks for (within `[bots]`): with
+                // --grant-all, or after the operator read the request and said yes. --yes
+                // skips that reading, so on its own it grants nothing; `bot grant` adds more.
+                let grant = match (self.grant.take(), self.grant_all, self.yes) {
+                    (Some(names), _, _) => Some(names),
+                    (None, true, _) | (None, false, false) => None,
+                    (None, false, true) => Some(Vec::new()),
+                };
                 BotRequest::Install {
                     community,
                     source,
-                    grant: self.grant.take(),
+                    grant,
                 }
             }
             "list" => BotRequest::List {
@@ -209,6 +232,15 @@ impl BotOpts {
             }
             "config" => {
                 let (community, bot) = bot(&mut self)?;
+                if self
+                    .value_files
+                    .iter()
+                    .filter(|(_, f)| f.as_os_str() == "-")
+                    .count()
+                    > 1
+                {
+                    return err("only one --value-file can read stdin");
+                }
                 BotRequest::Config {
                     community,
                     bot,
@@ -240,11 +272,15 @@ impl BotOpts {
             (None, Some(d)) => ConfigSource::DataDir(d),
             (None, None) => ConfigSource::Default,
         };
+        if !self.value_files.is_empty() && !matches!(request, BotRequest::Config { .. }) {
+            return err("--value-file is for bot config");
+        }
         Ok(Command::Bot {
             source,
             request,
             yes: self.yes,
             follow: self.follow,
+            value_files: self.value_files,
         })
     }
 }

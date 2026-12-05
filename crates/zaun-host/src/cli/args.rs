@@ -75,6 +75,9 @@ pub enum Command {
         yes: bool,
         /// `--follow`: keep printing new log lines.
         follow: bool,
+        /// `config --value-file KEY=FILE`: values read from files (`-`: stdin) rather than
+        /// given on the command line, where `ps` and shell history would see them.
+        value_files: Vec<(String, PathBuf)>,
     },
     /// `help`, `-h`, `--help`.
     Help,
@@ -260,11 +263,16 @@ USAGE:
       --dry-run checks everything and prints who could run the community and which bots
       come with what grants, then keeps nothing.
   zaun-host bot install --community ID [--grant-all | --grant CAP,...] [--yes] FILE|https-URL
+      Without --grant, what the bot asks for is shown and granted on yes; --grant-all grants
+      it without asking; --yes alone grants nothing (add grants later with `bot grant`).
   zaun-host bot list    [--community ID]
   zaun-host bot info    --community ID BOT
   zaun-host bot update  --community ID (BOT [FILE|https-URL] | --all)
   zaun-host bot grant   --community ID BOT [--permissions DECIMAL] [--capabilities CAP,...]
-  zaun-host bot config  --community ID BOT [--set KEY=VALUE]... [--unset KEY]... [--list]
+  zaun-host bot config  --community ID BOT [--set KEY=VALUE]... [--value-file KEY=FILE]...
+                        [--unset KEY]... [--list]
+      --value-file reads the value from FILE (- for stdin; one trailing newline dropped),
+      for secrets that should not sit in shell history or the process list.
   zaun-host bot enable | disable | remove | logs [--follow]  --community ID BOT
       Hosted bots (ADR-0019), through the running host's control socket
       (<data_dir>/control.sock). BOT is its id or app id. install shows what the bot asks for
