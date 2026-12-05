@@ -3,6 +3,7 @@
 //! back to the same row.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod membership_kit;
 mod support;
 
 use rusqlite::Connection;
@@ -10,6 +11,7 @@ use serde_json::json;
 use support::{Net, code, community, invite, ok};
 use zaun_community_protocol::crypto::SecretKey;
 use zaun_community_protocol::ids::MemberId;
+use zaun_community_protocol::signed::{AdmissionMode, VerificationLevel};
 
 /// (nickname, member_key length, invited_by_invite set, member_key_hash length, status rows).
 fn row(net: &Net, m: MemberId) -> (Option<String>, i64, bool, i64, i64) {
@@ -89,4 +91,23 @@ fn leaving_and_being_kicked_forget_the_member_but_not_its_key_hash() {
         Some(f.general),
         json!({"content": "hello again"}),
     ));
+}
+
+#[test]
+fn a_member_who_left_comes_back_by_request_with_its_key() {
+    let mut net = Net::new();
+    let (owner, _) =
+        membership_kit::open_community(&mut net, AdmissionMode::Open, VerificationLevel::Low);
+    let mut a = net.connect("a");
+    let c = owner.community.unwrap();
+    ok(&membership_kit::request(&mut net, &mut a, c, None));
+    let id = a.member.unwrap();
+    let joined = row(&net, id);
+    ok(&a.call(&mut net, "community.leave", None, json!({})));
+    assert_eq!(row(&net, id).1, 0, "the key is forgotten");
+    let mut back = net.connect("a-back");
+    back.key = SecretKey::from_bytes(a.key.expose_secret());
+    ok(&membership_kit::request(&mut net, &mut back, c, None));
+    assert_eq!(back.member, Some(id));
+    assert_eq!(row(&net, id).1, joined.1, "the key is back");
 }

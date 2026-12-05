@@ -406,6 +406,41 @@ fn a_hosted_bot_binds_its_local_connection_and_posts() {
 }
 
 #[test]
+fn an_operator_install_can_grant_nothing() {
+    // `zaun-host bot install --yes` without --grant sends this empty choice.
+    let (mut net, _files) = net(dev_policy());
+    let f = community(&mut net, "bots", 0);
+    let c = f.owner.community.unwrap();
+    let pkg = package(
+        "org.example.op",
+        "1.0.0",
+        None,
+        &manifest(
+            "org.example.op",
+            "1.0.0",
+            SEND,
+            json!({"message_content": true, "timers": true}),
+        ),
+    );
+    let nothing = zaun_community_protocol::command::bot::GrantChoice {
+        permissions: Some(P::empty()),
+        capabilities: Some(Default::default()),
+    };
+    let (card, _) = net.engine.operator_bot(
+        c,
+        OperatorBotOp::Install {
+            package: pkg,
+            grants: Some(nothing),
+            role_position: None,
+        },
+    );
+    let card = card.unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(card["permissions"], "0", "{card}");
+    assert_ne!(card["capabilities"]["message_content"], true, "{card}");
+    assert_ne!(card["capabilities"]["timers"], true, "{card}");
+}
+
+#[test]
 fn the_operator_installs_within_the_ceiling() {
     let (mut net, _files) = net(dev_policy());
     let f = community(&mut net, "bots", 0);
