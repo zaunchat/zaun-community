@@ -12,7 +12,7 @@ use zaun_community_protocol::command::object::UploadFailure;
 use super::local::LocalRoute;
 use crate::files::{Files, upload_name};
 use crate::log::Logger;
-use crate::transport::{Port, ReceiveError, TransportEvent};
+use crate::transport::{Port, ReceiveError, TransportEvent, UploadEnd};
 
 fn transport_ref(friend: i64) -> TransportRef {
     TransportRef(friend.to_string())
@@ -227,6 +227,29 @@ pub fn read(
                 log.warn(format_args!("SimpleX request failed: {what}"));
                 None
             }
+            // A download the client refused before offering it (the upload failed or
+            // expired, too many transfers): its slot is free now, not after the engine's
+            // deadline, so the member can ask again.
+            TransportEvent::Refused { handle, code } => {
+                log.warn(format_args!("SimpleX send {handle} refused with {code}"));
+                files
+                    .refused(handle)
+                    .map(|(friend, file)| Inbound::FileSent {
+                        to: transport_ref(friend),
+                        file,
+                    })
+            }
+            TransportEvent::UploadEnded { name, end } => {
+                match end {
+                    UploadEnd::Failed(why) => {
+                        log.warn(format_args!("an attachment upload failed: {why}"));
+                    }
+                    UploadEnd::Up => log.debug(format_args!("an attachment upload is up")),
+                    UploadEnd::Deleted => {}
+                }
+                prepare(port, files, files.upload_ended(&name), log);
+                None
+            }
             TransportEvent::Exited => {
                 log.error(format_args!("the SimpleX client engine stopped"));
                 return;
@@ -282,18 +305,40 @@ fn file_control(
             };
             files.sending(friend, file);
             let upload = upload_name(file);
-            if let Err(e) = port.send_file(friend, &upload, &files.path(file), &caption) {
-                log.warn(format_args!("connection {friend}: file send failed: {e}"));
-                files.sent(friend, file.attachment);
-                report(inbound, Inbound::FileSent { to, file }, log);
+            match port.send_file(friend, &upload, &files.path(file), &caption) {
+                Ok(handle) => {
+                    if files.sent_as(friend, file, handle) {
+                        report(inbound, Inbound::FileSent { to, file }, log);
+                    }
+                }
+                Err(e) => {
+                    log.warn(format_args!("connection {friend}: file send failed: {e}"));
+                    files.sent(friend, file.attachment);
+                    report(inbound, Inbound::FileSent { to, file }, log);
+                }
             }
         }
         Control::RemoveFile(file) => {
             port.drop_upload(&upload_name(file));
             remove(files, file, log);
+            prepare(port, files, files.unprepare(file), log);
         }
+        Control::PrepareFile(file) => prepare(port, files, files.prepare(file), log),
         // Routed to the local bot runtime before this point.
         Control::Close(_) | Control::Bot(_) => {}
+    }
+}
+
+/// Starts the uploads of `start` ahead of their first download ([`crate::files::Prepares`]).
+/// A refused one is only logged: the first download makes it.
+fn prepare(port: &impl Port, files: &Files, start: Vec<FileRef>, log: Logger) {
+    for file in start {
+        let upload = upload_name(file);
+        if let Err(e) = port.prepare_upload(&upload, &files.path(file)) {
+            log.warn(format_args!("an attachment upload not started: {e}"));
+            // Not running: let the next one start.
+            prepare(port, files, files.upload_ended(&upload), log);
+        }
     }
 }
 
@@ -489,6 +534,120 @@ mod tests {
                 Call::SendFile(5, name.clone(), path, caption),
                 Call::DropUpload(name),
             ]
+        );
+    }
+
+    #[test]
+    fn a_download_the_client_refuses_frees_its_slot_at_once() {
+        let (calls_tx, _calls) = unbounded();
+        let (inbound_tx, inbound) = unbounded();
+        let port = FakePort {
+            calls: calls_tx,
+            connections: 0,
+            friends: Vec::new(),
+            refuse_files: None,
+        };
+        let files = Files::new(std::path::Path::new("/simplex"));
+        let file = FileRef {
+            community: CommunityId::from_bytes([1; 32]),
+            attachment: AttachmentId::from_bytes([2; 16]),
+        };
+        let log = Logger::new(Level::Off);
+        let caption = "zaun-attachment:x".to_owned();
+        let control = Control::SendFile {
+            to: transport_ref(4),
+            file,
+            caption,
+        };
+        // The fake's handle for a send to friend 4 is 4.
+        file_control(control, &port, &files, &inbound_tx, log);
+        let events = [
+            TransportEvent::Refused {
+                handle: 9,
+                code: "SX-CHT-006".to_owned(),
+            },
+            TransportEvent::Refused {
+                handle: 4,
+                code: "SX-CHT-006".to_owned(),
+            },
+        ];
+        read(events.into_iter(), &port, &files, &inbound_tx, 10, log);
+        assert_eq!(
+            inbound.try_iter().collect::<Vec<_>>(),
+            [Inbound::FileSent {
+                to: transport_ref(4),
+                file,
+            }]
+        );
+        assert_eq!(files.sent(4, file.attachment), None);
+    }
+
+    #[test]
+    fn posted_files_are_put_up_two_at_a_time_and_a_removed_one_is_dropped_not_prepared() {
+        let (calls_tx, calls) = unbounded();
+        let (inbound_tx, _inbound) = unbounded();
+        let port = FakePort {
+            calls: calls_tx,
+            connections: 0,
+            friends: Vec::new(),
+            refuse_files: None,
+        };
+        let files = Files::new(std::path::Path::new("/simplex"));
+        let log = Logger::new(Level::Off);
+        let file = |n: u8| FileRef {
+            community: CommunityId::from_bytes([1; 32]),
+            attachment: AttachmentId::from_bytes([n; 16]),
+        };
+        let prepared = |n: u8| Call::PrepareUpload(upload_name(file(n)), files.path(file(n)));
+        for n in 1..=4 {
+            file_control(
+                Control::PrepareFile(file(n)),
+                &port,
+                &files,
+                &inbound_tx,
+                log,
+            );
+        }
+        assert_eq!(
+            calls.try_iter().collect::<Vec<_>>(),
+            [prepared(1), prepared(2)]
+        );
+        // 3 is deleted while it waits: its upload is dropped and never made.
+        file_control(
+            Control::RemoveFile(file(3)),
+            &port,
+            &files,
+            &inbound_tx,
+            log,
+        );
+        assert_eq!(
+            calls.try_iter().collect::<Vec<_>>(),
+            [Call::DropUpload(upload_name(file(3)))]
+        );
+        // 1 is up: 4 starts. A download of 1 sends from the same upload.
+        prepare(
+            &port,
+            &files,
+            files.upload_ended(&upload_name(file(1))),
+            log,
+        );
+        assert_eq!(calls.try_iter().collect::<Vec<_>>(), [prepared(4)]);
+        let caption = "zaun-attachment:x".to_owned();
+        let to = transport_ref(7);
+        let control = Control::SendFile {
+            to,
+            file: file(1),
+            caption: caption.clone(),
+        };
+        file_control(control, &port, &files, &inbound_tx, log);
+        assert_eq!(
+            calls.try_iter().collect::<Vec<_>>(),
+            [Call::SendFile(
+                7,
+                upload_name(file(1)),
+                files.path(file(1)),
+                caption
+            )]
         );
     }
 }

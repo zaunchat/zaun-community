@@ -8,7 +8,7 @@ use simplex_client::{
 };
 use zeroize::Zeroizing;
 
-use super::{Port, ReceiveError, TransportError, TransportEvent, wire};
+use super::{Port, ReceiveError, TransportError, TransportEvent, UploadEnd, wire};
 use crate::log::{Logger, SimplexLogSink};
 use crate::passphrase::Passphrase;
 
@@ -111,9 +111,10 @@ pub fn classify(event: Event) -> TransportEvent {
             TransportEvent::Frame(id, frame.to_owned())
         }),
         Event::SendStatus { handle, status, .. } => match status {
-            SendStatus::Refused { code, .. } => {
-                TransportEvent::Failed(format!("send {}: refused with {code}", handle.0))
-            }
+            SendStatus::Refused { code, .. } => TransportEvent::Refused {
+                handle: handle.0,
+                code: code.to_string(),
+            },
             SendStatus::Failed { .. } => {
                 TransportEvent::Failed(format!("send {}: not delivered", handle.0))
             }
@@ -126,11 +127,15 @@ pub fn classify(event: Event) -> TransportEvent {
             TransportEvent::Failed(format!("{request:?}: {code}"))
         }
         Event::Raw(types::Event::Exited { .. }) => TransportEvent::Exited,
-        // The downloads waiting for it fail on their own, which ends their sends.
-        Event::Raw(types::Event::Upload {
-            state: types::model::UploadState::Failed { detail },
-            ..
-        }) => TransportEvent::Failed(format!("an attachment upload failed: {detail}")),
+        // The downloads waiting for a failed upload fail on their own, which ends their sends.
+        Event::Raw(types::Event::Upload { name, state }) => TransportEvent::UploadEnded {
+            name,
+            end: match state {
+                types::model::UploadState::Ready { .. } => UploadEnd::Up,
+                types::model::UploadState::Failed { detail } => UploadEnd::Failed(detail),
+                types::model::UploadState::Deleted => UploadEnd::Deleted,
+            },
+        },
         _ => TransportEvent::Ignored,
     }
 }
@@ -232,21 +237,21 @@ impl Port for SimplexTransport {
         upload: &str,
         path: &Path,
         caption: &str,
-    ) -> Result<(), TransportError> {
+    ) -> Result<u64, TransportError> {
+        self.client
+            .upload_file(upload, path)
+            .map_err(|e| describe(&e))?;
+        self.client
+            .send_uploaded(ChatRef::Direct(friend), upload, caption)
+            .map(|handle| handle.0)
+            .map_err(|e| describe(&e))
+    }
+
+    fn prepare_upload(&self, upload: &str, path: &Path) -> Result<(), TransportError> {
         self.client
             .request(Request::UploadFile {
                 name: upload.to_owned(),
                 path: path.to_owned(),
-            })
-            .map_err(|e| describe(&e))?;
-        self.client
-            .request(Request::SendUploaded {
-                chat: ChatRef::Direct(friend),
-                name: upload.to_owned(),
-                kind: types::FileKind::File,
-                preview: None,
-                duration: None,
-                text: caption.to_owned(),
             })
             .map_err(|e| describe(&e))
     }

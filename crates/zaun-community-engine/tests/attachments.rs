@@ -156,6 +156,8 @@ fn an_upload_is_stored_attached_downloaded_and_removed_with_its_message() {
         Some(ch),
         json!({"content": "look", "attachments": [id]}),
     ));
+    // Posted: its upload to the file servers may start before anyone downloads it.
+    assert_eq!(take_controls(&mut net), [Control::PrepareFile(file)]);
     let again = f.owner.call(
         &mut net,
         "message.send",
@@ -448,4 +450,90 @@ fn limits_and_hosts_without_file_servers() {
         json!({"attachment_id": AttachmentId::random().unwrap()}),
     );
     assert_eq!(code(&unknown), "NOT_FOUND");
+}
+
+#[test]
+fn a_posted_file_is_prepared_once_and_every_download_is_still_checked() {
+    use zaun_community_protocol::bits::Permissions as P;
+    let mut net = net_with(Some(limits()));
+    let mut f = community(&mut net, "Prepared", 2);
+    let ch = f.general;
+    let id = stored(&mut net, &mut f.owner, ch);
+    let file = file_of(&f.owner, id);
+    ok(&f.owner.call(
+        &mut net,
+        "message.send",
+        Some(ch),
+        json!({"content": "clip", "attachments": [id]}),
+    ));
+    // One prepare per posted file; downloads then send from that one upload.
+    assert_eq!(take_controls(&mut net), [Control::PrepareFile(file)]);
+    for reader in &mut f.members {
+        ok(&reader.call(
+            &mut net,
+            "attachment.download",
+            Some(ch),
+            json!({"attachment_id": id}),
+        ));
+        assert_eq!(
+            take_controls(&mut net),
+            [Control::SendFile {
+                to: reader.tref.clone(),
+                file,
+                caption: caption(id),
+            }]
+        );
+        net.feed(Inbound::FileSent {
+            to: reader.tref.clone(),
+            file,
+        });
+    }
+
+    // Read access revoked for one member: the prepared upload sends that member nothing.
+    let m0 = f.members[0].member.unwrap();
+    let hide = json!({
+        "set": [{ "target": { "t": "member", "c": m0 }, "allow": "0",
+                  "deny": P::VIEW_CHANNEL.bits().to_string() }],
+        "remove": [],
+    });
+    ok(&f
+        .owner
+        .call(&mut net, "channel.permissions.update", Some(ch), hide));
+    take_controls(&mut net);
+    let denied = f.members[0].call(
+        &mut net,
+        "attachment.download",
+        Some(ch),
+        json!({"attachment_id": id}),
+    );
+    assert_eq!(code(&denied), "FORBIDDEN");
+    assert!(take_controls(&mut net).is_empty());
+
+    // The message deleted: the upload is dropped with the bytes, and nobody gets it again.
+    let history = ok(&f
+        .owner
+        .call(&mut net, "message.history", Some(ch), json!({"limit": 5})));
+    let message_id = history["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["content"] == "clip")
+        .map(|m| m["message_id"].clone())
+        .unwrap();
+    ok(&f.owner.call(
+        &mut net,
+        "message.delete",
+        Some(ch),
+        json!({"message_id": message_id}),
+    ));
+    assert!(take_controls(&mut net).contains(&Control::RemoveFile(file)));
+    let gone = f.members[1].call(
+        &mut net,
+        "attachment.download",
+        Some(ch),
+        json!({"attachment_id": id}),
+    );
+    assert_eq!(code(&gone), "NOT_FOUND");
+    assert!(take_controls(&mut net).is_empty());
+    assert!(net.engine.take_diagnostics().is_empty());
 }

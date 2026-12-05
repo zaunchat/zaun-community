@@ -10,26 +10,41 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::{Mutex, PoisonError};
 
+use zaun_community_engine::clock::{Clock, SystemClock};
 use zaun_community_engine::transport::FileRef;
 use zaun_community_protocol::crypto::Sha3Hasher;
 use zaun_community_protocol::ids::AttachmentId;
 
+mod prepare;
 mod store;
+pub use prepare::Prepares;
 pub use store::Store;
 
 /// The folder name under the SimpleX store.
 pub const FOLDER: &str = "zaun-attachments";
 
 /// The attachment folder and the transfers in flight.
-#[derive(Debug)]
 pub struct Files {
     dir: PathBuf,
     /// Receives the host started: `(friend, chat item)` → the file it becomes.
     receiving: Mutex<HashMap<(i64, i64), FileRef>>,
-    /// Downloads the host is sending: `(friend, attachment)` → the file.
-    sending: Mutex<HashMap<(i64, AttachmentId), FileRef>>,
+    /// Downloads the host is sending.
+    sending: Mutex<Sending>,
+    /// Uploads started before any download ([`Prepares`]).
+    prepares: Mutex<Prepares>,
+    /// Times the prepares.
+    clock: Arc<dyn Clock>,
+}
+
+impl std::fmt::Debug for Files {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Files")
+            .field("dir", &self.dir)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Files {
@@ -40,6 +55,8 @@ impl Files {
             dir: simplex_dir.join(FOLDER),
             receiving: Mutex::default(),
             sending: Mutex::default(),
+            prepares: Mutex::default(),
+            clock: Arc::new(SystemClock),
         }
     }
 
@@ -61,12 +78,67 @@ impl Files {
 
     /// Remembers a download being sent.
     pub fn sending(&self, friend: i64, file: FileRef) {
-        lock(&self.sending).insert((friend, file.attachment), file);
+        lock(&self.sending)
+            .files
+            .insert((friend, file.attachment), (file, None));
+    }
+
+    /// The client took the download to `friend` of `file` as send `handle`. `true` when the
+    /// client refused that send already ([`Files::refused`] came first): the download ended.
+    pub fn sent_as(&self, friend: i64, file: FileRef, handle: u64) -> bool {
+        let mut s = lock(&self.sending);
+        if let Some(at) = s.refused.iter().position(|h| *h == handle) {
+            s.refused.remove(at);
+            s.files.remove(&(friend, file.attachment));
+            return true;
+        }
+        if let Some(entry) = s.files.get_mut(&(friend, file.attachment)) {
+            entry.1 = Some(handle);
+        }
+        false
+    }
+
+    /// The client refused send `handle`: the download it carried ended without an offer, as
+    /// `(friend, file)`. `None` when no download is known by that handle yet (it is kept for
+    /// [`Files::sent_as`]) or it was a frame send.
+    pub fn refused(&self, handle: u64) -> Option<(i64, FileRef)> {
+        let mut s = lock(&self.sending);
+        let key = s
+            .files
+            .iter()
+            .find(|(_, (_, h))| *h == Some(handle))
+            .map(|(k, _)| *k);
+        let Some(key) = key else {
+            if s.refused.len() >= EARLY_REFUSALS {
+                s.refused.pop_front();
+            }
+            s.refused.push_back(handle);
+            return None;
+        };
+        s.files.remove(&key).map(|(file, _)| (key.0, file))
     }
 
     /// The download to `friend` of attachment `id` ended (`None` if not one of ours).
     pub fn sent(&self, friend: i64, id: AttachmentId) -> Option<FileRef> {
-        lock(&self.sending).remove(&(friend, id))
+        lock(&self.sending)
+            .files
+            .remove(&(friend, id))
+            .map(|(f, _)| f)
+    }
+
+    /// Asks to prepare `file`'s upload; returns the files whose upload starts now.
+    pub fn prepare(&self, file: FileRef) -> Vec<FileRef> {
+        lock(&self.prepares).add(file, self.clock.now_ms())
+    }
+
+    /// The upload `name` ended; returns the files whose upload starts now.
+    pub fn upload_ended(&self, name: &str) -> Vec<FileRef> {
+        lock(&self.prepares).ended(name, self.clock.now_ms())
+    }
+
+    /// `file` is being removed: no prepare for it; returns the files whose upload starts now.
+    pub fn unprepare(&self, file: FileRef) -> Vec<FileRef> {
+        lock(&self.prepares).forget(file, self.clock.now_ms())
     }
 
     /// Moves a received file from `from` (the client's folder) to `file`'s path, mode 0600,
@@ -94,6 +166,18 @@ impl Files {
             Ok(()) | Err(_) => Ok(()),
         }
     }
+}
+
+/// Refused send handles kept until the send they name is recorded (the client may refuse a
+/// send before [`Files::sent_as`] runs); frame sends' refusals pass through here too.
+const EARLY_REFUSALS: usize = 64;
+
+/// Downloads being sent: `(friend, attachment)` → the file and the client's send handle, once
+/// known; and refusals that came before their handle was recorded.
+#[derive(Debug, Default)]
+struct Sending {
+    files: HashMap<(i64, AttachmentId), (FileRef, Option<u64>)>,
+    refused: std::collections::VecDeque<u64>,
 }
 
 /// The name `file`'s upload goes under in `simplex-client`, which puts it on the file servers
@@ -194,6 +278,21 @@ mod tests {
         assert_eq!(files.arrived(1, 2), None);
         files.sending(3, file());
         assert_eq!(files.sent(3, file().attachment), Some(file()));
+        assert_eq!(files.sent(3, file().attachment), None);
+    }
+
+    #[test]
+    fn a_refused_download_send_ends_whichever_comes_first() {
+        let files = Files::new(Path::new("/nowhere"));
+        files.sending(3, file());
+        assert!(!files.sent_as(3, file(), 41));
+        assert_eq!(files.refused(40), None, "another send");
+        assert_eq!(files.refused(41), Some((3, file())));
+        assert_eq!(files.sent(3, file().attachment), None);
+        // The refusal before the handle is recorded.
+        files.sending(3, file());
+        assert_eq!(files.refused(42), None);
+        assert!(files.sent_as(3, file(), 42));
         assert_eq!(files.sent(3, file().attachment), None);
     }
 }
