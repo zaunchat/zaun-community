@@ -1,6 +1,6 @@
 //! Time-driven work: retries and give-ups (§7.3), fragment expiry (§5.2), acks (§10.5).
 
-use super::{Session, SessionState};
+use super::{KEEP_ALIVE_MS, RESUME_AFTER_SILENCE_MS, Session, SessionState};
 use crate::client::outbound::{envelope_text, frame};
 use crate::client::pending::Origin;
 use crate::client::{ClientError, ClientEvent, ProtocolError};
@@ -39,8 +39,44 @@ impl Session {
                 out.push(ClientEvent::ProtocolError(ProtocolError::AutoSend(e)));
             }
         }
+        if let Err(e) = self.keep_alive(now_ms) {
+            out.push(ClientEvent::ProtocolError(ProtocolError::AutoSend(e)));
+        }
         self.after_input(now_ms, &mut out);
         out
+    }
+
+    /// Whether the session sent nothing for longer than [`RESUME_AFTER_SILENCE_MS`]: the
+    /// host stopped pushing to it meanwhile (§10.5).
+    pub(super) fn silent_too_long(&self, now_ms: u64) -> bool {
+        self.keeps_alive()
+            && self
+                .sent_ms
+                .is_some_and(|t| now_ms.saturating_sub(t) > RESUME_AFTER_SILENCE_MS)
+    }
+
+    fn keeps_alive(&self) -> bool {
+        self.config.keep_alive && self.state == SessionState::Ready && self.binding.is_some()
+    }
+
+    /// The keep-alive (§10.5): after [`KEEP_ALIVE_MS`] without sending anything, a `sync.ack`
+    /// with the cursors keeps the member active at the host; after longer than
+    /// [`RESUME_AFTER_SILENCE_MS`] (the session could not send, e.g. the app was suspended),
+    /// a `sync.resume` catches up what the host left out.
+    fn keep_alive(&mut self, now_ms: u64) -> Result<(), ClientError> {
+        if !self.keeps_alive() {
+            return Ok(());
+        }
+        let Some(sent) = self.sent_ms else {
+            return Ok(());
+        };
+        if self.silent_too_long(now_ms) {
+            self.resume_request(now_ms)?;
+        } else if now_ms.saturating_sub(sent) >= KEEP_ALIVE_MS && self.ack_retry_ms.is_none() {
+            self.send_acks()?;
+            self.sent_ms = Some(now_ms);
+        }
+        Ok(())
     }
 
     /// Re-frames a pending request's stored text (fresh fragment id) and reschedules it.
@@ -55,6 +91,7 @@ impl Session {
         p.next_ms = retry.next_at(now_ms, p.attempt, None);
         p.refused = false;
         self.transmit.extend(messages);
+        self.sent_ms = Some(now_ms);
         Ok(())
     }
 

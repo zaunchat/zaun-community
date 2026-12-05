@@ -154,7 +154,21 @@ pub fn hello_body(env: &CommandEnvelope) -> Hello {
 
 /// A session whose welcome verified for the genesis community, bound as `member_id()`.
 pub fn bound_session(host: &mut FakeHost, genesis: &Genesis) -> Session {
-    let mut s = session(Some(genesis.community_id()));
+    bound_with(host, genesis, session(Some(genesis.community_id())))
+}
+
+/// [`bound_session`] without the keep-alive (§10.5): for tests that let hours pass.
+pub fn bound_quiet_session(host: &mut FakeHost, genesis: &Genesis) -> Session {
+    let mut config = zaun_community_protocol::client::SessionConfig::new(
+        zaun_community_protocol::client::ExpectedHost::Key(key(HOST).public_key()),
+        Some(genesis.community_id()),
+    );
+    config.keep_alive = false;
+    bound_with(host, genesis, Session::new(config))
+}
+
+/// Says hello on `s` and verifies the welcome for the genesis community.
+pub fn bound_with(host: &mut FakeHost, genesis: &Genesis, mut s: Session) -> Session {
     s.hello(NOW).unwrap();
     let hello = host.take(&mut s).remove(0);
     let binding = Binding {

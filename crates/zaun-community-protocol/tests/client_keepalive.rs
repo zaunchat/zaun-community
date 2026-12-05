@@ -1,0 +1,101 @@
+//! The keep-alive and the ack cadence's count (§10.5): an idle session acks every 4 minutes
+//! and resumes after more than 5 minutes of silence (before its next command when one goes
+//! at the same moment); a `sync.resume_hint` makes it resume; fragments count one each
+//! toward the next ack, and `signal.*` events not at all.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+#[path = "client_host.rs"]
+mod fixture;
+
+use fixture::*;
+use serde_json::json;
+use zaun_community_protocol::client::{
+    ACK_LINGER_MS, DEFAULT_TEXT_BUDGET, KEEP_ALIVE_MS, RESUME_AFTER_SILENCE_MS,
+};
+
+fn kinds(host: &mut FakeHost, s: &mut zaun_community_protocol::client::Session) -> Vec<String> {
+    host.take(s).into_iter().map(|e| e.kind).collect()
+}
+
+/// The kinds sent, without the acks the welcome frame made due.
+fn commands(host: &mut FakeHost, s: &mut zaun_community_protocol::client::Session) -> Vec<String> {
+    let mut k = kinds(host, s);
+    k.retain(|k| k != "sync.ack");
+    k
+}
+
+#[test]
+fn an_idle_session_acks_every_four_minutes() {
+    let (mut host, mut s, _) = bound_setup();
+    s.poll_timeouts(NOW + KEEP_ALIVE_MS - 1);
+    assert!(kinds(&mut host, &mut s).is_empty());
+    s.poll_timeouts(NOW + KEEP_ALIVE_MS);
+    assert_eq!(kinds(&mut host, &mut s), ["sync.ack"]);
+    s.poll_timeouts(NOW + KEEP_ALIVE_MS + 1_000);
+    assert!(kinds(&mut host, &mut s).is_empty());
+    s.poll_timeouts(NOW + 2 * KEEP_ALIVE_MS);
+    assert_eq!(kinds(&mut host, &mut s), ["sync.ack"]);
+}
+
+#[test]
+fn a_session_silent_past_five_minutes_resumes_before_its_next_command() {
+    let (mut host, mut s, c) = bound_setup();
+    // Suspended: no poll for six minutes, then a command right away.
+    send_message(&mut s, c, NOW + RESUME_AFTER_SILENCE_MS + 60_000);
+    assert_eq!(commands(&mut host, &mut s), ["sync.resume", "message.send"]);
+}
+
+#[test]
+fn a_silent_session_resumes_at_its_next_poll() {
+    let (mut host, mut s, _) = bound_setup();
+    s.poll_timeouts(NOW + RESUME_AFTER_SILENCE_MS + 1);
+    assert_eq!(commands(&mut host, &mut s), ["sync.resume"]);
+}
+
+#[test]
+fn a_resume_hint_makes_the_session_resume() {
+    let (mut host, mut s, c) = bound_setup();
+    let hint = event_value(c, "live", None, None, "sync.resume_hint", json!({}));
+    let events = feed(&mut s, whole(&hint), NOW + 10);
+    assert!(events.is_empty(), "{events:?}");
+    assert_eq!(kinds(&mut host, &mut s), ["sync.resume"]);
+}
+
+#[test]
+fn every_fragment_counts_toward_the_next_ack() {
+    let (mut host, mut s, c) = bound_setup();
+    // One member event, cut into many small fragments: each is a message of the window.
+    let mut big = member_event(c, 1);
+    big["body"]["pad"] = json!("x".repeat(4_000));
+    let messages = fixture::frame(&big.to_string(), 400);
+    assert!(messages.len() >= 8, "{}", messages.len());
+    feed(&mut s, messages, NOW);
+    s.poll_timeouts(NOW + ACK_LINGER_MS);
+    assert_eq!(kinds(&mut host, &mut s), ["sync.ack"]);
+}
+
+#[test]
+fn signals_do_not_count_toward_the_next_ack() {
+    let (mut host, mut s, c) = bound_setup();
+    let typing = event_value(
+        c,
+        "live",
+        None,
+        Some("AQEBAQEBAQEBAQEBAQEBAQ"),
+        "signal.typing",
+        json!({"channel_id": "AQEBAQEBAQEBAQEBAQEBAQ", "member_ids": []}),
+    );
+    for _ in 0..20 {
+        feed(&mut s, whole(&typing), NOW);
+    }
+    s.poll_timeouts(NOW + ACK_LINGER_MS);
+    assert!(kinds(&mut host, &mut s).is_empty());
+    s.poll_timeouts(NOW + 30_000 + ACK_LINGER_MS);
+    assert!(kinds(&mut host, &mut s).is_empty());
+}
+
+#[test]
+fn the_default_budget_is_the_simplex_one() {
+    assert_eq!(DEFAULT_TEXT_BUDGET, 13_124);
+    assert!(ACK_LINGER_MS <= 100, "never held over the §5.4 interval");
+}

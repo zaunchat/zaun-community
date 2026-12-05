@@ -93,7 +93,7 @@ fn a_resend_waits_while_the_host_is_sending() {
 fn request_is_abandoned_after_a_day() {
     let g = make_genesis();
     let mut host = FakeHost::new();
-    let mut s = bound_session(&mut host, &g);
+    let mut s = bound_quiet_session(&mut host, &g);
     let id = send_message(&mut s, g.community_id(), NOW);
     s.drain_transmit();
     let events = s.poll_timeouts(NOW + DAY_MS);
@@ -110,7 +110,7 @@ fn request_is_abandoned_after_a_day() {
 fn terminal_response_stops_retries() {
     let g = make_genesis();
     let mut host = FakeHost::new();
-    let mut s = bound_session(&mut host, &g);
+    let mut s = bound_quiet_session(&mut host, &g);
     let id = send_message(&mut s, g.community_id(), NOW);
     s.drain_transmit();
     let events = feed(

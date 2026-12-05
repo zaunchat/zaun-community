@@ -7,6 +7,7 @@ use crate::client::{ClientEvent, Gap, ProtocolError, ReceivedEvent};
 use crate::command::object::Stream;
 use crate::envelope::{EventEnvelope, Stream as WireStream};
 use crate::event::{Event, Parsed};
+use crate::framing::{Inbound, classify};
 
 impl Session {
     /// Processes one received transport text at `now_ms`: reassembles fragments, parses the
@@ -22,6 +23,11 @@ impl Session {
     pub fn receive(&mut self, text: &str, now_ms: u64) -> Vec<ClientEvent> {
         let mut out = Vec::new();
         self.heard_ms = Some(self.heard_ms.map_or(now_ms, |h| h.max(now_ms)));
+        // Every fragment is a message of the host's window (§10.5), whatever it completes.
+        let fragment = matches!(classify(text), Inbound::Fragment(_));
+        if fragment {
+            self.ack.frame(now_ms);
+        }
         let json = match inbound::reassemble(&mut self.reassembler, text, now_ms) {
             Ok(Some(json)) => json,
             Ok(None) => return out,
@@ -38,10 +44,12 @@ impl Session {
             }
         };
         out.extend(errors.into_iter().map(ClientEvent::ProtocolError));
+        if !fragment && self.in_window(&envelope) {
+            self.ack.frame(now_ms);
+        }
         match envelope {
             Envelope::Response(response) => self.on_response(response, now_ms, &mut out),
             Envelope::Events(events) => {
-                self.ack.frame(now_ms);
                 for event in events {
                     self.on_event(event, &mut out);
                 }
@@ -49,6 +57,17 @@ impl Session {
         }
         self.after_input(now_ms, &mut out);
         out
+    }
+
+    /// Whether a whole frame counts against the host's window, so toward the next ack: not
+    /// the answer to one of this session's acks, and not `signal.*` events (§10.5).
+    fn in_window(&self, envelope: &Envelope) -> bool {
+        match envelope {
+            Envelope::Response(r) => !r
+                .request_id
+                .is_some_and(|id| self.ack_ids.iter().any(|(a, _)| *a == id)),
+            Envelope::Events(events) => !events.iter().all(|e| e.kind.starts_with("signal.")),
+        }
     }
 
     /// Applies one event envelope: version and community checks, body decoding, then
@@ -75,6 +94,11 @@ impl Session {
         // cannot be applied; it is reported and its cursor still advances, so a bad event
         // cannot wedge the stream in an endless resync.
         let event = match Event::parse(&envelope.kind, envelope.body.get()) {
+            // The host left out pushes: catch up from the cursors (§10.5).
+            Ok(Parsed::Known(Event::SyncResumeHint(_))) => {
+                self.gap_pending = true;
+                return;
+            }
             Ok(Parsed::Known(event)) => Some(event),
             Ok(Parsed::Unknown) => None,
             Err(_) => {
@@ -133,8 +157,11 @@ impl Session {
             let ripe = *self.ack_ripe_ms.get_or_insert(now_ms);
             let go =
                 self.ack_retry_ms.is_some() || now_ms >= ripe.saturating_add(super::ACK_LINGER_MS);
-            if go && let Err(e) = self.send_acks() {
-                out.push(ClientEvent::ProtocolError(ProtocolError::AutoSend(e)));
+            if go {
+                match self.send_acks() {
+                    Ok(()) => self.sent_ms = Some(now_ms),
+                    Err(e) => out.push(ClientEvent::ProtocolError(ProtocolError::AutoSend(e))),
+                }
             }
         }
     }

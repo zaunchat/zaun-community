@@ -33,8 +33,18 @@ pub enum SessionState {
 
 /// How long a due `sync.ack` waits for a command to go with (§10.5). A SimpleX connection
 /// sends one message at a time, so a command sent right after a lone ack would wait a relay
-/// round trip behind it; the cadence (8 frames or 30 s) has room for this.
-pub const ACK_LINGER_MS: u64 = 250;
+/// round trip behind it; the cadence (8 frames or 30 s) has room for this. It is the §5.4
+/// packing hold, which no frame may exceed.
+pub const ACK_LINGER_MS: u64 = 100;
+
+/// A session that sent nothing for this long sends a `sync.ack` with its cursors (§10.5): the
+/// host pushes only to members that sent a command or ack within the last 5 minutes.
+pub const KEEP_ALIVE_MS: u64 = 4 * 60_000;
+
+/// A session that sent nothing for longer than this was inactive at the host, which left
+/// out pushes meanwhile: it sends `sync.resume`, ahead of its next command when one goes at
+/// the same moment (§10.5).
+pub const RESUME_AFTER_SILENCE_MS: u64 = 5 * 60_000;
 
 /// A sans-IO client session. See the [module documentation](super).
 pub struct Session {
@@ -68,6 +78,8 @@ pub struct Session {
     /// When the host last sent anything (a whole frame or a fragment): resends wait while
     /// it is still sending (§7.3).
     heard_ms: Option<u64>,
+    /// When this session last sent a command, ack or signal (the keep-alive, §10.5).
+    sent_ms: Option<u64>,
 }
 
 impl fmt::Debug for Session {
@@ -108,6 +120,7 @@ impl Session {
             follow_ups: Vec::new(),
             transmit: VecDeque::new(),
             heard_ms: None,
+            sent_ms: None,
         }
     }
 

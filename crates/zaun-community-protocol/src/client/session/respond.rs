@@ -33,7 +33,6 @@ impl Session {
             }
             return;
         }
-        self.ack.frame(now_ms);
         let result = match response.outcome {
             Outcome::Ok(body) => Ok(body),
             Outcome::Err(e) => Err(e),
