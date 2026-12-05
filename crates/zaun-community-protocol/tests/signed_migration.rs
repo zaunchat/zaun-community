@@ -102,6 +102,26 @@ fn a_manifest_verifies_under_its_own_host_key_and_any_change_breaks_it() {
     assert!(ExportManifest::verify_self_signed(&wrong, 1).is_err());
 }
 
+/// §3.6: the manifest's signature is checked before anything past the host key is decoded,
+/// so a forged manifest whose tail does not decode fails on its signature.
+#[test]
+fn a_manifest_is_verified_before_its_entries_are_decoded() {
+    let json = manifest(3).sign(&key(HOST)).unwrap().to_json();
+    let mut bytes = json.bytes.clone();
+    // format, bundle_format, community_id, host key, schema_version, revision, epoch,
+    // exported_at: then the entry count, set far above what the bytes hold.
+    let count_at = 1 + 4 + "zaun-export/v1".len() + 32 + 1_985 + 4 + 8 + 8 + 8;
+    bytes[count_at..count_at + 4].copy_from_slice(&u32::MAX.to_be_bytes());
+    let forged = SignedJson {
+        bytes,
+        sig: json.sig,
+    };
+    assert!(matches!(
+        ExportManifest::verify_self_signed(&forged, 1),
+        Err(SignedError::Signature(_))
+    ));
+}
+
 #[test]
 fn manifest_limits_hold_on_encode() {
     let mut m = manifest(1);
