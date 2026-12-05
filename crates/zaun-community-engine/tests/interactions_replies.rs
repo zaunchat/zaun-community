@@ -319,3 +319,48 @@ fn ephemeral_replies_and_edits_are_checked_like_channel_ones() {
         "{shown}"
     );
 }
+
+/// The host numbers components without an `id`, and the bot's modal submission comes from
+/// the modal it opened: each input's type and id, never ones the invoker made up (audit M11).
+#[test]
+fn components_get_ids_and_submissions_follow_the_modal() {
+    let mut w = World::new();
+    let posted = ok(&w.call(
+        0,
+        "message.send",
+        json!({"content": "Vote", "components": buttons(false)}),
+    ))["message_id"]
+        .clone();
+    w.pull();
+    let created = w
+        .last(1, "message.created")
+        .filter(|m| m["body"]["message_id"] == posted)
+        .unwrap();
+    let row = &created["body"]["components"][0];
+    assert_eq!(row["id"], 1);
+    assert_eq!(row["components"][0]["id"], 2);
+    assert_eq!(row["components"][1]["id"], 3);
+
+    let cmd = ping(&mut w);
+    let opener = w.invoke(1, &cmd, json!([]));
+    ok(&w.respond(&opener, 9, modal()));
+    let shown = w.last(1, "interaction.modal").unwrap();
+    let label = &shown["body"]["components"][0];
+    assert_eq!(label["id"], 1);
+    assert_eq!(label["component"]["id"], 2);
+    let data = json!({"modal_id": opener, "custom_id": "fb", "components": [
+        {"custom_id": "ok", "value": "true", "id": 77},
+        {"custom_id": "text", "value": "great", "id": 99}
+    ]});
+    ok(&w.call(1, "interaction.create", json!({"type": 5, "data": data})));
+    w.pull();
+    let got = w.last(0, "interaction.created").unwrap();
+    let list = &got["body"]["data"]["components"];
+    assert_eq!(list[0]["custom_id"], "text");
+    assert_eq!(list[0]["type"], 4);
+    assert_eq!(list[0]["id"], 2);
+    assert_eq!(list[0]["value"], "great");
+    assert_eq!(list[1]["custom_id"], "ok");
+    assert_eq!(list[1]["type"], 23);
+    assert_eq!(list[1]["id"], 4);
+}

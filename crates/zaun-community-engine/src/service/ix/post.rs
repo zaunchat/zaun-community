@@ -2,7 +2,7 @@
 //! store and announce messages the same way (§8.5, §8.14).
 
 use zaun_community_protocol::command::object::{
-    Component, Embed, InteractionMetadata, Mentions, component_attachments,
+    Component, Embed, InteractionMetadata, Mentions, assign_ids, component_attachments,
 };
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{Event, MessageCreated};
@@ -36,8 +36,10 @@ pub(crate) fn post(
     ctx: &mut Ctx<'_>,
     author: &Actor,
     view: &ChannelView,
-    p: Post,
+    mut p: Post,
 ) -> Result<(MessageId, u64), ServiceError> {
+    // Components without an `id` get one (§8.14).
+    assign_ids(&mut p.components);
     let message_id = ctx.new_id(MessageId::random)?;
     let ch = view.id();
     let event = Event::MessageCreated(MessageCreated {

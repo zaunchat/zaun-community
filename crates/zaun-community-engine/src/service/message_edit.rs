@@ -3,7 +3,7 @@
 use serde_json::json;
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::{Delete, Edit, Sequenced};
-use zaun_community_protocol::command::object::{check_message_components, flags};
+use zaun_community_protocol::command::object::{assign_ids, check_message_components, flags};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{Event, MessageDeleted, MessageUpdated};
 use zaun_community_protocol::ids::MessageId;
@@ -61,12 +61,16 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
     if let Some(new) = &body.embeds {
         embed_pictures(new, &files)?;
     }
-    if let Some(new) = &body.components {
+    let new_components = body.components.clone().map(|mut c| {
+        assign_ids(&mut c);
+        c
+    });
+    if let Some(new) = &new_components {
         components_of_bot(ctx, &msg, new)?;
         component_files(new, &files)?;
     }
     let embeds = body.embeds.as_deref().unwrap_or(&msg.embeds);
-    let components = body.components.as_deref().unwrap_or(&msg.components);
+    let components = new_components.as_deref().unwrap_or(&msg.components);
     let v2 = msg.wire_flags & flags::IS_COMPONENTS_V2 != 0;
     if v2 && (!body.content.is_empty() || !embeds.is_empty()) {
         return Err(ErrorBody::bad_request(Some("content")).into());
@@ -84,13 +88,13 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
         body.embeds.as_deref(),
         ctx.now_ms,
     )?;
-    messages::set_parts(ctx.tx, c, msg.message_id, body.components.as_deref(), None)?;
+    messages::set_parts(ctx.tx, c, msg.message_id, new_components.as_deref(), None)?;
     let mentions = replace_on_edit(ctx, &actor, &chp, msg.message_id, body.mentions.as_ref())?;
     let event = Event::MessageUpdated(MessageUpdated {
         message_id: msg.message_id,
         content: body.content.clone(),
         embeds: body.embeds.clone(),
-        components: body.components.clone(),
+        components: new_components,
         flags: None,
         mentions,
         edited_at: ctx.now_ms,

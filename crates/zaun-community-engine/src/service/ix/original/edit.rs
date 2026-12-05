@@ -2,7 +2,7 @@
 
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::{
-    Component, Embed, MessageBody, check_message_components, flags,
+    Component, Embed, MessageBody, assign_ids, check_message_components, flags,
 };
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{Event, MessageUpdated};
@@ -100,7 +100,11 @@ pub(crate) fn edit_channel(
         .clone()
         .unwrap_or_else(|| msg.content.clone().unwrap_or_default());
     let embeds = body.embeds.as_deref().unwrap_or(&msg.embeds);
-    let components = body.components.as_deref().unwrap_or(&msg.components);
+    let new_components = body.components.clone().map(|mut c| {
+        assign_ids(&mut c);
+        c
+    });
+    let components = new_components.as_deref().unwrap_or(&msg.components);
     let wire = new_flags(msg.wire_flags, body.flags)?;
     let files = attachments::of_message(ctx.tx, c, target)?;
     let chp = check_edit(ctx, bot, &view, body)?;
@@ -113,13 +117,13 @@ pub(crate) fn edit_channel(
         body.embeds.as_deref(),
         ctx.now_ms,
     )?;
-    messages::set_parts(ctx.tx, c, target, body.components.as_deref(), Some(wire))?;
+    messages::set_parts(ctx.tx, c, target, new_components.as_deref(), Some(wire))?;
     let mentions = replace_on_edit(ctx, bot, &chp, target, body.mentions.as_ref())?;
     let event = Event::MessageUpdated(MessageUpdated {
         message_id: target,
         content,
         embeds: body.embeds.clone(),
-        components: body.components.clone(),
+        components: new_components,
         flags: (wire != msg.wire_flags).then_some(wire),
         mentions,
         edited_at: ctx.now_ms,

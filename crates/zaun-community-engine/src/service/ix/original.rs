@@ -6,7 +6,7 @@ mod edit;
 pub(super) use edit::edit_channel;
 
 use zaun_community_protocol::command::interaction::{Followup, OriginalEdit, Replied};
-use zaun_community_protocol::command::object::{Message, MessageBody};
+use zaun_community_protocol::command::object::{Message, MessageBody, assign_ids};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{EphemeralOp, Event, MessageDeleted};
 use zaun_community_protocol::ids::{InteractionId, MessageId};
@@ -84,6 +84,7 @@ fn edit_ephemeral(
     }
     if let Some(c) = &b.components {
         m.components.clone_from(c);
+        assign_ids(&mut m.components);
     }
     m.flags = edit::new_flags(m.flags, b.flags)?;
     edit::check_layout(&m.content, &m.embeds, &m.components, m.flags, &[])?;

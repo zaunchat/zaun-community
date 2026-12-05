@@ -3,7 +3,7 @@
 
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::{
-    InteractionMetadata, InteractionType, Message, MessageBody, flags,
+    InteractionMetadata, InteractionType, Message, MessageBody, assign_ids, flags,
 };
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{EphemeralOp, Event, InteractionMessage};
@@ -56,7 +56,8 @@ pub(super) fn send(
     let wire_flags = body.flag_bits() | extra;
     let content = body.content.clone().unwrap_or_default();
     let embeds = body.embeds.clone().unwrap_or_default();
-    let components = body.components.clone().unwrap_or_default();
+    let mut components = body.components.clone().unwrap_or_default();
+    assign_ids(&mut components);
     within_json_max(&content, &embeds, &components)?;
     let meta = metadata(row)?;
     let mut needed = Permissions::VIEW_CHANNEL;

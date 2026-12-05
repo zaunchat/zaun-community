@@ -46,8 +46,8 @@ pub use component::{
     ActionRow, Button, ButtonStyle, Checkbox, CheckboxGroup, Component, Container, DefaultValue,
     DefaultValueKind, EntitySelect, FileComponent, FileUpload, Label, MediaGallery, MediaItem,
     RadioGroup, Section, SelectOption, Separator, StringSelect, TextDisplay, TextInput,
-    TextInputStyle, Thumbnail, check_message_components, check_modal, component_attachments,
-    find_interactive, modal_inputs,
+    TextInputStyle, Thumbnail, assign_ids, check_message_components, check_modal,
+    component_attachments, find_interactive, modal_inputs,
 };
 pub use embed::{
     Embed, EmbedAuthor, EmbedField, EmbedFooter, check_embeds, check_pictures, message_json_len,
