@@ -147,6 +147,31 @@ impl Presences {
         }
     }
 
+    /// Brings every member's liveness up to date: `live(c, m)` is whether a connection of
+    /// `m` is live, `None` when it has none left, which forgets what it set.
+    pub fn reconcile(&mut self, live: impl Fn(CommunityId, MemberId) -> Option<bool>, now: u64) {
+        let keys: Vec<(CommunityId, MemberId)> = self.set.keys().copied().collect();
+        for (c, m) in keys {
+            match live(c, m) {
+                Some(l) => self.set_live(c, m, l, now),
+                None => self.remove(c, m, now),
+            }
+        }
+    }
+
+    /// Whether no member set a presence.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.set.is_empty()
+    }
+
+    /// Whether some member's recorded liveness differs from `live(c, m)` (whether a
+    /// connection of it is live now): then [`Presences::reconcile`] has work to do.
+    #[must_use]
+    pub fn stale(&self, live: impl Fn(CommunityId, MemberId) -> bool) -> bool {
+        self.set.iter().any(|((c, m), e)| e.live != live(*c, *m))
+    }
+
     /// Whether others see `m` as anything but `offline` now.
     #[must_use]
     pub fn visible(&self, c: CommunityId, m: MemberId) -> bool {
@@ -305,5 +330,21 @@ mod tests {
         p.set_live(c(), member(2), true, 40_000);
         let sent = p.take_due(40_000);
         assert_eq!(statuses(&sent[0].1), [PresenceStatus::Idle]);
+    }
+
+    #[test]
+    fn a_member_without_a_connection_left_goes_offline_and_is_forgotten() {
+        let mut p = Presences::default();
+        p.set(c(), member(1), PresenceStatus::Online, None, true, 0);
+        p.set(c(), member(2), PresenceStatus::Dnd, None, true, 0);
+        p.take_due(0);
+        // Member 1's connection went without `on_closed`; member 2's is still live.
+        p.reconcile(|_, m| (m == member(2)).then_some(true), 10_000);
+        let sent = p.take_due(10_000 + SIGNAL_MS);
+        assert_eq!(sent[0].1.len(), 1);
+        assert_eq!(sent[0].1[0].member_id, member(1));
+        assert_eq!(statuses(&sent[0].1), [PresenceStatus::Offline]);
+        assert_eq!(p.list(c()).len(), 1);
+        assert!(!p.set.contains_key(&(c(), member(1))));
     }
 }

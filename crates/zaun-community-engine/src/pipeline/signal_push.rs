@@ -43,33 +43,50 @@ impl Engine {
         }
     }
 
-    /// Notes which members' connections stopped or started being live (inactive, stalled,
-    /// closing; §10.5), then sends the lists that are due.
-    pub(crate) fn presence_timers(&mut self, now: u64, out: &mut Effects) {
-        // A member with several connections is live while any of them is.
+    /// Whether each member with a bound connection has a live one (a member with several
+    /// connections is live while any of them is).
+    fn live_members(&self, now: u64) -> HashMap<(CommunityId, MemberId), bool> {
         let mut live: HashMap<(CommunityId, MemberId), bool> = HashMap::new();
         for s in self.conns.iter() {
             if let Some(key) = s.binding {
                 *live.entry(key).or_default() |= presence_live(s, now);
             }
         }
-        {
-            let mut presences = self.host.presences.borrow_mut();
-            for ((c, m), l) in live {
-                presences.set_live(c, m, l, now);
-            }
+        live
+    }
+
+    /// Notes which members' connections stopped or started being live (inactive, stalled,
+    /// closing, gone; §10.5), then sends the lists that are due.
+    pub(crate) fn presence_timers(&mut self, now: u64, out: &mut Effects) {
+        if !self.host.presences.borrow().is_empty() {
+            let live = self.live_members(now);
+            // A member whose connections are all gone (removed without `on_closed`) is
+            // forgotten.
+            self.host
+                .presences
+                .borrow_mut()
+                .reconcile(|c, m| live.get(&(c, m)).copied(), now);
         }
         self.flush_presence(now, out);
     }
 
-    /// When presence next needs the timers: a list due, or a member others see present
-    /// becoming inactive.
-    pub(crate) fn next_presence_deadline(&self) -> Option<u64> {
+    /// When presence next needs the timers: now when a member's connections stopped or
+    /// started being live since the last pass (a kick closes one, a command revives one), a
+    /// list due, or a live connection of a member others see present becoming inactive.
+    /// Never a time already past once the timers ran.
+    pub(crate) fn next_presence_deadline(&self, now: u64) -> Option<u64> {
         let presences = self.host.presences.borrow();
+        if presences.is_empty() {
+            return presences.next_due();
+        }
+        let live = self.live_members(now);
+        if presences.stale(|c, m| live.get(&(c, m)).copied().unwrap_or(false)) {
+            return Some(now);
+        }
         let inactive = self
             .conns
             .iter()
-            .filter(|s| !s.tref.0.starts_with(BOT_REF_PREFIX))
+            .filter(|s| !s.tref.0.starts_with(BOT_REF_PREFIX) && presence_live(s, now))
             .filter_map(|s| s.binding.map(|(c, m)| (s, c, m)))
             .filter(|(_, c, m)| presences.visible(*c, *m))
             .map(|(s, _, _)| s.flow.last_active_ms.saturating_add(ACTIVE_MS + 1));
@@ -95,19 +112,12 @@ impl Engine {
             if targets.is_empty() {
                 continue;
             }
-            let budget = self.host.text_budget;
-            let everyone = presence_events(c, &changed, None, now, budget);
+            let Some(list) = PresenceList::new(c, &changed, now, self.host.text_budget) else {
+                continue;
+            };
             for (tref, id) in targets {
-                let listed = changed.iter().any(|p| p.member_id == id);
-                let own;
-                let events = if listed {
-                    own = presence_events(c, &changed, Some(id), now, budget);
-                    &own
-                } else {
-                    &everyone
-                };
-                for json in events {
-                    self.send_signal(&tref, json, out);
+                for json in list.events_for(id) {
+                    self.send_signal(&tref, &json, out);
                 }
             }
         }
@@ -207,39 +217,74 @@ impl Engine {
     }
 }
 
-/// The `signal.presence` events carrying `changed` (without `except`'s own entry), each
-/// small enough for one transport message of `budget` bytes where the entries allow.
-fn presence_events(
-    c: CommunityId,
-    changed: &[PresenceSignal],
-    except: Option<MemberId>,
-    now: u64,
-    budget: usize,
-) -> Vec<String> {
-    let envelope = |presences: Vec<PresenceSignal>| {
-        let event = Event::SignalPresence(PresenceSignals { presences });
-        event_envelope(&event, c, None, "live", now, None).ok()
-    };
-    let Some(empty) = envelope(Vec::new()) else {
-        return Vec::new();
-    };
-    let room = budget.saturating_sub(WHOLE_PREFIX.len() + escaped_len(&empty));
-    let mut out = Vec::new();
-    let mut chunk: Vec<PresenceSignal> = Vec::new();
-    let mut size = 0;
-    for p in changed.iter().filter(|p| Some(p.member_id) != except) {
-        let len = serde_json::to_string(p).map_or(0, |j| escaped_len(&j)) + 1;
-        if !chunk.is_empty() && size + len > room {
-            out.extend(envelope(std::mem::take(&mut chunk)));
-            size = 0;
+/// One window's `signal.presence` list, split into events that each fit one transport message
+/// where the entries allow. Each entry is serialised once; a recipient that is itself listed
+/// gets only the event holding its own entry rebuilt without it, the others shared.
+struct PresenceList {
+    /// The envelope text before and after the entries.
+    around: (String, String),
+    /// Each event's members and entry texts, and the event itself.
+    chunks: Vec<(Vec<MemberId>, Vec<String>, std::rc::Rc<str>)>,
+}
+
+impl PresenceList {
+    fn new(c: CommunityId, changed: &[PresenceSignal], now: u64, budget: usize) -> Option<Self> {
+        let event = Event::SignalPresence(PresenceSignals {
+            presences: Vec::new(),
+        });
+        let empty = event_envelope(&event, c, None, "live", now, None).ok()?;
+        // The envelope's keys are written sorted, so the list's text is the one `[]` after
+        // `"presences":`; entries go between the brackets as `serde_json` writes them.
+        let marker = "\"presences\":[";
+        let at = empty.find(marker)? + marker.len();
+        let around = (empty.get(..at)?.to_owned(), empty.get(at..)?.to_owned());
+        let room = budget.saturating_sub(WHOLE_PREFIX.len() + escaped_len(&empty));
+        let mut chunks = Vec::new();
+        let (mut ids, mut texts, mut size) = (Vec::new(), Vec::new(), 0);
+        for p in changed {
+            let text = serde_json::to_string(p).ok()?;
+            let len = escaped_len(&text) + 1;
+            if !texts.is_empty() && size + len > room {
+                let json = wrap(&around, &texts);
+                chunks.push((std::mem::take(&mut ids), std::mem::take(&mut texts), json));
+                size = 0;
+            }
+            size += len;
+            ids.push(p.member_id);
+            texts.push(text);
         }
-        size += len;
-        chunk.push(p.clone());
+        if !texts.is_empty() {
+            let json = wrap(&around, &texts);
+            chunks.push((ids, texts, json));
+        }
+        Some(Self { around, chunks })
     }
-    if !chunk.is_empty() {
-        out.extend(envelope(chunk));
+
+    /// The events for `recipient`: every chunk, without its own entry.
+    fn events_for(&self, recipient: MemberId) -> Vec<std::rc::Rc<str>> {
+        let mut out = Vec::with_capacity(self.chunks.len());
+        for (ids, texts, json) in &self.chunks {
+            match ids.iter().position(|m| *m == recipient) {
+                None => out.push(std::rc::Rc::clone(json)),
+                Some(_) if ids.len() == 1 => {}
+                Some(i) => {
+                    let rest: Vec<String> = texts
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, _)| *j != i)
+                        .map(|(_, t)| t.clone())
+                        .collect();
+                    out.push(wrap(&self.around, &rest));
+                }
+            }
+        }
+        out
     }
-    out
+}
+
+/// An envelope around entry texts.
+fn wrap(around: &(String, String), texts: &[String]) -> std::rc::Rc<str> {
+    format!("{}{}{}", around.0, texts.join(","), around.1).into()
 }
 
 /// The `signal.typing` a viewer gets for the `others` typing (never themselves): their ids in a
@@ -281,8 +326,21 @@ mod tests {
             .collect();
         let budget = 1_000;
         let me = changed[3].member_id;
-        let events = presence_events(c, &changed, Some(me), 1, budget);
+        let list = PresenceList::new(c, &changed, 1, budget).unwrap();
+        let events = list.events_for(me);
         assert!(events.len() > 1);
+        // The same text as serialising the event whole.
+        let whole = |presences: Vec<PresenceSignal>| {
+            let event = Event::SignalPresence(PresenceSignals { presences });
+            event_envelope(&event, c, None, "live", 1, None).unwrap()
+        };
+        let all = list.events_for(MemberId::from_bytes([200; 16]));
+        let first: Vec<PresenceSignal> = changed
+            .iter()
+            .take(list.chunks[0].0.len())
+            .cloned()
+            .collect();
+        assert_eq!(&*all[0], whole(first).as_str());
         let mut seen = Vec::new();
         for json in &events {
             assert_eq!(frame(json, budget).len(), 1, "one message each");

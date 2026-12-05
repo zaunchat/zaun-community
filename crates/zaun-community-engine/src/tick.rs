@@ -149,7 +149,7 @@ impl Engine {
             .flatten()
             .chain(std::iter::once(self.next_sweep_ms))
             .chain(self.guard.signals.next_due())
-            .chain(self.next_presence_deadline())
+            .chain(self.next_presence_deadline(now))
             .chain(self.next_attachment_deadline())
             .min()
     }

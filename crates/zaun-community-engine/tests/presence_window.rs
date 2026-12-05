@@ -190,3 +190,66 @@ fn an_inactive_member_goes_offline_and_back_online_when_active() {
     let last = entries(&f.owner).last().cloned().unwrap();
     assert_eq!(last["status"]["t"], "online");
 }
+
+/// The statuses `who` received, in order.
+fn statuses(who: &Client) -> Vec<String> {
+    entries(who)
+        .iter()
+        .map(|e| e["status"]["t"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_stalled_member_goes_offline() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Stall", 1);
+    status(&mut net, &mut f.members[0], "online");
+    // The member gets a message and never acks it; the owner acks hers.
+    let general = f.general;
+    ok(&f.owner.call(
+        &mut net,
+        "message.send",
+        Some(general),
+        json!({ "content": "hi" }),
+    ));
+    f.owner.pull(&mut net);
+    f.owner.ack(&mut net);
+    net.advance(60_000);
+    f.owner.ack(&mut net);
+    net.advance(60_000);
+    net.advance(3_000);
+    f.owner.pull(&mut net);
+    assert_eq!(statuses(&f.owner), ["online", "offline"]);
+}
+
+#[test]
+fn a_kicked_member_goes_offline_and_leaves_no_presence() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Kick", 2);
+    status(&mut net, &mut f.members[0], "dnd");
+    f.owner.pull(&mut net);
+    let body = json!({ "member_id": f.members[0].member, "reason": "rude" });
+    ok(&f.owner.call(&mut net, "member.kick", None, body));
+    // Signals are dropped for a recipient with events queued: the owner keeps up.
+    f.owner.pull(&mut net);
+    f.owner.ack(&mut net);
+    // The kick closed the member's connection: the engine wants its timers at once.
+    assert!(net.engine.next_deadline_ms().unwrap() <= net.clock_now());
+    net.tick();
+    net.advance(3_000);
+    f.owner.pull(&mut net);
+    assert_eq!(statuses(&f.owner), ["dnd", "offline"]);
+    // Long after the kicked connection is gone, nothing of its presence is left.
+    for _ in 0..3 {
+        net.advance(60_000);
+        f.owner.pull(&mut net);
+        f.owner.ack(&mut net);
+    }
+    let listed = ok(&f.owner.call(&mut net, "presence.list", None, json!({})));
+    assert!(listed["presences"].as_array().unwrap().is_empty());
+    assert_eq!(statuses(&f.owner), ["dnd", "offline"]);
+    assert!(
+        net.engine.next_deadline_ms().unwrap() > net.clock_now(),
+        "no presence deadline in the past"
+    );
+}
