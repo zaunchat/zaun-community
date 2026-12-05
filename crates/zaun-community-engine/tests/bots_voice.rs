@@ -192,3 +192,66 @@ fn updates_grants_and_state_changes_keep_the_member_secret() {
     let again = load_of(&net, bot).voice_key.expect("still a voice key");
     assert_eq!(again.0.public_key(), key.0.public_key());
 }
+
+/// The owner and a hosted bot granted `voice` in one voice channel; the bot joined asking to
+/// listen. Returns the net, the fixture, the bot's card and client, and the channel.
+fn bot_in_voice() -> (
+    Net,
+    support::Fixture,
+    serde_json::Value,
+    support::Client,
+    ChannelId,
+) {
+    let (mut net, files) = net();
+    let mut f = community(&mut net, "music", 0);
+    let c = f.owner.community.unwrap();
+    let lounge = ok(&f.owner.call(
+        &mut net,
+        "channel.create",
+        None,
+        json!({"kind": {"t": "voice"}, "name": "Lounge"}),
+    ));
+    let lounge: ChannelId = serde_json::from_value(lounge["channel_id"].clone()).unwrap();
+    let dj = manifest(
+        "org.example.dj",
+        "1.0.0",
+        VOICE_BITS,
+        json!({"voice": true}),
+    );
+    let dj = package("org.example.dj", "1.0.0", None, &dj);
+    let card = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        f.general,
+        &dj,
+        json!({}),
+    ));
+    ok(&f
+        .owner
+        .call(&mut net, "voice.join", Some(lounge), join_body()));
+    let mut bot = connect_bot(&mut net, &card, c);
+    let mut body = join_body();
+    body["self_deaf"] = json!(false);
+    let joined = ok(&bot.call(&mut net, "voice.join", Some(lounge), body));
+    let me = joined["participants"].as_array().unwrap().last().unwrap();
+    assert_eq!(me["member_id"], card["member_id"]);
+    assert_eq!(me["self_deaf"], true, "a hosted bot is always deafened");
+    (net, f, card, bot, lounge)
+}
+
+#[test]
+fn a_hosted_bot_is_always_deafened_so_members_wrap_it_no_keys() {
+    let (mut net, mut f, card, mut bot, _) = bot_in_voice();
+    f.owner.pull(&mut net);
+    let joined = f.owner.events_of("voice.joined");
+    let listed = joined
+        .iter()
+        .find(|e| e["body"]["participant"]["member_id"] == card["member_id"])
+        .expect("the bot's voice.joined");
+    assert_eq!(listed["body"]["participant"]["self_deaf"], true);
+    // It may mute itself, never undeafen.
+    let undeafen = bot.call(&mut net, "voice.update", None, json!({"self_deaf": false}));
+    assert_eq!(code(&undeafen), "BAD_REQUEST");
+    ok(&bot.call(&mut net, "voice.update", None, json!({"self_mute": true})));
+}

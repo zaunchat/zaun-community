@@ -10,7 +10,7 @@
 use rusqlite::Connection;
 use serde_json::json;
 use zaun_community_protocol::bits::Permissions as P;
-use zaun_community_protocol::command::object::{Empty, Opaque, VoiceParticipant};
+use zaun_community_protocol::command::object::{BotKind, Empty, Opaque, VoiceParticipant};
 use zaun_community_protocol::command::voice::{Join, Joined, Keys, Moderate, Signal, Update};
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::event::{
@@ -47,6 +47,26 @@ fn access(a: &Actor, view: &ChannelView, now: u64) -> Option<bool> {
     }
     let p = a.resolver(now).channel(&view.input()).effective;
     p.contains(P::CONNECT).then(|| p.contains(P::SPEAK))
+}
+
+/// What voice may do with `m`, when it is a bot: `None` for a member.
+struct BotVoice {
+    /// It holds the `voice` capability (ADR-0020); without it a bot never stays in voice.
+    granted: bool,
+    /// The host runs it: it is always deafened, so members wrap it none of their media keys
+    /// and the host never holds them.
+    hosted: bool,
+}
+
+fn bot_voice(
+    tx: &Connection,
+    c: CommunityId,
+    m: MemberId,
+) -> Result<Option<BotVoice>, ServiceError> {
+    Ok(crate::repo::bots::of_member(tx, c, m)?.map(|b| BotVoice {
+        granted: b.grants.capabilities.voice,
+        hosted: b.kind == BotKind::Hosted,
+    }))
 }
 
 /// The wire participant of a stay; `with_key` adds its key package.
@@ -195,9 +215,13 @@ pub fn join(ctx: &mut Ctx<'_>, body: &Join) -> Handled {
     let actor = ctx.actor()?.clone();
     let (c, me, now) = (actor.community, actor.id(), ctx.now_ms);
     // A bot joins voice only with the `voice` capability (ADR-0020), on top of CONNECT.
-    if crate::repo::bots::of_member(ctx.tx, c, me)?.is_some_and(|b| !b.grants.capabilities.voice) {
+    let bot = bot_voice(ctx.tx, c, me)?;
+    if bot.as_ref().is_some_and(|b| !b.granted) {
         return Err(ErrorBody::forbidden(None, Some(Reason::Ceiling)).into());
     }
+    // SPEC: §8.13 — a hosted bot is a participant the host runs; it is listed deafened
+    // whatever it asks, so members' clients never wrap their media keys to it (ADR-0020).
+    let self_deaf = body.self_deaf || bot.is_some_and(|b| b.hosted);
     let others: Vec<ParticipantRecord> = voice::in_channel(ctx.tx, c, ch)?
         .into_iter()
         .filter(|p| p.member != me)
@@ -227,7 +251,7 @@ pub fn join(ctx: &mut Ctx<'_>, body: &Join) -> Handled {
         session: ctx.new_id(VoiceSessionId::random)?,
         key_package: body.key_package.as_bytes().to_vec(),
         self_mute: body.self_mute,
-        self_deaf: body.self_deaf,
+        self_deaf,
         can_speak: resolved.effective.contains(P::SPEAK),
         joined_at: now,
     };
@@ -280,14 +304,19 @@ pub fn leave(ctx: &mut Ctx<'_>) -> Handled {
     ok(&Empty {})
 }
 
-/// `voice.update`: the member's own mute and deafen.
+/// `voice.update`: the member's own mute and deafen. A hosted bot never undeafens.
 ///
 /// # Errors
-/// `CONFLICT{invalid_state}` outside voice, `INTERNAL`.
+/// `CONFLICT{invalid_state}` outside voice, `BAD_REQUEST{self_deaf}` for a hosted bot that
+/// undeafens, `INTERNAL`.
 pub fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
     let actor = ctx.actor()?.clone();
     let c = actor.community;
     let mut rec = voice::get(ctx.tx, c, actor.id())?.ok_or_else(not_in_voice)?;
+    if body.self_deaf == Some(false) && bot_voice(ctx.tx, c, rec.member)?.is_some_and(|b| b.hosted)
+    {
+        return Err(ErrorBody::bad_request(Some("self_deaf")).into());
+    }
     rec.self_mute = body.self_mute.unwrap_or(rec.self_mute);
     rec.self_deaf = body.self_deaf.unwrap_or(rec.self_deaf);
     voice::set_self(ctx.tx, c, rec.member, rec.self_mute, rec.self_deaf)?;
