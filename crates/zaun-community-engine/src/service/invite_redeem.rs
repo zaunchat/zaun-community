@@ -111,10 +111,11 @@ pub fn redeem(ctx: &mut Ctx<'_>, body: &Redeem) -> Handled {
     connections::bind(ctx.tx, ctx.session.conn_id, c, member_id, now)?;
     ctx.changes.bind = Some((c, member_id));
     ctx.changes.consume_challenge = true;
-    let object = views::member(ctx.tx, c, &member, false)?;
     if approval {
         let expires = now.saturating_add(policy.pending_ttl_s.saturating_mul(1000));
         member_state::request(ctx.tx, c, member_id, Some(invite.invite_id), now, expires)?;
+        // As `membership.request`: approvers see the state and how it was admitted.
+        let object = super::membership::moderated(ctx.tx, c, &member)?;
         ctx.emit_member(
             &Audience::Permission(Permissions::APPROVE_MEMBERS),
             &Event::MembershipRequested(object),

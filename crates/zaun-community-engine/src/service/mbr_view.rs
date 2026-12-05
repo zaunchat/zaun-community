@@ -31,7 +31,7 @@ pub(super) const fn admission(r: &MemberRecord) -> Admission {
 ///
 /// # Errors
 /// SQLite errors.
-pub(super) fn moderated(
+pub(in crate::service) fn moderated(
     tx: &Connection,
     c: CommunityId,
     r: &MemberRecord,

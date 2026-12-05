@@ -63,3 +63,21 @@ fn a_managed_role_is_never_an_invitation_default() {
     ok(&joiner.redeem(&mut net, c, &link, "joiner"));
     assert_eq!(roles_of(&net, c, member_of(&joiner)), vec![plain]);
 }
+
+#[test]
+fn approvers_see_an_invited_request_with_its_state_and_admission() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Queue", 0);
+    let c = f.genesis.community_id;
+    let link = invite_with(&mut net, &mut f.owner, json!({ "requires_approval": true }));
+    let mut joiner = net.connect("joiner");
+    let admitted = ok(&joiner.redeem(&mut net, c, &link, "joiner"));
+    assert_eq!(admitted["state"]["t"], "pending");
+    f.owner.pull(&mut net);
+    let requested = f.owner.events_of("membership.requested");
+    assert_eq!(requested.len(), 1);
+    let body = &requested[0]["body"];
+    assert_eq!(body["state"]["t"], "pending");
+    assert_eq!(body["admission"]["via"], "invite");
+    assert!(body["admission"]["invite_id"].is_string());
+}

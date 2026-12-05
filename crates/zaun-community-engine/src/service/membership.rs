@@ -20,6 +20,7 @@ mod mbr_suspend;
 #[path = "mbr_view.rs"]
 mod mbr_view;
 
+pub(super) use mbr_view::moderated;
 use zaun_community_protocol::command::Command;
 
 /// Routes this group's commands.
