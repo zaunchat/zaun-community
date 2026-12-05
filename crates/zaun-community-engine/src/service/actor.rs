@@ -65,7 +65,7 @@ impl Actor {
         }
         let everyone =
             roles::get(conn, c, RoleId::EVERYONE)?.map_or(Permissions::empty(), |r| r.permissions);
-        let owner = communities::get(conn, c)?.and_then(|r| r.owner_member_id);
+        let owner = communities::owner(conn, c)?;
         let policy = admission::get(conn, c)?;
         let lockdown = audit::active_lockdown(conn, c, now)?;
         let newcomer = member.admission.newcomer(

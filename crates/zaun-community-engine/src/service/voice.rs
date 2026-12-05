@@ -93,10 +93,10 @@ fn participant(
 ) -> Result<VoiceParticipant, ServiceError> {
     let (server_mute, server_deaf) = voice::moderation(tx, c, rec.member)?;
     let member_public_key = if with_key {
-        let m = crate::repo::members::get(tx, c, rec.member)?
+        let key = crate::repo::members::key(tx, c, rec.member)?
             .ok_or_else(|| ServiceError::Internal("a participant without a member row".into()))?;
         Some(
-            PublicKey::from_bytes(&m.member_key)
+            PublicKey::from_bytes(&key)
                 .map_err(|e| ServiceError::Internal(format!("stored member key: {e}")))?,
         )
     } else {

@@ -151,8 +151,7 @@ impl Ctx<'_> {
             // Anything else the operator does acts for the owner: `audit_log` requires an
             // actor for those actions, so the entry names the owner.
             (None, Some(oc)) => Some(
-                crate::repo::communities::get(self.tx, oc)?
-                    .and_then(|r| r.owner_member_id)
+                crate::repo::communities::owner(self.tx, oc)?
                     .ok_or_else(|| ServiceError::from(ErrorBody::not_bound()))?,
             ),
             (None, None) => return Err(ErrorBody::not_bound().into()),

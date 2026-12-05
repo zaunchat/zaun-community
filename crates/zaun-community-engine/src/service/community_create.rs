@@ -87,11 +87,11 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
     communities::insert(ctx.tx, c, &rec)?;
     communities::insert_history(ctx.tx, c, &rec, now)?;
     let key = body.member_public_key.as_bytes().to_vec();
-    let mut member = MemberRecord::pending(owner, key.clone(), content_hash(&key), now);
+    let mut member = MemberRecord::pending(owner, content_hash(&key), now);
     member.state = MembershipState::Active;
     member.joined_at = Some(now);
     member.nickname = Some(body.profile.display_name.clone());
-    members::insert(ctx.tx, c, &member)?;
+    members::insert(ctx.tx, c, &member, &key)?;
     roles::insert(ctx.tx, c, &everyone(now))?;
     admission::insert(
         ctx.tx,

@@ -87,7 +87,8 @@ impl ExitReason {
     }
 }
 
-/// A `members` row, without its community (passed separately; see [`crate::repo`]).
+/// A `members` row, without its community (passed separately; see [`crate::repo`]) and
+/// without its member key.
 ///
 /// The schema's `CHECK`s apply: `suspended` ⇔ `state_before_suspension`, `left` ⇔
 /// `exit_reason`, `probation` needs `probation_until`, and every state but `pending`, `left`
@@ -96,9 +97,9 @@ impl ExitReason {
 pub struct MemberRecord {
     /// Host-assigned, community-scoped id.
     pub member_id: MemberId,
-    /// Canonical composite public key (ADR-0011).
-    pub member_key: Vec<u8>,
-    /// Hash of the member key; unique per community, the key of bans.
+    /// Hash of the member key; unique per community, the key of bans. The key itself (a
+    /// ~2 KB composite public key, ADR-0011) is written with the row but read only where it
+    /// is needed ([`crate::repo::members::key`]), not with every load.
     pub member_key_hash: [u8; 32],
     /// Display name.
     pub nickname: Option<String>,
@@ -139,13 +140,11 @@ impl MemberRecord {
     #[must_use]
     pub const fn pending(
         member_id: MemberId,
-        member_key: Vec<u8>,
         member_key_hash: [u8; 32],
         requested_at: u64,
     ) -> Self {
         Self {
             member_id,
-            member_key,
             member_key_hash,
             nickname: None,
             state: MembershipState::Pending,

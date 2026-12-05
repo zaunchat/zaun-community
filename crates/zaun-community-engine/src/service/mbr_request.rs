@@ -87,7 +87,7 @@ pub fn request(ctx: &mut Ctx<'_>, body: &Request) -> Handled {
         Some(m) => m,
         None => ctx.new_id(MemberId::random)?,
     };
-    let mut member = MemberRecord::pending(member_id, key, hash, now);
+    let mut member = MemberRecord::pending(member_id, hash, now);
     member.nickname = Some(body.profile.display_name.clone());
     if !approval {
         member.joined_at = Some(now);
@@ -100,9 +100,9 @@ pub fn request(ctx: &mut Ctx<'_>, body: &Request) -> Handled {
             .then(|| now.saturating_add(policy.probation_period_s.saturating_mul(1000)));
     }
     if existing.is_some() {
-        member_state::readmit(ctx.tx, c, &member)?;
+        member_state::readmit(ctx.tx, c, &member, &key)?;
     } else {
-        members::insert(ctx.tx, c, &member)?;
+        members::insert(ctx.tx, c, &member, &key)?;
     }
     counters::create_member(ctx.tx, c, member_id)?;
     delivery::create(ctx.tx, c, member_id)?;

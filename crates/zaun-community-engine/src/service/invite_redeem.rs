@@ -99,7 +99,7 @@ pub fn redeem(ctx: &mut Ctx<'_>, body: &Redeem) -> Handled {
         Some(m) => m,
         None => ctx.new_id(MemberId::random)?,
     };
-    let mut member = MemberRecord::pending(member_id, key, hash, now);
+    let mut member = MemberRecord::pending(member_id, hash, now);
     member.nickname = Some(body.profile.display_name.clone());
     member.invited_by_invite = Some(invite.invite_id);
     member.sponsor_member_id = invite.sponsored.then_some(invite.created_by);
@@ -123,9 +123,9 @@ pub fn redeem(ctx: &mut Ctx<'_>, body: &Redeem) -> Handled {
             .then(|| now.saturating_add(probation_s.saturating_mul(1000)));
     }
     if existing.is_some() {
-        member_state::readmit(ctx.tx, c, &member)?;
+        member_state::readmit(ctx.tx, c, &member, &key)?;
     } else {
-        members::insert(ctx.tx, c, &member)?;
+        members::insert(ctx.tx, c, &member, &key)?;
     }
     invites::add_use(ctx.tx, c, invite.invite_id)?;
     counters::create_member(ctx.tx, c, member_id)?;

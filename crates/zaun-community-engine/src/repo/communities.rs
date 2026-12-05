@@ -74,8 +74,12 @@ impl CommunityRecord {
     /// holds has not expired (§4.2, §4.3 rule 4, with the same clock-skew allowance).
     #[must_use]
     pub const fn operating(&self, now: u64) -> bool {
-        matches!(self.state, CommunityState::Active)
-            && !delegation_expired(self.delegation_expires_at, now)
+        StateOwner {
+            state: self.state,
+            owner: self.owner_member_id,
+            delegation_expires_at: self.delegation_expires_at,
+        }
+        .operating(now)
     }
 }
 
@@ -129,6 +133,49 @@ pub fn owner(conn: &Connection, community: CommunityId) -> rusqlite::Result<Opti
         .query_row([community.as_bytes()], |row| sql::opt_id(row, 0))
         .optional()?
         .flatten())
+}
+
+/// What every command needs of its community, without the signed blobs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StateOwner {
+    /// Lifecycle state.
+    pub state: CommunityState,
+    /// The owner's member row (`owner_member_id`).
+    pub owner: Option<MemberId>,
+    /// The delegation's `expires_at`.
+    pub delegation_expires_at: Option<u64>,
+}
+
+impl StateOwner {
+    /// [`CommunityRecord::operating`], from the slim row.
+    #[must_use]
+    pub const fn operating(&self, now: u64) -> bool {
+        matches!(self.state, CommunityState::Active)
+            && !delegation_expired(self.delegation_expires_at, now)
+    }
+}
+
+/// The state, owner and delegation expiry of `community` (one cached statement that reads
+/// none of the descriptor and delegation bytes), for the per-command checks.
+///
+/// # Errors
+/// SQLite errors, or a stored value that does not decode.
+pub fn state_owner(
+    conn: &Connection,
+    community: CommunityId,
+) -> rusqlite::Result<Option<StateOwner>> {
+    conn.prepare_cached(
+        "SELECT state, owner_member_id, delegation_expires_at FROM communities \
+         WHERE community_id = ?1",
+    )?
+    .query_row([community.as_bytes()], |row| {
+        Ok(StateOwner {
+            state: sql::text(row, 0, CommunityState::parse)?,
+            owner: sql::opt_id(row, 1)?,
+            delegation_expires_at: sql::opt_uint(row, 2)?,
+        })
+    })
+    .optional()
 }
 
 /// The community `community`, if this host holds it.

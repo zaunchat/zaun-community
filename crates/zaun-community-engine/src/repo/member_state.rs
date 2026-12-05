@@ -90,13 +90,19 @@ pub fn state_of(
         .optional()
 }
 
-/// Re-admits a member that left: its row takes `rec`'s admission fields and member key
-/// (ADR-0016: nothing of the old state is restored; the caller already removed roles and
-/// floors; [`forget`] cleared the key, which `rec` brings back: it hashes to the same row).
+/// Re-admits a member that left: its row takes `rec`'s admission fields and the member key
+/// `key` (ADR-0016: nothing of the old state is restored; the caller already removed roles
+/// and floors; [`forget`] cleared the key, which `key` brings back: it hashes to the same
+/// row).
 ///
 /// # Errors
 /// SQLite errors.
-pub fn readmit(conn: &Connection, c: CommunityId, rec: &MemberRecord) -> rusqlite::Result<()> {
+pub fn readmit(
+    conn: &Connection,
+    c: CommunityId,
+    rec: &MemberRecord,
+    key: &[u8],
+) -> rusqlite::Result<()> {
     conn.prepare_cached(
         "UPDATE members SET member_key = ?14, nickname = ?3, state = ?4, \
          state_before_suspension = NULL, \
@@ -120,7 +126,7 @@ pub fn readmit(conn: &Connection, c: CommunityId, rec: &MemberRecord) -> rusqlit
         sql::opt_int(rec.admission.probation_s)?,
         rec.admission.activity_min,
         rec.admission.newcomer.map(Permissions::to_i64),
-        rec.member_key,
+        key,
     ])?;
     Ok(())
 }

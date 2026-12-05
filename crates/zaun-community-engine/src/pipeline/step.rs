@@ -98,7 +98,8 @@ pub(crate) fn run(tx: &Connection, inp: &Input<'_>, limiter: &mut Limiter) -> Re
             // descriptor that re-delegates here.
             let recovery = matches!(kind, "session.hello" | "community.descriptor.publish");
             if !recovery
-                && !crate::repo::communities::get(tx, key.0)?.is_some_and(|r| r.operating(inp.now))
+                && !crate::repo::communities::state_owner(tx, key.0)?
+                    .is_some_and(|r| r.operating(inp.now))
             {
                 return Err(TxErr::Early(ErrorBody::host_not_authorized()));
             }

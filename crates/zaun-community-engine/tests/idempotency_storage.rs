@@ -19,7 +19,7 @@ fn a_member_keeps_at_most_1000_records_and_the_oldest_go_first() {
     let c = common::community_id(1);
     common::add_community(&mut w, c);
     let m = MemberId::random().unwrap();
-    w.transaction(|tx| members::insert(tx, c, &common::active_member(m, 1, "m")))
+    w.transaction(|tx| members::insert(tx, c, &common::active_member(m, 1, "m"), &[1; 8]))
         .unwrap();
     let rec = Record {
         command: "message.send".to_owned(),
