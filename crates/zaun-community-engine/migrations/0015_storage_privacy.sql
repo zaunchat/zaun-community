@@ -49,3 +49,16 @@ CREATE INDEX bans_expiry ON bans (expires_at) WHERE expires_at IS NOT NULL;
 -- deleted: a retry of such a command runs again.
 CREATE INDEX idempotency_by_member ON idempotency (community_id, member_id, created_at);
 DELETE FROM idempotency WHERE command = 'invite.create';
+
+-- Child indexes of foreign keys to members and channels: deleting a member (a pending one
+-- whose request expired, for example) or a channel looks up its children through them
+-- instead of scanning each child table.
+CREATE INDEX messages_by_author ON messages (community_id, author_member_id, created_at);
+CREATE INDEX reactions_by_member ON reactions (community_id, member_id);
+CREATE INDEX audit_by_actor ON audit_log (community_id, actor_member_id);
+CREATE INDEX attachments_by_uploader ON attachments (community_id, uploader_id);
+CREATE INDEX attachments_by_channel ON attachments (community_id, channel_id);
+CREATE INDEX floors_by_channel ON member_channel_floor (community_id, channel_id);
+CREATE INDEX invites_by_creator ON invites (community_id, created_by);
+CREATE INDEX slowmode_by_member ON slowmode_state (community_id, member_id);
+CREATE INDEX reports_by_target ON reports (community_id, target_member_id);
