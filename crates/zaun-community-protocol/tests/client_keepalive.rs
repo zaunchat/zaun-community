@@ -67,7 +67,7 @@ fn every_fragment_counts_toward_the_next_ack() {
     // One member event, cut into many small fragments: each is a message of the window.
     let mut big = member_event(c, 1);
     big["body"]["pad"] = json!("x".repeat(4_000));
-    let messages = fixture::frame(&big.to_string(), 400);
+    let messages = frame(&big.to_string(), 400);
     assert!(messages.len() >= 8, "{}", messages.len());
     feed(&mut s, messages, NOW);
     s.poll_timeouts(NOW + ACK_LINGER_MS);
@@ -97,5 +97,5 @@ fn signals_do_not_count_toward_the_next_ack() {
 #[test]
 fn the_default_budget_is_the_simplex_one() {
     assert_eq!(DEFAULT_TEXT_BUDGET, 13_124);
-    assert!(ACK_LINGER_MS <= 100, "never held over the §5.4 interval");
+    const { assert!(ACK_LINGER_MS <= 100, "never held over the §5.4 interval") };
 }
