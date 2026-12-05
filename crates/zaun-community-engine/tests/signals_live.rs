@@ -31,8 +31,11 @@ fn presence_is_forwarded_live_without_viewing_and_never_stored() {
     let got = f.owner.events_of("signal.presence");
     assert_eq!(got.len(), 1);
     assert_eq!(got[0]["stream"], "live");
-    assert_eq!(got[0]["body"]["member_id"], json!(f.members[0].member));
-    assert_eq!(got[0]["body"]["status"]["t"], "dnd");
+    assert_eq!(
+        got[0]["body"]["presences"][0]["member_id"],
+        json!(f.members[0].member)
+    );
+    assert_eq!(got[0]["body"]["presences"][0]["status"]["t"], "dnd");
     assert!(got[0]["body"].get("viewing").is_none());
     assert!(got[0].get("sequence").is_none());
     f.members[0].pull(&mut net);

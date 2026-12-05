@@ -13,6 +13,34 @@ use crate::bindings::zaun::bot::types::{
     MessagesDeleted, Presence, RawEvent, Reaction, Ready, Typing,
 };
 
+/// The WIT events for an envelope: [`event`], except that a `signal.presence` list
+/// (§10.5) becomes one `presence-updated` per entry.
+pub(crate) fn events(v: &Value, dms: &HashSet<String>) -> Vec<Event> {
+    let list = v
+        .get("body")
+        .and_then(|b| b.get("presences"))
+        .and_then(Value::as_array)
+        .filter(|_| v.get("type").and_then(Value::as_str) == Some("signal.presence"));
+    match list {
+        Some(list) => list
+            .iter()
+            .map(|p| Event::PresenceUpdated(presence(p)))
+            .collect(),
+        None => vec![event(v, dms)],
+    }
+}
+
+/// One presence entry `{member_id, status, activity?}`.
+fn presence(p: &Value) -> Presence {
+    Presence {
+        member_id: p.str_of("member_id"),
+        status: p.get("status").map(|s| s.str_of("t")).unwrap_or_default(),
+        activity: p
+            .get("activity")
+            .and_then(crate::imports::presence::activity_in),
+    }
+}
+
 /// The WIT event for an envelope; types without a typed case arrive as `other`. `dms` holds
 /// the bot's DM channel ids, for `is-dm`.
 pub(crate) fn event(v: &Value, dms: &HashSet<String>) -> Event {
@@ -80,16 +108,9 @@ pub(crate) fn event(v: &Value, dms: &HashSet<String>) -> Event {
             channel_id: body.str_of("channel_id"),
             member_ids: ids(body, "member_ids"),
         }),
-        "signal.presence" => Event::PresenceUpdated(Presence {
-            member_id: body.str_of("member_id"),
-            status: body
-                .get("status")
-                .map(|s| s.str_of("t"))
-                .unwrap_or_default(),
-            activity: body
-                .get("activity")
-                .and_then(crate::imports::presence::activity_in),
-        }),
+        "signal.presence" => Event::PresenceUpdated(presence(
+            body.get("presences").and_then(|l| l.get(0)).unwrap_or(body),
+        )),
         "community.updated" => Event::CommunityUpdated(CommunityProfile {
             system_channel_id: body.opt_str("system_channel_id"),
             default_slowmode_s: u32::try_from(body.u64_of("default_slowmode_s")).unwrap_or(0),
@@ -131,6 +152,15 @@ mod tests {
             event(&dm, &dms),
             Event::DmCreated(c) if c.kind == "dm" && c.participants.len() == 2
         ));
+        let presence = json!({"type": "signal.presence", "body": {"presences": [
+            {"member_id": "A", "status": {"t": "online"}},
+            {"member_id": "B", "status": {"t": "offline"}}]}});
+        let got = events(&presence, &dms);
+        assert_eq!(got.len(), 2);
+        assert!(
+            matches!(&got[1], Event::PresenceUpdated(p) if p.member_id == "B" && p.status == "offline")
+        );
+        assert_eq!(events(&msg("C"), &dms).len(), 1);
         let unknown = json!({"type": "voice.joined", "body": {}});
         assert!(matches!(event(&unknown, &dms), Event::Other(r) if r.kind == "voice.joined"));
     }

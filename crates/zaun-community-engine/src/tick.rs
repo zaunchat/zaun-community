@@ -62,11 +62,13 @@ impl Engine {
             self.membership_timers(now, out);
             self.guard.limiter.sweep(now);
             self.guard.signals.sweep(now);
+            self.host.presences.borrow_mut().sweep(now);
             self.voice_sweep(now);
             self.interaction_timers(now);
             self.status_timers(now);
         }
         self.flush_typing(now, out);
+        self.presence_timers(now, out);
     }
 
     /// Runs every retention step, each batch in a transaction of its own; a step whose batch
@@ -147,6 +149,7 @@ impl Engine {
             .flatten()
             .chain(std::iter::once(self.next_sweep_ms))
             .chain(self.guard.signals.next_due())
+            .chain(self.next_presence_deadline())
             .chain(self.next_attachment_deadline())
             .min()
     }

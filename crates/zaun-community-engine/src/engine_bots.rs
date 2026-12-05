@@ -100,13 +100,15 @@ impl Engine {
                 self.conns.insert(state);
                 // A hosted bot is online while its connection is (§10.5); it may set its
                 // own status and activity after.
-                let shown = self.host.presences.borrow_mut().set(
+                self.host.presences.borrow_mut().set(
                     c,
                     row.member_id,
                     zaun_community_protocol::command::signal::PresenceStatus::Online,
                     None,
+                    true,
+                    now,
                 );
-                self.push_presence(c, shown, now, out);
+                self.flush_presence(now, out);
             }
             Err(e) => {
                 self.note(format!("open bot connection: {e}"));

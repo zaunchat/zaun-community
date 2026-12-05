@@ -38,10 +38,13 @@ fn a_hosted_bot_is_online_while_connected_and_sets_its_activity() {
     f.owner.pull(&mut net);
     let online = f.owner.events_of("signal.presence");
     assert_eq!(
-        online.last().unwrap()["body"]["member_id"],
+        online.last().unwrap()["body"]["presences"][0]["member_id"],
         card["member_id"]
     );
-    assert_eq!(online.last().unwrap()["body"]["status"]["t"], "online");
+    assert_eq!(
+        online.last().unwrap()["body"]["presences"][0]["status"]["t"],
+        "online"
+    );
 
     // The bot names what it plays, and sets a custom status.
     net.advance(3_001);
@@ -69,7 +72,10 @@ fn a_hosted_bot_is_online_while_connected_and_sets_its_activity() {
         .last()
         .cloned()
         .unwrap();
-    assert_eq!(last["body"]["activity"]["name"], "lofi radio");
+    assert_eq!(
+        last["body"]["presences"][0]["activity"]["name"],
+        "lofi radio"
+    );
     let listed = ok(&f.owner.call(&mut net, "presence.list", None, json!({})));
     assert!(
         listed["presences"]
@@ -81,6 +87,8 @@ fn a_hosted_bot_is_online_while_connected_and_sets_its_activity() {
 
     // Stopping the bot closes its connection: offline.
     net.feed(Inbound::Closed(bot.tref.clone()));
+    // Held one window, in case it comes back (§10.5).
+    net.advance(3_000);
     f.owner.pull(&mut net);
     let gone = f
         .owner
@@ -88,5 +96,5 @@ fn a_hosted_bot_is_online_while_connected_and_sets_its_activity() {
         .last()
         .cloned()
         .unwrap();
-    assert_eq!(gone["body"]["status"]["t"], "offline");
+    assert_eq!(gone["body"]["presences"][0]["status"]["t"], "offline");
 }

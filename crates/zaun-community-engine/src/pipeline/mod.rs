@@ -13,6 +13,7 @@ mod step;
 mod voice;
 
 pub(crate) use apply::frame;
+pub(crate) use guard::sig_state::SIGNAL_MS;
 pub(crate) use guard::{Guard, rl_quota};
 
 use zaun_community_protocol::envelope::{ErrorBody, ResponseEnvelope, VersionRange, parse_command};
@@ -72,11 +73,10 @@ impl Engine {
         }
         if let Some((c, m)) = state.binding {
             self.guard.signals.forget(c, m);
-            // Others see the member go offline (§10.5).
-            let gone = self.host.presences.borrow_mut().remove(c, m);
-            if let Some(offline) = gone {
-                self.push_presence(c, offline, now, out);
-            }
+            // Others see the member go offline (§10.5), after a window in which a
+            // reconnection would undo it.
+            self.host.presences.borrow_mut().remove(c, m, now);
+            self.flush_presence(now, out);
             // A voice stay ends with its connection.
             self.voice_reconcile(c, now);
         }
@@ -172,6 +172,7 @@ impl Engine {
         self.finish(tref, reply, now, out);
         if welcomed {
             self.removal_after_hello(tref, now, out);
+            self.presence_after_hello(tref, now);
         }
         if let Some(answered) = answered
             && let Some(conn) = self.conns.get_mut(tref)

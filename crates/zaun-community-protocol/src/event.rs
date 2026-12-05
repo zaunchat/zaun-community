@@ -13,8 +13,8 @@ pub use body::{
     DescriptorUpdated, DmClosed, EphemeralOp, FailReason, InteractionAutocomplete,
     InteractionFailed, InteractionMessage, InteractionModal, MemberLeft, MemberRemoved,
     MemberRolesUpdated, MemberTimedOut, MembershipUpdated, MessageCreated, MessageDeleted,
-    MessageUpdated, MessagesBulkDeleted, PresenceSignal, ReactionChanged, RemovalReason,
-    RoleDeleted, RolesReordered, TypingSignal, VisibilityReason,
+    MessageUpdated, MessagesBulkDeleted, PresenceSignal, PresenceSignals, ReactionChanged,
+    RemovalReason, RoleDeleted, RolesReordered, TypingSignal, VisibilityReason,
 };
 
 use crate::command::BodyError;
@@ -64,7 +64,7 @@ macros::events! {
     "voice.signal" => VoiceSignal(VoiceSignal) [Live];
     "voice.keys" => VoiceKeys(VoiceKeys) [Live];
     "signal.typing" => SignalTyping(TypingSignal) [Live];
-    "signal.presence" => SignalPresence(PresenceSignal) [Live];
+    "signal.presence" => SignalPresence(PresenceSignals) [Live];
     // Bots (§8.13, §8.14).
     "bot.updated" => BotUpdated(Box<BotCard>) [Member];
     "bot.removed" => BotRemoved(BotRemoved) [Member];
