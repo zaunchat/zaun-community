@@ -682,3 +682,20 @@ fn a_retried_join_after_the_stay_ended_joins_again() {
     assert_eq!(now.len(), 1, "the retry is in the channel");
     assert_eq!(now[0]["voice_session"], again["voice_session"]);
 }
+
+#[test]
+fn voice_keys_for_more_than_the_mesh_are_refused() {
+    let mut net = net();
+    let mut f = community(&mut net, "Mesh", 0);
+    let ch = voice_channel(&mut net, &mut f.owner, None);
+    ok(&join(&mut net, &mut f.owner, ch));
+    // mesh_max is 4 here: at most 3 other participants, though the protocol allows 9.
+    let wrapped = b64::encode(b"w");
+    let keys: Vec<Value> = (1..=4u8)
+        .map(|n| json!({"to": MemberId::from_bytes([n; 16]), "wrapped": wrapped}))
+        .collect();
+    let body = json!({"epoch": 1, "sender_keys": b64::encode(b"s"), "keys": keys});
+    let r = f.owner.call(&mut net, "voice.keys", None, body);
+    assert_eq!(code(&r), "BAD_REQUEST", "{r}");
+    assert_eq!(r["error"]["field"], "keys", "{r}");
+}

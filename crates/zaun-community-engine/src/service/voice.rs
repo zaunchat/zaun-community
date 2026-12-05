@@ -371,11 +371,17 @@ pub fn signal(ctx: &mut Ctx<'_>, body: &Signal) -> Handled {
 }
 
 /// `voice.keys`: relays each wrapped key to its participant, live. Entries for members no
-/// longer in the channel are dropped (they may have just left).
+/// longer in the channel are dropped (they may have just left). At most `mesh_max − 1`
+/// entries: the body's own check allows the largest mesh any host has.
 ///
 /// # Errors
+/// `UNSUPPORTED_FEATURE`, `BAD_REQUEST{keys}` beyond this host's mesh,
 /// `CONFLICT{invalid_state}` outside voice, `INTERNAL`.
 pub fn keys(ctx: &mut Ctx<'_>, body: &Keys) -> Handled {
+    let cfg = config(ctx)?;
+    if body.keys.len() >= usize::try_from(cfg.mesh_max).unwrap_or(usize::MAX) {
+        return Err(ErrorBody::bad_request(Some("keys")).into());
+    }
     for entry in &body.keys {
         let (me, other) = peer(ctx, entry.to)?;
         let Some(other) = other else { continue };
