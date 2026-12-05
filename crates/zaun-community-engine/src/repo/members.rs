@@ -1,16 +1,18 @@
 //! The `members` table. Rows outlive membership (`left`, `banned`).
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
+use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::ids::{BotId, CommunityId, InviteId, MemberId};
 
 use super::sql;
 
-pub use super::member_record::{ExitReason, MemberRecord};
+pub use super::member_record::{AdmissionOverride, ExitReason, MemberRecord};
 
 const COLUMNS: &str = "member_id, member_key, member_key_hash, nickname, state, \
     state_before_suspension, exit_reason, requested_at, joined_at, approved_at, approved_by, \
     probation_until, suspended_until, left_at, timeout_until, invited_by_invite, \
-    sponsor_member_id, bot_id";
+    sponsor_member_id, bot_id, admission_waiting_s, admission_probation_s, \
+    admission_activity_min, admission_newcomer";
 
 /// Inserts `rec` into `community`.
 ///
@@ -24,7 +26,8 @@ pub fn insert(
 ) -> rusqlite::Result<()> {
     let sql = format!(
         "INSERT INTO members (community_id, {COLUMNS}) VALUES \
-         (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)"
+         (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, \
+         ?20, ?21, ?22, ?23)"
     );
     conn.prepare_cached(&sql)?.execute(params![
         community.as_bytes(),
@@ -46,6 +49,10 @@ pub fn insert(
         rec.invited_by_invite.as_ref().map(InviteId::as_bytes),
         rec.sponsor_member_id.as_ref().map(MemberId::as_bytes),
         rec.bot_id.as_ref().map(BotId::as_bytes),
+        sql::opt_int(rec.admission.waiting_s)?,
+        sql::opt_int(rec.admission.probation_s)?,
+        rec.admission.activity_min,
+        rec.admission.newcomer.map(Permissions::to_i64),
     ])?;
     Ok(())
 }
@@ -88,5 +95,11 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<MemberRecord> {
         invited_by_invite: sql::opt_id(row, 15)?,
         sponsor_member_id: sql::opt_id(row, 16)?,
         bot_id: sql::opt_id(row, 17)?,
+        admission: AdmissionOverride {
+            waiting_s: sql::opt_uint(row, 18)?,
+            probation_s: sql::opt_uint(row, 19)?,
+            activity_min: row.get(20)?,
+            newcomer: row.get::<_, Option<i64>>(21)?.map(Permissions::from_i64),
+        },
     })
 }

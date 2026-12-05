@@ -13,9 +13,9 @@ use zaun_community_protocol::permissions::Role;
 use zaun_community_protocol::permissions::invites::{InviteCreation, InviteRequest, invite_create};
 
 use super::invite_link::{derive_secret, link, secret_hash, stricter};
-use super::{Ctx, Handled, ServiceError, ok};
+use super::{Ctx, Handled, ok};
 use crate::repo::invites::{self, InviteRecord};
-use crate::repo::{admission, roles};
+use crate::repo::roles;
 
 /// `invite.create`.
 ///
@@ -33,8 +33,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
     ctx.require(view.as_ref(), false, cond)?;
     let actor = ctx.actor()?.clone();
     let c = actor.community;
-    let policy = admission::get(ctx.tx, c)?
-        .ok_or_else(|| ServiceError::Internal("no admission policy".into()))?;
+    let policy = super::membership::admission_policy(ctx.tx, c)?;
     let role_ids = body.default_role_ids.clone().unwrap_or_default();
     // A bot's managed role is assigned only with its bot (permissions §2.1).
     super::bot::unmanaged(ctx, &role_ids)?;
@@ -47,7 +46,12 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
             position: u32::try_from(r.position).unwrap_or(0),
         });
     }
-    let requires_approval = body.requires_approval.unwrap_or(false);
+    // An override that requires approval makes the invitation require it (§8.6); with
+    // `pre_approved` that is the same conflict as `requires_approval: true`.
+    let requires_approval = body.requires_approval.unwrap_or(false)
+        || body
+            .admission_overrides
+            .is_some_and(|o| o.requires_approval == Some(true));
     let request = InviteRequest {
         rule: match policy.invite_creation {
             Wire::Permission => InviteCreation::Permission,

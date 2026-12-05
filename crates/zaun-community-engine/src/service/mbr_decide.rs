@@ -4,7 +4,7 @@
 use serde_json::json;
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::membership::{Approve, Reject};
-use zaun_community_protocol::command::object::{AdmissionOverrides, Empty};
+use zaun_community_protocol::command::object::Empty;
 use zaun_community_protocol::event::{Event, MemberRemoved, RemovalReason};
 use zaun_community_protocol::ids::{CommunityId, InviteId};
 use zaun_community_protocol::model::MembershipState as S;
@@ -113,18 +113,15 @@ pub fn reject(ctx: &mut Ctx<'_>, body: &Reject) -> Handled {
     ok(&Empty {})
 }
 
-/// The probation period for a member leaving `pending`: the policy's, or the invitation's
-/// stricter override (§8.6).
+/// The probation period for a member leaving `pending`: the policy's, or the stricter one its
+/// invitation set, kept with the member at redemption (§8.6).
 fn probation_ms(ctx: &Ctx<'_>, c: CommunityId, subject: &Actor) -> Result<u64, ServiceError> {
     let policy = admission::get(ctx.tx, c)?
         .ok_or_else(|| ServiceError::Internal("no admission policy".into()))?;
-    let mut secs = policy.probation_period_s;
-    if let Some(id) = subject.member.invited_by_invite
-        && let Some(inv) = invites::get(ctx.tx, c, id)?
-        && let Ok(o) = serde_json::from_str::<AdmissionOverrides>(&inv.admission_overrides)
-    {
-        secs = secs.max(o.probation_period_s.unwrap_or(0));
-    }
+    let secs = subject
+        .member
+        .admission
+        .probation_s(policy.probation_period_s);
     Ok(secs.saturating_mul(1000))
 }
 

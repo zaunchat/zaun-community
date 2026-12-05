@@ -114,3 +114,171 @@ fn a_withdrawn_request_is_told_only_to_approvers() {
         .unwrap();
     assert_eq!(queued, 0);
 }
+
+const MIN: u64 = 60_000;
+
+/// The member's own state, as `{t}` text.
+fn state_of(net: &mut Net, who: &mut Client) -> Value {
+    let me = who.member;
+    ok(&who.call(net, "member.get", None, json!({ "member_id": me })))["state"]["t"].clone()
+}
+
+/// The member's stored `probation_until`.
+fn probation_until(net: &Net, who: &Client) -> Option<u64> {
+    raw(net)
+        .query_row(
+            "SELECT probation_until FROM members WHERE member_id = ?1",
+            [member_of(who).as_bytes()],
+            |r| r.get::<_, Option<i64>>(0),
+        )
+        .unwrap()
+        .map(|v| u64::try_from(v).unwrap())
+}
+
+/// Redeems `link` as a new client named `name`; returns it and its state.
+fn join(net: &mut Net, c: CommunityId, link: &str, name: &str) -> (Client, Value) {
+    let mut who = net.connect(name);
+    let admitted = ok(&who.redeem(net, c, link, name));
+    (who, admitted["state"]["t"].clone())
+}
+
+#[test]
+fn an_invitation_requiring_approval_through_its_overrides_queues_the_member() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "OverApproval", 0);
+    let c = f.genesis.community_id;
+    let link = invite_with(
+        &mut net,
+        &mut f.owner,
+        json!({ "admission_overrides": { "requires_approval": true } }),
+    );
+    let (_, state) = join(&mut net, c, &link, "queued");
+    assert_eq!(state, "pending");
+}
+
+#[test]
+fn an_invitations_stricter_probation_and_restrictions_bind_its_members() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "OverProbation", 0);
+    let c = f.genesis.community_id;
+    let ch = Some(f.general);
+    let overrides = json!({ "admission_overrides": {
+        "probation_period_s": 3_600, "probation_activity_min": 2,
+        "newcomer_restrictions": bits(P::EMBED_LINKS) } });
+    let link = invite_with(&mut net, &mut f.owner, overrides);
+    let start = net.clock_now();
+    let (mut who, state) = join(&mut net, c, &link, "newcomer");
+    assert_eq!(state, "probation");
+    assert_eq!(probation_until(&net, &who), Some(start + 60 * MIN));
+    // The newcomer mask of the invitation applies, though the policy's is empty.
+    let link_text = json!({ "content": "see https://example.org" });
+    let refused = who.call(&mut net, "message.send", ch, link_text);
+    assert_eq!(code(&refused), "FORBIDDEN", "{refused}");
+    assert_eq!(refused["error"]["reason"], "probation");
+    // A policy update applies to current probation timers, but never below the
+    // invitation's period.
+    ok(&f.owner.call(
+        &mut net,
+        "admission.policy.update",
+        None,
+        json!({ "probation_period_s": 60 }),
+    ));
+    assert_eq!(probation_until(&net, &who), Some(start + 60 * MIN));
+    // The time alone, or one message, does not end it: the invitation asks for two.
+    net.advance(61 * MIN);
+    ok(&who.call(&mut net, "message.send", ch, json!({ "content": "one" })));
+    net.advance(11 * MIN);
+    assert_eq!(state_of(&mut net, &mut who), "probation");
+    ok(&who.call(&mut net, "message.send", ch, json!({ "content": "two" })));
+    net.advance(11 * MIN);
+    assert_eq!(state_of(&mut net, &mut who), "active");
+}
+
+#[test]
+fn an_invitations_waiting_period_holds_its_members_back() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "OverWaiting", 0);
+    let c = f.genesis.community_id;
+    let ch = Some(f.general);
+    let link = invite_with(
+        &mut net,
+        &mut f.owner,
+        json!({ "admission_overrides": { "waiting_period_s": 600 } }),
+    );
+    let (mut who, _) = join(&mut net, c, &link, "waiting");
+    let early = who.call(&mut net, "message.send", ch, json!({ "content": "hi" }));
+    assert_eq!(code(&early), "FORBIDDEN", "{early}");
+    net.advance(11 * MIN);
+    ok(&who.call(&mut net, "message.send", ch, json!({ "content": "hi" })));
+}
+
+#[test]
+fn a_lockdowns_approval_wins_over_a_pre_approved_invitation() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Lockdown", 0);
+    let c = f.genesis.community_id;
+    let link = invite_with(&mut net, &mut f.owner, json!({ "pre_approved": true }));
+    let (_, state) = join(&mut net, c, &link, "before");
+    assert_ne!(state, "pending");
+    let body = json!({ "restrictions": [{ "t": "require_approval" }], "expires_in_s": 600 });
+    ok(&f
+        .owner
+        .call(&mut net, "moderation.lockdown.enable", None, body));
+    let (_, state) = join(&mut net, c, &link, "during");
+    assert_eq!(state, "pending");
+}
+
+#[test]
+fn a_pre_approved_invitation_counts_only_while_its_issuer_may_approve() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Issuer", 1);
+    let c = f.genesis.community_id;
+    let m0 = member_of(&f.members[0]);
+    let approver = seed_role(&net, c, Some(m0), P::APPROVE_MEMBERS | P::CREATE_INVITE, 1);
+    let link = invite_with(&mut net, &mut f.members[0], json!({ "pre_approved": true }));
+    // The policy requires approval; the issuer's pre-approval skips it.
+    ok(&f.owner.call(
+        &mut net,
+        "admission.policy.update",
+        None,
+        json!({ "requires_approval": true }),
+    ));
+    let (_, state) = join(&mut net, c, &link, "approved");
+    assert_ne!(state, "pending");
+    // The issuer lost APPROVE_MEMBERS: its pre-approval no longer counts.
+    raw(&net)
+        .execute(
+            "DELETE FROM member_roles WHERE community_id = ?1 AND role_id = ?2",
+            rusqlite::params![c.as_bytes(), approver.as_bytes()],
+        )
+        .unwrap();
+    let (_, state) = join(&mut net, c, &link, "unapproved");
+    assert_eq!(state, "pending");
+}
+
+#[test]
+fn overrides_may_not_lower_the_activity_minimum() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Activity", 0);
+    ok(&f.owner.call(
+        &mut net,
+        "admission.policy.update",
+        None,
+        json!({ "probation_activity_min": 3 }),
+    ));
+    let lower = json!({ "max_uses": 0, "expires_in_s": null,
+        "admission_overrides": { "probation_activity_min": 1 } });
+    let refused = f.owner.call(&mut net, "invite.create", None, lower);
+    assert_eq!(code(&refused), "BAD_REQUEST");
+    invite_with(
+        &mut net,
+        &mut f.owner,
+        json!({ "admission_overrides": { "probation_activity_min": 3 } }),
+    );
+    // With `pre_approved`, an override requiring approval is the same conflict as
+    // `requires_approval: true`.
+    let both = json!({ "max_uses": 0, "expires_in_s": null, "pre_approved": true,
+        "admission_overrides": { "requires_approval": true } });
+    let conflict = f.owner.call(&mut net, "invite.create", None, both);
+    assert_eq!(code(&conflict), "BAD_REQUEST");
+}

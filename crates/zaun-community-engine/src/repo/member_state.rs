@@ -1,6 +1,7 @@
 //! Member lookups and state transitions beyond plain insert/get (specification §6.4).
 
 use rusqlite::{Connection, OptionalExtension, params};
+use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::model::MembershipState;
 
@@ -98,8 +99,9 @@ pub fn readmit(conn: &Connection, c: CommunityId, rec: &MemberRecord) -> rusqlit
         "UPDATE members SET nickname = ?3, state = ?4, state_before_suspension = NULL, \
          exit_reason = NULL, requested_at = ?5, joined_at = ?6, approved_at = NULL, \
          approved_by = NULL, probation_until = ?7, suspended_until = NULL, left_at = NULL, \
-         timeout_until = NULL, invited_by_invite = ?8, sponsor_member_id = ?9 \
-         WHERE community_id = ?1 AND member_id = ?2",
+         timeout_until = NULL, invited_by_invite = ?8, sponsor_member_id = ?9, \
+         admission_waiting_s = ?10, admission_probation_s = ?11, admission_activity_min = ?12, \
+         admission_newcomer = ?13 WHERE community_id = ?1 AND member_id = ?2",
     )?
     .execute(params![
         c.as_bytes(),
@@ -111,6 +113,10 @@ pub fn readmit(conn: &Connection, c: CommunityId, rec: &MemberRecord) -> rusqlit
         sql::opt_int(rec.probation_until)?,
         rec.invited_by_invite.as_ref().map(|i| *i.as_bytes()),
         rec.sponsor_member_id.as_ref().map(MemberId::as_bytes),
+        sql::opt_int(rec.admission.waiting_s)?,
+        sql::opt_int(rec.admission.probation_s)?,
+        rec.admission.activity_min,
+        rec.admission.newcomer.map(Permissions::to_i64),
     ])?;
     Ok(())
 }

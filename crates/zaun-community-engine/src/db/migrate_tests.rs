@@ -126,7 +126,52 @@ const BEFORE_0015: &str = "
     CREATE TABLE member_channel_floor (community_id BLOB, member_id BLOB, channel_id BLOB,
         floor_seq INTEGER NOT NULL CHECK (floor_seq >= 1), set_at INTEGER NOT NULL) STRICT;
     CREATE TABLE messages (community_id BLOB, channel_id BLOB, created_seq INTEGER,
-        policy_rev INTEGER, created_at INTEGER);";
+        policy_rev INTEGER, created_at INTEGER);
+    CREATE TABLE members (community_id BLOB, member_id BLOB, state TEXT,
+        joined_at INTEGER, approved_at INTEGER, probation_until INTEGER,
+        invited_by_invite BLOB) STRICT;
+    CREATE TABLE invites (community_id BLOB, invite_id BLOB,
+        admission_overrides TEXT NOT NULL DEFAULT '{}') STRICT;";
+
+#[test]
+fn migration_0015_keeps_each_members_invitation_overrides() {
+    let conn = conn();
+    conn.execute_batch(BEFORE_0015).unwrap();
+    conn.execute_batch(
+        "INSERT INTO invites VALUES (x'01', x'0b', '{\"waiting_period_s\":600,\
+             \"probation_period_s\":7200,\"probation_activity_min\":4,\
+             \"newcomer_restrictions\":\"16384\"}'), (x'01', x'0c', '{}');
+         -- In probation since 1000, with the policy's one hour.
+         INSERT INTO members VALUES (x'01', x'01', 'probation', 1000, NULL, 3601000, x'0b');
+         INSERT INTO members VALUES (x'01', x'02', 'active', 1000, NULL, NULL, x'0c');
+         INSERT INTO members VALUES (x'01', x'03', 'active', 1000, NULL, NULL, NULL);",
+    )
+    .unwrap();
+    let m = MIGRATIONS.iter().find(|m| m.version == 15).unwrap();
+    conn.execute_batch(m.sql).unwrap();
+    type Row = (
+        Option<i64>,
+        Option<i64>,
+        Option<i64>,
+        Option<i64>,
+        Option<i64>,
+    );
+    let row = |member: u8| -> Row {
+        conn.query_row(
+            "SELECT admission_waiting_s, admission_probation_s, admission_activity_min, \
+             admission_newcomer, probation_until FROM members WHERE member_id = ?1",
+            [[member]],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        row(1),
+        (Some(600), Some(7200), Some(4), Some(16384), Some(7_201_000))
+    );
+    assert_eq!(row(2), (None, None, None, None, None));
+    assert_eq!(row(3), (None, None, None, None, None));
+}
 
 #[test]
 fn migration_0015_backfills_access_from_the_head_at_access_time() {

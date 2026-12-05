@@ -78,7 +78,10 @@ pub(super) fn wire(rec: &PolicyRecord, activity: u32) -> AdmissionPolicy {
 ///
 /// # Errors
 /// `INTERNAL` when the community has no policy row.
-pub(super) fn load(tx: &Connection, c: CommunityId) -> Result<AdmissionPolicy, ServiceError> {
+pub(in crate::service) fn load(
+    tx: &Connection,
+    c: CommunityId,
+) -> Result<AdmissionPolicy, ServiceError> {
     let rec = admission::get(tx, c)?
         .ok_or_else(|| ServiceError::Internal("no admission policy".into()))?;
     let json: String = tx.query_row(

@@ -2,14 +2,13 @@
 
 use rusqlite::Connection;
 use serde_json::{Map, Value};
-use zaun_community_protocol::command::object::AdmissionOverrides;
+use zaun_community_protocol::command::object::{AdmissionOverrides, AdmissionPolicy};
 use zaun_community_protocol::crypto::{SecretKey, Sha3Hasher, content_hash};
 use zaun_community_protocol::encoding::Writer;
 use zaun_community_protocol::ids::{CommunityId, HostId, InviteId, InviteSecret, RequestId};
 use zaun_community_protocol::signed::{CommunityDescriptor, HostDelegation, SignedObject};
 
 use super::{Ctx, HostInfo, ServiceError};
-use crate::repo::admission::PolicyRecord;
 use crate::repo::{communities, invites};
 
 /// The command whose stored response carries an invitation secret.
@@ -112,13 +111,17 @@ pub fn secret_hash(secret: &InviteSecret) -> [u8; 32] {
     content_hash(&input)
 }
 
-/// Whether invitation overrides are at least as strict as the policy (§8.6).
-pub(super) fn stricter(p: &PolicyRecord, o: &AdmissionOverrides) -> bool {
+/// Whether invitation overrides are at least as strict as the policy (§8.6): approval
+/// required where the policy requires it, periods and the activity minimum not lower, the
+/// newcomer mask a superset.
+pub(super) fn stricter(p: &AdmissionPolicy, o: &AdmissionOverrides) -> bool {
     o.requires_approval
         .is_none_or(|r| r || !p.requires_approval)
         && o.waiting_period_s.is_none_or(|w| w >= p.waiting_period_s)
         && o.probation_period_s
             .is_none_or(|w| w >= p.probation_period_s)
+        && o.probation_activity_min
+            .is_none_or(|n| n >= p.probation_activity_min)
         && o.newcomer_restrictions
             .is_none_or(|m| m.contains(p.newcomer_restrictions))
 }

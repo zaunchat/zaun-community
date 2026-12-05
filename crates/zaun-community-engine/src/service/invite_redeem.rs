@@ -3,10 +3,11 @@
 
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::invite::{Admitted, Redeem};
+use zaun_community_protocol::command::object::AdmissionOverrides;
 use zaun_community_protocol::crypto::content_hash;
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::event::Event;
-use zaun_community_protocol::ids::MemberId;
+use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::LockdownRestrictions as L;
 use zaun_community_protocol::signed::{
@@ -18,8 +19,8 @@ use super::invite_join::{apply_default_roles, cursors};
 use super::invite_link::secret_hash;
 use super::{Actor, Audience, Ctx, Handled, ServiceError, ok, views};
 use crate::repo::communities::{self, CommunityState};
-use crate::repo::invites::{self};
-use crate::repo::members::MemberRecord;
+use crate::repo::invites::{self, InviteRecord};
+use crate::repo::members::{AdmissionOverride, MemberRecord};
 use crate::repo::{admission, audit, connections, counters, delivery, member_state, members};
 
 /// Admits the holder of a valid invitation: verifies its member-key registration, refuses
@@ -79,9 +80,18 @@ pub fn redeem(ctx: &mut Ctx<'_>, body: &Redeem) -> Handled {
     }
     let policy = admission::get(ctx.tx, c)?
         .ok_or_else(|| ServiceError::Internal("no admission policy".into()))?;
+    // The invitation's stricter settings (§8.6); a stored value that does not parse fails
+    // closed.
+    let overrides = serde_json::from_str::<AdmissionOverrides>(&invite.admission_overrides)
+        .map_err(|e| ServiceError::Internal(format!("admission_overrides: {e}")))?;
     let forced = lockdown.is_some_and(|r| r.contains(L::REQUIRE_APPROVAL));
-    let approval =
-        (policy.requires_approval || invite.requires_approval || forced) && !invite.pre_approved;
+    let wanted = policy.requires_approval
+        || invite.requires_approval
+        || overrides.requires_approval == Some(true);
+    // A lockdown's `require_approval` wins over everything (§8.10); otherwise a
+    // `pre_approved` invitation skips the queue only while its issuer may still approve
+    // members (permissions §4.7).
+    let approval = forced || (wanted && !pre_approval_holds(ctx, c, &invite)?);
     let member_id = match existing {
         Some(m) => m,
         None => ctx.new_id(MemberId::random)?,
@@ -90,15 +100,24 @@ pub fn redeem(ctx: &mut Ctx<'_>, body: &Redeem) -> Handled {
     member.nickname = Some(body.profile.display_name.clone());
     member.invited_by_invite = Some(invite.invite_id);
     member.sponsor_member_id = invite.sponsored.then_some(invite.created_by);
+    // Kept with the member, so they bind it at approval, in the resolver and the timers,
+    // even after the invitation is gone.
+    member.admission = AdmissionOverride {
+        waiting_s: overrides.waiting_period_s,
+        probation_s: overrides.probation_period_s,
+        activity_min: overrides.probation_activity_min,
+        newcomer: overrides.newcomer_restrictions,
+    };
     if !approval {
+        let probation_s = member.admission.probation_s(policy.probation_period_s);
         member.joined_at = Some(now);
-        member.state = if policy.probation_period_s > 0 {
+        member.state = if probation_s > 0 {
             S::Probation
         } else {
             S::Active
         };
         member.probation_until = (member.state == S::Probation)
-            .then(|| now.saturating_add(policy.probation_period_s * 1000));
+            .then(|| now.saturating_add(probation_s.saturating_mul(1000)));
     }
     if existing.is_some() {
         member_state::readmit(ctx.tx, c, &member)?;
@@ -143,4 +162,24 @@ pub fn redeem(ctx: &mut Ctx<'_>, body: &Redeem) -> Handled {
         delegation,
         cursors,
     })
+}
+
+/// Whether `invite`'s `pre_approved` still counts: its issuer is admitted and holds
+/// `APPROVE_MEMBERS` now (or is the owner).
+// SPEC: permissions §4.7 calls pre-approval "the issuer exercising its own authority"; like
+// default roles, that authority is re-checked at redemption, so an issuer who lost it no
+// longer lets members skip the queue.
+fn pre_approval_holds(
+    ctx: &Ctx<'_>,
+    c: CommunityId,
+    invite: &InviteRecord,
+) -> Result<bool, ServiceError> {
+    if !invite.pre_approved {
+        return Ok(false);
+    }
+    let Some(issuer) = Actor::load(ctx.tx, c, invite.created_by, ctx.now_ms)? else {
+        return Ok(false);
+    };
+    let cp = issuer.resolver(ctx.now_ms).community();
+    Ok(issuer.state().is_admitted() && (issuer.is_owner || cp.has(Permissions::APPROVE_MEMBERS)))
 }
