@@ -125,6 +125,15 @@ impl StayKeys {
         Some(peer.member)
     }
 
+    /// Whether `session`'s peer gets this member's later epochs (see
+    /// [`GroupKeys::set_listening`]); returns whether that changed.
+    pub(crate) fn set_listening(&mut self, session: &VoiceSessionId, listens: bool) -> bool {
+        match self.peers.get(session) {
+            Some(p) => self.group.set_listening(&p.keys, listens),
+            None => false,
+        }
+    }
+
     /// The member of a peer's voice session.
     #[cfg(test)]
     pub(crate) fn member(&self, session: &VoiceSessionId) -> Option<MemberId> {

@@ -119,6 +119,8 @@ pub(crate) struct Start {
     pub(crate) host_ip: Option<IpAddr>,
     pub(crate) self_mute: bool,
     pub(crate) self_deaf: bool,
+    /// Never undeafened, and no peer's keys installed (a hosted bot's stay).
+    pub(crate) never_listen: bool,
     /// Wall time in ms (key packages and sender keys are stamped with it).
     pub(crate) wall: Box<dyn Fn() -> u64 + Send>,
     /// End the stay once every participant it reached was unreachable this long.
@@ -260,6 +262,7 @@ pub(crate) fn spawn(
         start.keys,
         start.self_mute,
         start.self_deaf,
+        start.never_listen,
     );
     let first = Sock {
         socket,
@@ -1205,9 +1208,11 @@ fn on_event(
             link.connected = link.rtc.is_connected();
         }
         Event::MediaAdded(m) if m.kind == MediaKind::Audio => link.mid = Some(m.mid),
-        // An empty payload (a sender's padding, bandwidth probes) carries nothing to open.
+        // An empty payload (a sender's padding, bandwidth probes) carries nothing to open, and
+        // a peer that is not played (deafened here, or server-muted or without SPEAK there)
+        // is dropped before decrypting, uncounted.
         Event::MediaData(d)
-            if Some(d.mid) == link.mid && !stay.deafened() && !d.data.is_empty() =>
+            if Some(d.mid) == link.mid && stay.plays(session) && !d.data.is_empty() =>
         {
             match stay.open(session, &d.data) {
                 Some((member, frame)) => out.emit(VoiceEvent::Audio { member, frame }),

@@ -58,8 +58,13 @@ pub struct VoiceOptions {
     pub host_ip: Option<IpAddr>,
     /// Join muted.
     pub self_mute: bool,
-    /// Join deafened (incoming audio dropped; a music bot listens to nobody).
+    /// Join deafened: incoming audio is dropped, peers wrap this stay none of their keys, and
+    /// keys that reach it anyway are not installed.
     pub self_deaf: bool,
+    /// Never listen: join deafened and stay so whatever [`VoiceSession::set_self`] says. A
+    /// hosted bot's stay runs inside the host, which must never hold members' media keys
+    /// (ADR-0020).
+    pub never_listen: bool,
     /// Extra certificate authorities (DER) for `turns:` relays.
     pub turn_tls_roots: Vec<Vec<u8>>,
     /// End the stay ([`VoiceEvent::Ended`] without a reason) once every participant it
@@ -267,6 +272,15 @@ impl VoiceSession {
             self_mute: mute,
             self_deaf: deaf,
         };
+        // Undeafened before the host hears it: peers rekey for this stay once it announces
+        // the change, and keys that came while the stay was still deafened would be dropped.
+        // (Refused, the host still lists it deafened, so no peer wraps it anything.)
+        if deaf == Some(false) {
+            let _ = self.input.send(Input::SetSelf {
+                mute: None,
+                deaf: Some(false),
+            });
+        }
         self.link.update(body).map_err(crate::Error::Host)?;
         let _ = self.input.send(Input::SetSelf { mute, deaf });
         Ok(())

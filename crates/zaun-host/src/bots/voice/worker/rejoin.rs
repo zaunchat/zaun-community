@@ -28,9 +28,11 @@ impl Worker {
             community: self.setup.community,
             channel,
             me: self.setup.me,
-            // A music bot listens to nobody: incoming audio is never decrypted.
+            // A music bot listens to nobody, and the host it runs in must hold no member's
+            // media keys: members wrap it none, and it installs none (ADR-0020).
             options: VoiceOptions {
                 self_deaf: true,
+                never_listen: true,
                 allow_direct: self.setup.direct,
                 end_when_stranded: Some(STRANDED),
                 ..VoiceOptions::default()
