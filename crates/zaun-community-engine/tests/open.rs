@@ -19,7 +19,7 @@ fn migrations_apply_on_a_fresh_database() {
     // participants and moderation tables, 0004 the delegation history; 0005 adds a column;
     // 0006 the bot tables; 0007 and 0009 add columns; 0008 direct messages;
     // 0010 custom member status; 0011 changes data only; 0012 bot settings; 0013 and 0014
-    // add a column.
+    // add a column; 0015 adds columns and indexes.
     assert_eq!(
         &tables[tables.len() - 14..],
         [

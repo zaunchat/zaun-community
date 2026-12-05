@@ -70,6 +70,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
         locked: false,
         typing: body.typing.unwrap_or_default(),
         retention_s: body.retention.and_then(|r| r.max_age_s),
+        retention_count: body.retention.and_then(|r| r.max_count),
         history: HistoryAccess::Full,
         history_rev: 1,
         created_at: ctx.now_ms,

@@ -33,6 +33,8 @@ pub struct ChannelRecord {
     pub typing: TypingMode,
     /// Retention in seconds; `None` keeps messages.
     pub retention_s: Option<u64>,
+    /// The most messages kept (`retention.max_count`); `None` keeps every message.
+    pub retention_count: Option<u64>,
     /// The current history policy.
     pub history: HistoryAccess,
     /// The current `channel_history_policies.rev`.
@@ -45,11 +47,11 @@ pub struct ChannelRecord {
 
 const COLUMNS: &str = "channel_id, kind, name, topic, parent_id, position, sync_with_parent, \
     slowmode_s, locked, retention_s, history_access, history_last_n, history_policy_rev, created_at, \
-    typing";
+    typing, retention_count";
 /// [`COLUMNS`] plus the kind-specific settings kept in `config`.
 const SELECT: &str = "channel_id, kind, name, topic, parent_id, position, sync_with_parent, \
     slowmode_s, locked, retention_s, history_access, history_last_n, history_policy_rev, \
-    created_at, json_extract(config, '$.user_limit'), typing";
+    created_at, json_extract(config, '$.user_limit'), typing, retention_count";
 
 /// The `config` JSON of `rec`: its kind-specific settings.
 #[must_use]
@@ -72,7 +74,7 @@ pub fn insert(
     let (access, last_n) = history_text(rec.history);
     conn.prepare_cached(&format!(
         "INSERT INTO channels (community_id, {COLUMNS}, config) VALUES \
-             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)"
+             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)"
     ))?
     .execute(params![
         community.as_bytes(),
@@ -91,6 +93,7 @@ pub fn insert(
         sql::int(rec.history_rev)?,
         sql::int(rec.created_at)?,
         typing_text(rec.typing),
+        sql::opt_int(rec.retention_count)?,
         config_json(rec),
     ])?;
     conn.prepare_cached(
@@ -180,6 +183,7 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<ChannelRecord> {
         created_at: sql::uint(row, 13)?,
         user_limit: row.get(14)?,
         typing: sql::text(row, 15, parse_typing)?,
+        retention_count: sql::opt_uint(row, 16)?,
     })
 }
 

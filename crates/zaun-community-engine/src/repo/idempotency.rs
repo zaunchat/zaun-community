@@ -80,11 +80,14 @@ pub fn put(
     Ok(())
 }
 
-/// Deletes expired records; returns how many.
+/// Deletes up to [`BATCH`](super::retention::BATCH) expired records; returns how many.
 ///
 /// # Errors
 /// SQLite errors.
 pub fn purge(conn: &Connection, now: u64) -> rusqlite::Result<usize> {
-    conn.prepare_cached("DELETE FROM idempotency WHERE expires_at <= ?1")?
-        .execute([sql::int(now)?])
+    conn.prepare_cached(
+        "DELETE FROM idempotency WHERE rowid IN (SELECT rowid FROM idempotency \
+         WHERE expires_at <= ?1 LIMIT ?2)",
+    )?
+    .execute(params![sql::int(now)?, super::retention::BATCH as i64])
 }

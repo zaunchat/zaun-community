@@ -31,3 +31,14 @@ DELETE FROM events WHERE stream = 'channel' AND NOT EXISTS (
 -- are cleared with the content).
 UPDATE messages SET interaction_metadata = NULL, wire_flags = 0
     WHERE deleted_at IS NOT NULL AND (interaction_metadata IS NOT NULL OR wire_flags != 0);
+
+-- Retention (schema.md "Retention and eviction"), swept by the ticker in batches.
+-- `retention_count`: the channel's `retention.max_count` (specification §8.2), the most
+-- messages kept, NULL for no limit; the oldest beyond it are deleted like messages past
+-- `retention_s`.
+ALTER TABLE channels ADD COLUMN retention_count INTEGER
+    CHECK (retention_count IS NULL OR retention_count > 0);
+-- The sweeps of the audit log (180 days), slowmode state (6 h) and expired bans.
+CREATE INDEX audit_by_time ON audit_log (created_at);
+CREATE INDEX slowmode_by_time ON slowmode_state (last_ms);
+CREATE INDEX bans_expiry ON bans (expires_at) WHERE expires_at IS NOT NULL;

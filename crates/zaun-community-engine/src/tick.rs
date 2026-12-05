@@ -16,6 +16,8 @@ use crate::transport::{Control, Effects};
 
 /// How often retention runs (`schema.md`, "Retention and eviction").
 const SWEEP_MS: u64 = 60_000;
+/// The most batches of one retention step per pass.
+const SWEEP_ROUNDS: usize = 10;
 /// How soon to tick again while fragment reassemblies are open (they expire after 60 s).
 const REASSEMBLY_POLL_MS: u64 = 1_000;
 /// How often the membership timers, lockdown expiry and the in-memory sweeps run.
@@ -45,9 +47,7 @@ impl Engine {
         }
         if now >= self.next_sweep_ms {
             self.next_sweep_ms = now.saturating_add(SWEEP_MS);
-            if let Err(e) = self.db.transaction(|tx| retention::sweep(tx, now)) {
-                self.note(format!("retention: {e}"));
-            }
+            self.retention(now);
             if let Err(e) = self.db.transaction(|tx| rl_quota::prune(tx, now)) {
                 self.note(format!("rate counters: {e}"));
             }
@@ -63,6 +63,30 @@ impl Engine {
             self.status_timers(now);
         }
         self.flush_typing(now, out);
+    }
+
+    /// Runs every retention step, each batch in a transaction of its own; a step whose batch
+    /// came back full runs again, at most [`SWEEP_ROUNDS`] times per pass. Returns the rows
+    /// removed.
+    fn retention(&mut self, now: u64) -> usize {
+        let mut total = 0;
+        for (name, step) in retention::STEPS {
+            for _ in 0..SWEEP_ROUNDS {
+                match self.db.transaction(|tx| step(tx, now)) {
+                    Ok(n) => {
+                        total += n;
+                        if n < retention::BATCH {
+                            break;
+                        }
+                    }
+                    Err(e) => {
+                        self.note(format!("retention ({name}): {e}"));
+                        break;
+                    }
+                }
+            }
+        }
+        total
     }
 
     /// Ends lockdowns whose `expires_at` passed (specification §8.10): audit, inactive

@@ -128,6 +128,7 @@ fn create(ctx: &mut Ctx<'_>, c: CommunityId, p: &Pair) -> Result<ChannelId, Serv
         // Two participants: names reveal nothing the DM does not.
         typing: zaun_community_protocol::model::TypingMode::Named,
         retention_s: None,
+        retention_count: None,
         history: HistoryAccess::Full,
         history_rev: 1,
         created_at: now,

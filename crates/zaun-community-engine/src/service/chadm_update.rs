@@ -56,10 +56,9 @@ pub(super) fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
         Patch::Clear => rec.user_limit = None,
         Patch::Set(n) => rec.user_limit = Some(n),
     }
-    // SPEC: `retention.max_count` has no column; as in `channel.create`, only `max_age_s`
-    // is kept and the returned object shows `max_count: null`.
     if let Patch::Set(r) = body.retention {
         rec.retention_s = r.max_age_s;
+        rec.retention_count = r.max_count;
     }
     rec.parent_id = new_parent(ctx, &view, &body.parent_id)?;
     let before = Viewers::capture(ctx.tx, c, &[ch], ctx.now_ms)?;

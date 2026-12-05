@@ -63,7 +63,7 @@ pub fn channel(view: &ChannelView, head: Option<u64>) -> Channel {
         typing: r.typing,
         retention: Retention {
             max_age_s: r.retention_s,
-            max_count: None,
+            max_count: r.retention_count,
         },
         sync_with_parent: r.sync_with_parent,
         history: r.history,

@@ -92,6 +92,10 @@ pub const TIMEOUT_MAX_MS: u64 = 28 * DAY_MS;
 pub const BAN_DELETE_WINDOW_MAX_MS: u64 = 7 * DAY_MS;
 /// Idempotency record retention lower bound in milliseconds.
 pub const IDEMPOTENCY_RETENTION_MS: u64 = DAY_MS;
+/// Member stream retention (default) in milliseconds: 30 days, at least 7.
+pub const MEMBER_STREAM_RETENTION_MS: u64 = 30 * DAY_MS;
+/// Member stream retention (default) in events per member: 10 000, at least 1 000.
+pub const MEMBER_STREAM_EVENTS: u64 = 10_000;
 /// Unbound connection deadline (default) in milliseconds.
 pub const UNBOUND_DEADLINE_MS: u64 = 10 * 60_000;
 /// Pending members per community.
