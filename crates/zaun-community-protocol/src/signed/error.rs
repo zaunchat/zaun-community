@@ -155,9 +155,6 @@ pub enum SessionProofError {
     /// `client_nonce` is not the client's fresh nonce.
     #[error("nonce mismatch")]
     Nonce,
-    /// `community_id` and `delegation_epoch` are not both some or both none.
-    #[error("community and epoch presence differ")]
-    EpochPresence,
     /// A community is named but no valid pair was presented.
     #[error("no valid descriptor and delegation")]
     MissingPair,

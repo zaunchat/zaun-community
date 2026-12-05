@@ -1,6 +1,7 @@
 //! `HostSessionProof` (specification §4.5, ctx `zaun/v1/host-session`).
 
 use super::error::SessionProofError;
+use super::fields::{Rule, decode_checked, encode_checked, ensure};
 use super::object::{FORMAT_V1, Signed, SignedObject, read_format};
 use super::validity::ValidPair;
 use crate::crypto::{self, Context};
@@ -26,8 +27,19 @@ pub struct HostSessionProof {
     pub issued_at: u64,
 }
 
+impl HostSessionProof {
+    /// §4.5: field 6 is "some exactly when field 5 is some".
+    fn rules(&self) -> Rule {
+        ensure(
+            self.community_id.is_some() == self.delegation_epoch.is_some(),
+            "delegation_epoch",
+        )
+    }
+}
+
 impl Encode for HostSessionProof {
     fn encode(&self, w: &mut Writer) -> Result<(), EncodeError> {
+        encode_checked(self.rules())?;
         w.u8(FORMAT_V1);
         w.put(&self.host_id)?;
         w.put(&self.client_nonce)?;
@@ -42,14 +54,15 @@ impl Encode for HostSessionProof {
 impl Decode for HostSessionProof {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         read_format(r)?;
-        Ok(Self {
+        let value = Self {
             host_id: r.get()?,
             client_nonce: r.get()?,
             host_challenge: r.get()?,
             community_id: r.option(Reader::get)?,
             delegation_epoch: r.option(Reader::get)?,
             issued_at: r.u64()?,
-        })
+        };
+        decode_checked(value, Self::rules)
     }
 }
 
@@ -81,25 +94,20 @@ impl HostSessionProof {
         if proof.client_nonce != *client_nonce {
             return Err(SessionProofError::Nonce);
         }
-        // SPEC: §4.5 does not say whether fields 5 and 6 must be present together. Field 6 is
-        // "the epoch ... for field 5" and the client must check "this epoch" whenever field 5
-        // is some, so we require both or neither.
-        match (proof.community_id, proof.delegation_epoch) {
-            (None, None) => Ok(signed),
-            (Some(community), Some(epoch)) => {
-                let pair = pair.ok_or(SessionProofError::MissingPair)?;
-                let delegation = pair.delegation().object();
-                let matches = pair.descriptor().object().community_id == community
-                    && delegation.host_id == proof.host_id
-                    && delegation.host_public_key == *host_public_key
-                    && delegation.epoch == epoch;
-                if matches {
-                    Ok(signed)
-                } else {
-                    Err(SessionProofError::PairMismatch)
-                }
-            }
-            _ => Err(SessionProofError::EpochPresence),
+        // Fields 5 and 6 come together: the decoder refuses one without the other (§4.5).
+        let (Some(community), Some(epoch)) = (proof.community_id, proof.delegation_epoch) else {
+            return Ok(signed);
+        };
+        let pair = pair.ok_or(SessionProofError::MissingPair)?;
+        let delegation = pair.delegation().object();
+        let matches = pair.descriptor().object().community_id == community
+            && delegation.host_id == proof.host_id
+            && delegation.host_public_key == *host_public_key
+            && delegation.epoch == epoch;
+        if matches {
+            Ok(signed)
+        } else {
+            Err(SessionProofError::PairMismatch)
         }
     }
 }
