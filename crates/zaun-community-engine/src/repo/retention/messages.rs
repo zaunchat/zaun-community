@@ -1,14 +1,15 @@
 //! Message retention (specification §8.2 `retention`; `schema.md`, "Retention and
 //! eviction"): messages older than their channel's `retention_s` (`max_age_s`), and the
 //! oldest beyond its `retention_count` (`max_count`), are deleted with their reactions and
-//! attachments (the attachments' files go to the trash), and their stored events are
-//! redacted like a deletion's.
+//! attachments (the attachments' files go to the trash), their stored events are redacted
+//! like a deletion's, and members are told with `messages.bulk_deleted` from the host.
 
 use rusqlite::{Connection, OptionalExtension, params};
+use zaun_community_protocol::event::{Event, MessagesBulkDeleted};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MessageId};
 
 use super::BATCH;
-use crate::repo::{message_events, sql};
+use crate::repo::{counters, events, message_events, sql};
 
 /// Channels with a limit of the given column, and the limit.
 fn limited(
@@ -47,14 +48,14 @@ pub(super) fn by_age(conn: &Connection, now: u64) -> rusqlite::Result<usize> {
                 |row| sql::id(row, 0),
             )?
             .collect::<rusqlite::Result<_>>()?;
-        n += remove(conn, c, &ids)?;
+        n += remove(conn, c, ch, &ids, now)?;
     }
     Ok(n)
 }
 
 /// The oldest messages beyond their channel's `retention_count` live messages; tombstones
 /// among them go too.
-pub(super) fn by_count(conn: &Connection, _now: u64) -> rusqlite::Result<usize> {
+pub(super) fn by_count(conn: &Connection, now: u64) -> rusqlite::Result<usize> {
     let mut n = 0;
     for (c, ch, keep) in limited(conn, "retention_count")? {
         if n >= BATCH {
@@ -82,13 +83,24 @@ pub(super) fn by_count(conn: &Connection, _now: u64) -> rusqlite::Result<usize> 
                 |row| sql::id(row, 0),
             )?
             .collect::<rusqlite::Result<_>>()?;
-        n += remove(conn, c, &ids)?;
+        n += remove(conn, c, ch, &ids, now)?;
     }
     Ok(n)
 }
 
-/// Deletes messages `ids` of community `c` and redacts their stored events.
-fn remove(conn: &Connection, c: CommunityId, ids: &[MessageId]) -> rusqlite::Result<usize> {
+/// Deletes messages `ids` of channel `ch`, redacts their stored events and announces them in
+/// one `messages.bulk_deleted` from the host (`actor_id` null; at most [`BATCH`] ids, the
+/// event's own limit).
+fn remove(
+    conn: &Connection,
+    c: CommunityId,
+    ch: ChannelId,
+    ids: &[MessageId],
+    now: u64,
+) -> rusqlite::Result<usize> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
     let mut stmt =
         conn.prepare_cached("DELETE FROM messages WHERE community_id = ?1 AND message_id = ?2")?;
     let mut n = 0;
@@ -96,5 +108,12 @@ fn remove(conn: &Connection, c: CommunityId, ids: &[MessageId]) -> rusqlite::Res
         n += stmt.execute(params![c.as_bytes(), m.as_bytes()])?;
         message_events::redact(conn, c, *m)?;
     }
+    let event = Event::MessagesBulkDeleted(MessagesBulkDeleted {
+        message_ids: ids.to_vec(),
+    });
+    let json = crate::service::event_envelope(&event, c, Some(ch), "channel", now, None)
+        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    let seq = counters::next_channel(conn, c, ch)?;
+    events::insert(conn, c, Some((ch, seq)), event.name(), &json, now)?;
     Ok(n)
 }

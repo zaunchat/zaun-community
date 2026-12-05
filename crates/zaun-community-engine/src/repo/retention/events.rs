@@ -28,7 +28,10 @@ pub(super) fn channel(conn: &Connection, now: u64) -> rusqlite::Result<usize> {
         .collect::<rusqlite::Result<_>>()?;
     let mut n = 0;
     for (c, ch) in due {
-        n += prune_channel(conn, c, ch, cut)?;
+        if n >= BATCH {
+            break;
+        }
+        n += prune_channel(conn, c, ch, cut, BATCH - n)?;
     }
     let shorter: Vec<(CommunityId, ChannelId, u64)> = conn
         .prepare_cached(
@@ -43,23 +46,20 @@ pub(super) fn channel(conn: &Connection, now: u64) -> rusqlite::Result<usize> {
         if n >= BATCH {
             break;
         }
-        n += prune_channel(
-            conn,
-            c,
-            ch,
-            now.saturating_sub(keep_s.saturating_mul(1_000)),
-        )?;
+        let cut = now.saturating_sub(keep_s.saturating_mul(1_000));
+        n += prune_channel(conn, c, ch, cut, BATCH - n)?;
     }
     Ok(n)
 }
 
-/// Deletes the oldest events of `ch` created before `cut` (up to [`BATCH`]) and raises its
-/// `low_seq` past them.
+/// Deletes the oldest events of `ch` created before `cut` (among its `room` oldest) and
+/// raises its `low_seq` past them.
 fn prune_channel(
     conn: &Connection,
     c: CommunityId,
     ch: ChannelId,
     cut: u64,
+    room: usize,
 ) -> rusqlite::Result<usize> {
     // Most passes find nothing due: look at the oldest event alone first.
     let oldest: Option<u64> = conn
@@ -81,7 +81,7 @@ fn prune_channel(
              WHERE created_at < ?3",
         )?
         .query_row(
-            params![c.as_bytes(), ch.as_bytes(), sql::int(cut)?, limit()],
+            params![c.as_bytes(), ch.as_bytes(), sql::int(cut)?, room as i64],
             |row| row.get(0),
         )?;
     let Some(last) = last else {
@@ -113,13 +113,19 @@ pub(super) fn member_age(conn: &Connection, now: u64) -> rusqlite::Result<usize>
         )?
         .query_map(params![sql::int(cut)?, limit()], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    // The highest journal row of those events per member: everything up to it goes.
+    // The highest journal row of those events per member: everything up to it goes. An
+    // event sent to every member has as many rows: the batch ends once they reach BATCH.
     let mut upto: BTreeMap<(CommunityId, MemberId), u64> = BTreeMap::new();
+    let mut ids = BTreeSet::new();
+    let mut rows_seen = 0;
     {
         let mut stmt = conn.prepare_cached(
             "SELECT community_id, member_id, member_seq FROM member_stream WHERE event_id = ?1",
         )?;
-        for id in &old {
+        for id in old {
+            if rows_seen >= BATCH {
+                break;
+            }
             let rows = stmt.query_map([id], |row| {
                 Ok((sql::id(row, 0)?, sql::id(row, 1)?, sql::uint(row, 2)?))
             })?;
@@ -127,10 +133,11 @@ pub(super) fn member_age(conn: &Connection, now: u64) -> rusqlite::Result<usize>
                 let (c, m, seq) = row?;
                 let e = upto.entry((c, m)).or_insert(0);
                 *e = (*e).max(seq);
+                rows_seen += 1;
             }
+            ids.insert(id);
         }
     }
-    let mut ids: BTreeSet<i64> = old.into_iter().collect();
     let mut n = 0;
     for ((c, m), seq) in upto {
         n += cut_journal(conn, c, m, seq.saturating_add(1), &mut ids)?;

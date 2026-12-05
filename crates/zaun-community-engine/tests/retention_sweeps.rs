@@ -9,7 +9,8 @@ mod support;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use support::{Net, code, community, ok};
-use zaun_community_protocol::ids::ChannelId;
+use zaun_community_engine::transport::{Control, FileRef};
+use zaun_community_protocol::ids::{AttachmentId, ChannelId, MessageId};
 
 const DAY: u64 = 24 * 3_600_000;
 
@@ -182,6 +183,24 @@ fn messages_past_max_age_are_deleted_with_their_events() {
         Some(ch),
         json!({ "message_id": sent["message_id"], "emoji": "👍" }),
     ));
+    // A file posted with it (stored as `message.send` would have attached it).
+    let c = f.genesis.community_id;
+    let file = AttachmentId::random().unwrap();
+    let message = MessageId::from_b64(sent["message_id"].as_str().unwrap()).unwrap();
+    db(&net)
+        .execute(
+            "INSERT INTO attachments (community_id, attachment_id, channel_id, uploader_id, \
+             message_id, position, file_name, media_type, size, sha3_256, state, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, 0, 'a.txt', 'text/plain', 1, zeroblob(32), 'stored', 0)",
+            params![
+                c.as_bytes(),
+                file.as_bytes(),
+                ch.as_bytes(),
+                f.owner.member.unwrap().as_bytes(),
+                message.as_bytes()
+            ],
+        )
+        .unwrap();
     net.advance(30 * 60_000);
     ok(&f.owner.call(
         &mut net,
@@ -198,6 +217,22 @@ fn messages_past_max_age_are_deleted_with_their_events() {
     ));
     assert_eq!(contents(&hist), ["recent"]);
     assert_eq!(count(&net, "SELECT count(*) FROM reactions"), 0);
+    assert_eq!(count(&net, "SELECT count(*) FROM attachments"), 0);
+    let removed = Control::RemoveFile(FileRef {
+        community: c,
+        attachment: file,
+    });
+    assert!(
+        net.transport.controls.contains(&removed),
+        "its file is removed"
+    );
+    // Members hear it from the host; the older events aged out with the message.
+    let body = json!({ "stream": "channel", "channel_id": ch, "after": 2, "limit": 50 });
+    let page = ok(&f.members[0].call(&mut net, "sync.events", None, body));
+    let last = page["events"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["type"], "messages.bulk_deleted");
+    assert_eq!(last["body"]["message_ids"], json!([sent["message_id"]]));
+    assert_eq!(last["actor_id"], Value::Null);
     let all = db(&net)
         .prepare("SELECT payload FROM events")
         .unwrap()
