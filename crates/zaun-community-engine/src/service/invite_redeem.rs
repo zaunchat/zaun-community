@@ -18,7 +18,7 @@ use super::chan::grant_floors;
 use super::invite_join::{apply_default_roles, cursors};
 use super::invite_link::secret_hash;
 use super::{Actor, Audience, Ctx, Handled, ServiceError, ok, views};
-use crate::repo::communities::{self, CommunityState};
+use crate::repo::communities;
 use crate::repo::invites::{self, InviteRecord};
 use crate::repo::members::{AdmissionOverride, MemberRecord};
 use crate::repo::{admission, audit, connections, counters, delivery, member_state, members};

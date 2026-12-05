@@ -7,7 +7,7 @@ use zaun_community_protocol::ids::Challenge;
 use zaun_community_protocol::signed::{HostSessionProof, SignedObject};
 
 use super::{Ctx, Handled, defaults, ok, views};
-use crate::repo::communities::{self, CommunityState};
+use crate::repo::communities;
 use crate::repo::delivery;
 
 /// Negotiates the version, issues a fresh challenge and proves the host key over the client's
