@@ -15,7 +15,7 @@
 //!
 //! `simplex-client` runs at most 16 transfers (receives of members' uploads included) on two
 //! worker threads, and refuses more. Preparing must not take those from members' uploads or
-//! from downloads, so at most [`RUNNING`] prepares run at once; the rest wait here, at most
+//! from downloads, so at most [`RUNNING`] prepare runs at once; the rest wait here, at most
 //! [`QUEUED`] (the oldest is dropped first). A prepare whose end the client never reports (a
 //! refused request names no upload) stops counting after [`STALE_MS`]. A dropped prepare costs
 //! nothing but speed: the first download makes the upload as before. Nothing here is persisted;
@@ -23,18 +23,26 @@
 //!
 //! # Security
 //!
-//! A prepared upload is the same upload the first download would have made, under the same
-//! name, so nothing new is kept or shown. The client keeps the sender's keys and the spare
-//! recipient descriptions in its own sealed store; no description leaves the host until a
-//! download sends it, and each download gets a recipient of its own (a fresh key pair added
-//! to every chunk), so no member ever holds another member's credentials, and a description is
-//! never given twice. Every `attachment.download` still runs the engine's
-//! checks (channel visibility, read permission, the message still readable, the member's
-//! download and the host's transfer limits) before any send. Deleting the attachment (the
-//! message deleted, retention, an expired row) takes the upload off the servers
-//! ([`Control::RemoveFile`] → `DeleteUpload`) and drops a waiting prepare; message edits never
+//! A prepared upload is the upload the first download would have made, under the same name
+//! and with the same keys. What changes is when, and that a file nobody opens is uploaded too:
+//! the file servers receive the host's ciphertext copy of every posted file at post time (they
+//! already held the member's own upload of it), and see the host's address upload it then
+//! rather than at the first download. The bound is one upload per posted attachment, so at
+//! most the community's byte quota (`community_bytes`), kept on the servers until they expire
+//! it (48 h by default) or the host deletes it.
+//!
+//! The client keeps the sender's keys and the spare recipient descriptions in its own sealed
+//! store; no description leaves the host until a download sends it. Each download gets a
+//! recipient of its own (a fresh key pair added to every chunk), so no member ever holds
+//! another member's credentials, and a description is never given twice. Every
+//! `attachment.download` still runs the engine's checks (channel visibility, read permission,
+//! the message still readable, the member's download and the host's transfer limits) before
+//! anything is sent. Removing the attachment (its message deleted or purged, its channel
+//! deleted, an unattached row expired) takes the upload off the servers
+//! ([`Control::RemoveFile`] → `DeleteUpload`) and drops a waiting prepare, under the same lock
+//! that starts prepares, so one never starts after its `DeleteUpload`. Message edits never
 //! change a message's files. What a member already received stays fetchable until the
-//! servers expire it (48 h by default), as it did before.
+//! servers expire it, as before.
 //!
 //! [`Control::PrepareFile`]: zaun_community_engine::transport::Control::PrepareFile
 //! [`Control::RemoveFile`]: zaun_community_engine::transport::Control::RemoveFile
@@ -45,8 +53,10 @@ use zaun_community_engine::transport::FileRef;
 
 use super::upload_name;
 
-/// Prepares running at once: one per `simplex-client` transfer thread.
-pub const RUNNING: usize = 2;
+/// Prepares running at once. `simplex-client` has two transfer threads; one stays free for
+/// members' uploads, `FADD`s and the downloads' own uploads, which must not wait behind a
+/// whole prepare.
+pub const RUNNING: usize = 1;
 /// Prepares waiting to run; the oldest is dropped past this.
 pub const QUEUED: usize = 64;
 /// A running prepare not reported back after this long (ms) stops counting.
@@ -116,18 +126,17 @@ mod tests {
     }
 
     #[test]
-    fn two_run_at_once_and_the_next_starts_when_one_ends() {
+    fn one_runs_at_a_time_and_the_next_starts_when_it_ends() {
         let mut p = Prepares::default();
         let t = 1_000_000;
         assert_eq!(p.add(file(1), t), [file(1)]);
-        assert_eq!(p.add(file(2), t), [file(2)]);
-        assert!(p.add(file(3), t).is_empty());
+        assert!(p.add(file(2), t).is_empty());
         // The same file twice is one prepare.
-        assert!(p.add(file(3), t).is_empty());
+        assert!(p.add(file(2), t).is_empty());
         assert!(p.add(file(1), t).is_empty());
         // An upload the host did not prepare ending changes nothing.
         assert!(p.ended("zaun/other", t).is_empty());
-        assert_eq!(p.ended(&upload_name(file(1)), t), [file(3)]);
+        assert_eq!(p.ended(&upload_name(file(1)), t), [file(2)]);
         assert!(p.ended(&upload_name(file(2)), t).is_empty());
     }
 
@@ -138,9 +147,8 @@ mod tests {
         p.add(file(1), t);
         p.add(file(2), t);
         p.add(file(3), t);
-        p.add(file(4), t);
-        assert!(p.forget(file(3), t).is_empty());
-        assert_eq!(p.forget(file(1), t), [file(4)]);
+        assert!(p.forget(file(2), t).is_empty());
+        assert_eq!(p.forget(file(1), t), [file(3)]);
     }
 
     #[test]
@@ -148,13 +156,12 @@ mod tests {
         let mut p = Prepares::default();
         let t = 1_000_000;
         p.add(file(0), t);
-        p.add(file(1), t);
-        for n in 2..=u8::try_from(QUEUED + 2).unwrap() {
+        for n in 1..=u8::try_from(QUEUED + 1).unwrap() {
             assert!(p.add(file(n), t).is_empty());
         }
         assert_eq!(p.waiting.len(), QUEUED);
-        // The oldest waiting (2) was dropped; once both running go stale, 3 and 4 start.
-        let later = t + STALE_MS;
-        assert_eq!(p.ended("zaun/none", later), [file(3), file(4)]);
+        // The oldest waiting (1) was dropped; once the running one goes stale, 2 starts.
+        assert!(p.ended("zaun/none", t + STALE_MS - 1).is_empty());
+        assert_eq!(p.ended("zaun/none", t + STALE_MS), [file(2)]);
     }
 }

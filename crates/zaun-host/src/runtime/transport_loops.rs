@@ -10,7 +10,7 @@ use zaun_community_protocol::command::attachment::parse_caption;
 use zaun_community_protocol::command::object::UploadFailure;
 
 use super::local::LocalRoute;
-use crate::files::{Files, upload_name};
+use crate::files::{Files, Prepares, upload_name};
 use crate::log::Logger;
 use crate::transport::{Port, ReceiveError, TransportEvent, UploadEnd};
 
@@ -250,7 +250,7 @@ pub fn read(
                     UploadEnd::Up => log.debug(format_args!("an attachment upload is up")),
                     UploadEnd::Deleted => {}
                 }
-                prepare(port, files, files.upload_ended(&name), log);
+                prepare(port, files, log, |p, now| p.ended(&name, now));
                 None
             }
             TransportEvent::Exited => {
@@ -323,27 +323,40 @@ fn file_control(
             }
         }
         Control::RemoveFile(file) => {
-            port.drop_upload(&upload_name(file));
+            // Out of the prepares before the upload is deleted, under their lock: the reader
+            // thread cannot start it after its `DeleteUpload`.
+            prepare(port, files, log, |p, now| {
+                let start = p.forget(file, now);
+                port.drop_upload(&upload_name(file));
+                start
+            });
             remove(files, file, log);
-            prepare(port, files, files.unprepare(file), log);
         }
-        Control::PrepareFile(file) => prepare(port, files, files.prepare(file), log),
+        Control::PrepareFile(file) => prepare(port, files, log, |p, now| p.add(file, now)),
         // Routed to the local bot runtime before this point.
         Control::Close(_) | Control::Bot(_) => {}
     }
 }
 
-/// Starts the uploads of `start` ahead of their first download ([`crate::files::Prepares`]).
-/// A refused one is only logged: the first download makes it.
-fn prepare(port: &impl Port, files: &Files, start: Vec<FileRef>, log: Logger) {
-    for file in start {
-        let upload = upload_name(file);
-        if let Err(e) = port.prepare_upload(&upload, &files.path(file)) {
-            log.warn(format_args!("an attachment upload not started: {e}"));
-            // Not running: let the next one start.
-            prepare(port, files, files.upload_ended(&upload), log);
+/// Runs `step` on the prepares ([`crate::files::Prepares`]) and starts the uploads it frees,
+/// ahead of their first download, all under the prepares' lock. A refused one is only logged
+/// (the first download makes it) and lets the next one start.
+fn prepare(
+    port: &impl Port,
+    files: &Files,
+    log: Logger,
+    step: impl FnOnce(&mut Prepares, u64) -> Vec<FileRef>,
+) {
+    files.with_prepares(|p, now| {
+        let mut start = std::collections::VecDeque::from(step(p, now));
+        while let Some(file) = start.pop_front() {
+            let upload = upload_name(file);
+            if let Err(e) = port.prepare_upload(&upload, &files.path(file)) {
+                log.warn(format_args!("an attachment upload not started: {e}"));
+                start.extend(p.ended(&upload, now));
+            }
         }
-    }
+    });
 }
 
 fn remove(files: &Files, file: FileRef, log: Logger) {
@@ -587,7 +600,7 @@ mod tests {
     }
 
     #[test]
-    fn posted_files_are_put_up_two_at_a_time_and_a_removed_one_is_dropped_not_prepared() {
+    fn posted_files_are_put_up_one_at_a_time_and_a_removed_one_is_dropped_not_prepared() {
         let (calls_tx, calls) = unbounded();
         let (inbound_tx, _inbound) = unbounded();
         let port = FakePort {
@@ -612,10 +625,7 @@ mod tests {
                 log,
             );
         }
-        assert_eq!(
-            calls.try_iter().collect::<Vec<_>>(),
-            [prepared(1), prepared(2)]
-        );
+        assert_eq!(calls.try_iter().collect::<Vec<_>>(), [prepared(1)]);
         // 3 is deleted while it waits: its upload is dropped and never made.
         file_control(
             Control::RemoveFile(file(3)),
@@ -628,13 +638,14 @@ mod tests {
             calls.try_iter().collect::<Vec<_>>(),
             [Call::DropUpload(upload_name(file(3)))]
         );
-        // 1 is up: 4 starts. A download of 1 sends from the same upload.
-        prepare(
-            &port,
-            &files,
-            files.upload_ended(&upload_name(file(1))),
-            log,
-        );
+        // 1 is up: 2 starts, then 4. A download of 1 sends from the same upload.
+        prepare(&port, &files, log, |p, now| {
+            p.ended(&upload_name(file(1)), now)
+        });
+        assert_eq!(calls.try_iter().collect::<Vec<_>>(), [prepared(2)]);
+        prepare(&port, &files, log, |p, now| {
+            p.ended(&upload_name(file(2)), now)
+        });
         assert_eq!(calls.try_iter().collect::<Vec<_>>(), [prepared(4)]);
         let caption = "zaun-attachment:x".to_owned();
         let to = transport_ref(7);

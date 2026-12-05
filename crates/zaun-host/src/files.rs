@@ -126,19 +126,11 @@ impl Files {
             .map(|(f, _)| f)
     }
 
-    /// Asks to prepare `file`'s upload; returns the files whose upload starts now.
-    pub fn prepare(&self, file: FileRef) -> Vec<FileRef> {
-        lock(&self.prepares).add(file, self.clock.now_ms())
-    }
-
-    /// The upload `name` ended; returns the files whose upload starts now.
-    pub fn upload_ended(&self, name: &str) -> Vec<FileRef> {
-        lock(&self.prepares).ended(name, self.clock.now_ms())
-    }
-
-    /// `file` is being removed: no prepare for it; returns the files whose upload starts now.
-    pub fn unprepare(&self, file: FileRef) -> Vec<FileRef> {
-        lock(&self.prepares).forget(file, self.clock.now_ms())
+    /// Runs `f` on the prepares, with the time, under their lock: what `f` does on the
+    /// transport is ordered with every other change to them.
+    pub fn with_prepares<R>(&self, f: impl FnOnce(&mut Prepares, u64) -> R) -> R {
+        let now = self.clock.now_ms();
+        f(&mut lock(&self.prepares), now)
     }
 
     /// Moves a received file from `from` (the client's folder) to `file`'s path, mode 0600,

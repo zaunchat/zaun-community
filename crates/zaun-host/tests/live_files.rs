@@ -1,6 +1,6 @@
 //! A posted attachment downloaded by two members through the real `zaun-host` process, over a
-//! **local** smp-server and xftp-server only: the host puts the file on the file server once
-//! and both downloads reuse that one upload.
+//! **local** smp-server and xftp-server only: the host puts the file on the file server once,
+//! when the message carrying it is posted, and both downloads reuse that one upload.
 //!
 //! ```sh
 //! export ZAUN_LIVE_SMP=$(scripts/local-smp/smp-server.sh start)    # smp://…@127.0.0.1:PORT
@@ -9,8 +9,8 @@
 //! cargo test -p zaun-host --test live_files -- --ignored --nocapture
 //! ```
 //!
-//! The proof of "once" is the file server's own storage: A's upload adds chunk files, the
-//! first download adds the host's one upload, and the second download adds none.
+//! The proof of "once" is the file server's own storage: A's upload adds chunk files, posting
+//! the message adds the host's one upload, and neither download adds any.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod e2e;
@@ -190,6 +190,8 @@ fn two_members_download_one_attachment_from_a_single_host_upload() {
         })
         .unwrap();
     stored_event(&mut [&mut a], 0, id);
+    let after_member_upload = stored(&server_files);
+    assert!(after_member_upload > 0, "A's upload is on the file server");
     let post: message::Send = serde_json::from_value(json!({
         "content": "a picture",
         "attachments": [id],
@@ -198,17 +200,30 @@ fn two_members_download_one_attachment_from_a_single_host_upload() {
     let sent = send(&mut a, &post, Some(community), Some(general));
     let (_, r) = answer(&mut [&mut a], 0, &sent, 60);
     r.decode::<message::Send>().unwrap();
-    let after_member_upload = stored(&server_files);
-    assert!(after_member_upload > 0, "A's upload is on the file server");
 
-    // B downloads: the host puts the file up once.
+    // Posted: the host puts its copy up before anyone downloads it.
     let mut peers = [&mut owner, &mut a, &mut b];
+    wait(&mut peers, 120, "the host's upload", |_| {
+        stored(&server_files) > after_member_upload
+    });
+    // Until the count holds still for two seconds: every chunk landed.
+    let mut after_post = stored(&server_files);
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let now = stored(&server_files);
+        if now == after_post {
+            break;
+        }
+        after_post = now;
+    }
+
+    // B downloads: no new upload.
     let got_b = download(&mut peers, 2, community, general, id);
     assert_eq!(got_b, bytes, "B's copy");
     let after_first = stored(&server_files);
-    assert!(
-        after_first > after_member_upload,
-        "the first download put the host's copy up ({after_member_upload} → {after_first})"
+    assert_eq!(
+        after_first, after_post,
+        "the first download reused the host's upload made at post time"
     );
 
     // The owner downloads the same attachment: no new upload.
@@ -220,8 +235,8 @@ fn two_members_download_one_attachment_from_a_single_host_upload() {
         "the second download reused the host's upload"
     );
     eprintln!(
-        "chunk files on the server: {after_member_upload} after A's upload, {after_first} after \
-         B's download, {after_second} after the owner's"
+        "chunk files on the server: {after_member_upload} after A's upload, {after_post} after \
+         the post, {after_first} after B's download, {after_second} after the owner's"
     );
 
     for p in peers {
