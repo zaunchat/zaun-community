@@ -50,6 +50,9 @@ pub enum RotationError {
     /// `new_suite` is below the previous suite.
     #[error("rotation {0} downgrades the suite")]
     SuiteDowngrade(u64),
+    /// `new_root` is a key the chain already had.
+    #[error("rotation {0} returns to an earlier root key")]
+    RepeatedKey(u64),
     /// More rotations than `rotation_seq` can number.
     #[error("rotation chain too long")]
     TooLong,

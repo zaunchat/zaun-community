@@ -32,6 +32,12 @@ impl ChainHead {
         &self.keys[0]
     }
 
+    /// Whether `key` is any of `K₀ … Kₙ`.
+    #[must_use]
+    pub fn contains(&self, key: &PublicKey) -> bool {
+        self.keys.contains(key)
+    }
+
     /// The current root key `Kₙ`.
     #[must_use]
     pub fn key(&self) -> &PublicKey {

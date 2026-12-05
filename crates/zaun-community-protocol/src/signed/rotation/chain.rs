@@ -80,6 +80,11 @@ pub fn verify_chain(
         if rotation.new_suite < head.suite() {
             return Err(RotationError::SuiteDowngrade(index));
         }
+        // SPEC: §4.6 does not forbid a rotation back to a key the chain already had. A
+        // retired key may be exposed (the reason to rotate), so bringing it back is refused.
+        if head.contains(&rotation.new_root) {
+            return Err(RotationError::RepeatedKey(index));
+        }
         let ctx = Context::RootRotation;
         crypto::verify(
             &rotation.new_root,
