@@ -158,7 +158,7 @@ impl StayKeys {
                 wrapped: Opaque(t.wrapped.as_bytes().to_vec()),
             })
             .collect();
-        let body = (!keys.is_empty()).then(|| KeysBody {
+        let body = (!keys.is_empty()).then_some(KeysBody {
             epoch: r.epoch,
             sender_keys: Opaque(r.sender_keys),
             keys,
