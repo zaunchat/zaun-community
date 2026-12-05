@@ -465,6 +465,59 @@ fn a_three_way_call_rekeys_so_a_leaver_cannot_read_and_a_joiner_cannot_read_back
 }
 
 #[test]
+fn a_peer_that_does_not_listen_is_wrapped_nothing_until_it_listens_again() {
+    let (am, bm, cm) = (Member::new(1), Member::new(2), Member::new(3));
+    let (mut a, mut b, mut c) = (am.keys(), bm.keys(), cm.keys());
+    meet(&mut a, &am, &mut b, &bm);
+    meet(&mut a, &am, &mut c, &cm);
+    meet(&mut b, &bm, &mut c, &cm);
+    // C is deafened (a hosted bot always is): A's epochs are neither wrapped to C nor name it.
+    assert!(a.set_listening(&c.voice_session(), false));
+    assert!(!a.set_listening(&c.voice_session(), false), "no change");
+    let rekey = a.rekey(&am.sk, 2_000).unwrap();
+    assert_eq!(rekey.targets.len(), 1);
+    assert_eq!(rekey.targets[0].voice_session, b.voice_session());
+    let expected = SenderKeysExpectation {
+        community_id: COMMUNITY,
+        channel_id: CHANNEL,
+        sender_member: am.id,
+        min_suite: 1,
+    };
+    let signed = SenderKeys::verify(&rekey.sender_keys, &am.sk.public_key(), &expected).unwrap();
+    let named: Vec<VoiceSessionId> = signed
+        .keys()
+        .recipients
+        .iter()
+        .map(|r| r.voice_session)
+        .collect();
+    assert_eq!(named, vec![b.voice_session()]);
+    b.accept_sender_keys(
+        &a.voice_session(),
+        &rekey.sender_keys,
+        rekey.targets[0].wrapped.as_bytes(),
+    )
+    .unwrap();
+    assert!(a.activate());
+    let frame = a.seal(b"", b"not for C").unwrap();
+    assert_eq!(b.open(b"", &frame).unwrap().1, b"not for C");
+    assert_eq!(c.open(b"", &frame), Err(VoiceError::UnknownKid));
+    // C still speaks: its epochs reach A and B, and they open its frames.
+    assert_eq!(rekey_to(&mut c, &cm, &mut [&mut a, &mut b]), 0);
+    let from_c = c.seal(b"", b"music").unwrap();
+    assert_eq!(a.open(b"", &from_c).unwrap().1, b"music");
+
+    // C listens again: the next epoch is due, and wrapped to it.
+    assert!(!a.needs_rekey());
+    assert!(a.set_listening(&c.voice_session(), true));
+    assert!(a.needs_rekey());
+    assert_eq!(rekey_to(&mut a, &am, &mut [&mut b, &mut c]), 1);
+    let frame = a.seal(b"", b"for C too").unwrap();
+    assert_eq!(c.open(b"", &frame).unwrap().1, b"for C too");
+    // An unknown session changes nothing.
+    assert!(!a.set_listening(&session(99), false));
+}
+
+#[test]
 fn old_or_misdirected_sender_keys_are_refused() {
     let (am, bm, cm) = (Member::new(1), Member::new(2), Member::new(3));
     let (mut a, mut b, mut c) = (am.keys(), bm.keys(), cm.keys());

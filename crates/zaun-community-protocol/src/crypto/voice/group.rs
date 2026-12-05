@@ -5,6 +5,10 @@
 //! host) and [`GroupKeys::activate`] once peers have had time to install the new key (RFC 9605
 //! §4.4.1). Until activation the old key stays in use, so a leaver can read frames for that
 //! short delay and no longer.
+//!
+//! A peer that does not listen (deafened, as a hosted bot always is) keeps sending, but is
+//! wrapped nothing: [`GroupKeys::set_listening`] takes it out of every later epoch, and puts
+//! it back, each change calling for a rekey. Its frames still open, since it still speaks.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -25,6 +29,8 @@ struct Peer {
     member_id: MemberId,
     member_key: PublicKey,
     package: SignedKeyPackage,
+    /// Whether this participant's epochs are wrapped to it.
+    listens: bool,
     current: Option<(u32, FrameOpener)>,
     previous: Option<(u32, FrameOpener)>,
 }
@@ -57,7 +63,7 @@ pub struct Rekey {
     pub epoch: u32,
     /// The signed `VoiceSenderKeys`, wire form (the same for every recipient).
     pub sender_keys: Vec<u8>,
-    /// The wrapped keys, one per current peer.
+    /// The wrapped keys, one per current peer that listens.
     pub targets: Vec<RekeyTarget>,
 }
 
@@ -186,6 +192,7 @@ impl GroupKeys {
                 member_id,
                 member_key: member_key.clone(),
                 package,
+                listens: true,
                 current: None,
                 previous: None,
             },
@@ -194,14 +201,30 @@ impl GroupKeys {
         Ok(session)
     }
 
-    /// Forgets a peer and its keys. Returns whether it was known.
+    /// Forgets a peer and its keys. Returns whether it was known. A peer that did not listen
+    /// holds no epoch it was not already left out of, so its leave calls for no rekey.
     pub fn remove_peer(&mut self, session: &VoiceSessionId) -> bool {
-        let known = self.peers.remove(session).is_some();
-        self.needs_rekey |= known;
-        known
+        let gone = self.peers.remove(session);
+        self.needs_rekey |= gone.as_ref().is_some_and(|p| p.listens);
+        gone.is_some()
     }
 
-    /// Makes the next epoch: a fresh base key wrapped to every current peer and the signed
+    /// Whether `session`'s peer listens, so later epochs are wrapped to it (true when added).
+    /// A peer that is deafened must not hold this participant's keys: the host could read
+    /// along through one it runs (ADR-0020). Returns whether it changed, which calls for a
+    /// rekey: a peer that stopped listening must not get the next epoch, and one that listens
+    /// again needs it.
+    pub fn set_listening(&mut self, session: &VoiceSessionId, listens: bool) -> bool {
+        let Some(peer) = self.peers.get_mut(session) else {
+            return false;
+        };
+        let changed = peer.listens != listens;
+        peer.listens = listens;
+        self.needs_rekey |= changed;
+        changed
+    }
+
+    /// Makes the next epoch: a fresh base key wrapped to every listening peer and the signed
     /// sender-keys message. The new key seals only after [`Self::activate`].
     ///
     /// # Errors
@@ -222,7 +245,7 @@ impl GroupKeys {
         };
         let mut targets = Vec::with_capacity(self.peers.len());
         let mut entries = Vec::with_capacity(self.peers.len());
-        for (session, peer) in &self.peers {
+        for (session, peer) in self.peers.iter().filter(|(_, p)| p.listens) {
             let wrapped = key.wrap_for(&ctx, &peer.package)?;
             entries.push(RecipientEntry {
                 member_id: peer.member_id,
