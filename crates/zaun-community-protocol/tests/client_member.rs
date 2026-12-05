@@ -160,7 +160,8 @@ fn join_by_link_verifies_and_binds() {
     );
 }
 
-/// A host before 0.2.1 gives a resent hello a new challenge. The session keeps the newest
+/// A host that restarted between a hello and its resend (or whose challenge expired) gives
+/// the resend a new challenge. The session keeps the newest
 /// verified one, so a registration signed after the last welcome is the one the host expects;
 /// an answer that does not verify (another nonce) changes nothing.
 #[test]
