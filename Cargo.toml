@@ -79,6 +79,12 @@ expect_used = "warn"
 disallowed_methods = "deny"
 disallowed_types = "deny"
 
+# Release binaries (zaun-host, deploy/Dockerfile): whole-program LTO in one codegen unit, for
+# speed and size; the panic strategy stays unwind.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+
 [profile.dev]
 opt-level = 1
 debug = "line-tables-only"
