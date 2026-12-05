@@ -74,9 +74,10 @@ fn tampering_with_the_message_or_either_half_fails() {
     let v = vector();
     let mut m = v.m.clone();
     m[0] ^= 1;
+    // Both halves fail; Ed25519 is checked first and stops the check.
     assert_eq!(
         verify_raw(&v.pk, &v.s_with_context, &v.ctx, &m),
-        Err(VerifyError::MlDsa)
+        Err(VerifyError::Ed25519)
     );
     let mut s = v.s_with_context.clone();
     s[100] ^= 1;

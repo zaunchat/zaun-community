@@ -203,7 +203,7 @@ fn signatures_are_verified_before_decoding() {
     };
     assert_eq!(
         Signed::<MemberKeyRegistration>::from_json(&garbage, &pk, 1).map(drop),
-        Err(SignedError::Signature(VerifyError::MlDsa))
+        Err(SignedError::Signature(VerifyError::Ed25519))
     );
     // Garbage bytes correctly signed: only then is decoding attempted (and fails).
     let sig = crypto::sign(&sk, Context::MemberKey, &[0xff; 10]).unwrap();
