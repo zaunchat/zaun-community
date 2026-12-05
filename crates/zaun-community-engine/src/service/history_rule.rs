@@ -81,13 +81,45 @@ impl Window {
         if m.created_seq <= self.floor() {
             return Ok(false);
         }
+        Ok(m.created_seq > self.stamp_low(conn, actor, view, m)?)
+    }
+
+    /// What the policy stamped on `m` hides. A missing revision fails closed (`last_n(0)`).
+    fn stamp_low(
+        &self,
+        conn: &Connection,
+        actor: &Actor,
+        view: &ChannelView,
+        m: &MessageRecord,
+    ) -> rusqlite::Result<u64> {
         let stamped = if m.policy_rev == self.current.1 {
             self.current.0
         } else {
             channels::policy(conn, actor.community, view.id(), m.policy_rev)?
                 .unwrap_or(HistoryAccess::LastN(0))
         };
-        Ok(m.created_seq > policy_low(stamped, self.head, self.access))
+        Ok(policy_low(stamped, self.head, self.access))
+    }
+
+    /// When the policy stamped on `m` hides it: the sequences `(first, last)` of the run of
+    /// its revision's messages that policy hides too (every one at or below `m`'s bound), so
+    /// a page can skip the run in one step. `None` when `m`'s stamp does not hide it.
+    ///
+    /// # Errors
+    /// SQLite errors.
+    pub fn hidden_run(
+        &self,
+        conn: &Connection,
+        actor: &Actor,
+        view: &ChannelView,
+        m: &MessageRecord,
+    ) -> rusqlite::Result<Option<(u64, u64)>> {
+        let low = self.stamp_low(conn, actor, view, m)?;
+        if m.created_seq > low {
+            return Ok(None);
+        }
+        let span = channels::rev_span(conn, actor.community, view.id(), m.policy_rev)?;
+        Ok(span.map(|(first, last)| (first, last.min(low))))
     }
 
     /// The lowest cursor channel-stream reads (`sync.events`, `sync.resume`) start above: the

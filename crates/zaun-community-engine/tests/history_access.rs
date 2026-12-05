@@ -128,3 +128,62 @@ fn none_starts_at_the_head_of_every_session() {
     post(&mut net, &mut f.owner, ch, "open again");
     assert_eq!(history(&mut net, &mut f.members[0], ch), ["open again"]);
 }
+
+/// Pages `message.history` with `limit` in one direction until `has_more` is false; every
+/// page that says more exist must give a cursor to continue from.
+fn page_all(net: &mut Net, who: &mut Client, ch: ChannelId, limit: u32, up: bool) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut cursor: Option<u64> = None;
+    for _ in 0..20 {
+        let mut body = json!({ "limit": limit });
+        match (up, cursor) {
+            (true, c) => body["after"] = json!(c.unwrap_or(0)),
+            (false, Some(c)) => body["before"] = json!(c),
+            (false, None) => {}
+        }
+        let page = ok(&who.call(net, "message.history", Some(ch), body));
+        let seqs: Vec<u64> = page["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["sequence"].as_u64().unwrap())
+            .collect();
+        let texts = texts(&page);
+        if up {
+            out.extend(texts);
+        } else {
+            out.splice(0..0, texts);
+        }
+        if page["has_more"] != true {
+            return out;
+        }
+        assert!(!seqs.is_empty(), "an empty page with has_more: {page}");
+        cursor = Some(if up { *seqs.last().unwrap() } else { seqs[0] });
+    }
+    panic!("never ended: {out:?}");
+}
+
+#[test]
+fn paging_crosses_a_hidden_era_in_both_directions() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Paging", 0);
+    let ch = f.general;
+    let c = f.genesis.community_id;
+    for t in ["f1", "f2"] {
+        post(&mut net, &mut f.owner, ch, t);
+    }
+    set_history(&mut net, &mut f.owner, ch, "since_joined");
+    for i in 0..7 {
+        post(&mut net, &mut f.owner, ch, &format!("hidden {i}"));
+    }
+    set_history(&mut net, &mut f.owner, ch, "full");
+    post(&mut net, &mut f.owner, ch, "f3");
+    net.clock.advance(1_000);
+    let link = invite(&mut net, &mut f.owner);
+    let mut late = net.connect("late");
+    ok(&late.redeem(&mut net, c, &link, "late"));
+    post(&mut net, &mut f.owner, ch, "w");
+    let want = ["f1", "f2", "f3", "w"];
+    assert_eq!(page_all(&mut net, &mut late, ch, 2, false), want);
+    assert_eq!(page_all(&mut net, &mut late, ch, 2, true), want);
+}

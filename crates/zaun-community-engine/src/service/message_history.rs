@@ -92,23 +92,13 @@ pub fn history(ctx: &mut Ctx<'_>, body: &History) -> Handled {
             return Err(lockdown_denial().into());
         }
     }
-    let mut page = messages::page(
-        ctx.tx,
-        actor.community,
-        ch,
-        (low, high),
+    let fetch = Fetch {
+        range: (low, high),
         ascending,
-        body.limit + 1,
-    )?;
-    let fetched = page.len();
-    if let Some(cut) = cut {
-        // Newest first here, so the rows at or below the line are the tail.
-        page.retain(|m| m.created_seq > cut);
-    }
-    // `has_more` stays true when the line hid older messages: they exist, the lockdown
-    // withholds them, and the next page says why.
-    let mut has_more = fetched > body.limit as usize || page.len() < fetched;
-    page.truncate(body.limit as usize);
+        limit: body.limit,
+        cut,
+    };
+    let (page, mut has_more) = readable_page(ctx, &actor, &view, &window, fetch)?;
     // In fetch order (nearest to the cursor first), so a page cut short by its byte budget
     // ends where the next request starts: `before` its lowest sequence, or `after` its
     // highest.
@@ -120,23 +110,21 @@ pub fn history(ctx: &mut Ctx<'_>, body: &History) -> Handled {
         && view.dm.is_none()
         && crate::distrib::strip::needs_stripping(ctx.tx, actor.community, actor.id())?;
     for m in &page {
-        if window.allows(ctx.tx, &actor, &view, m)? {
-            let mut message = views::message(ctx.tx, actor.community, m, actor.id())?;
-            if strip {
-                let replied = match message.reply_to {
-                    Some(r) => crate::distrib::strip::message_author(ctx.tx, actor.community, r)?,
-                    None => None,
-                };
-                crate::distrib::strip::strip_message(&mut message, actor.id(), replied);
-            }
-            // The first message always goes: the limits make every message fit the budget on
-            // its own (`MESSAGE_JSON_MAX`).
-            if !budget.take(json_len(&message)) {
-                has_more = true;
-                break;
-            }
-            out.push(message);
+        let mut message = views::message(ctx.tx, actor.community, m, actor.id())?;
+        if strip {
+            let replied = match message.reply_to {
+                Some(r) => crate::distrib::strip::message_author(ctx.tx, actor.community, r)?,
+                None => None,
+            };
+            crate::distrib::strip::strip_message(&mut message, actor.id(), replied);
         }
+        // The first message always goes: the limits make every message fit the budget on
+        // its own (`MESSAGE_JSON_MAX`).
+        if !budget.take(json_len(&message)) {
+            has_more = true;
+            break;
+        }
+        out.push(message);
     }
     if !ascending {
         out.reverse();
@@ -146,4 +134,60 @@ pub fn history(ctx: &mut Ctx<'_>, body: &History) -> Handled {
         has_more,
         floor,
     })
+}
+
+/// One `message.history` read: the exclusive sequence range, the direction, the page size and
+/// a lockdown's `restrict_expensive` line.
+#[derive(Debug, Clone, Copy)]
+struct Fetch {
+    range: (u64, u64),
+    ascending: bool,
+    limit: u32,
+    cut: Option<u64>,
+}
+
+/// The live messages of the page the member may read, nearest the cursor first, and whether
+/// more exist past them. A batch whose every message the policy stamped on it hides is
+/// skipped, the cursor jumping past that revision's hidden run, so a page that says more
+/// exist always holds a message to continue from. The loop ends: every pass moves the cursor
+/// past at least one message.
+fn readable_page(
+    ctx: &Ctx<'_>,
+    actor: &Actor,
+    view: &ChannelView,
+    window: &Window,
+    mut f: Fetch,
+) -> Result<(Vec<messages::MessageRecord>, bool), ServiceError> {
+    let limit = f.limit as usize;
+    loop {
+        let (c, ch) = (actor.community, view.id());
+        let mut page = messages::page(ctx.tx, c, ch, f.range, f.ascending, f.limit + 1)?;
+        let fetched = page.len();
+        if let Some(cut) = f.cut {
+            // Newest first here, so the rows at or below the line are the tail.
+            page.retain(|m| m.created_seq > cut);
+        }
+        // `has_more` stays true when the line hid older messages: they exist, the lockdown
+        // withholds them, and the next page says why.
+        let cut_some = page.len() < fetched;
+        let has_more = fetched > limit || cut_some;
+        page.truncate(limit);
+        let edge = page.last().cloned();
+        let mut visible = Vec::with_capacity(page.len());
+        for m in page {
+            if window.allows(ctx.tx, actor, view, &m)? {
+                visible.push(m);
+            }
+        }
+        let Some(edge) = edge.filter(|_| visible.is_empty() && fetched > limit && !cut_some) else {
+            return Ok((visible, has_more));
+        };
+        let run = window.hidden_run(ctx.tx, actor, view, &edge)?;
+        let seq = edge.created_seq;
+        if f.ascending {
+            f.range.0 = run.map_or(seq, |(_, last)| last.max(seq));
+        } else {
+            f.range.1 = run.map_or(seq, |(first, _)| first.min(seq));
+        }
+    }
 }

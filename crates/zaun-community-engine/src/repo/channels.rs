@@ -164,6 +164,34 @@ pub fn policy(
     .optional()
 }
 
+/// The lowest and highest `created_seq` of the messages accepted under revision `rev` of the
+/// channel (deleted ones included); `None` when there are none. Two seeks on
+/// `messages_by_rev`.
+///
+/// # Errors
+/// SQLite errors.
+pub fn rev_span(
+    conn: &Connection,
+    community: CommunityId,
+    channel: ChannelId,
+    rev: u64,
+) -> rusqlite::Result<Option<(u64, u64)>> {
+    let mut span = [None, None];
+    for (i, f) in ["min", "max"].into_iter().enumerate() {
+        span[i] = conn
+            .prepare_cached(&format!(
+                "SELECT {f}(created_seq) FROM messages WHERE community_id = ?1 \
+                 AND channel_id = ?2 AND policy_rev = ?3"
+            ))?
+            .query_row(
+                params![community.as_bytes(), channel.as_bytes(), sql::int(rev)?],
+                |row| row.get::<_, Option<i64>>(0),
+            )?
+            .and_then(|v| u64::try_from(v).ok());
+    }
+    Ok(span[0].zip(span[1]))
+}
+
 /// The highest `created_seq` at or below `upto` of a message accepted under a
 /// `since_joined` or `none` revision of the channel; 0 when none. One seek per such revision
 /// (`messages_by_rev`); a channel that never had one costs one primary-key range read.
