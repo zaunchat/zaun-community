@@ -114,8 +114,9 @@ struct ManifestIds {
 }
 
 /// Verifies the signature under the header's publisher key (`min_suite` 1) before anything
-/// else, then both hashes and the manifest's `app_id` and `version`. An all-zero signature is
-/// accepted only with `allow_unsigned`.
+/// else, then both hashes and the manifest's `app_id` and `version`. An unsigned package (an
+/// all-zero signature and an all-zero publisher key, §4.9) is accepted only with
+/// `allow_unsigned`; an all-zero signature beside a publisher key is a signature that fails.
 ///
 /// # Errors
 /// [`PackageError`] naming the first failed check.
@@ -123,7 +124,9 @@ pub fn verify_package(
     parsed: ParsedPackage,
     allow_unsigned: bool,
 ) -> Result<VerifiedPackage, PackageError> {
-    let publisher = if parsed.signature.iter().all(|b| *b == 0) {
+    let unsigned =
+        parsed.signature.iter().all(|b| *b == 0) && parsed.header.publisher_key.is_none();
+    let publisher = if unsigned {
         if !allow_unsigned {
             return Err(PackageError::Unsigned);
         }
@@ -200,7 +203,8 @@ pub fn write_package(
     )
 }
 
-/// Writes an unsigned development `.zbot` file (all-zero signature, §4.9).
+/// Writes an unsigned development `.zbot` file (§4.9): an all-zero signature, and the header
+/// written with the all-zero publisher key whatever `header` holds.
 ///
 /// # Errors
 /// [`EncodeError`] for a broken header rule or a part over its limit.
@@ -209,8 +213,12 @@ pub fn write_unsigned_package(
     manifest: &[u8],
     component: &[u8],
 ) -> Result<Vec<u8>, EncodeError> {
+    let unsigned = BotPackage {
+        publisher_key: None,
+        ..header.clone()
+    };
     write(
-        &header.to_bytes()?,
+        &unsigned.to_bytes()?,
         &[0u8; SIGNATURE_LEN],
         manifest,
         component,
