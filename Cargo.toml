@@ -5,7 +5,7 @@ members = ["crates/zaun-community-protocol", "crates/zaun-community-engine", "cr
 [workspace.package]
 version = "0.4.1"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.97"
 repository = "https://github.com/zaunchat/zaun-community"
 publish = false
 license = "AGPL-3.0-only"
@@ -68,21 +68,8 @@ url = "2.5"
 # source of app installs call it; nothing in it is restated here. `net` is `HttpFetch`, on the
 # same ureq 3 + rustls stack as above, so no HTTP crate is built twice.
 #
-# Until the `main` branch of zaun-registry (and the `registry` branch of zaun-community) is
-# pushed, both git sources resolve only through a local redirect. Build with the `[patch]`
-# tables below; to re-resolve `Cargo.lock` (for example after `cargo update`), run:
-#
-#   CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_CONFIG_COUNT=2 \
-#     GIT_CONFIG_KEY_0=url.$HOME/projects/zaun-registry.insteadOf \
-#     GIT_CONFIG_VALUE_0=https://github.com/zaunchat/zaun-registry \
-#     GIT_CONFIG_KEY_1=url.$HOME/projects/zaun-community.insteadOf \
-#     GIT_CONFIG_VALUE_1=https://github.com/zaunchat/zaun-community \
-#     cargo build
-#
-# Once both branches are pushed: re-resolve the lock against GitHub, delete the
-# `~/.cargo/git` checkouts the redirect created, and remove the zaun-registry `[patch]`
-# table. Keep the zaun-community one: it keeps one protocol crate in the graph.
-zaun-registry = { git = "https://github.com/zaunchat/zaun-registry", branch = "main", default-features = false, features = ["net"] }
+# Pinned to a commit of zaun-registry's `main`, so a release builds what was tested.
+zaun-registry = { git = "https://github.com/zaunchat/zaun-registry", rev = "c8818a67bba09206e8e28baf26d19f1c48c537e0", default-features = false, features = ["net"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -106,11 +93,6 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 opt-level = 3
-
-# Local co-development of the registry library (see `zaun-registry` above). Remove this
-# table once zaun-registry's `main` is pushed, and re-resolve `Cargo.lock` against GitHub.
-[patch."https://github.com/zaunchat/zaun-registry"]
-zaun-registry = { path = "../zaun-registry/crates/zaun-registry" }
 
 # zaun-registry depends on zaun-community-protocol by git URL: build it from this workspace's
 # own crate, so the graph holds one protocol crate (`cargo tree -d` shows no second copy).
