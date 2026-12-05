@@ -98,28 +98,37 @@ impl Writer {
         super::secrets::install(&self.conn, host)?;
         let sealed = self.transaction(|tx| super::secrets::seal_plaintext(tx))?;
         if sealed > 0 {
+            // Best effort: a reader (`zaun-host doctor`) may hold the WAL for a moment; the
+            // frames are overwritten once the WAL restarts anyway.
             self.checkpoint()?;
         }
         Ok(())
     }
 
-    /// `PRAGMA wal_checkpoint(TRUNCATE)`: every committed page into `host.db`, the WAL emptied.
+    /// `PRAGMA wal_checkpoint(TRUNCATE)`: every committed page into `host.db`, the WAL emptied
+    /// (uncommitted frames a rolled-back transaction spilled into it included). `false` when
+    /// another connection kept it from completing.
     ///
     /// # Errors
     /// SQLite errors.
-    pub fn checkpoint(&self) -> Result<(), DbError> {
-        self.conn
-            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
-        Ok(())
+    pub fn checkpoint(&self) -> Result<bool, DbError> {
+        let busy: i64 = self
+            .conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+        Ok(busy == 0)
     }
 
     /// `VACUUM` (outside any transaction), then [`Writer::checkpoint`].
     ///
     /// # Errors
-    /// SQLite errors.
+    /// SQLite errors, or [`DbError::CheckpointBusy`].
     pub fn compact(&self) -> Result<(), DbError> {
         self.conn.execute_batch("VACUUM")?;
-        self.checkpoint()
+        if self.checkpoint()? {
+            Ok(())
+        } else {
+            Err(DbError::CheckpointBusy)
+        }
     }
 
     /// The connection, for reads outside a transaction (and for inspection in tests).

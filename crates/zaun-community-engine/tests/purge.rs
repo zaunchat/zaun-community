@@ -96,6 +96,7 @@ fn a_purge_deletes_every_row_of_one_community_and_nothing_else() {
 
     let summary = net.engine.purge_community(g).unwrap();
     assert_eq!(summary.bots, [bot_id(&card)]);
+    assert!(summary.compacted);
     assert!(summary.rows > 20, "{summary:?}");
     assert_eq!(
         rows_of(&raw, g.as_bytes()),

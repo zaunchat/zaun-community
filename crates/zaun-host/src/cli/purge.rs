@@ -44,10 +44,15 @@ pub(super) fn purge(config: &FileConfig, community: &str, yes: bool) -> Result<(
     }
     say!("purged community {}", c.to_b64());
     say!(
-        "  {} rows, {} bot(s) with their storage, its attachment files; host.db compacted",
+        "  {} rows, {} bot(s) with their storage, its attachment files",
         summary.rows,
         summary.bots.len()
     );
+    if summary.compacted {
+        say!("  host.db compacted, its WAL emptied");
+    } else {
+        say!("  WARNING: another process was reading host.db; run `zaun-host compact` next");
+    }
     say!(
         "  copies members already received, and files on the XFTP servers until they expire, are not reachable from here"
     );

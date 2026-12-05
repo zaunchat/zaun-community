@@ -294,7 +294,8 @@ fn a_bundle_carries_the_secrets_to_a_host_with_another_key() {
 
 #[test]
 fn a_bot_package_larger_than_a_record_moves_in_chunks() {
-    let (mut old, mut f, _) = with_bot();
+    let (mut old, mut f, bot) = with_bot();
+    let secret = *load(&old, bot).voice_key.unwrap().0.expose_secret();
     let c = f.genesis.community_id;
     // 17 MiB: more than one bundle record holds (RECORD_MAX, 16 MiB).
     let big: Vec<u8> = (0..17u32 << 20)
@@ -317,9 +318,18 @@ fn a_bot_package_larger_than_a_record_moves_in_chunks() {
         .max()
         .unwrap();
     assert!(largest < RECORD_MAX, "{largest}");
+    // Neither a dry run nor the import leaves the opened secrets in host.db or its WAL, even
+    // with page-cache spills while the 17 MiB package is written.
+    let clear = |net: &Net| {
+        let disk = disk_bytes(&net.path);
+        !contains(&disk, TOKEN.as_bytes()) && !contains(&disk, &secret)
+    };
+    new.engine.preview_import(&mut bundle, None).unwrap();
+    assert!(clear(&new), "after a dry run");
     new.engine
         .import_community(&mut bundle, &mut NoFiles::default(), None)
         .unwrap();
+    assert!(clear(&new), "after the import");
     let moved: Vec<u8> = raw(&new)
         .query_row(
             "SELECT bytes FROM bot_packages WHERE sha3 = ?1",

@@ -40,6 +40,9 @@ pub struct PurgeSummary {
     pub rows: u64,
     /// Its bots, whose storage the caller removes (`bots/<bot_id>/`).
     pub bots: Vec<BotId>,
+    /// Whether the compaction after it completed (another reader can keep the WAL from
+    /// emptying; [`Engine::compact`] then finishes the job).
+    pub compacted: bool,
 }
 
 /// A purge or a compaction failed; a failed purge deleted nothing.
@@ -66,8 +69,12 @@ impl Engine {
     /// # Errors
     /// [`PurgeError::NotFound`], or a database error (nothing is deleted then).
     pub fn purge_community(&mut self, c: CommunityId) -> Result<PurgeSummary, PurgeError> {
-        let summary = self.db.transaction(|tx| purge(tx, c))?;
-        self.db.compact()?;
+        let mut summary = self.db.transaction(|tx| purge(tx, c))?;
+        summary.compacted = match self.db.compact() {
+            Ok(()) => true,
+            Err(DbError::CheckpointBusy) => false,
+            Err(e) => return Err(e.into()),
+        };
         Ok(summary)
     }
 
@@ -75,7 +82,7 @@ impl Engine {
     /// leave the files. Run it only while no client is served.
     ///
     /// # Errors
-    /// A database error.
+    /// A database error, or [`DbError::CheckpointBusy`] when a reader kept the WAL.
     pub fn compact(&mut self) -> Result<(), DbError> {
         self.db.compact()
     }
@@ -128,5 +135,6 @@ fn purge(tx: &Connection, c: CommunityId) -> Result<PurgeSummary, PurgeError> {
         community_id: c,
         rows,
         bots,
+        compacted: false,
     })
 }

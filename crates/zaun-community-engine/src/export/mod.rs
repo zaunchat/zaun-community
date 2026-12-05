@@ -257,6 +257,11 @@ impl Engine {
         if result.is_err() {
             files.discard();
         }
+        // Rows arrive with bot secrets opened and are sealed in the same transaction, but
+        // the page cache may have spilled them into the WAL first (a bot package is up to
+        // 64 MiB): empty it, committed or not. Best effort: the import's outcome stands
+        // either way, and a later checkpoint empties it too.
+        let _ = self.db.checkpoint();
         result
     }
 }
@@ -277,11 +282,14 @@ impl Engine {
         source.rewind()?;
         let now = self.clock.now_ms();
         let host = &self.host;
-        self.db.rolled_back(|tx| {
+        let preview = self.db.rolled_back(|tx| {
             let mut files = preview::Discard;
             let summary = load(tx, host, &manifest, source, &mut files, authority, now)?;
             Ok(preview::read(tx, summary)?)
-        })
+        });
+        // The rolled-back rows (secrets, messages) may have spilled into the WAL.
+        let _ = self.db.checkpoint();
+        preview
     }
 }
 
@@ -670,6 +678,10 @@ fn load(
             return Err(ImportError::Chunk(entry.name.clone()));
         }
         let chunk = codec::decode(&bytes).map_err(|_| ImportError::Chunk(entry.name.clone()))?;
+        if !loader.in_files && !matches!(chunk, Chunk::Table(_)) {
+            // The rows are all in: seal the bot secrets before megabytes of files follow.
+            crate::db::secrets::seal_plaintext(tx)?;
+        }
         loader.load(tx, chunk, &entry.name)?;
         i += 1;
     }
