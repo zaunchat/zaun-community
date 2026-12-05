@@ -38,9 +38,9 @@ pub(super) fn lookup(tx: &Connection, inp: &Input<'_>, key: Key) -> Result<Optio
         Replay::Resend => {
             let json = crate::service::restore_response(
                 tx,
-                &inp.host.key,
-                inp.host.id,
+                inp.host,
                 key.0,
+                inp.request_id,
                 &rec.command,
                 rec.response,
             )?;

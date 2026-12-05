@@ -5,30 +5,38 @@ use serde_json::{Map, Value};
 use zaun_community_protocol::command::object::AdmissionOverrides;
 use zaun_community_protocol::crypto::{SecretKey, Sha3Hasher, content_hash};
 use zaun_community_protocol::encoding::Writer;
-use zaun_community_protocol::ids::{CommunityId, HostId, InviteId, InviteSecret};
+use zaun_community_protocol::ids::{CommunityId, HostId, InviteId, InviteSecret, RequestId};
 use zaun_community_protocol::signed::{CommunityDescriptor, HostDelegation, SignedObject};
 
-use super::{Ctx, ServiceError};
+use super::{Ctx, HostInfo, ServiceError};
 use crate::repo::admission::PolicyRecord;
 use crate::repo::{communities, invites};
 
 /// The command whose stored response carries an invitation secret.
 const CREATE: &str = "invite.create";
 
-/// The secret of invitation `invite` of community `c` on this host:
-/// `SHA3-256("zaun/v1/invite-secret" ‖ 0x00 ‖ host secret key ‖ c ‖ invite)`.
+/// The secret of invitation `invite` of community `c`, created by request `request`:
+/// `SHA3-256("zaun/v1/invite-secret" ‖ 0x00 ‖ host secret key ‖ c ‖ invite ‖ request)`.
 ///
-/// SPEC: §8.6 asks only for 32 unpredictable bytes. Derived from the host's own key, the
-/// secret can be computed again for a retried `invite.create` (§7.3) while the idempotency
-/// record keeps no secret (schema.md: only `secret_hash` is stored); without `host.key` it
-/// is as unpredictable as a random one.
+/// SPEC: §8.6 asks only for 32 unpredictable bytes. Derived from the host's own key and the
+/// command's `request_id`, the secret can be computed again for a retried `invite.create`
+/// (§7.3) while the idempotency record, which holds that `request_id` for 24 h, keeps no
+/// secret (schema.md: only `secret_hash` is stored). Without `host.key` it is as
+/// unpredictable as a random one, and once the record is gone not even the host can
+/// compute it again.
 #[must_use]
-pub fn derive_secret(host: &SecretKey, c: CommunityId, invite: InviteId) -> InviteSecret {
+pub fn derive_secret(
+    host: &SecretKey,
+    c: CommunityId,
+    invite: InviteId,
+    request: RequestId,
+) -> InviteSecret {
     let mut h = Sha3Hasher::new();
     h.update(b"zaun/v1/invite-secret\0");
     h.update(host.expose_secret());
     h.update(c.as_bytes());
     h.update(invite.as_bytes());
+    h.update(request.as_bytes());
     InviteSecret::from_bytes(h.finalize())
 }
 
@@ -60,9 +68,9 @@ pub(crate) fn redact_response(command: &str, json: &str) -> String {
 /// SQLite errors, or a stored descriptor or delegation that does not decode.
 pub(crate) fn restore_response(
     conn: &Connection,
-    host: &SecretKey,
-    host_id: HostId,
+    host: &HostInfo,
     c: CommunityId,
+    request: RequestId,
     command: &str,
     json: String,
 ) -> Result<String, ServiceError> {
@@ -82,14 +90,14 @@ pub(crate) fn restore_response(
     else {
         return Ok(json);
     };
-    let secret = derive_secret(host, c, invite);
+    let secret = derive_secret(&host.key, c, invite, request);
     let matches =
         invites::get(conn, c, invite)?.is_some_and(|r| r.secret_hash == secret_hash(&secret));
     if !matches {
         return Ok(json);
     }
     let expires_at = body.get("expires_at").and_then(Value::as_u64);
-    let link = link_for(conn, host_id, c, &secret, expires_at)?;
+    let link = link_for(conn, host.id, c, &secret, expires_at)?;
     body.insert("link".into(), Value::from(link));
     Ok(serde_json::to_string(&env)?)
 }

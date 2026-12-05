@@ -8,7 +8,7 @@ use zaun_community_protocol::command::object::{
     Empty, InviteCreation as Wire, InviteLink, InviteSummary,
 };
 use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::ids::InviteId;
+use zaun_community_protocol::ids::{InviteId, InviteSecret};
 use zaun_community_protocol::permissions::Role;
 use zaun_community_protocol::permissions::invites::{InviteCreation, InviteRequest, invite_create};
 
@@ -64,7 +64,11 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
     invite_create(&actor.party(ctx.now_ms), actor.state(), cp, &request)
         .map_err(|r| ctx.refuse(&r))?;
     let invite_id = ctx.new_id(InviteId::random)?;
-    let secret = derive_secret(&ctx.host.key, c, invite_id);
+    // A bound command always has a `request_id`; without one nothing can be replayed.
+    let secret = match ctx.envelope.request_id {
+        Some(request) => derive_secret(&ctx.host.key, c, invite_id, request),
+        None => ctx.new_id(InviteSecret::random)?,
+    };
     let expires_at = body
         .expires_in_s
         .map(|s| ctx.now_ms.saturating_add(s.saturating_mul(1000)));

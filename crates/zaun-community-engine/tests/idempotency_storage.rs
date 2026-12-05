@@ -57,6 +57,28 @@ fn a_member_keeps_at_most_1000_records_and_the_oldest_go_first() {
 }
 
 #[test]
+fn the_cap_walks_the_members_index_without_sorting() {
+    // It runs with every recorded command.
+    let (_dir, w) = common::writer();
+    let mut stmt = w
+        .conn()
+        .prepare(
+            "EXPLAIN QUERY PLAN SELECT rowid FROM idempotency \
+             WHERE community_id = ?1 AND member_id = ?2 \
+             ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?3",
+        )
+        .unwrap();
+    let plan: Vec<String> = stmt
+        .query_map(rusqlite::params![[1u8; 32], [2u8; 16], 1_000], |r| r.get(3))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let plan = plan.join("; ");
+    assert!(plan.contains("idempotency_by_member"), "{plan}");
+    assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+}
+
+#[test]
 fn a_replayed_invite_create_answers_the_same_link_without_storing_it() {
     let mut net = Net::new();
     let mut f = community(&mut net, "Replay", 0);
