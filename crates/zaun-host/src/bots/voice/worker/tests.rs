@@ -162,3 +162,23 @@ fn a_track_started_after_skipping_the_last_one_cancels_queue_ended() {
         assert_eq!(heard(&rx), [VoiceNotice::TrackEnd(Some("a".to_owned()))]);
     }
 }
+
+#[test]
+fn a_bot_moved_by_a_moderator_joins_the_destination_and_keeps_its_queue() {
+    use zaun_community_protocol::event::VoiceLeftReason;
+    let (mut w, rx) = worker();
+    w.op(VoiceOp::Play(track("a"))).unwrap();
+    w.op(VoiceOp::Enqueue(track("b"))).unwrap();
+    let to = ChannelId::from_bytes([5; 16]);
+    w.stay_event(zaun_voice::VoiceEvent::Ended {
+        reason: Some(VoiceLeftReason::Moved),
+        moved_to: Some(to),
+    });
+    // The join of the destination is due at once; nothing ended for the bot.
+    assert_eq!(w.recovery.due(w.setup.clock.now_ms()), Some(to));
+    assert!(heard(&rx).is_empty());
+    let s = state(&mut w);
+    assert_eq!(s.current.as_deref(), Some("a"));
+    assert_eq!(s.queued, [Some("b".to_owned())]);
+    assert_eq!(w.channel, Some(to));
+}

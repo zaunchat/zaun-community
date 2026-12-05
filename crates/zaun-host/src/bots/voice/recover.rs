@@ -6,9 +6,9 @@
 //! Rejoined: the relay or the media went away (`Ended` without a reason: the relay ended
 //! the allocation, the stay was stranded, the host connection went), and `disconnected`
 //! (the engine saw the joining connection close or no longer bind the bot). Never rejoined:
-//! the bot left or joined elsewhere (`left`), a moderator disconnected or moved it
-//! (`disconnect`, `moved`), or it lost access (`access`: kicked, `CONNECT` revoked, the
-//! channel deleted).
+//! the bot left or joined elsewhere (`left`), a moderator disconnected it (`disconnect`), or
+//! it lost access (`access`: kicked, `CONNECT` revoked, the channel deleted). A moderator's
+//! move (`moved`) joins the channel it names at once, keeping the player and its queue.
 //!
 //! Attempts wait 1, 2, 4, 8 and 16 s; after [`ATTEMPTS`] the bot hears `ended` as before.
 //! A rejoined stay that ends again within [`STABLE_MS`] continues the count, so a stay that
@@ -97,6 +97,19 @@ impl Recovery {
             members,
             at_ms: now,
         })
+    }
+
+    /// A moderator moved the bot to `to` (`voice.left{moved}`, specification §8.12: the
+    /// client then joins `moved_to`): its join is due at once, and a failed one backs off as
+    /// a rejoin does. `members` are the ones the bot was told about in the channel it left.
+    pub(super) fn moved(&mut self, to: ChannelId, members: Vec<MemberId>, now: u64) {
+        self.attempts = 0;
+        self.pending = Some(Pending {
+            channel: to,
+            reason: Some(VoiceLeftReason::Moved),
+            members,
+            at_ms: now,
+        });
     }
 
     fn schedule(&mut self, mut p: Pending) -> bool {

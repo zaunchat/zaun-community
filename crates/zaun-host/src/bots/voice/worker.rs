@@ -123,7 +123,7 @@ impl Worker {
                 recv(stay) -> e => match e {
                     Ok(e) => self.stay_event(e),
                     // The stay's threads are gone and its `Ended` was lost.
-                    Err(_) => self.stay_ended(None),
+                    Err(_) => self.stay_ended(None, None),
                 },
                 recv(player_events) -> e => if let Ok(e) = e { self.player_event(e) },
                 default(Duration::from_millis(500)) => {}
@@ -146,7 +146,7 @@ impl Worker {
                 self.participants.retain(|m| *m != member);
                 self.notify(VoiceNotice::MemberLeft(member.to_b64()));
             }
-            VoiceEvent::Ended { reason, .. } => self.stay_ended(reason),
+            VoiceEvent::Ended { reason, moved_to } => self.stay_ended(reason, moved_to),
             _ => {}
         }
     }

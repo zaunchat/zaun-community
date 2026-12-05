@@ -50,8 +50,20 @@ impl Worker {
     }
 
     /// The stay ended (the host said why, or not): join again when nobody asked for the end,
-    /// else stop and tell the bot.
-    pub(super) fn stay_ended(&mut self, reason: Option<VoiceLeftReason>) {
+    /// join `moved_to` when a moderator moved the bot, else stop and tell the bot.
+    pub(super) fn stay_ended(
+        &mut self,
+        reason: Option<VoiceLeftReason>,
+        moved_to: Option<ChannelId>,
+    ) {
+        if let (Some(VoiceLeftReason::Moved), Some(to)) = (reason, moved_to)
+            && self.channel.is_some()
+        {
+            let members = self.drop_stay();
+            self.channel = Some(to);
+            self.recovery.moved(to, members, self.setup.clock.now_ms());
+            return;
+        }
         let Some(channel) = self.channel.filter(|_| recover::recoverable(reason)) else {
             return self.give_up(reason);
         };
