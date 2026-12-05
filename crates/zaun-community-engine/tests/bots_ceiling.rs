@@ -135,6 +135,13 @@ fn a_package_that_does_not_match_its_bot_does_not_start() {
     assert!(net.engine.hosted_bots().iter().any(|l| l.bot_id == bot));
     // The row's manifest no longer is the package's (as a hostile bundle could write it).
     let db = rusqlite::Connection::open(&net.path).unwrap();
+    let original: String = db
+        .query_row(
+            "SELECT manifest FROM bots WHERE bot_id = ?1",
+            rusqlite::params![bot.as_bytes()],
+            |r| r.get(0),
+        )
+        .unwrap();
     db.execute(
         "UPDATE bots SET manifest = replace(manifest, '\"permissions\"', '\"events\":[\"*\"],\"permissions\"') \
          WHERE community_id = ?1 AND bot_id = ?2",
@@ -142,18 +149,28 @@ fn a_package_that_does_not_match_its_bot_does_not_start() {
     )
     .unwrap();
     assert!(!net.engine.hosted_bots().iter().any(|l| l.bot_id == bot));
-    // Bytes that are not the package the row names.
-    let other = package(
-        "org.example.small",
-        "1.0.1",
-        None,
-        &manifest("org.example.small", "1.0.1", SEND, json!({})),
-    );
+    // The row as it was starts again.
     db.execute(
-        "UPDATE bots SET manifest = (SELECT manifest FROM bots WHERE bot_id = ?2) WHERE bot_id = ?2",
-        rusqlite::params![c.as_bytes(), bot.as_bytes()],
+        "UPDATE bots SET manifest = ?1 WHERE bot_id = ?2",
+        rusqlite::params![original, bot.as_bytes()],
     )
     .unwrap();
+    assert!(net.engine.hosted_bots().iter().any(|l| l.bot_id == bot));
+    // A valid package with the same app, manifest and component that is still not the one
+    // the row names (another header): its SHA3-256 differs.
+    let m = manifest("org.example.small", "1.0.0", SEND, json!({}));
+    let component = b"component of org.example.small 1.0.0".to_vec();
+    let header = zaun_community_protocol::signed::BotPackage {
+        app_id: "org.example.small".into(),
+        version: "1.0.0".into(),
+        publisher_key: None,
+        world: "zaun:bot/bot@0.1.0".into(),
+        manifest_sha3: zaun_community_protocol::crypto::content_hash(&m),
+        component_sha3: zaun_community_protocol::crypto::content_hash(&component),
+        created_at: 2,
+    };
+    let other =
+        zaun_community_protocol::signed::write_unsigned_package(&header, &m, &component).unwrap();
     db.execute(
         "UPDATE bot_packages SET bytes = ?2 WHERE community_id = ?1",
         rusqlite::params![c.as_bytes(), other],
