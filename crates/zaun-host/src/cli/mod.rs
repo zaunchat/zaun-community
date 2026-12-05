@@ -101,8 +101,15 @@ pub fn main_with(args: &[String]) -> ExitCode {
             bundle,
             passphrase_file,
             descriptor,
+            dry_run,
         } => load(&source).and_then(|(_, c)| {
-            migrate::import(&c, &bundle, &passphrase_file, descriptor.as_deref())
+            migrate::import(
+                &c,
+                &bundle,
+                &passphrase_file,
+                descriptor.as_deref(),
+                dry_run,
+            )
         }),
         Command::Bot {
             source,

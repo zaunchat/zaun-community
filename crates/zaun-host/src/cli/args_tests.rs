@@ -156,8 +156,12 @@ fn export_and_import_take_their_files() {
             bundle: PathBuf::from("/tmp/b"),
             passphrase_file: PathBuf::from("/k"),
             descriptor: Some(PathBuf::from("/f")),
+            dry_run: false,
         }
     );
+    let dry = p(&["import", "--dry-run", "--passphrase-file", "/k", "/tmp/b"]).unwrap();
+    assert!(matches!(dry, Command::Import { dry_run: true, .. }));
+    assert!(p(&["export", "--dry-run"]).is_err());
     assert!(p(&["export", "--community", "abc", "--out", "/b"]).is_err());
     assert!(p(&["import", "--passphrase-file", "/k"]).is_err());
     assert!(p(&["import", "--passphrase-file", "/k", "/a", "/b"]).is_err());

@@ -51,7 +51,7 @@ pub enum Command {
         /// The file holding the bundle passphrase (mode 0600).
         passphrase_file: PathBuf,
     },
-    /// `import --passphrase-file P [--descriptor F] FILE`: a bundle into this host.
+    /// `import --passphrase-file P [--descriptor F] [--dry-run] FILE`: a bundle into this host.
     Import {
         /// The host's configuration.
         source: ConfigSource,
@@ -62,6 +62,8 @@ pub enum Command {
         /// The owner's descriptor and delegation naming this host, when the bundle predates
         /// them.
         descriptor: Option<PathBuf>,
+        /// `--dry-run`: verify the bundle and print what it would bring in, keeping nothing.
+        dry_run: bool,
     },
     /// `bot <subcommand> …`: manage hosted bots through the running host's control socket.
     Bot {
@@ -122,6 +124,7 @@ pub fn parse(args: &[String]) -> Result<Command, ArgError> {
             "--descriptor" if command == "import" => {
                 set_once(&mut opts.descriptor, value()?.into(), flag)?;
             }
+            "--dry-run" if command == "import" => opts.dry_run = true,
             "-h" | "--help" => return Ok(Command::Help),
             other if command == "import" && !other.starts_with('-') => {
                 set_once(&mut opts.bundle, other.into(), "the bundle file")?;
@@ -162,6 +165,7 @@ struct Options {
     passphrase_file: Option<PathBuf>,
     descriptor: Option<PathBuf>,
     bundle: Option<PathBuf>,
+    dry_run: bool,
 }
 
 impl Options {
@@ -200,11 +204,13 @@ impl Options {
             return err("import needs --passphrase-file and the bundle file");
         };
         let descriptor = self.descriptor.take();
+        let dry_run = self.dry_run;
         Ok(Command::Import {
             source: self.source()?,
             bundle,
             passphrase_file,
             descriptor,
+            dry_run,
         })
     }
 
@@ -247,10 +253,12 @@ USAGE:
       audit log and stored attachment files) to a new bundle FILE, signed by this host and
       encrypted with the passphrase in P (mode 0600, at least 16 bytes). Invitation secrets
       never leave. Stop `run` first.
-  zaun-host import [--config F | --data-dir D] --passphrase-file P [--descriptor F] FILE
+  zaun-host import [--config F | --data-dir D] --passphrase-file P [--descriptor F] [--dry-run] FILE
       Load a bundle. The owner's descriptor in force must delegate the community to this
       host: it is in the bundle when the owner published it on the old host before the
       export, else give it as F (JSON with `descriptor` and `delegation`). Stop `run` first.
+      --dry-run checks everything and prints who could run the community and which bots
+      come with what grants, then keeps nothing.
   zaun-host bot install --community ID [--grant-all | --grant CAP,...] [--yes] FILE|https-URL
   zaun-host bot list    [--community ID]
   zaun-host bot info    --community ID BOT

@@ -1,7 +1,8 @@
-//! Bot secrets at rest (migration 0015): a hosted bot's member secret and its settings' values
-//! are sealed in `host.db` under the host key, sealed on open when an older host left them in
-//! the clear, and travel opened inside an (encrypted) bundle to be sealed again by the
-//! importing host under its own key.
+//! Bots at rest and on the move. A hosted bot's member secret and its settings' values are
+//! sealed in `host.db` under the host key (migration 0015), sealed on open when an older host
+//! left them in the clear, and travel opened inside an (encrypted) bundle to be sealed again by
+//! the importing host under its own key. A bot package larger than a bundle record travels in
+//! package chunks.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod admin_common;
@@ -19,11 +20,12 @@ use serde_json::json;
 use support::{Net, community, ok};
 use zaun_community_engine::bot_policy::BotLoad;
 use zaun_community_engine::export::{
-    Authority, FileSink, FileSource, Record, RecordSink, RecordSource,
+    FileSink, FileSource, RECORD_MAX, Record, RecordSink, RecordSource,
 };
 use zaun_community_engine::transport::FileRef;
 use zaun_community_engine::{AttachmentLimits, CreationPolicy, EngineConfig, VoiceConfig};
 use zaun_community_protocol::client::owner::{self, delegate, next_revision, publish_body};
+use zaun_community_protocol::crypto::content_hash;
 use zaun_community_protocol::ids::BotId;
 
 const TOKEN: &str = "s3cret-token-of-the-music-bot";
@@ -232,12 +234,10 @@ impl FileSink for NoFiles {
     fn discard(&mut self) {}
 }
 
-#[test]
-fn a_bundle_carries_the_secrets_to_a_host_with_another_key() {
-    let (mut old, mut f, bot) = with_bot();
-    let secret = *load(&old, bot).voice_key.unwrap().0.expose_secret();
+/// Hands community `f` over from `old` to a fresh host and exports it there-bound.
+fn hand_off_and_export(old: &mut Net, f: &mut support::Fixture) -> (Net, Bundle) {
     let c = f.genesis.community_id;
-    let (mut new, _) = net();
+    let (new, _) = net();
     // The owner delegates the community to the new host and says so on the old one.
     let root = Root::of(&f.genesis);
     let info = owner::HostInfo::new(new.host_public_key(), vec!["simplex:/new".to_owned()]);
@@ -249,27 +249,34 @@ fn a_bundle_carries_the_secrets_to_a_host_with_another_key() {
         None,
     )
     .unwrap();
-    let authority = Authority {
-        descriptor: signed.to_json(),
-        delegation: g.to_json(),
-    };
-    let body = json!({"descriptor": authority.descriptor, "delegation": authority.delegation});
+    let body = json!({"descriptor": signed.to_json(), "delegation": g.to_json()});
     ok(&f
         .owner
-        .call(&mut old, "community.descriptor.publish", None, body));
+        .call(old, "community.descriptor.publish", None, body));
     let mut bundle = Bundle::default();
     old.engine
         .export_community(c, &mut NoFiles::default(), &mut bundle)
         .unwrap();
-    // Inside the (encrypted) bundle the values are opened, so the next host can use them.
-    let all: Vec<u8> = bundle
+    (new, bundle)
+}
+
+fn flat(bundle: &Bundle) -> Vec<u8> {
+    bundle
         .0
         .iter()
         .flat_map(|r| match r {
             Record::Chunk(b) | Record::Manifest(b) => b.clone(),
         })
-        .collect();
-    assert!(contains(&all, TOKEN.as_bytes()));
+        .collect()
+}
+
+#[test]
+fn a_bundle_carries_the_secrets_to_a_host_with_another_key() {
+    let (mut old, mut f, bot) = with_bot();
+    let secret = *load(&old, bot).voice_key.unwrap().0.expose_secret();
+    let (mut new, mut bundle) = hand_off_and_export(&mut old, &mut f);
+    // Inside the (encrypted) bundle the values are opened, so the next host can use them.
+    assert!(contains(&flat(&bundle), TOKEN.as_bytes()));
 
     new.engine
         .import_community(&mut bundle, &mut NoFiles::default(), None)
@@ -283,4 +290,78 @@ fn a_bundle_carries_the_secrets_to_a_host_with_another_key() {
         "opens under the new host's key"
     );
     assert_eq!(l.voice_key.unwrap().0.expose_secret(), &secret);
+}
+
+#[test]
+fn a_bot_package_larger_than_a_record_moves_in_chunks() {
+    let (mut old, mut f, _) = with_bot();
+    let c = f.genesis.community_id;
+    // 17 MiB: more than one bundle record holds (RECORD_MAX, 16 MiB).
+    let big: Vec<u8> = (0..17u32 << 20)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
+        .collect();
+    let sha3 = content_hash(&big);
+    raw(&old)
+        .execute(
+            "INSERT INTO bot_packages (community_id, sha3, bytes, created_at) VALUES (?1, ?2, ?3, 1)",
+            rusqlite::params![c.as_bytes(), sha3.to_vec(), big],
+        )
+        .unwrap();
+    let (mut new, mut bundle) = hand_off_and_export(&mut old, &mut f);
+    let largest = bundle
+        .0
+        .iter()
+        .map(|r| match r {
+            Record::Chunk(b) | Record::Manifest(b) => b.len(),
+        })
+        .max()
+        .unwrap();
+    assert!(largest < RECORD_MAX, "{largest}");
+    new.engine
+        .import_community(&mut bundle, &mut NoFiles::default(), None)
+        .unwrap();
+    let moved: Vec<u8> = raw(&new)
+        .query_row(
+            "SELECT bytes FROM bot_packages WHERE sha3 = ?1",
+            [sha3.to_vec()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(moved == big, "the package arrives whole");
+    // The running bot's package came along too.
+    let packages: i64 = raw(&new)
+        .query_row(
+            "SELECT count(*) FROM bot_packages WHERE length(bytes) > 0",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(packages, 2);
+}
+
+#[test]
+fn a_dry_run_shows_the_admins_and_bots_and_keeps_nothing() {
+    let (mut old, mut f, bot) = with_bot();
+    let owner = f.owner.member.unwrap();
+    let (mut new, mut bundle) = hand_off_and_export(&mut old, &mut f);
+    let preview = new.engine.preview_import(&mut bundle, None).unwrap();
+    assert_eq!(preview.admins.len(), 1);
+    assert_eq!(preview.admins[0].member_id, owner);
+    assert!(preview.admins[0].owner);
+    assert!(!preview.everyone_admin);
+    assert_eq!(preview.bots.len(), 1);
+    let b = &preview.bots[0];
+    assert_eq!((b.bot_id, b.app_id.as_str()), (bot, "org.example.music"));
+    assert_eq!(b.permissions.bits(), VOICE_BITS);
+    assert!(b.grants.contains("\"voice\":true"), "{}", b.grants);
+    // Nothing was kept: the community is not there, and a real import still works.
+    let rows: i64 = raw(&new)
+        .query_row("SELECT count(*) FROM communities", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 0);
+    let summary = new
+        .engine
+        .import_community(&mut bundle, &mut NoFiles::default(), None)
+        .unwrap();
+    assert_eq!(summary, preview.summary);
 }

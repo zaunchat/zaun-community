@@ -21,6 +21,9 @@ pub enum Kind {
     /// Only stored files (uploads in progress stay behind), and only those whose bytes the
     /// exporter still has; each one's bytes follow the tables.
     Attachments,
+    /// `bytes` (a bot package, up to 64 MiB) travels empty; the package's bytes follow the
+    /// attachments' in package chunks.
+    Packages,
 }
 
 /// The exported tables, parents before children. An import must see them in this order.
@@ -56,7 +59,7 @@ pub const TABLES: &[(&str, Kind)] = &[
     ("report_evidence", Kind::Plain),
     ("audit_log", Kind::Audit),
     // Bots (ADR-0019): packages before the bots that name them, commands after.
-    ("bot_packages", Kind::Plain),
+    ("bot_packages", Kind::Packages),
     ("bots", Kind::Plain),
     ("app_commands", Kind::Plain),
     // Settings' values, secrets included: the bundle is encrypted.
@@ -97,6 +100,7 @@ const SEALED: &[(&str, &str, &str)] = &[
 /// The expression reading `column` of `table` for a bundle.
 fn exported(table: &str, column: &str) -> String {
     let opened = match (table, column) {
+        ("bot_packages", "bytes") => return "X'' AS bytes".to_owned(),
         ("bots", "member_secret") => {
             "zaun_unseal('member_secret', community_id, bot_id, '', member_secret_sealed)"
         }

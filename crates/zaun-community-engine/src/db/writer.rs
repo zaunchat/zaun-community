@@ -65,6 +65,25 @@ impl Writer {
         Ok(value)
     }
 
+    /// Runs `f` in one `BEGIN IMMEDIATE` transaction that is always rolled back: a dry run.
+    ///
+    /// # Errors
+    /// `f`'s error, or the SQLite error from `BEGIN` or `ROLLBACK`.
+    pub fn rolled_back<T, E>(
+        &mut self,
+        f: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<rusqlite::Error>,
+    {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let value = f(&tx);
+        tx.rollback()?;
+        value
+    }
+
     /// Registers the secrets-at-rest functions under `host`'s key ([`super::secrets`]) and
     /// seals what is still in the clear (after migration 0015). When it sealed anything, the
     /// WAL is checkpointed and truncated, so no page with the plaintext stays in

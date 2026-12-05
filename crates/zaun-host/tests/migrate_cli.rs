@@ -275,6 +275,19 @@ fn a_community_moves_through_the_command_line() {
     // Never overwrites.
     assert_eq!(cli(&export), ExitCode::FAILURE);
 
+    // A dry run verifies and keeps nothing: the real import below still succeeds.
+    assert_eq!(
+        cli(&[
+            "import",
+            "--dry-run",
+            "--data-dir",
+            b_s,
+            "--passphrase-file",
+            pass_s,
+            bundle_s
+        ]),
+        ExitCode::SUCCESS
+    );
     // A wrong passphrase imports nothing.
     let wrong = root.path().join("wrong.key");
     private(&wrong, "not the bundle passphrase at all");
