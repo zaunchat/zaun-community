@@ -8,7 +8,7 @@ mod common;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use zaun_community_engine::db::{MIGRATIONS, Writer};
-use zaun_community_engine::repo::{communities, members, message_events};
+use zaun_community_engine::repo::{communities, message_events};
 use zaun_community_protocol::ids::{ChannelId, MemberId, MessageId};
 
 fn at_version_14(path: &std::path::Path) -> Connection {
@@ -46,7 +46,14 @@ fn a_version_14_database_upgrades_and_redacts_its_history() {
     {
         let conn = at_version_14(&path);
         communities::insert(&conn, c, &common::community_record(None)).unwrap();
-        members::insert(&conn, c, &common::active_member(author, 1, "a")).unwrap();
+        // Raw SQL: the repo's insert writes columns later migrations add.
+        conn.execute(
+            "INSERT INTO members (community_id, member_id, member_key, member_key_hash, \
+             nickname, state, requested_at, joined_at) \
+             VALUES (?1, ?2, x'00', zeroblob(32), 'a', 'active', 1, 1)",
+            params![c.as_bytes(), author.as_bytes()],
+        )
+        .unwrap();
         conn.execute(
             "INSERT INTO channels (community_id, channel_id, kind, name, position, created_at) \
              VALUES (?1, ?2, 'text', 'general', 0, 1)",

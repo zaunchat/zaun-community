@@ -122,7 +122,7 @@ fn migration_0011_gives_everyone_bot_commands_unless_an_owner_took_them_away() {
 }
 
 /// The tables migration 0015 reads and changes, with only the columns it touches.
-const BEFORE_0015: &str = "
+const BEFORE_0016: &str = "
     CREATE TABLE member_channel_floor (community_id BLOB, member_id BLOB, channel_id BLOB,
         floor_seq INTEGER NOT NULL CHECK (floor_seq >= 1), set_at INTEGER NOT NULL) STRICT;
     CREATE TABLE messages (community_id BLOB, channel_id BLOB, created_seq INTEGER,
@@ -134,9 +134,9 @@ const BEFORE_0015: &str = "
         admission_overrides TEXT NOT NULL DEFAULT '{}') STRICT;";
 
 #[test]
-fn migration_0015_keeps_each_members_invitation_overrides() {
+fn migration_0016_keeps_each_members_invitation_overrides() {
     let conn = conn();
-    conn.execute_batch(BEFORE_0015).unwrap();
+    conn.execute_batch(BEFORE_0016).unwrap();
     conn.execute_batch(
         "INSERT INTO invites VALUES (x'01', x'0b', '{\"waiting_period_s\":600,\
              \"probation_period_s\":7200,\"probation_activity_min\":4,\
@@ -147,7 +147,7 @@ fn migration_0015_keeps_each_members_invitation_overrides() {
          INSERT INTO members VALUES (x'01', x'03', 'active', 1000, NULL, NULL, NULL);",
     )
     .unwrap();
-    let m = MIGRATIONS.iter().find(|m| m.version == 15).unwrap();
+    let m = MIGRATIONS.iter().find(|m| m.version == 16).unwrap();
     conn.execute_batch(m.sql).unwrap();
     type Row = (
         Option<i64>,
@@ -174,9 +174,9 @@ fn migration_0015_keeps_each_members_invitation_overrides() {
 }
 
 #[test]
-fn migration_0015_backfills_access_from_the_head_at_access_time() {
+fn migration_0016_backfills_access_from_the_head_at_access_time() {
     let conn = conn();
-    conn.execute_batch(BEFORE_0015).unwrap();
+    conn.execute_batch(BEFORE_0016).unwrap();
     conn.execute_batch(
         "INSERT INTO messages VALUES (x'01', x'0a', 1, 1, 100), (x'01', x'0a', 2, 1, 200),
              (x'01', x'0a', 3, 2, 200), (x'01', x'0a', 4, 2, 300);
