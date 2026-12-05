@@ -35,10 +35,11 @@ pub struct ControlServer {
 
 impl ControlServer {
     /// Listens on `path` (replacing a stale socket, never another kind of file), mode 0600,
-    /// and answers through `control` on a thread of its own.
+    /// and answers through `control` on a thread of its own, only to clients of the host's
+    /// own user or root (`SO_PEERCRED`).
     ///
-    /// The socket is created with the process umask before its mode is narrowed; the data
-    /// directory's 0700 mode keeps anyone else from reaching it in between.
+    /// The socket is bound inside a fresh 0700 directory, narrowed to 0600 there and only then
+    /// renamed to `path`, so it is never reachable with a wider mode.
     ///
     /// # Errors
     /// [`HostError::Io`] when the socket cannot be created; [`HostError::Thread`].
@@ -59,9 +60,7 @@ impl ControlServer {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(io(path, e)),
         }
-        let listener = UnixListener::bind(path).map_err(|e| io(path, e))?;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| io(path, e))?;
+        let listener = bind_private(path)?;
         let stop = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&stop);
         let thread = std::thread::Builder::new()
@@ -94,13 +93,63 @@ impl Drop for ControlServer {
     }
 }
 
+/// Binds a socket at `path` that is 0600 from the moment it is reachable there.
+fn bind_private(path: &Path) -> Result<UnixListener, HostError> {
+    use std::os::unix::fs::DirBuilderExt;
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let mut tag = [0u8; 8];
+    getrandom::fill(&mut tag).map_err(|_| HostError::Invalid("random number generator"))?;
+    let hex: String = tag.iter().map(|b| format!("{b:02x}")).collect();
+    let staging = parent.join(format!(".control-{hex}"));
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&staging)
+        .map_err(|e| io(&staging, e))?;
+    let inner = staging.join("sock");
+    let bound = UnixListener::bind(&inner)
+        .map_err(|e| io(&inner, e))
+        .and_then(|l| {
+            std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o600))
+                .map_err(|e| io(&inner, e))?;
+            std::fs::rename(&inner, path).map_err(|e| io(path, e))?;
+            Ok(l)
+        });
+    let _ = std::fs::remove_file(&inner);
+    let _ = std::fs::remove_dir(&staging);
+    bound
+}
+
+/// Whether a client running as `peer` may use the socket: the host's own user, or root.
+pub(super) fn peer_allowed(peer: u32, own: u32) -> bool {
+    peer == own || peer == 0
+}
+
+/// The client's user id, from `SO_PEERCRED`.
+fn peer_uid(stream: &UnixStream) -> std::io::Result<u32> {
+    rustix::net::sockopt::socket_peercred(stream)
+        .map(|c| c.uid.as_raw())
+        .map_err(std::io::Error::from)
+}
+
 fn serve(listener: &UnixListener, control: &dyn BotControl, stop: &AtomicBool, log: Logger) {
+    let own = rustix::process::geteuid().as_raw();
     for stream in listener.incoming() {
         if stop.load(Ordering::SeqCst) {
             return;
         }
         match stream {
             Ok(stream) => {
+                match peer_uid(&stream) {
+                    Ok(uid) if peer_allowed(uid, own) => {}
+                    Ok(uid) => {
+                        log.warn(format_args!("control: refused a client of user {uid}"));
+                        continue;
+                    }
+                    Err(e) => {
+                        log.warn(format_args!("control: no peer credentials: {}", e.kind()));
+                        continue;
+                    }
+                }
                 if let Err(e) = answer(stream, control) {
                     log.debug(format_args!("control: request not answered: {}", e.kind()));
                 }
