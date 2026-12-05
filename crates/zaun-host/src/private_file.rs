@@ -35,7 +35,10 @@ pub enum PrivateFileError {
     #[error("{0} is a symbolic link; it must be the file itself")]
     Link(PathBuf),
     /// The file or directory belongs to another user than the one running zaun-host.
-    #[error("{path} belongs to uid {owner}, not to uid {me} running zaun-host (chown it)")]
+    #[error(
+        "{path} belongs to uid {owner}, not to uid {me} running this zaun-host: run it as the \
+         user that owns the data directory"
+    )]
     NotOwner {
         /// The file.
         path: PathBuf,
@@ -149,7 +152,8 @@ pub fn read_owned(path: &Path, max_len: usize) -> Result<Zeroizing<Vec<u8>>, Pri
     read_open(path, file, max_len)
 }
 
-/// Fails unless `meta` (of `path`) belongs to this process's effective uid.
+/// Fails unless `meta` (of `path`) belongs to this process's effective uid, or the process
+/// runs as root (an operator's `sudo zaun-host export`, as hosting.md shows it).
 ///
 /// # Errors
 /// [`PrivateFileError::NotOwner`].
@@ -158,7 +162,7 @@ pub fn check_owner(path: &Path, meta: &std::fs::Metadata) -> Result<(), PrivateF
     {
         use std::os::unix::fs::MetadataExt;
         let me = rustix::process::geteuid().as_raw();
-        if meta.uid() != me {
+        if meta.uid() != me && me != 0 {
             return Err(PrivateFileError::NotOwner {
                 path: path.to_owned(),
                 owner: meta.uid(),
