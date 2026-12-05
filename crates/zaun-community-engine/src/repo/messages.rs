@@ -146,8 +146,11 @@ pub fn edit(
     Ok(())
 }
 
-/// Turns a message into a tombstone (content, embeds, components and mentions removed,
-/// `secure_delete` overwrites them).
+/// Turns a message into a tombstone (content, embeds, components, mentions, the interaction
+/// it answered and its protocol flags removed; `secure_delete` overwrites them), and rewrites
+/// its stored `message.created` and `message.updated` events as `message.deleted`
+/// ([`message_events::redact`](super::message_events::redact)), so no path that deletes a
+/// message leaves its text in the event log.
 ///
 /// # Errors
 /// SQLite errors.
@@ -159,10 +162,11 @@ pub fn tombstone(
 ) -> rusqlite::Result<()> {
     conn.prepare_cached(
         "UPDATE messages SET content = NULL, embeds = NULL, components = NULL, mentions = NULL, \
-         deleted_at = ?3 \
+         interaction_metadata = NULL, wire_flags = 0, deleted_at = ?3 \
          WHERE community_id = ?1 AND message_id = ?2",
     )?
     .execute(params![c.as_bytes(), m.as_bytes(), sql::int(now)?])?;
+    super::message_events::redact(conn, c, m)?;
     Ok(())
 }
 

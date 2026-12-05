@@ -244,7 +244,10 @@ impl Engine {
         config: EngineConfig,
         clock: Arc<dyn Clock>,
     ) -> Result<Self, EngineError> {
-        let db = crate::db::Writer::open(db_path)?;
+        let mut db = crate::db::Writer::open(db_path)?;
+        // Migration 0015: redact the stored events of messages deleted or edited before it.
+        db.transaction(|tx| crate::repo::message_events::backfill(tx))
+            .map_err(|e| EngineError::Db(e.into()))?;
         let public = host_key.public_key();
         let id = zaun_community_protocol::crypto::host_id(&public);
         let window = config

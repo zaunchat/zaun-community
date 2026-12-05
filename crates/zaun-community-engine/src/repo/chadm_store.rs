@@ -122,11 +122,16 @@ pub(super) fn clear_overrides(
 }
 
 /// Deletes channel `ch`; its overrides, floors, counters, policies, messages, slowmode and
-/// landing invitations go with it (`ON DELETE CASCADE`).
+/// landing invitations go with it (`ON DELETE CASCADE`), and so do its channel-stream events
+/// (which carry its messages' text but have no foreign key to it).
 ///
 /// # Errors
 /// SQLite errors (a child still pointing at it).
 pub(super) fn delete(conn: &Connection, c: CommunityId, ch: ChannelId) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM events WHERE community_id = ?1 AND channel_id = ?2",
+        params![c.as_bytes(), ch.as_bytes()],
+    )?;
     conn.execute(
         "DELETE FROM channels WHERE community_id = ?1 AND channel_id = ?2",
         params![c.as_bytes(), ch.as_bytes()],

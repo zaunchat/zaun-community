@@ -9,7 +9,7 @@ use zaun_community_protocol::ids::{AuditId, ChannelId, CommunityId, MemberId};
 use super::event_json::{envelope, related_channel};
 use super::{Audience, Ctx, LiveEvent, ServiceError, resolve_audience};
 use crate::repo::audit::{self, AuditRecord};
-use crate::repo::{counters, events};
+use crate::repo::{counters, events, message_events};
 
 impl Ctx<'_> {
     /// The community events are emitted in: the actor's, or the one just bound.
@@ -37,6 +37,17 @@ impl Ctx<'_> {
     /// SQLite or serialisation errors (`INTERNAL`).
     pub fn emit_channel(&mut self, ch: ChannelId, event: &Event) -> Result<u64, ServiceError> {
         let c = self.event_community()?;
+        let subject = match event {
+            Event::MessageCreated(b) => Some(b.message_id),
+            Event::MessageUpdated(b) => Some(b.message_id),
+            Event::MessageDeleted(b) => Some(b.message_id),
+            _ => None,
+        };
+        // An edit's earlier events take the edited state, so the old text is not replayed
+        // (deletions redact in `messages::tombstone`).
+        if let (Event::MessageUpdated(_), Some(m)) = (event, subject) {
+            message_events::redact(self.tx, c, m)?;
+        }
         let seq = counters::next_channel(self.tx, c, ch)?;
         let json = envelope(
             event,
@@ -46,13 +57,14 @@ impl Ctx<'_> {
             self.now_ms,
             self.event_actor(),
         )?;
-        events::insert(
+        events::insert_about(
             self.tx,
             c,
             Some((ch, seq)),
             event.name(),
             &json,
             self.now_ms,
+            subject,
         )?;
         Ok(seq)
     }
