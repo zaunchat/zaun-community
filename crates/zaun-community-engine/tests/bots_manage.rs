@@ -484,6 +484,17 @@ fn the_operator_installs_within_the_ceiling() {
     );
     let (info, _) = net.engine.operator_bot(c, OperatorBotOp::Info(id));
     assert_eq!(info.unwrap()["state"], "crashed");
+    // The operator's changes are audited with no actor, never as the owner's (§8.13).
+    let mut owner = f.owner;
+    let log = ok(&owner.call(&mut net, "audit.list", None, json!({"limit": 50})));
+    let entries = log["entries"].as_array().unwrap();
+    for action in ["bot.install", "bot.crashed"] {
+        let e = entries
+            .iter()
+            .find(|e| e["action"] == action)
+            .unwrap_or_else(|| panic!("{action} in {log}"));
+        assert_eq!(e["actor_id"], Value::Null, "{e}");
+    }
 }
 
 #[test]

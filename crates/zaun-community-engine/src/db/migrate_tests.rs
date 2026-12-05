@@ -283,4 +283,63 @@ fn migration_0018_keeps_bot_settings_in_the_clear_for_the_engine_to_seal() {
         [],
     );
     assert!(both.is_err(), "a value is either clear or sealed");
+#[test]
+fn migration_0019_keeps_the_audit_log_and_lets_the_operators_bot_changes_have_no_actor() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    // Audit rows without their community and members: only the table is under test.
+    conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+    let before: Vec<Migration> = MIGRATIONS
+        .iter()
+        .copied()
+        .filter(|m| m.version < 19)
+        .collect();
+    apply(&mut conn, &before).unwrap();
+    let insert = "INSERT INTO audit_log (seq, audit_id, community_id, actor_member_id, action, \
+        target_kind, changes, created_at) VALUES (?1, ?2, x'01', ?3, ?4, 'member', '{}', 5)";
+    let actor: Option<Vec<u8>> = Some(vec![7; 16]);
+    conn.execute(
+        insert,
+        rusqlite::params![3, vec![1u8; 16], actor, "role.update"],
+    )
+    .unwrap();
+    conn.execute(
+        insert,
+        rusqlite::params![9, vec![2u8; 16], None::<Vec<u8>>, "lockdown.expire"],
+    )
+    .unwrap();
+    // Before: the operator's bot change needs an actor.
+    let none: Option<Vec<u8>> = None;
+    assert!(
+        conn.execute(
+            insert,
+            rusqlite::params![10, vec![3u8; 16], none, "bot.install"]
+        )
+        .is_err()
+    );
+    apply(&mut conn, MIGRATIONS).unwrap();
+    let rows: Vec<(i64, String)> = conn
+        .prepare("SELECT seq, action FROM audit_log ORDER BY seq")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        rows,
+        [(3, "role.update".into()), (9, "lockdown.expire".into())]
+    );
+    let add = "INSERT INTO audit_log (audit_id, community_id, actor_member_id, action, \
+        target_kind, created_at) VALUES (?1, x'01', NULL, ?2, 'member', 6)";
+    conn.execute(add, rusqlite::params![vec![4u8; 16], "bot.install"])
+        .unwrap();
+    assert!(
+        conn.execute(add, rusqlite::params![vec![5u8; 16], "role.update"])
+            .is_err()
+    );
+    let next: i64 = conn
+        .query_row("SELECT max(seq) FROM audit_log", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(next, 10, "seq continues after the copied rows");
+    assert!(table_exists(&conn, "audit_log"));
+    assert!(!table_exists(&conn, "audit_log_next"));
 }

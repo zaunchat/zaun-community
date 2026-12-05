@@ -130,7 +130,8 @@ impl Ctx<'_> {
     }
 
     /// Writes an audit entry by the actor (§8.8). `target` is `(kind, id bytes)`; `changes`
-    /// is `{"field": [old, new]}` and never holds message content or secrets.
+    /// is `{"field": [old, new]}` and never holds message content or secrets. The host
+    /// operator's bot changes have no actor (§8.13, `actor_id: null`).
     ///
     /// # Errors
     /// SQLite errors (`INTERNAL`), `NOT_BOUND`.
@@ -143,19 +144,23 @@ impl Ctx<'_> {
         changes: &Value,
     ) -> Result<AuditId, ServiceError> {
         let c = self.event_community()?;
-        // The host operator acts for the owner: `audit_log` requires an actor for these
-        // actions, so the entry names the owner.
         let actor = match (self.event_actor(), self.operator) {
-            (Some(a), _) => a,
-            (None, Some(oc)) => crate::repo::communities::get(self.tx, oc)?
-                .and_then(|r| r.owner_member_id)
-                .ok_or_else(|| ServiceError::from(ErrorBody::not_bound()))?,
+            (Some(a), _) => Some(a),
+            // The operator's `zaun-host bot …` changes are the host's own.
+            (None, Some(_)) if action.starts_with("bot.") => None,
+            // Anything else the operator does acts for the owner: `audit_log` requires an
+            // actor for those actions, so the entry names the owner.
+            (None, Some(oc)) => Some(
+                crate::repo::communities::get(self.tx, oc)?
+                    .and_then(|r| r.owner_member_id)
+                    .ok_or_else(|| ServiceError::from(ErrorBody::not_bound()))?,
+            ),
             (None, None) => return Err(ErrorBody::not_bound().into()),
         };
         let audit_id = self.new_id(AuditId::random)?;
         let rec = AuditRecord {
             audit_id,
-            actor: Some(actor),
+            actor,
             action,
             target_kind: target.0,
             target_id: target.1,
