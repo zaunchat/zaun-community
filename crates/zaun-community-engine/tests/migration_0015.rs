@@ -7,8 +7,8 @@ mod common;
 
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
-use zaun_community_engine::db::{MIGRATIONS, Writer};
-use zaun_community_engine::repo::{communities, message_events};
+use zaun_community_engine::db::{MIGRATIONS, SCHEMA_VERSION, Writer};
+use zaun_community_engine::repo::message_events;
 use zaun_community_protocol::ids::{ChannelId, MemberId, MessageId};
 
 fn at_version_14(path: &std::path::Path) -> Connection {
@@ -45,7 +45,13 @@ fn a_version_14_database_upgrades_and_redacts_its_history() {
     let damaged = MessageId::random().unwrap();
     {
         let conn = at_version_14(&path);
-        communities::insert(&conn, c, &common::community_record(None)).unwrap();
+        conn.execute(
+            "INSERT INTO communities (community_id, descriptor, descriptor_sig, revision, \
+             delegation, delegation_sig, delegation_epoch, state, created_at) \
+             VALUES (?1, x'01', x'01', 1, x'01', x'01', 1, 'active', 0)",
+            params![c.as_bytes()],
+        )
+        .unwrap();
         // Raw SQL: the repo's insert writes columns later migrations add.
         conn.execute(
             "INSERT INTO members (community_id, member_id, member_key, member_key_hash, \
@@ -148,7 +154,7 @@ fn a_version_14_database_upgrades_and_redacts_its_history() {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     }
     let mut w = Writer::open(&path).unwrap();
-    assert_eq!(w.schema_version().unwrap(), 16);
+    assert_eq!(w.schema_version().unwrap(), i64::from(SCHEMA_VERSION));
     let skipped = w.transaction(|tx| message_events::backfill(tx)).unwrap();
     assert_eq!(skipped, Some(1), "the damaged row is reported, not fatal");
     let again = w.transaction(|tx| message_events::backfill(tx)).unwrap();
