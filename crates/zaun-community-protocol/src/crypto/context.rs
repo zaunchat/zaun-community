@@ -44,9 +44,8 @@ pub enum Context {
 }
 
 impl Context {
-    /// Every context this crate signs or verifies. Not the §3.5 table's order or set: the
-    /// voice contexts (ADR-0018) are not in that table, and its `zaun/v1/registry-catalog`
-    /// has no code.
+    /// Every context this crate signs or verifies. Not the §3.5 table's order or set: its
+    /// `zaun/v1/registry-catalog` has no code.
     pub const ALL: [Self; 13] = [
         Self::Descriptor,
         Self::Delegation,
