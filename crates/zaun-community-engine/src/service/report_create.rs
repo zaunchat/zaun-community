@@ -81,6 +81,10 @@ pub(super) fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
     ctx.require(None, false, Permissions::empty())?;
     let actor = ctx.actor()?.clone();
     let (c, now) = (actor.community, ctx.now_ms);
+    // A bot member cannot create reports (§8.13).
+    if crate::repo::bots::of_member(ctx.tx, c, actor.id())?.is_some() {
+        return Err(ErrorBody::forbidden(None, None).into());
+    }
     limits(ctx, &actor)?;
     let target_member = match body.target {
         // SPEC: a reported member must be "visible to the reporter"; pending members (seen only

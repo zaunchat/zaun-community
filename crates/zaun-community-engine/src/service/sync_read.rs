@@ -12,23 +12,30 @@ use super::budget::{Budget, json_len};
 use super::history_rule::Window;
 use super::moderation::lock_query::expensive_cut;
 use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok, render_event};
+use crate::distrib::strip::{for_bot, needs_stripping};
 use crate::repo::events::StreamEvent;
 use crate::repo::{counters, events};
 
 /// A page, or `None` when the cursor is older than the retained range (`RESYNC_REQUIRED`).
 type Page = Option<(Vec<Box<RawValue>>, bool)>;
 
+/// The page's events as `actor` may read them: a bot without `message_content` gets message
+/// events without content, as live (§8.13).
 fn rendered(
+    ctx: &Ctx<'_>,
+    actor: &Actor,
     rows: Vec<StreamEvent>,
     limit: usize,
 ) -> Result<(Vec<Box<RawValue>>, bool), ServiceError> {
+    let strip = needs_stripping(ctx.tx, actor.community, actor.id())?;
     let more = rows.len() > limit;
     let mut out = Vec::with_capacity(rows.len().min(limit));
     for row in rows.into_iter().take(limit) {
-        out.push(RawValue::from_string(render_event(
-            &row.payload,
-            Some(row.seq),
-        )?)?);
+        let mut json = render_event(&row.payload, Some(row.seq))?;
+        if strip {
+            json = for_bot(ctx.tx, actor.community, actor.id(), &json)?;
+        }
+        out.push(RawValue::from_string(json)?);
     }
     Ok((out, more))
 }
@@ -44,7 +51,7 @@ pub(super) fn member_page(
         return Ok(None);
     }
     let rows = events::member_range(ctx.tx, actor.community, actor.id(), after, limit as u32 + 1)?;
-    rendered(rows, limit).map(Some)
+    rendered(ctx, actor, rows, limit).map(Some)
 }
 
 /// The channel page above `max(after, floor)` and the floor reported with it (the stream
@@ -71,7 +78,7 @@ pub(super) fn channel_page(
         return Ok((None, floor));
     }
     let rows = events::channel_range(ctx.tx, actor.community, view.id(), start, limit as u32 + 1)?;
-    Ok((Some(rendered(rows, limit)?), floor))
+    Ok((Some(rendered(ctx, actor, rows, limit)?), floor))
 }
 
 /// `sync.events` for the member stream or one channel stream. The page stops before it
