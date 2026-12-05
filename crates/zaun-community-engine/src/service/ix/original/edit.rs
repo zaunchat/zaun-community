@@ -1,16 +1,21 @@
 //! Editing a bot's channel message in answer to an interaction (§8.14).
 
-use zaun_community_protocol::command::object::{MessageBody, check_message_components, flags};
+use zaun_community_protocol::bits::Permissions;
+use zaun_community_protocol::command::object::{
+    Component, Embed, MessageBody, check_message_components, flags,
+};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{Event, MessageUpdated};
 use zaun_community_protocol::ids::MessageId;
+use zaun_community_protocol::permissions::Resolved;
 
 use super::super::super::error::body_error;
 use super::super::super::mentions::replace_on_edit;
-use super::super::super::message::{embed_pictures, within_json_max};
-use super::super::super::{Actor, Ctx, ServiceError};
+use super::super::super::message::{embed_pictures, has_link, within_json_max};
+use super::super::super::{Actor, ChannelView, Ctx, ServiceError};
 use super::super::post::component_files;
 use super::super::reply;
+use crate::repo::attachments::AttachmentRecord;
 use crate::repo::interactions::InteractionRow;
 use crate::repo::{attachments, messages};
 
@@ -33,6 +38,50 @@ pub(super) fn new_flags(old: u32, given: Option<u32>) -> Result<u32, ServiceErro
     }
 }
 
+/// The layout of an edited message: with `IS_COMPONENTS_V2` no content or embeds, components
+/// valid for the layout, pictures and files among `files` (the message's attachments), and
+/// the whole within the JSON size.
+///
+/// # Errors
+/// `BAD_REQUEST` naming the field, `PAYLOAD_TOO_LARGE`.
+pub(in super::super) fn check_layout(
+    content: &str,
+    embeds: &[Embed],
+    components: &[Component],
+    wire: u32,
+    files: &[AttachmentRecord],
+) -> Result<(), ServiceError> {
+    let v2 = wire & flags::IS_COMPONENTS_V2 != 0;
+    if v2 && (!content.is_empty() || !embeds.is_empty()) {
+        return Err(ErrorBody::bad_request(Some("content")).into());
+    }
+    check_message_components(components, v2).map_err(|e| ServiceError::from(body_error(&e)))?;
+    embed_pictures(embeds, files)?;
+    component_files(components, files)?;
+    within_json_max(content, embeds, components)
+}
+
+/// What an edit of a bot's reply needs of the bot in the channel `view`: new embeds or a link
+/// in new content need `EMBED_LINKS` (as `message.edit`); returns the bot's permissions there.
+///
+/// # Errors
+/// `FORBIDDEN`.
+pub(in super::super) fn check_edit(
+    ctx: &Ctx<'_>,
+    bot: &Actor,
+    view: &ChannelView,
+    body: &MessageBody,
+) -> Result<Resolved, ServiceError> {
+    let mut needed = Permissions::VIEW_CHANNEL;
+    let embeds = body.embeds.as_ref().is_some_and(|e| !e.is_empty());
+    if embeds || body.content.as_deref().is_some_and(has_link) {
+        needed |= Permissions::EMBED_LINKS;
+    }
+    let chp = bot.resolver(ctx.now_ms).channel(&view.input());
+    chp.require(needed).map_err(|d| ctx.deny(&d))?;
+    Ok(chp)
+}
+
 /// Edits the bot's live message `target` in `row`'s channel with `body` (absent fields stay).
 pub(crate) fn edit_channel(
     ctx: &mut Ctx<'_>,
@@ -53,15 +102,9 @@ pub(crate) fn edit_channel(
     let embeds = body.embeds.as_deref().unwrap_or(&msg.embeds);
     let components = body.components.as_deref().unwrap_or(&msg.components);
     let wire = new_flags(msg.wire_flags, body.flags)?;
-    let v2 = wire & flags::IS_COMPONENTS_V2 != 0;
-    if v2 && (!content.is_empty() || !embeds.is_empty()) {
-        return Err(ErrorBody::bad_request(Some("content")).into());
-    }
-    check_message_components(components, v2).map_err(|e| ServiceError::from(body_error(&e)))?;
     let files = attachments::of_message(ctx.tx, c, target)?;
-    embed_pictures(embeds, &files)?;
-    component_files(components, &files)?;
-    within_json_max(&content, embeds, components)?;
+    let chp = check_edit(ctx, bot, &view, body)?;
+    check_layout(&content, embeds, components, wire, &files)?;
     messages::edit(
         ctx.tx,
         c,
@@ -71,7 +114,6 @@ pub(crate) fn edit_channel(
         ctx.now_ms,
     )?;
     messages::set_parts(ctx.tx, c, target, body.components.as_deref(), Some(wire))?;
-    let chp = bot.resolver(ctx.now_ms).channel(&view.input());
     let mentions = replace_on_edit(ctx, bot, &chp, target, body.mentions.as_ref())?;
     let event = Event::MessageUpdated(MessageUpdated {
         message_id: target,

@@ -263,3 +263,59 @@ fn an_original_edit_cannot_change_ephemeral() {
     assert_eq!(err(&private), "BAD_REQUEST");
     assert_eq!(private["error"]["field"], "flags");
 }
+
+/// Ephemeral replies and their edits run the checks channel replies run (audit A17): the
+/// V2 layout, component kinds, pictures (none: an ephemeral message has no attachments),
+/// `EMBED_LINKS` and honoured mentions.
+#[test]
+fn ephemeral_replies_and_edits_are_checked_like_channel_ones() {
+    let mut w = World::new();
+    let cmd = ping(&mut w);
+    let edit = |w: &mut World, id: &str, body: Value| {
+        let mut b = body;
+        b["interaction_id"] = json!(id);
+        w.call(0, "interaction.original.edit", b)
+    };
+    let id = w.invoke(1, &cmd, json!([]));
+    ok(&w.respond(&id, 4, json!({"content": "plain", "flags": 64})));
+    // A V2 component in a message without the V2 layout.
+    let v2_part = json!({"components": [{"type": 10, "content": "hi"}]});
+    assert_eq!(err(&edit(&mut w, &id, v2_part)), "BAD_REQUEST");
+    // A picture an ephemeral message cannot hold.
+    let picture = json!({"embeds": [{"title": "t", "image": w.general()}]});
+    assert_eq!(err(&edit(&mut w, &id, picture)), "BAD_REQUEST");
+
+    let id = w.invoke(1, &cmd, json!([]));
+    let layout = json!({"components": [{"type": 10, "content": "v2"}], "flags": 64 | 32_768});
+    ok(&w.respond(&id, 4, layout));
+    // A V2 message never gets content.
+    assert_eq!(
+        err(&edit(&mut w, &id, json!({"content": "x"}))),
+        "BAD_REQUEST"
+    );
+
+    // Without EMBED_LINKS for the bot, no embeds, in a reply or an edit.
+    let everyone = zaun_community_protocol::ids::RoleId::EVERYONE;
+    let deny = json!({"set": [{"target": {"t": "role", "c": everyone},
+        "allow": "0", "deny": (1u64 << 20).to_string()}], "remove": []});
+    ok(&w.call(2, "channel.permissions.update", deny));
+    let id = w.invoke(1, &cmd, json!([]));
+    let embed = json!({"content": "", "embeds": [{"title": "t"}], "flags": 64});
+    assert_eq!(err(&w.respond(&id, 4, embed)), "FORBIDDEN");
+    let link = json!({"content": "see https://example.org", "flags": 64});
+    assert_eq!(err(&w.respond(&id, 4, link)), "FORBIDDEN");
+    ok(&w.respond(&id, 4, json!({"content": "ok", "flags": 64})));
+    let embed = json!({"embeds": [{"title": "t"}]});
+    assert_eq!(err(&edit(&mut w, &id, embed)), "FORBIDDEN");
+
+    // Mentions are honoured as in the channel: no @everyone without MENTION_EVERYONE.
+    let id = w.invoke(1, &cmd, json!([]));
+    let loud = json!({"content": "hey", "flags": 64,
+        "mentions": {"everyone": true, "members": [], "roles": []}});
+    ok(&w.respond(&id, 4, loud));
+    let shown = w.last(1, "interaction.message").unwrap();
+    assert_eq!(
+        shown["body"]["message"]["mentions"]["everyone"], false,
+        "{shown}"
+    );
+}

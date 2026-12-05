@@ -32,7 +32,7 @@ pub fn channel_of(ctx: &Ctx<'_>) -> Result<ChannelId, ServiceError> {
 
 /// Whether text contains a link, for `EMBED_LINKS` (§8.5).
 // SPEC: §8.5 does not define "contains a URL"; a scheme separator or a `www.` prefix counts.
-fn has_link(text: &str) -> bool {
+pub(super) fn has_link(text: &str) -> bool {
     text.contains("://") || text.to_ascii_lowercase().contains("www.")
 }
 
