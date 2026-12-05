@@ -109,6 +109,7 @@ impl VoiceSession {
             wall,
             stranded: options.end_when_stranded,
             reach: options.direct_peers,
+            rewrite_sdp: options.rewrite_sdp,
         };
         let spawned = media::spawn(
             start,

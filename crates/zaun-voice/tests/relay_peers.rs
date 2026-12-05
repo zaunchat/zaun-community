@@ -27,7 +27,7 @@ use turn_server_proto::server::TurnServer as Server;
 use turn_server_proto::stun::Instant as TurnInstant;
 use turn_server_proto::stun::agent::Transmit;
 use turn_server_proto::stun::types::TransportType;
-use zaun_community_protocol::command::object::{IcePolicy, IceServer, Opaque, VoiceParticipant};
+use zaun_community_protocol::command::object::{IcePolicy, IceServer, VoiceParticipant};
 use zaun_community_protocol::command::voice::{Join, Joined, Keys, Signal, Update};
 use zaun_community_protocol::crypto::SecretKey;
 use zaun_community_protocol::event::{
@@ -156,8 +156,6 @@ struct Host {
     ice: Vec<IceServer>,
     stays: Mutex<BTreeMap<MemberId, VoiceParticipant>>,
     boxes: Mutex<BTreeMap<MemberId, Sender<Event>>>,
-    /// Sockets that stand for a browser's other relay candidates: nothing answers there.
-    sinks: Mutex<Vec<UdpSocket>>,
     /// Each member's key: a member that joins again (a refreshed tab) keeps it.
     keys: Mutex<BTreeMap<MemberId, SecretKey>>,
 }
@@ -172,34 +170,34 @@ impl Host {
     fn session_of(&self, m: MemberId) -> VoiceSessionId {
         self.stays.lock().unwrap()[&m].voice_session
     }
+}
 
-    /// An offer or answer as a browser makes it: `EXTRA` more relay candidates before the one
-    /// that works, each at its own address.
-    fn like_a_browser(&self, data: Opaque) -> Opaque {
-        let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(data.as_bytes()) else {
-            return data;
-        };
-        let Some(sdp) = v.get("sdp").and_then(|s| s.as_str()).map(str::to_owned) else {
-            return data;
-        };
-        let Some(first) = sdp.find("a=candidate:") else {
-            return data;
-        };
-        let mut extra = String::new();
-        let mut sinks = self.sinks.lock().unwrap();
-        for i in 0..EXTRA {
-            let sink = UdpSocket::bind("127.0.0.1:0").unwrap();
-            let port = sink.local_addr().unwrap().port();
-            sinks.push(sink);
-            extra.push_str(&format!(
-                "a=candidate:{} 1 udp {} 127.0.0.1 {port} typ relay raddr 0.0.0.0 rport 0 generation 0\r\n",
-                900 + i,
-                58_532_607 - i,
-            ));
-        }
-        v["sdp"] = serde_json::Value::String(format!("{}{extra}{}", &sdp[..first], &sdp[first..]));
-        Opaque(serde_json::to_vec(&v).unwrap())
+/// Sockets that stand for a browser's other relay candidates: nothing answers there.
+static SINKS: Mutex<Vec<UdpSocket>> = Mutex::new(Vec::new());
+/// SDPs that went out with them.
+static INJECTED: AtomicUsize = AtomicUsize::new(0);
+
+/// An offer or answer as a browser makes it: `EXTRA` more relay candidates before the one
+/// that works, each at its own address. The host cannot read sealed signals, so the stays
+/// rewrite their own SDP before sealing it.
+fn like_a_browser(sdp: String) -> String {
+    let Some(first) = sdp.find("a=candidate:") else {
+        return sdp;
+    };
+    let mut extra = String::new();
+    let mut sinks = SINKS.lock().unwrap();
+    for i in 0..EXTRA {
+        let sink = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = sink.local_addr().unwrap().port();
+        sinks.push(sink);
+        extra.push_str(&format!(
+            "a=candidate:{} 1 udp {} 127.0.0.1 {port} typ relay raddr 0.0.0.0 rport 0 generation 0\r\n",
+            900 + i,
+            58_532_607 - i,
+        ));
     }
+    INJECTED.fetch_add(1, Ordering::Relaxed);
+    format!("{}{extra}{}", &sdp[..first], &sdp[first..])
 }
 
 struct Link {
@@ -251,13 +249,13 @@ impl VoiceLink for Link {
     }
 
     fn signal(&self, body: Signal) -> Result<(), String> {
-        let data = self.host.like_a_browser(body.data);
+        // Sealed: relayed as it came, as a host does.
         self.host.deliver(
             body.to,
             Event::VoiceSignal(VoiceSignal {
                 from: self.me,
                 voice_session: self.host.session_of(self.me),
-                data,
+                data: body.data,
             }),
         );
         Ok(())
@@ -329,6 +327,7 @@ fn join(host: &Arc<Host>, n: u8, deaf: bool) -> (Arc<VoiceSession>, Receiver<Voi
         me,
         options: VoiceOptions {
             self_deaf: deaf,
+            rewrite_sdp: Some(like_a_browser),
             ..VoiceOptions::default()
         },
         pins: Box::new(TrustHost::default()),
@@ -389,6 +388,10 @@ fn a_stay_that_stays_is_heard_by_every_browser_that_joins_after_it() {
         drop(listener);
     }
     drop(bot);
+    assert!(
+        INJECTED.load(Ordering::Relaxed) > 0,
+        "no browser SDP went out"
+    );
 }
 
 #[test]
@@ -430,4 +433,8 @@ fn a_stay_that_joins_browsers_already_there_reaches_them_and_those_after() {
     drop(again);
     drop(there);
     drop(bot);
+    assert!(
+        INJECTED.load(Ordering::Relaxed) > 0,
+        "no browser SDP went out"
+    );
 }

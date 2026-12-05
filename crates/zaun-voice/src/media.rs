@@ -131,6 +131,8 @@ pub(crate) struct Start {
     pub(crate) stranded: Option<Duration>,
     /// The peers' addresses a direct path may try (all when `None`).
     pub(crate) reach: Option<fn(IpAddr) -> bool>,
+    /// Rewrites this stay's SDP before it is sealed (tests only).
+    pub(crate) rewrite_sdp: Option<fn(String) -> String>,
 }
 
 #[allow(
@@ -219,6 +221,7 @@ struct Media {
     stranded: Stranded,
     /// The peers' addresses a direct path may try (all when `None`).
     reach: Option<fn(IpAddr) -> bool>,
+    rewrite_sdp: Option<fn(String) -> String>,
     /// The TURN client's clock starts here.
     base: Instant,
     links: BTreeMap<VoiceSessionId, Link>,
@@ -293,6 +296,7 @@ pub(crate) fn spawn(
         relay_lost: None,
         stranded: Stranded::new(start.stranded),
         reach: start.reach,
+        rewrite_sdp: start.rewrite_sdp,
         base: now(),
         links: BTreeMap::new(),
         refused: start.refused,
@@ -764,9 +768,23 @@ impl Media {
         rtc
     }
 
-    fn send_signal(&self, to: MemberId, session: VoiceSessionId, s: &Signal) {
-        let Some(data) = s.encode() else {
-            return self.emit(VoiceEvent::Warning("a signal was too large to send".into()));
+    /// Seals `s` for `session`'s peer and has the worker send it.
+    fn send_signal(&mut self, to: MemberId, session: VoiceSessionId, s: &Signal) {
+        let rewritten = self.rewrite_sdp.and_then(|f| match s {
+            Signal::Offer { sdp } => Some(Signal::Offer {
+                sdp: f(sdp.clone()),
+            }),
+            Signal::Answer { sdp } => Some(Signal::Answer {
+                sdp: f(sdp.clone()),
+            }),
+            Signal::Candidate { .. } | Signal::Keyed { .. } => None,
+        });
+        let data = match self
+            .stay
+            .seal_signal(&session, rewritten.as_ref().unwrap_or(s))
+        {
+            Ok(data) => data,
+            Err(why) => return self.emit(VoiceEvent::Warning(why)),
         };
         let _ = self.cmds.send(Cmd::Signal(SignalBody {
             to,

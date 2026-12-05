@@ -79,6 +79,10 @@ pub struct VoiceOptions {
     /// a peer cannot make the server probe its own network. Paths through the relay are the
     /// TURN server's to police.
     pub direct_peers: Option<fn(IpAddr) -> bool>,
+    /// Rewrites this stay's SDP offers and answers before they are sealed. Tests only: the
+    /// host cannot read signals, so a test that stands in for a browser's SDP does it here.
+    #[doc(hidden)]
+    pub rewrite_sdp: Option<fn(String) -> String>,
 }
 
 /// What a stay needs besides its link.

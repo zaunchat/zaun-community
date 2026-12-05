@@ -1,5 +1,6 @@
 //! One stay's media keys (ADR-0018): this member's key package, every peer's verified one, the
-//! epochs sent through `voice.keys`, and SFrame sealing and opening.
+//! epochs sent through `voice.keys`, SFrame sealing and opening, and the sealed signals of
+//! `voice.signal`.
 //!
 //! Peers are known by the host's voice session (the id on the wire); the key packages carry
 //! their own, which [`GroupKeys`] keys its peers by. A peer is only added with the member key
@@ -16,6 +17,7 @@ use zaun_community_protocol::crypto::voice::{
     GroupKeys, SUITE_V1, VoiceError, VoiceSessionId as KeySession,
 };
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, VoiceSessionId};
+use zeroize::Zeroizing;
 
 use crate::pins::{self, Pins, Seen};
 
@@ -181,6 +183,27 @@ impl StayKeys {
         let peer = self.peers.get(from).ok_or(VoiceError::UnknownPeer)?;
         self.group
             .accept_sender_keys(&peer.keys, sender_keys, wrapped)
+    }
+
+    /// Seals a signal for the peer of `to` (`voice.signal` `data`), signed with the member key.
+    pub(crate) fn seal_signal(
+        &mut self,
+        to: &VoiceSessionId,
+        payload: &[u8],
+    ) -> Result<Vec<u8>, VoiceError> {
+        let peer = self.peers.get(to).ok_or(VoiceError::UnknownPeer)?;
+        self.group
+            .seal_signal(&self.member_key, &peer.keys, payload)
+    }
+
+    /// Opens a signal the host relayed from `from`'s stay; a replay is [`VoiceError::Replay`].
+    pub(crate) fn open_signal(
+        &mut self,
+        from: &VoiceSessionId,
+        wire: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, VoiceError> {
+        let peer = self.peers.get(from).ok_or(VoiceError::UnknownPeer)?;
+        self.group.open_signal(&peer.keys, wire)
     }
 
     /// Seals one of this member's frames.
