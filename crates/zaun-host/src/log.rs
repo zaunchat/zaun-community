@@ -96,7 +96,8 @@ impl Logger {
 }
 
 /// The sink handed to `simplex_client::ClientBuilder::log`: its lines become `warn` entries
-/// prefixed `simplex:`. Its lines carry error details and relay names, not message content.
+/// prefixed `simplex:`. Its lines carry error kinds, not message content, contact or
+/// connection ids, or relay hosts (the fork leaves those out of its log).
 #[derive(Debug)]
 pub struct SimplexLogSink {
     logger: Logger,
