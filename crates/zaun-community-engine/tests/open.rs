@@ -11,7 +11,7 @@ use zaun_community_engine::repo::communities;
 fn migrations_apply_on_a_fresh_database() {
     let (_dir, w) = common::writer();
     assert_eq!(w.schema_version().unwrap(), i64::from(SCHEMA_VERSION));
-    assert_eq!(SCHEMA_VERSION, 19);
+    assert_eq!(SCHEMA_VERSION, 20);
     let tables = common::tables(&w);
     assert_eq!(tables.len(), 48, "{tables:?}");
     assert_eq!(tables.first().map(String::as_str), Some("host_meta"));

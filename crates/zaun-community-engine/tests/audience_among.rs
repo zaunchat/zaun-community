@@ -123,6 +123,16 @@ fn resolving_among_candidates_equals_resolving_whole() {
         Audience::ChannelViewers(general),
         Audience::Permission(P::APPROVE_MEMBERS),
         Audience::Permission(P::SEND_MESSAGES),
+        Audience::Watchers {
+            channel: general,
+            also: vec![ids(&m[2]).1, stranger, unknown, ids(&m[5]).1, owner],
+            except: vec![ids(&m[0]).1],
+        },
+        Audience::Watchers {
+            channel: general,
+            also: Vec::new(),
+            except: vec![owner, ids(&m[3]).1],
+        },
     ];
     let mut kept = 0;
     for audience in &audiences {

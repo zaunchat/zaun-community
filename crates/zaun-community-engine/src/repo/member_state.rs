@@ -44,7 +44,8 @@ pub fn is_banned(
     .map(|n| n > 0)
 }
 
-/// The members of `c` in any of `states`, by id.
+/// The members of `c` in any of `states`, by id: read from the covering index
+/// `members_by_state (community_id, state, member_id)` alone, one range per state.
 ///
 /// # Errors
 /// SQLite errors.
@@ -54,21 +55,21 @@ pub fn ids_in(
     states: &[MembershipState],
 ) -> rusqlite::Result<Vec<MemberId>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT member_id, state FROM members WHERE community_id = ?1 ORDER BY member_id",
+        "SELECT member_id FROM members \
+         WHERE community_id = ?1 AND state = ?2",
     )?;
-    let rows = stmt.query_map([c.as_bytes()], |row| {
-        Ok((
-            sql::id(row, 0)?,
-            sql::text(row, 1, sql::parse_membership_state)?,
-        ))
-    })?;
     let mut out = Vec::new();
-    for row in rows {
-        let (id, state) = row?;
-        if states.contains(&state) {
-            out.push(id);
+    for state in states {
+        let rows = stmt.query_map(
+            params![c.as_bytes(), sql::membership_state(*state)],
+            |row| sql::id(row, 0),
+        )?;
+        for id in rows {
+            out.push(id?);
         }
     }
+    out.sort_unstable();
+    out.dedup();
     Ok(out)
 }
 

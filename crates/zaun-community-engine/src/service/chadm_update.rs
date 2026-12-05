@@ -61,7 +61,12 @@ pub(super) fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
         rec.retention_count = r.max_count;
     }
     rec.parent_id = new_parent(ctx, &view, &body.parent_id)?;
-    let before = Viewers::capture(ctx.tx, c, &[ch], ctx.now_ms)?;
+    // Only a new parent or a `sync_with_parent` edit can change who views the channel
+    // (`locked` removes sending bits, never VIEW_CHANNEL).
+    let may_change = rec.parent_id != view.rec.parent_id || !body.sync_with_parent.is_keep();
+    let before = may_change
+        .then(|| Viewers::capture(ctx.tx, c, &[ch], ctx.now_ms))
+        .transpose()?;
     set_sync(ctx, &view, &mut rec, body.sync_with_parent.clone(), &chp)?;
     if let Patch::Set(h) = body.history
         && h != rec.history
@@ -69,7 +74,10 @@ pub(super) fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
         set_history(ctx, &mut rec, h)?;
     }
     store::update(ctx.tx, c, &rec)?;
-    let diff = settle(ctx, &before)?;
+    let diff = match &before {
+        Some(before) => settle(ctx, before)?,
+        None => Viewers::capture(ctx.tx, c, &[ch], ctx.now_ms)?.unchanged(),
+    };
     let now = reload(ctx, ch)?;
     let new = object(&now);
     let kept = diff.get(&ch).map(|d| d.kept.clone()).unwrap_or_default();

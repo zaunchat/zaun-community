@@ -39,14 +39,23 @@ pub(super) fn reorder(ctx: &mut Ctx<'_>, body: &Reorder) -> Handled {
         return ok(&Empty {});
     }
     let listed: Vec<_> = body.positions.iter().map(|p| p.channel_id).collect();
-    let before = Viewers::capture(ctx.tx, c, &listed, ctx.now_ms)?;
+    // A new position alone changes nobody's view; a new parent may.
+    let reparented = moved
+        .iter()
+        .any(|(view, rec)| rec.parent_id != view.rec.parent_id);
+    let before = reparented
+        .then(|| Viewers::capture(ctx.tx, c, &listed, ctx.now_ms))
+        .transpose()?;
     for (view, rec) in &moved {
         if rec.parent_id != view.rec.parent_id {
             sync::detach(ctx, view)?;
         }
         store::update(ctx.tx, c, rec)?;
     }
-    let diff = settle(ctx, &before)?;
+    let diff = match &before {
+        Some(before) => settle(ctx, before)?,
+        None => Viewers::capture(ctx.tx, c, &listed, ctx.now_ms)?.unchanged(),
+    };
     notify(ctx, &body.positions, &diff)?;
     // SPEC: §8.8 lists no `channel.reorder` action; each moved channel is recorded as a
     // `channel.update` of its position and parent, so hidden channels stay filterable.

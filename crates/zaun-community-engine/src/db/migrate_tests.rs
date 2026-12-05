@@ -345,3 +345,26 @@ fn migration_0019_keeps_the_audit_log_and_lets_the_operators_bot_changes_have_no
     assert!(table_exists(&conn, "audit_log"));
     assert!(!table_exists(&conn, "audit_log_next"));
 }
+
+#[test]
+fn migration_0020_lists_members_by_state_from_the_index_alone() {
+    let mut conn = conn();
+    apply(&mut conn, MIGRATIONS).unwrap();
+    let columns: Vec<String> = conn
+        .prepare("SELECT name FROM pragma_index_info('members_by_state') ORDER BY seqno")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(columns, ["community_id", "state", "member_id"]);
+    let plan: String = conn
+        .query_row(
+            "EXPLAIN QUERY PLAN SELECT member_id FROM members \
+             WHERE community_id = x'01' AND state = 'active'",
+            [],
+            |r| r.get(3),
+        )
+        .unwrap();
+    assert!(plan.contains("COVERING INDEX members_by_state"), "{plan}");
+}

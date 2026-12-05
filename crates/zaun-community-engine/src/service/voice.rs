@@ -23,7 +23,6 @@ use zaun_community_protocol::permissions::act_on;
 
 use super::{
     Actor, Audience, ChannelView, Ctx, Handled, LiveEvent, ServiceError, event_envelope, ok,
-    resolve_audience,
 };
 use crate::VoiceConfig;
 use crate::repo::voice::{self, ParticipantRecord};
@@ -131,37 +130,40 @@ pub fn roster(
         .collect()
 }
 
-/// A live event for `to`, outside any command (the actor is `actor`).
+/// A live event for `audience`, outside any command (the actor is `actor`).
 fn live(
     c: CommunityId,
     ch: Option<ChannelId>,
-    to: Vec<MemberId>,
+    audience: Audience,
     event: &Event,
     actor: Option<MemberId>,
     now: u64,
 ) -> Result<LiveEvent, ServiceError> {
     Ok(LiveEvent {
         community: c,
-        audience: Audience::Members(to),
+        audience,
         json: event_envelope(event, c, ch, "live", now, actor)?,
     })
 }
 
 /// The channel's viewers and participants (who hear about joins, leaves and changes), plus
-/// `extra`, sorted and without repeats.
+/// `extra`. Resolved when pushed, among the members online only.
 fn watchers(
     tx: &Connection,
     c: CommunityId,
     ch: ChannelId,
     extra: Option<MemberId>,
-    now: u64,
-) -> Result<Vec<MemberId>, ServiceError> {
-    let mut to = resolve_audience(tx, c, &Audience::ChannelViewers(ch), now)?;
-    to.extend(voice::in_channel(tx, c, ch)?.iter().map(|p| p.member));
-    to.extend(extra);
-    to.sort_unstable();
-    to.dedup();
-    Ok(to)
+) -> Result<Audience, ServiceError> {
+    let mut also: Vec<MemberId> = voice::in_channel(tx, c, ch)?
+        .iter()
+        .map(|p| p.member)
+        .collect();
+    also.extend(extra);
+    Ok(Audience::Watchers {
+        channel: ch,
+        also,
+        except: Vec::new(),
+    })
 }
 
 /// Ends `rec`'s stay and returns the `voice.left` to push: to the viewers, the remaining
@@ -182,7 +184,7 @@ fn end_stay(
         reason,
         moved_to,
     });
-    let to = watchers(tx, c, rec.channel, Some(rec.member), now)?;
+    let to = watchers(tx, c, rec.channel, Some(rec.member))?;
     live(c, Some(rec.channel), to, &event, actor, now)
 }
 
@@ -198,7 +200,7 @@ fn updated(
         channel_id: rec.channel,
         participant: participant(tx, c, rec, false)?,
     });
-    let to = watchers(tx, c, rec.channel, None, now)?;
+    let to = watchers(tx, c, rec.channel, None)?;
     live(c, Some(rec.channel), to, &event, actor, now)
 }
 
@@ -274,16 +276,19 @@ pub fn join(ctx: &mut Ctx<'_>, body: &Join) -> Handled {
     voice::insert(ctx.tx, c, &rec)?;
     // The other participants get the key package; the channel's other viewers do not.
     let peers: Vec<MemberId> = others.iter().map(|p| p.member).collect();
-    let viewers: Vec<MemberId> = watchers(ctx.tx, c, ch, None, now)?
-        .into_iter()
-        .filter(|m| *m != me && !peers.contains(m))
-        .collect();
-    for (to, with_key) in [(peers, true), (viewers, false)] {
+    let mut except = peers.clone();
+    except.push(me);
+    let viewers = Audience::Watchers {
+        channel: ch,
+        also: Vec::new(),
+        except,
+    };
+    for (to, with_key) in [(Audience::Members(peers), true), (viewers, false)] {
         let event = Event::VoiceJoined(VoiceJoined {
             channel_id: ch,
             participant: participant(ctx.tx, c, &rec, with_key)?,
         });
-        ctx.emit_live(Audience::Members(to), &event)?;
+        ctx.emit_live(to, &event)?;
     }
     let mut participants = others
         .iter()
@@ -496,7 +501,14 @@ pub fn probe(
         channel_id: rec.channel,
         participant: participant(tx, c, rec, false)?,
     });
-    live(c, Some(rec.channel), vec![rec.member], &event, None, now)
+    live(
+        c,
+        Some(rec.channel),
+        Audience::Members(vec![rec.member]),
+        &event,
+        None,
+        now,
+    )
 }
 
 /// Ends the stays in `c` that may no longer last, and announces changed `can_speak` values:

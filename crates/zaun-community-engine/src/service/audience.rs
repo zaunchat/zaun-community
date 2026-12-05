@@ -25,6 +25,17 @@ pub enum Audience {
     Members(Vec<MemberId>),
     /// Admitted members whose community permissions contain these bits.
     Permission(Permissions),
+    /// Who hears about a voice channel's joins, leaves and changes (§8.12): its admitted
+    /// viewers and `also` (in any bound state), without `except`; ordered by id. Pushed live,
+    /// it is resolved among the members online only.
+    Watchers {
+        /// The voice channel.
+        channel: ChannelId,
+        /// Its participants and others who hear too.
+        also: Vec<MemberId>,
+        /// Members left out.
+        except: Vec<MemberId>,
+    },
 }
 
 /// The members of `c` in `audience` at `now`, ordered by id.
@@ -46,8 +57,29 @@ pub fn resolve(
             .filter(|m| Some(*m) != *except)
             .collect(),
         Audience::Members(list) => {
-            let bound = member_state::ids_in(conn, c, BOUND)?;
-            list.iter().copied().filter(|m| bound.contains(m)).collect()
+            let mut out = Vec::with_capacity(list.len());
+            for &m in list {
+                if in_states(conn, c, m, BOUND)? {
+                    out.push(m);
+                }
+            }
+            out
+        }
+        Audience::Watchers {
+            channel,
+            also,
+            except,
+        } => {
+            let mut out = match ChannelView::load(conn, c, *channel)? {
+                Some(view) => filter(conn, c, ADMITTED, now, |a| view.visible_to(a, now))?,
+                None => Vec::new(),
+            };
+            for &m in also {
+                if in_states(conn, c, m, BOUND)? {
+                    out.push(m);
+                }
+            }
+            watchers_order(out, except)
         }
         Audience::ChannelViewers(ch) => {
             let Some(view) = ChannelView::load(conn, c, *ch)? else {
@@ -80,9 +112,7 @@ pub fn resolve_among(
 ) -> rusqlite::Result<Vec<MemberId>> {
     const BOUND: &[S] = &[S::Pending, S::Probation, S::Active, S::Suspended];
     const ADMITTED: &[S] = &[S::Probation, S::Active];
-    let in_states = |m: MemberId, states: &[S]| -> rusqlite::Result<bool> {
-        Ok(member_state::state_of(conn, c, m)?.is_some_and(|s| states.contains(&s)))
-    };
+    let in_states = |m: MemberId, states: &[S]| in_states(conn, c, m, states);
     let mut out = Vec::new();
     match audience {
         Audience::Bound => {
@@ -119,8 +149,43 @@ pub fn resolve_among(
                 a.resolver(now).community().has(*bits)
             })?;
         }
+        Audience::Watchers {
+            channel,
+            also,
+            except,
+        } => {
+            if let Some(view) = ChannelView::load(conn, c, *channel)? {
+                filter_among(conn, c, ADMITTED, now, candidates, &mut out, |a| {
+                    view.visible_to(a, now)
+                })?;
+            }
+            for &m in also {
+                if candidates.contains(&m) && in_states(m, BOUND)? {
+                    out.push(m);
+                }
+            }
+            return Ok(watchers_order(out, except));
+        }
     }
     Ok(out)
+}
+
+/// Whether member `m` of `c` is in one of `states`: one indexed row.
+fn in_states(
+    conn: &Connection,
+    c: CommunityId,
+    m: MemberId,
+    states: &[S],
+) -> rusqlite::Result<bool> {
+    Ok(member_state::state_of(conn, c, m)?.is_some_and(|s| states.contains(&s)))
+}
+
+/// [`Audience::Watchers`]' members: by id, once each, without `except`.
+fn watchers_order(mut out: Vec<MemberId>, except: &[MemberId]) -> Vec<MemberId> {
+    out.sort_unstable();
+    out.dedup();
+    out.retain(|m| !except.contains(m));
+    out
 }
 
 /// [`filter`] over `candidates` only, appending to `out`.
