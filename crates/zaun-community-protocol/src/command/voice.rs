@@ -105,8 +105,8 @@ pub struct KeyFor {
 /// A whole mesh always fits in one command, so an epoch is never split.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Keys {
-    /// The sender's key epoch.
-    pub epoch: u64,
+    /// The sender's key epoch: the media layer's `u32`, one per rekey of a voice session.
+    pub epoch: u32,
     /// The sender's signed message for this epoch, the same for every recipient (it covers
     /// every wrapped key), opaque, at most 6 KiB. Each recipient receives it.
     pub sender_keys: Opaque,
@@ -162,7 +162,6 @@ impl Validate for Signal {
 
 impl Validate for Keys {
     fn validate(&self) -> Result<(), BodyError> {
-        check::json_safe("epoch", self.epoch)?;
         opaque("sender_keys", &self.sender_keys, VOICE_SENDER_KEYS_MAX)?;
         if self.keys.is_empty() {
             return Err(BodyError::bad("keys", "empty"));

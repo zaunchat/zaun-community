@@ -1031,9 +1031,7 @@ mod tests {
         let next = keys_in(&acts).expect("the next epoch, for c");
         assert_eq!(next.keys.iter().map(|k| k.to).collect::<Vec<_>>(), [c.id]);
         // A Keyed from b for an epoch it was not wrapped does not make it hear.
-        let keyed = Signal::Keyed {
-            epoch: u32::try_from(next.epoch).unwrap(),
-        };
+        let keyed = Signal::Keyed { epoch: next.epoch };
         sa.on_host(
             HostInput::Signal(VoiceSignal {
                 from: b.id,

@@ -159,7 +159,7 @@ impl StayKeys {
             })
             .collect();
         let body = (!keys.is_empty()).then(|| KeysBody {
-            epoch: u64::from(r.epoch),
+            epoch: r.epoch,
             sender_keys: Opaque(r.sender_keys),
             keys,
         });

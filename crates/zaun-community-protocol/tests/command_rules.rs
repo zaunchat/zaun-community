@@ -254,6 +254,10 @@ fn voice_rules() {
     let wrapped =
         json!({"epoch": 1, "sender_keys": blob(10), "keys": [{"to": A, "wrapped": blob(1_537)}]});
     too_large("voice.keys", wrapped, "keys");
+    // The epoch is the media layer's u32: 2^32 and above are refused.
+    let epoch = |e: u64| json!({"epoch": e, "sender_keys": blob(10), "keys": [entry(A)]});
+    parse("voice.keys", &epoch(u64::from(u32::MAX))).unwrap();
+    assert!(parse("voice.keys", &epoch(1 << 32)).is_err());
     bad(
         "voice.moderate",
         json!({"member_id": A, "move_to": B, "disconnect": true}),
