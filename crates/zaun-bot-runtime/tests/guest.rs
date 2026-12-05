@@ -296,6 +296,30 @@ fn slow_handlers_are_deferred_privately(bot: &Bot) {
     assert_eq!(calls.len(), 2, "{calls:?}");
 }
 
+/// A DM the bot did not subscribe to `dm.created` for is still known to the runtime: a
+/// message in it says `is-dm` (audit L3).
+#[test]
+fn a_new_dm_is_tracked_without_a_subscription() {
+    if !enabled() {
+        return;
+    }
+    let bot = start(Capabilities::default(), Limits::default());
+    bot.wait_sent(|k, _| k == "command.set");
+    let created = json!({"type": "dm.created", "body": {"channel_id": "D1"}});
+    bot.runtime
+        .deliver("bot1", BotInput::Track(created.to_string()))
+        .unwrap();
+    let message = json!({"type": "message.created", "channel_id": "D1", "body": {
+        "message_id": "m", "author_id": "u1", "content": "hi", "embeds": [],
+        "attachments": [], "mentions": {"everyone": false, "members": [], "roles": []}}});
+    bot.runtime
+        .deliver("bot1", BotInput::Event(message.to_string()))
+        .unwrap();
+    bot.wait_report(
+        |r| matches!(r, RuntimeReport::Log { line, .. } if line == "saw hi (dm: true)"),
+    );
+}
+
 #[test]
 fn guest_limits_trap_and_crash_loops_disable() {
     if !enabled() {

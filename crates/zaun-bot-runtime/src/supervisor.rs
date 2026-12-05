@@ -236,6 +236,12 @@ impl Supervisor {
                 self.with(|i| i.on_voice_event(&e));
                 return;
             }
+            BotInput::Track(json) => {
+                if let Ok(v) = serde_json::from_str::<Value>(json) {
+                    self.track_dms(&v);
+                }
+                return;
+            }
         };
         let Ok(v) = serde_json::from_str::<Value>(json) else {
             self.log("unreadable input");
@@ -255,7 +261,7 @@ impl Supervisor {
                 self.autocomplete(&v)
             }
             BotInput::Interaction(_) => self.interaction(&v),
-            BotInput::Voice(_) => {}
+            BotInput::Voice(_) | BotInput::Track(_) => {}
         }
     }
 
