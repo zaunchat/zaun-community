@@ -458,6 +458,39 @@ fn a_slow_bot_keeps_its_private_answer_private() {
     h.stop();
 }
 
+/// `bot.remove` with `delete_data` deletes the bot's storage folder once it has stopped.
+#[test]
+fn removing_a_bot_deletes_its_storage() {
+    if !enabled() {
+        return;
+    }
+    let component = guest("echo");
+    let mut h = Host::start(false);
+    let caps = json!({"storage_bytes": 1024});
+    let card = h.operator(OperatorBotOp::Install {
+        package: package_of(&component, "0.1.0", "1.0.0", &caps),
+        grants: None,
+        role_position: None,
+    });
+    let bot_id = card["bot_id"].as_str().unwrap().to_owned();
+    h.command_id("ping");
+    let folder = h._dir.path().join("bots").join(&bot_id);
+    assert!(folder.exists());
+    let bot = zaun_community_protocol::ids::BotId::from_b64(&bot_id).unwrap();
+    h.operator(OperatorBotOp::Remove {
+        bot,
+        delete_data: true,
+    });
+    for _ in 0..POLLS {
+        if !folder.exists() {
+            break;
+        }
+        std::thread::sleep(STEP);
+    }
+    assert!(!folder.exists());
+    h.stop();
+}
+
 #[test]
 fn a_bot_posts_what_it_uploads_and_hears_ready_after_an_update() {
     if !enabled() {

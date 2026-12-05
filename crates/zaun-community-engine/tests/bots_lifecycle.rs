@@ -152,3 +152,54 @@ fn an_update_asking_for_less_narrows_the_grants_and_renames_the_bot() {
         .expect("member.updated");
     assert_eq!(member["body"]["display_name"], "Pong");
 }
+
+#[test]
+fn removing_a_bot_with_its_data_deletes_its_storage() {
+    use zaun_community_engine::bot_policy::BotEffect;
+    use zaun_community_engine::transport::Control;
+    let (mut net, files) = net(dev_policy());
+    let mut f = community(&mut net, "removal", 0);
+    let ch = f.general;
+    let mut cards = Vec::new();
+    for app in ["org.example.a", "org.example.b"] {
+        let pkg = package(
+            app,
+            "1.0.0",
+            None,
+            &manifest(app, "1.0.0", SEND, json!({"storage_bytes": 1024})),
+        );
+        cards.push(ok(&install(
+            &mut net,
+            &files,
+            &mut f.owner,
+            ch,
+            &pkg,
+            json!({}),
+        )));
+    }
+    let deletes = |net: &support::Net| -> Vec<String> {
+        net.transport
+            .controls
+            .iter()
+            .filter_map(|c| match c {
+                Control::Bot(BotEffect::DeleteData { bot_id }) => Some(bot_id.to_b64()),
+                _ => None,
+            })
+            .collect()
+    };
+    net.transport.controls.clear();
+    ok(&f.owner.call(
+        &mut net,
+        "bot.remove",
+        None,
+        json!({"bot_id": cards[0]["bot_id"], "delete_data": false}),
+    ));
+    assert!(deletes(&net).is_empty());
+    ok(&f.owner.call(
+        &mut net,
+        "bot.remove",
+        None,
+        json!({"bot_id": cards[1]["bot_id"]}),
+    ));
+    assert_eq!(deletes(&net), [cards[1]["bot_id"].as_str().unwrap()]);
+}

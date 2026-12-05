@@ -164,6 +164,11 @@ pub enum BotEffect {
         /// The bot.
         bot_id: BotId,
     },
+    /// It was removed with `delete_data`: delete its storage once it has stopped.
+    DeleteData {
+        /// The bot.
+        bot_id: BotId,
+    },
     /// Its configuration changed while it runs.
     Config {
         /// The bot.
