@@ -2591,7 +2591,6 @@ checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 [[package]]
 name = "simplex-client"
 version = "0.6.0"
-source = "git+https://github.com/zaunchat/zaun-client?rev=feea700f814468042e8a34488a6f438a3ee9f216#feea700f814468042e8a34488a6f438a3ee9f216"
 dependencies = [
  "aes",
  "aes-gcm",

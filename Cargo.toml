@@ -96,3 +96,8 @@ debug = "line-tables-only"
 debug = false
 opt-level = 3
 
+
+# TEMP local patch: the fork's fix/host-privacy branch (received texts not kept, quieter
+# logs) until it is pushed; then bump `simplex-client`'s rev above and drop this block.
+[patch."https://github.com/zaunchat/zaun-client"]
+simplex-client = { path = "/home/abdulrahman/projects/zaun-client-privacy" }
