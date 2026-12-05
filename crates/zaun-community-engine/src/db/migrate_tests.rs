@@ -283,6 +283,8 @@ fn migration_0018_keeps_bot_settings_in_the_clear_for_the_engine_to_seal() {
         [],
     );
     assert!(both.is_err(), "a value is either clear or sealed");
+}
+
 #[test]
 fn migration_0019_keeps_the_audit_log_and_lets_the_operators_bot_changes_have_no_actor() {
     let mut conn = Connection::open_in_memory().unwrap();

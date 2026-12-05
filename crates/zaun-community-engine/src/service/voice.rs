@@ -329,7 +329,8 @@ pub fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
     let actor = ctx.actor()?.clone();
     let c = actor.community;
     let mut rec = voice::get(ctx.tx, c, actor.id())?.ok_or_else(not_in_voice)?;
-    if body.self_deaf == Some(false) && bot_voice(ctx.tx, c, rec.member, None)?.is_some_and(|b| b.hosted)
+    if body.self_deaf == Some(false)
+        && bot_voice(ctx.tx, c, rec.member, None)?.is_some_and(|b| b.hosted)
     {
         return Err(ErrorBody::bad_request(Some("self_deaf")).into());
     }

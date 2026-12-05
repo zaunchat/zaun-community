@@ -71,7 +71,7 @@ fn with_bot() -> (Net, support::Fixture, BotId) {
     (net, f, bot_id(&card))
 }
 
-fn load(net: &Net, bot: BotId) -> BotLoad {
+fn load(net: &mut Net, bot: BotId) -> BotLoad {
     net.engine
         .hosted_bots()
         .into_iter()
@@ -126,8 +126,8 @@ fn columns(conn: &Connection) -> (Option<Vec<u8>>, Option<i64>, i64, i64) {
 
 #[test]
 fn a_bots_member_secret_and_settings_are_sealed_in_host_db() {
-    let (net, _f, bot) = with_bot();
-    let l = load(&net, bot);
+    let (mut net, _f, bot) = with_bot();
+    let l = load(&mut net, bot);
     assert_eq!(
         token(&l).as_deref(),
         Some(TOKEN),
@@ -149,7 +149,7 @@ fn a_bots_member_secret_and_settings_are_sealed_in_host_db() {
 #[test]
 fn plaintext_left_by_an_older_host_is_sealed_when_the_engine_opens() {
     let (mut net, _f, bot) = with_bot();
-    let secret = *load(&net, bot).voice_key.unwrap().0.expose_secret();
+    let secret = *load(&mut net, bot).voice_key.unwrap().0.expose_secret();
     // What migration 0015 leaves behind on a 0.4.x database: the values in the clear.
     let conn = raw(&net);
     conn.execute(
@@ -178,7 +178,7 @@ fn plaintext_left_by_an_older_host_is_sealed_when_the_engine_opens() {
         "sealed and the WAL truncated"
     );
     assert!(!contains(&disk, &secret));
-    let l = load(&net, bot);
+    let l = load(&mut net, bot);
     assert_eq!(token(&l).as_deref(), Some(TOKEN));
     assert_eq!(l.voice_key.unwrap().0.expose_secret(), &secret);
 }
@@ -273,7 +273,7 @@ fn flat(bundle: &Bundle) -> Vec<u8> {
 #[test]
 fn a_bundle_carries_the_secrets_to_a_host_with_another_key() {
     let (mut old, mut f, bot) = with_bot();
-    let secret = *load(&old, bot).voice_key.unwrap().0.expose_secret();
+    let secret = *load(&mut old, bot).voice_key.unwrap().0.expose_secret();
     let (mut new, mut bundle) = hand_off_and_export(&mut old, &mut f);
     // Inside the (encrypted) bundle the values are opened, so the next host can use them.
     assert!(contains(&flat(&bundle), TOKEN.as_bytes()));
@@ -283,7 +283,11 @@ fn a_bundle_carries_the_secrets_to_a_host_with_another_key() {
         .unwrap();
     assert_eq!(columns(&raw(&new)), (None, Some(105), 0, 2));
     assert!(!contains(&disk_bytes(&new.path), TOKEN.as_bytes()));
-    let l = load(&new, bot);
+    // Imported bots arrive disabled; the new host's operator turns this one on.
+    raw(&new)
+        .execute("UPDATE bots SET state = 'enabled'", [])
+        .unwrap();
+    let l = load(&mut new, bot);
     assert_eq!(
         token(&l).as_deref(),
         Some(TOKEN),
@@ -295,7 +299,7 @@ fn a_bundle_carries_the_secrets_to_a_host_with_another_key() {
 #[test]
 fn a_bot_package_larger_than_a_record_moves_in_chunks() {
     let (mut old, mut f, bot) = with_bot();
-    let secret = *load(&old, bot).voice_key.unwrap().0.expose_secret();
+    let secret = *load(&mut old, bot).voice_key.unwrap().0.expose_secret();
     let c = f.genesis.community_id;
     // 17 MiB: more than one bundle record holds (RECORD_MAX, 16 MiB).
     let big: Vec<u8> = (0..17u32 << 20)
