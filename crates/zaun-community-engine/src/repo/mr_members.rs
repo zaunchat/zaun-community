@@ -66,7 +66,8 @@ pub fn set_timeout(
 
 /// Ends member `m`'s membership: `banned`, or `left` with `exit_reason 'kicked'`. Deletes its
 /// role assignments, member-target overrides, request, slowmode, floors, delivery state and
-/// idempotency records (`schema.md`). Returns the channels whose overrides changed.
+/// idempotency records (`schema.md`); a kicked member is also forgotten
+/// ([`crate::repo::member_state::forget`]). Returns the channels whose overrides changed.
 ///
 /// # Errors
 /// SQLite errors.
@@ -114,6 +115,9 @@ pub fn remove(
             &format!("DELETE FROM {table} WHERE community_id = ?1 AND member_id = ?2"),
             params![c.as_bytes(), m.as_bytes()],
         )?;
+    }
+    if !banned {
+        crate::repo::member_state::forget(conn, c, m)?;
     }
     Ok(channels)
 }

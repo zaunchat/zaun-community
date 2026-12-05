@@ -89,14 +89,16 @@ pub fn state_of(
         .optional()
 }
 
-/// Re-admits a member that left: its row takes `rec`'s admission fields (ADR-0016: nothing of
-/// the old state is restored; the caller already removed roles and floors).
+/// Re-admits a member that left: its row takes `rec`'s admission fields and member key
+/// (ADR-0016: nothing of the old state is restored; the caller already removed roles and
+/// floors; [`forget`] cleared the key, which `rec` brings back: it hashes to the same row).
 ///
 /// # Errors
 /// SQLite errors.
 pub fn readmit(conn: &Connection, c: CommunityId, rec: &MemberRecord) -> rusqlite::Result<()> {
     conn.prepare_cached(
-        "UPDATE members SET nickname = ?3, state = ?4, state_before_suspension = NULL, \
+        "UPDATE members SET member_key = ?14, nickname = ?3, state = ?4, \
+         state_before_suspension = NULL, \
          exit_reason = NULL, requested_at = ?5, joined_at = ?6, approved_at = NULL, \
          approved_by = NULL, probation_until = ?7, suspended_until = NULL, left_at = NULL, \
          timeout_until = NULL, invited_by_invite = ?8, sponsor_member_id = ?9, \
@@ -117,12 +119,32 @@ pub fn readmit(conn: &Connection, c: CommunityId, rec: &MemberRecord) -> rusqlit
         sql::opt_int(rec.admission.probation_s)?,
         rec.admission.activity_min,
         rec.admission.newcomer.map(Permissions::to_i64),
+        rec.member_key,
     ])?;
     Ok(())
 }
 
+/// Forgets what a member who left or was kicked brought with it: its nickname, how it was
+/// invited and by whom, its custom status, and its member key. `member_key_hash` stays, so a
+/// ban still matches the key and the same key comes back to the same row ([`readmit`]).
+///
+/// # Errors
+/// SQLite errors.
+pub fn forget(conn: &Connection, c: CommunityId, m: MemberId) -> rusqlite::Result<()> {
+    // SPEC: schema.md keeps "the member key ... for ban enforcement"; the hash is what bans
+    // and re-admission match, so the key itself (2 KB of public key) is not needed once gone.
+    conn.prepare_cached(
+        "UPDATE members SET nickname = NULL, invited_by_invite = NULL, \
+         sponsor_member_id = NULL, member_key = X'' WHERE community_id = ?1 AND member_id = ?2",
+    )?
+    .execute(params![c.as_bytes(), m.as_bytes()])?;
+    conn.prepare_cached("DELETE FROM member_status WHERE community_id = ?1 AND member_id = ?2")?
+        .execute(params![c.as_bytes(), m.as_bytes()])?;
+    Ok(())
+}
+
 /// Moves a member to `left` (`community.leave`) and drops what membership granted: role
-/// assignments, read floors, slowmode rows and a pending request.
+/// assignments, read floors, slowmode rows and a pending request; then [`forget`]s it.
 ///
 /// # Errors
 /// SQLite errors.
@@ -144,7 +166,7 @@ pub fn leave(conn: &Connection, c: CommunityId, m: MemberId, now: u64) -> rusqli
         ))?
         .execute(params![c.as_bytes(), m.as_bytes()])?;
     }
-    Ok(())
+    forget(conn, c, m)
 }
 
 /// Queues member `m` for approval (`membership_requests`).
