@@ -21,7 +21,7 @@ use super::super::invite_join::cursors;
 use super::super::moderation::lock_query::active_restrictions;
 use super::super::{Actor, Audience, Ctx, Handled, ServiceError, ok, views};
 use super::{mbr_queue, mbr_view};
-use crate::repo::communities::{self, CommunityState};
+use crate::repo::communities;
 use crate::repo::members::MemberRecord;
 use crate::repo::{admission, connections, counters, delivery, member_state, members};
 
@@ -41,7 +41,7 @@ pub fn request(ctx: &mut Ctx<'_>, body: &Request) -> Handled {
     // SPEC: an unknown or inactive community answers `ADMISSION_CLOSED`, so the command is
     // not an oracle for which communities this host serves.
     let rec = communities::get(ctx.tx, c)?
-        .filter(|r| r.state == CommunityState::Active)
+        .filter(|r| r.operating(now))
         .ok_or_else(ErrorBody::admission_closed)?;
     let d = CommunityDescriptor::decode_unverified(&rec.descriptor)
         .map_err(|e| ServiceError::Internal(e.to_string()))?;

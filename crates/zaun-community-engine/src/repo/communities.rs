@@ -2,6 +2,7 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::ids::{CommunityId, MemberId};
+use zaun_community_protocol::signed::delegation_expired;
 
 use super::sql;
 
@@ -54,6 +55,9 @@ pub struct CommunityRecord {
     pub delegation_sig: Vec<u8>,
     /// Delegation epoch.
     pub delegation_epoch: u64,
+    /// The delegation's `expires_at` (§4.2 field 9), copied from the verified delegation
+    /// whenever it changes; `None` when it never expires.
+    pub delegation_expires_at: Option<u64>,
     /// The owner's member row in this community. The foreign key is deferred, so the owner
     /// may be inserted later in the same transaction.
     pub owner_member_id: Option<MemberId>,
@@ -63,6 +67,23 @@ pub struct CommunityRecord {
     pub settings: String,
     /// Creation time, ms since the Unix epoch.
     pub created_at: u64,
+}
+
+impl CommunityRecord {
+    /// Whether this host operates the community at `now`: it is active and the delegation it
+    /// holds has not expired (§4.2, §4.3 rule 4, with the same clock-skew allowance).
+    #[must_use]
+    pub const fn operating(&self, now: u64) -> bool {
+        matches!(self.state, CommunityState::Active)
+            && !delegation_expired(self.delegation_expires_at, now)
+    }
+}
+
+/// `delegation_expires_at` as stored: a time past `i64::MAX` ms (never reached) is stored as
+/// `i64::MAX`.
+#[must_use]
+pub fn expires_column(expires_at: Option<u64>) -> Option<i64> {
+    expires_at.map(|e| i64::try_from(e).unwrap_or(i64::MAX))
 }
 
 /// Inserts the community `community`.
@@ -77,7 +98,8 @@ pub fn insert(
     conn.prepare_cached(
         "INSERT INTO communities (community_id, descriptor, descriptor_sig, revision, \
          delegation, delegation_sig, delegation_epoch, owner_member_id, state, settings, \
-         created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+         created_at, delegation_expires_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
     )?
     .execute(params![
         community.as_bytes(),
@@ -91,6 +113,7 @@ pub fn insert(
         rec.state.as_str(),
         rec.settings,
         sql::int(rec.created_at)?,
+        expires_column(rec.delegation_expires_at),
     ])?;
     Ok(())
 }
@@ -115,8 +138,8 @@ pub fn owner(conn: &Connection, community: CommunityId) -> rusqlite::Result<Opti
 pub fn get(conn: &Connection, community: CommunityId) -> rusqlite::Result<Option<CommunityRecord>> {
     conn.prepare_cached(
         "SELECT descriptor, descriptor_sig, revision, delegation, delegation_sig, \
-         delegation_epoch, owner_member_id, state, settings, created_at \
-         FROM communities WHERE community_id = ?1",
+         delegation_epoch, owner_member_id, state, settings, created_at, \
+         delegation_expires_at FROM communities WHERE community_id = ?1",
     )?
     .query_row([community.as_bytes()], |row| {
         Ok(CommunityRecord {
@@ -130,6 +153,7 @@ pub fn get(conn: &Connection, community: CommunityId) -> rusqlite::Result<Option
             state: sql::text(row, 7, CommunityState::parse)?,
             settings: row.get(8)?,
             created_at: sql::uint(row, 9)?,
+            delegation_expires_at: sql::opt_uint(row, 10)?,
         })
     })
     .optional()

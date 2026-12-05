@@ -140,6 +140,8 @@ pub(super) fn record(
             |g| g.signature().as_bytes().to_vec(),
         ),
         delegation_epoch: delegation.map_or(rec.delegation_epoch, |g| g.object().epoch),
+        delegation_expires_at: delegation
+            .map_or(rec.delegation_expires_at, |g| g.object().expires_at),
         owner_member_id: Some(owner),
         state: if operating {
             CommunityState::Active

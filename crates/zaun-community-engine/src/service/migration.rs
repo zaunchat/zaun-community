@@ -14,7 +14,7 @@ use zaun_community_protocol::signed::{
 
 use super::invite_join::cursors;
 use super::{Ctx, Handled, ServiceError, ok, views};
-use crate::repo::communities::{self, CommunityState};
+use crate::repo::communities;
 use crate::repo::{connections, delivery, member_state, members};
 
 /// Verifies the `MemberReauth` under the command's member key for this host, the epoch it
@@ -34,7 +34,7 @@ pub fn reauth(ctx: &mut Ctx<'_>, body: &Reauth) -> Handled {
         .ok_or_else(|| ErrorBody::bad_request(Some("community_id")))?;
     let now = ctx.now_ms;
     let rec = communities::get(ctx.tx, c)?
-        .filter(|r| r.state == CommunityState::Active)
+        .filter(|r| r.operating(now))
         .ok_or_else(ErrorBody::not_found)?;
     let challenge = ctx
         .session

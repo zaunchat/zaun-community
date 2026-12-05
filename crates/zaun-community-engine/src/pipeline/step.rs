@@ -93,12 +93,12 @@ pub(crate) fn run(tx: &Connection, inp: &Input<'_>, limiter: &mut Limiter) -> Re
                 return Err(TxErr::Early(ErrorBody::wrong_community()));
             }
             // After a hand-off or suspension (`community.descriptor.publish` naming another host,
-            // or no delegation) this host no longer operates the community. The owner may still
-            // hello and publish a descriptor that re-delegates here.
+            // or no delegation), or once the delegation expired (§4.3 rule 4), this host no
+            // longer operates the community. The owner may still hello and publish a
+            // descriptor that re-delegates here.
             let recovery = matches!(kind, "session.hello" | "community.descriptor.publish");
             if !recovery
-                && !crate::repo::communities::get(tx, key.0)?
-                    .is_some_and(|r| r.state == crate::repo::communities::CommunityState::Active)
+                && !crate::repo::communities::get(tx, key.0)?.is_some_and(|r| r.operating(inp.now))
             {
                 return Err(TxErr::Early(ErrorBody::host_not_authorized()));
             }

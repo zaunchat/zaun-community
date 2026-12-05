@@ -33,7 +33,7 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
     let target = ctx.session.binding.map(|(c, _)| c).or(body.community_id);
     let hosted = match target {
         Some(c) => communities::get(ctx.tx, c)?
-            .filter(|r| r.state == CommunityState::Active)
+            .filter(|r| r.operating(ctx.now_ms))
             .map(|r| (c, r)),
         None => None,
     };

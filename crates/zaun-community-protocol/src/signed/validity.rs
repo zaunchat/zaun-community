@@ -3,7 +3,7 @@
 
 mod pair;
 
-pub use pair::{ValidPair, validate_pair};
+pub use pair::{ValidPair, delegation_expired, validate_pair};
 
 use super::descriptor::{CommunityDescriptor, DelegationRef};
 use super::error::{SignedError, ValidityError};

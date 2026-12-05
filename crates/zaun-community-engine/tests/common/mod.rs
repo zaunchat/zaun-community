@@ -37,6 +37,7 @@ pub fn community_record(owner: Option<MemberId>) -> CommunityRecord {
         delegation: b"delegation".to_vec(),
         delegation_sig: b"dsig".to_vec(),
         delegation_epoch: 0,
+        delegation_expires_at: None,
         owner_member_id: owner,
         state: CommunityState::Active,
         settings: "{}".to_owned(),

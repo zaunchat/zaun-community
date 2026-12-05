@@ -78,6 +78,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
         delegation: g.bytes().to_vec(),
         delegation_sig: g.signature().as_bytes().to_vec(),
         delegation_epoch: g.object().epoch,
+        delegation_expires_at: g.object().expires_at,
         owner_member_id: Some(owner),
         state: CommunityState::Active,
         settings: serde_json::to_string(&profile)?,

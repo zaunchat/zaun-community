@@ -202,3 +202,56 @@ fn migration_0016_backfills_access_from_the_head_at_access_time() {
     assert_eq!(access(2), 4, "never below the floor");
     assert_eq!(access(3), 0, "nothing preceded it");
 }
+
+#[test]
+fn migration_0017_fills_in_each_communitys_delegation_expiry() {
+    use zaun_community_protocol::crypto::{self, SecretKey};
+    use zaun_community_protocol::signed::{HostDelegation, Scopes, SignedObject};
+
+    let mut conn = conn();
+    apply(&mut conn, &MIGRATIONS[..14]).unwrap();
+    let host = SecretKey::generate().unwrap().public_key();
+    let delegation = |expires_at| {
+        HostDelegation {
+            community_id: crypto::community_id(&host),
+            host_id: crypto::host_id(&host),
+            host_public_key: host.clone(),
+            host_addresses: vec!["simplex:/contact#/?v=2&smp=test".to_owned()],
+            scopes: Scopes::V1_HOST,
+            epoch: 1,
+            not_before: 0,
+            expires_at,
+            issued_at: 0,
+        }
+        .to_bytes()
+        .unwrap()
+    };
+    let rows: [(u8, Vec<u8>); 4] = [
+        (1, delegation(Some(1_800_000_000_000))),
+        (2, delegation(None)),
+        (3, delegation(Some(u64::MAX))),
+        (4, b"not a delegation".to_vec()),
+    ];
+    for (c, bytes) in &rows {
+        conn.execute(
+            "INSERT INTO communities (community_id, descriptor, descriptor_sig, revision, \
+             delegation, delegation_sig, delegation_epoch, state, created_at) \
+             VALUES (?1, x'01', x'01', 1, ?2, x'01', 1, 'active', 0)",
+            rusqlite::params![[*c; 32], bytes],
+        )
+        .unwrap();
+    }
+    apply(&mut conn, MIGRATIONS).unwrap();
+    let expiry = |c: u8| -> Option<i64> {
+        conn.query_row(
+            "SELECT delegation_expires_at FROM communities WHERE community_id = ?1",
+            [[c; 32]],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(expiry(1), Some(1_800_000_000_000));
+    assert_eq!(expiry(2), None);
+    assert_eq!(expiry(3), Some(i64::MAX));
+    assert_eq!(expiry(4), Some(0), "a corrupt delegation counts as expired");
+}

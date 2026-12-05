@@ -52,11 +52,20 @@ fn check_window(delegation: &HostDelegation, now_ms: u64) -> Result<(), Validity
     if delegation.not_before > now_ms.saturating_add(CLOCK_SKEW_MS) {
         return Err(ValidityError::NotYetValid);
     }
-    match delegation.expires_at {
-        Some(expires) if now_ms > expires.saturating_add(CLOCK_SKEW_MS) => {
-            Err(ValidityError::Expired)
-        }
-        _ => Ok(()),
+    if delegation_expired(delegation.expires_at, now_ms) {
+        return Err(ValidityError::Expired);
+    }
+    Ok(())
+}
+
+/// Whether a delegation with this `expires_at` (§4.2 field 9) has expired at `now_ms`: the
+/// expiry half of rule 4, `now > expires_at + 300 000`. A host checks it for the delegation
+/// it operates under on every command, not only when it accepts the delegation.
+#[must_use]
+pub const fn delegation_expired(expires_at: Option<u64>, now_ms: u64) -> bool {
+    match expires_at {
+        Some(expires) => now_ms > expires.saturating_add(CLOCK_SKEW_MS),
+        None => false,
     }
 }
 

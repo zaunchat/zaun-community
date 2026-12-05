@@ -38,7 +38,7 @@ pub fn redeem(ctx: &mut Ctx<'_>, body: &Redeem) -> Handled {
         .ok_or_else(|| ErrorBody::bad_request(Some("community_id")))?;
     let now = ctx.now_ms;
     let rec = communities::get(ctx.tx, c)?
-        .filter(|r| r.state == CommunityState::Active)
+        .filter(|r| r.operating(now))
         .ok_or_else(ErrorBody::invite_invalid)?;
     let invite = invites::by_secret(ctx.tx, c, &secret_hash(&body.invite_secret))?
         .filter(|i| i.usable(now))

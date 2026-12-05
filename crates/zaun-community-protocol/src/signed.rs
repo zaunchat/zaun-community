@@ -44,5 +44,6 @@ pub use object::{FORMAT_V1, Signed, SignedObject};
 pub use rotation::{ChainHead, RootRotation, SignedRootRotation, claimed_genesis, verify_chain};
 pub use session::HostSessionProof;
 pub use validity::{
-    AcceptedState, CLOCK_SKEW_MS, ValidDescriptor, ValidPair, validate_descriptor, validate_pair,
+    AcceptedState, CLOCK_SKEW_MS, ValidDescriptor, ValidPair, delegation_expired,
+    validate_descriptor, validate_pair,
 };
