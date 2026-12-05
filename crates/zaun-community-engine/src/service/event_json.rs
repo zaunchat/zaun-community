@@ -100,13 +100,120 @@ pub fn envelope(
 
 /// A stored envelope with `sequence` set (or unchanged for a live event).
 ///
+/// An envelope written by [`envelope`] gets `sequence` spliced into its text, byte for byte
+/// what decoding, inserting and encoding again gives; any other payload takes that slower
+/// path.
+///
 /// # Errors
 /// The payload is not a JSON object.
 pub fn render(payload: &str, sequence: Option<u64>) -> serde_json::Result<String> {
     let Some(seq) = sequence else {
         return Ok(payload.to_owned());
     };
+    if let Some(spliced) = splice_sequence(payload, seq) {
+        return Ok(spliced);
+    }
     let mut map: Map<String, Value> = serde_json::from_str(payload)?;
     map.insert("sequence".into(), Value::from(seq));
     serde_json::to_string(&map)
+}
+
+/// `payload` with `"sequence":seq` where serialising the envelope with it would put it.
+///
+/// [`envelope`] writes its keys sorted (`serde_json`'s map keeps them in order): `actor_id`,
+/// `body`, `channel_id`?, `community_id`, `stream`, `timestamp`, `type`, `v`. So `sequence`
+/// goes right before the top-level `"stream"`, the last `,"stream":"` in the text; what
+/// follows it holds only flat scalars (one `}`, no `{` or `[`), which a `"stream"` inside the
+/// body never would. `None` for any other shape, or when a `"sequence":` key is there
+/// already (a body value that is a string never contains it unescaped).
+fn splice_sequence(payload: &str, seq: u64) -> Option<String> {
+    if !payload.starts_with("{\"actor_id\":") || payload.contains("\"sequence\":") {
+        return None;
+    }
+    let at = payload.rfind(",\"stream\":\"")?;
+    let tail = payload.get(at..)?;
+    let flat = tail.ends_with('}') && tail.matches('}').count() == 1 && !tail.contains(['{', '[']);
+    if !flat {
+        return None;
+    }
+    let head = payload.get(..at)?;
+    Some(format!("{head},\"sequence\":{seq}{tail}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zaun_community_protocol::event::{PresenceSignal, PresenceSignals};
+
+    /// What `render` did before the splice: decode, insert, encode.
+    fn decoded(payload: &str, seq: u64) -> String {
+        let mut map: Map<String, Value> = serde_json::from_str(payload).unwrap();
+        map.insert("sequence".into(), Value::from(seq));
+        serde_json::to_string(&map).unwrap()
+    }
+
+    fn stored(channel: bool, body: &Value) -> String {
+        let mut env = json!({
+            "v": 1, "type": "message.created", "community_id": "AAAA", "stream": "channel",
+            "timestamp": 1_795_478_400_000u64, "actor_id": "BBBB", "body": body,
+        });
+        if channel {
+            env["channel_id"] = json!("CCCC");
+        }
+        serde_json::to_string(&env).unwrap()
+    }
+
+    #[test]
+    fn the_spliced_sequence_is_byte_for_byte_the_decoded_one() {
+        let tricky = json!({
+            "content": "a \"stream\":\"x\" and \"sequence\": 5, ,\"stream\":\"y\"}",
+            "stream": "nested",
+            "embeds": [{ "stream": "deeper", "v": 2 }],
+            "unicode": "é ✓ \u{1}",
+        });
+        let payloads = [
+            stored(true, &tricky),
+            stored(false, &tricky),
+            stored(true, &json!({})),
+            envelope(
+                &Event::SignalPresence(PresenceSignals {
+                    presences: vec![PresenceSignal {
+                        member_id: MemberId::from_bytes([3; 16]),
+                        status: zaun_community_protocol::command::signal::PresenceStatus::Idle,
+                        activity: None,
+                    }],
+                }),
+                CommunityId::from_bytes([1; 32]),
+                Some(ChannelId::from_bytes([2; 16])),
+                "member",
+                7,
+                Some(MemberId::from_bytes([4; 16])),
+            )
+            .unwrap(),
+        ];
+        for p in &payloads {
+            for seq in [0, 1, 42, u64::MAX] {
+                assert!(splice_sequence(p, seq).is_some(), "{p}");
+                assert_eq!(render(p, Some(seq)).unwrap(), decoded(p, seq));
+            }
+            assert_eq!(render(p, None).unwrap(), *p);
+        }
+    }
+
+    #[test]
+    fn other_shapes_take_the_decoding_path() {
+        let with_key = stored(true, &json!({ "sequence": 9 }));
+        let reordered = r#"{"v":1,"stream":"channel","body":{},"actor_id":null}"#;
+        let body_last = r#"{"actor_id":null,"community_id":"A","stream":"x","zz":{"a":1}}"#;
+        let has_sequence = decoded(&stored(true, &json!({})), 3);
+        for p in [
+            with_key.as_str(),
+            reordered,
+            body_last,
+            has_sequence.as_str(),
+        ] {
+            assert!(splice_sequence(p, 5).is_none(), "{p}");
+            assert_eq!(render(p, Some(5)).unwrap(), decoded(p, 5));
+        }
+    }
 }

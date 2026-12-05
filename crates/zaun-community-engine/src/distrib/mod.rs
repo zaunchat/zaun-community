@@ -18,6 +18,7 @@ pub(crate) mod strip;
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::sync::Arc;
 
 use rusqlite::Connection;
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
@@ -79,13 +80,15 @@ impl Engine {
         }
         match resolve_audience_among(self.db.conn(), c, &live.audience, now, &online) {
             Ok(members) => {
+                // One copy of the text for every recipient.
+                let json: Arc<str> = Arc::from(live.json.as_str());
                 for m in members {
                     self.enqueue(
                         live.community,
                         m,
                         now,
                         Queued {
-                            json: live.json.clone(),
+                            json: Arc::clone(&json),
                             member_seq: None,
                             channel: None,
                         },
@@ -140,7 +143,7 @@ impl Engine {
         let Some((ch, seq)) = p.channel else {
             for (m, mseq) in events::recipients(conn, p.event_id)? {
                 let item = Queued {
-                    json: render_event(&p.payload, Some(mseq))?,
+                    json: render_event(&p.payload, Some(mseq))?.into(),
                     member_seq: Some(mseq),
                     channel: None,
                 };
@@ -157,7 +160,8 @@ impl Engine {
         if targets.is_empty() {
             return Ok(out);
         }
-        let json = render_event(&p.payload, Some(seq))?;
+        // Rendered once; every recipient but a bot without `message_content` shares it.
+        let json: Arc<str> = render_event(&p.payload, Some(seq))?.into();
         if let Entry::Vacant(slot) = cache.channels.entry((c, ch)) {
             slot.insert(ChannelView::load(conn, c, ch)?);
         }
@@ -180,9 +184,9 @@ impl Engine {
                     },
                 };
                 let json = if strip {
-                    strip::for_bot(conn, c, m, &json)?
+                    strip::for_bot(conn, c, m, &json)?.into()
                 } else {
-                    json.clone()
+                    Arc::clone(&json)
                 };
                 out.push((
                     c,

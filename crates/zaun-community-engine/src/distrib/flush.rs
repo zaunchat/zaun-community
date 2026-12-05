@@ -48,7 +48,7 @@ fn flush(conn: &mut ConnState, budget: usize, now: u64, out: &mut Effects) {
                 taken.push(item);
             }
         }
-        let events: Vec<&str> = taken.iter().map(|q| q.json.as_str()).collect();
+        let events: Vec<&str> = taken.iter().map(|q| &*q.json).collect();
         let json = format!("{head}{}{tail}", events.join(","));
         let messages = crate::pipeline::frame(&json, budget);
         let cost = u32::try_from(messages.len()).unwrap_or(u32::MAX);

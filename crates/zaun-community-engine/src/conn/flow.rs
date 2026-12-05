@@ -18,8 +18,8 @@ pub const QUEUE_MAX: usize = 1_000;
 /// One event waiting to be framed for a member.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Queued {
-    /// The complete event envelope JSON.
-    pub json: String,
+    /// The complete event envelope JSON, shared by every recipient of the same text.
+    pub json: std::sync::Arc<str>,
     /// Its `member_seq`, for a member-stream event.
     pub member_seq: Option<u64>,
     /// Its channel and `channel_seq`, for a channel-stream event.
