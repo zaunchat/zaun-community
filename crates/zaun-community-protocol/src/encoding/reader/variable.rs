@@ -62,7 +62,11 @@ impl<'a> Reader<'a> {
         mut f: impl FnMut(&mut Self) -> Result<T, DecodeError>,
     ) -> Result<Vec<T>, DecodeError> {
         let count = self.length(max)?;
-        let mut out = Vec::with_capacity(count);
+        // `count` is at most the remaining bytes, but an element may take far more memory
+        // than its encoding: reserve at most as many bytes as remain in the input. A list
+        // that really is longer grows as its elements decode.
+        let reserve = count.min(self.input.len() / size_of::<T>().max(1));
+        let mut out = Vec::with_capacity(reserve);
         for _ in 0..count {
             out.push(f(self)?);
         }
