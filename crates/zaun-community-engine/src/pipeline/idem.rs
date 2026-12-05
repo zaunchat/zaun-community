@@ -35,7 +35,17 @@ pub(super) fn lookup(tx: &Connection, inp: &Input<'_>, key: Key) -> Result<Optio
         &inp.env.kind,
         &inp.env.body_hash(),
     ) {
-        Replay::Resend => Ok(Some(Step::Replay(rec.response))),
+        Replay::Resend => {
+            let json = crate::service::restore_response(
+                tx,
+                &inp.host.key,
+                inp.host.id,
+                key.0,
+                &rec.command,
+                rec.response,
+            )?;
+            Ok(Some(Step::Replay(json)))
+        }
         Replay::Conflict => Err(TxErr::Early(ErrorBody::conflict(Reason::RequestIdReused))),
     }
 }
@@ -45,7 +55,8 @@ pub(crate) fn record(tx: &Connection, inp: &Input<'_>, key: Key, json: &str) -> 
     let rec = Record {
         command: inp.env.kind.clone(),
         body_hash: *inp.env.body_hash().as_bytes(),
-        response: json.to_owned(),
+        // An invitation's link is not kept: its secret is rebuilt on a replay.
+        response: crate::service::redact_response(&inp.env.kind, json),
     };
     idempotency::put(
         tx,

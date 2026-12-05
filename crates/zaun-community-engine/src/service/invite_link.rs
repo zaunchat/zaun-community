@@ -1,14 +1,98 @@
 //! Invitation secrets and links (specification §8.6).
 
+use rusqlite::Connection;
+use serde_json::{Map, Value};
 use zaun_community_protocol::command::object::AdmissionOverrides;
-use zaun_community_protocol::crypto::content_hash;
+use zaun_community_protocol::crypto::{SecretKey, Sha3Hasher, content_hash};
 use zaun_community_protocol::encoding::Writer;
-use zaun_community_protocol::ids::{CommunityId, InviteSecret};
+use zaun_community_protocol::ids::{CommunityId, HostId, InviteId, InviteSecret};
 use zaun_community_protocol::signed::{CommunityDescriptor, HostDelegation, SignedObject};
 
 use super::{Ctx, ServiceError};
 use crate::repo::admission::PolicyRecord;
-use crate::repo::communities;
+use crate::repo::{communities, invites};
+
+/// The command whose stored response carries an invitation secret.
+const CREATE: &str = "invite.create";
+
+/// The secret of invitation `invite` of community `c` on this host:
+/// `SHA3-256("zaun/v1/invite-secret" ‖ 0x00 ‖ host secret key ‖ c ‖ invite)`.
+///
+/// SPEC: §8.6 asks only for 32 unpredictable bytes. Derived from the host's own key, the
+/// secret can be computed again for a retried `invite.create` (§7.3) while the idempotency
+/// record keeps no secret (schema.md: only `secret_hash` is stored); without `host.key` it
+/// is as unpredictable as a random one.
+#[must_use]
+pub fn derive_secret(host: &SecretKey, c: CommunityId, invite: InviteId) -> InviteSecret {
+    let mut h = Sha3Hasher::new();
+    h.update(b"zaun/v1/invite-secret\0");
+    h.update(host.expose_secret());
+    h.update(c.as_bytes());
+    h.update(invite.as_bytes());
+    InviteSecret::from_bytes(h.finalize())
+}
+
+/// The response JSON of `command` as its idempotency record stores it: an `invite.create`
+/// success without its `link`, which carries the secret. Anything else is unchanged.
+#[must_use]
+pub(crate) fn redact_response(command: &str, json: &str) -> String {
+    if command != CREATE {
+        return json.to_owned();
+    }
+    let Ok(mut env) = serde_json::from_str::<Map<String, Value>>(json) else {
+        return json.to_owned();
+    };
+    let removed = env
+        .get_mut("body")
+        .and_then(Value::as_object_mut)
+        .and_then(|body| body.remove("link"));
+    match removed {
+        Some(_) => serde_json::to_string(&env).unwrap_or_else(|_| json.to_owned()),
+        None => json.to_owned(),
+    }
+}
+
+/// A stored response made whole again for its replay: an `invite.create` success gets its
+/// `link` back, rebuilt from the derived secret ([`derive_secret`]) once that secret's hash
+/// is the invitation's. Anything else is returned as stored.
+///
+/// # Errors
+/// SQLite errors, or a stored descriptor or delegation that does not decode.
+pub(crate) fn restore_response(
+    conn: &Connection,
+    host: &SecretKey,
+    host_id: HostId,
+    c: CommunityId,
+    command: &str,
+    json: String,
+) -> Result<String, ServiceError> {
+    if command != CREATE {
+        return Ok(json);
+    }
+    let Ok(mut env) = serde_json::from_str::<Map<String, Value>>(&json) else {
+        return Ok(json);
+    };
+    let Some(body) = env.get_mut("body").and_then(Value::as_object_mut) else {
+        return Ok(json);
+    };
+    let Some(invite) = body
+        .get("invite_id")
+        .and_then(Value::as_str)
+        .and_then(|s| InviteId::from_b64(s).ok())
+    else {
+        return Ok(json);
+    };
+    let secret = derive_secret(host, c, invite);
+    let matches =
+        invites::get(conn, c, invite)?.is_some_and(|r| r.secret_hash == secret_hash(&secret));
+    if !matches {
+        return Ok(json);
+    }
+    let expires_at = body.get("expires_at").and_then(Value::as_u64);
+    let link = link_for(conn, host_id, c, &secret, expires_at)?;
+    body.insert("link".into(), Value::from(link));
+    Ok(serde_json::to_string(&env)?)
+}
 
 /// `SHA3-256("zaun/invite/v1" ‖ 0x00 ‖ secret)` (§8.6).
 // SPEC: schema.md's comment names the domain "zaun/invite-secret/v1"; the normative
@@ -38,7 +122,18 @@ pub(super) fn link(
     secret: &InviteSecret,
     expires_at: Option<u64>,
 ) -> Result<String, ServiceError> {
-    let rec = communities::get(ctx.tx, c)?
+    link_for(ctx.tx, ctx.host.id, c, secret, expires_at)
+}
+
+/// [`link`] outside a command.
+fn link_for(
+    conn: &Connection,
+    host_id: HostId,
+    c: CommunityId,
+    secret: &InviteSecret,
+    expires_at: Option<u64>,
+) -> Result<String, ServiceError> {
+    let rec = communities::get(conn, c)?
         .ok_or_else(|| ServiceError::Internal("community missing".into()))?;
     let bad =
         |e: zaun_community_protocol::encoding::DecodeError| ServiceError::Internal(e.to_string());
@@ -47,7 +142,7 @@ pub(super) fn link(
     let mut w = Writer::new();
     w.u8(1);
     w.fixed(c.as_bytes());
-    w.fixed(ctx.host.id.as_bytes());
+    w.fixed(host_id.as_bytes());
     w.string(g.host_addresses.first().map_or("", String::as_str), 2_048)?;
     w.fixed(secret.expose());
     w.option(expires_at.as_ref(), Writer::put)?;

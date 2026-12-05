@@ -8,11 +8,11 @@ use zaun_community_protocol::command::object::{
     Empty, InviteCreation as Wire, InviteLink, InviteSummary,
 };
 use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::ids::{InviteId, InviteSecret};
+use zaun_community_protocol::ids::InviteId;
 use zaun_community_protocol::permissions::Role;
 use zaun_community_protocol::permissions::invites::{InviteCreation, InviteRequest, invite_create};
 
-use super::invite_link::{link, secret_hash, stricter};
+use super::invite_link::{derive_secret, link, secret_hash, stricter};
 use super::{Ctx, Handled, ServiceError, ok};
 use crate::repo::invites::{self, InviteRecord};
 use crate::repo::{admission, roles};
@@ -64,7 +64,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
     invite_create(&actor.party(ctx.now_ms), actor.state(), cp, &request)
         .map_err(|r| ctx.refuse(&r))?;
     let invite_id = ctx.new_id(InviteId::random)?;
-    let secret = ctx.new_id(InviteSecret::random)?;
+    let secret = derive_secret(&ctx.host.key, c, invite_id);
     let expires_at = body
         .expires_in_s
         .map(|s| ctx.now_ms.saturating_add(s.saturating_mul(1000)));

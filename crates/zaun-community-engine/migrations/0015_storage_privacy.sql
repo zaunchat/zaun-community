@@ -42,3 +42,10 @@ ALTER TABLE channels ADD COLUMN retention_count INTEGER
 CREATE INDEX audit_by_time ON audit_log (created_at);
 CREATE INDEX slowmode_by_time ON slowmode_state (last_ms);
 CREATE INDEX bans_expiry ON bans (expires_at) WHERE expires_at IS NOT NULL;
+
+-- Idempotency records: at most 1 000 per member, the oldest evicted when one is stored
+-- (through this index); an `invite.create` record no longer keeps the link with its secret
+-- (the host derives the secret again for a replay). Stored records that hold a link are
+-- deleted: a retry of such a command runs again.
+CREATE INDEX idempotency_by_member ON idempotency (community_id, member_id, created_at);
+DELETE FROM idempotency WHERE command = 'invite.create';
