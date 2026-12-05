@@ -639,3 +639,46 @@ fn a_member_whose_tab_closed_leaves_voice_and_one_still_there_stays() {
     assert_eq!(roster.len(), 1);
     assert_eq!(roster[0]["member_id"], json!(id(&f.owner)));
 }
+
+/// The voice participants of `ch` in a `sync.snapshot`.
+fn roster(net: &mut Net, who: &mut Client, ch: ChannelId) -> Vec<Value> {
+    let snap = ok(&who.call(
+        net,
+        "sync.snapshot",
+        None,
+        json!({"part": "channels", "limit": 50}),
+    ));
+    snap["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["channel_id"] == json!(ch))
+        .unwrap()["voice_participants"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_retried_join_after_the_stay_ended_joins_again() {
+    let mut net = net();
+    let mut f = community(&mut net, "Retry", 0);
+    let ch = voice_channel(&mut net, &mut f.owner, None);
+    let rid = zaun_community_protocol::ids::RequestId::random().unwrap();
+    let body = json!({"key_package": package(&f.owner)});
+    let c = f.owner.community;
+    let first = ok(&f
+        .owner
+        .call_with(&mut net, "voice.join", rid, c, Some(ch), &body));
+    ok(&f.owner.call(&mut net, "voice.leave", None, json!({})));
+    assert!(roster(&mut net, &mut f.owner, ch).is_empty());
+    net.advance(zaun_community_engine::conn::REPEAT_QUIET_MS);
+    // Not idempotency-recorded: the retry joins again, with a new stay.
+    let again = ok(&f
+        .owner
+        .call_with(&mut net, "voice.join", rid, c, Some(ch), &body));
+    assert_ne!(again["voice_session"], first["voice_session"]);
+    let now = roster(&mut net, &mut f.owner, ch);
+    assert_eq!(now.len(), 1, "the retry is in the channel");
+    assert_eq!(now[0]["voice_session"], again["voice_session"]);
+}
