@@ -72,20 +72,6 @@ impl BotPolicy {
         capped
     }
 
-    /// What a manifest's request needs granted to run as asked: its `local_network`
-    /// addresses outside the ceiling are left out, since only the operator can allow them and
-    /// installing with the defaults drops them.
-    #[must_use]
-    pub fn needed(&self, request: &Grants) -> Grants {
-        let mut needed = request.clone();
-        let allowed = &self.ceiling.capabilities.local_network;
-        needed
-            .capabilities
-            .local_network
-            .retain(|a| allowed.contains(a));
-        needed
-    }
-
     /// Whether `grants` stays within the ceiling.
     #[must_use]
     pub fn allows(&self, grants: &Grants) -> bool {

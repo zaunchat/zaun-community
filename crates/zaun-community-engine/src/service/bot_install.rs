@@ -60,9 +60,9 @@ pub(crate) fn install_package(
     let request = m.request();
     let mut grants = chosen(choice, &request);
     if choice.is_none() {
-        // Taking the defaults grants the local addresses the operator allows, not the
-        // install failing: the operator alone decides them, and most hosts allow none.
-        grants = policy.needed(&grants);
+        // The defaults are everything the manifest asks for within the ceiling (§8.13), so a
+        // manifest asking for what this host never grants still installs, with less.
+        grants = policy.cap(&grants);
     }
     check_grants(&grants, &request, policy)?;
     let bot_id = ctx.new_id(BotId::random)?;

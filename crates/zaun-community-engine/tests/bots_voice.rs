@@ -127,9 +127,19 @@ fn the_operator_ceiling_can_forbid_voice() {
         json!({"voice": true}),
     );
     let dj = package("org.example.dj", "1.0.0", None, &dj);
-    let asked = install(&mut net, &files, &mut f.owner, f.general, &dj, json!({}));
-    // Everything the manifest asks for is chosen by default, so the ceiling refuses it.
+    let chosen = json!({"grants": {"capabilities": {"voice": true}}});
+    let asked = install(&mut net, &files, &mut f.owner, f.general, &dj, chosen);
     assert_eq!(code(&asked), "FORBIDDEN");
+    // The defaults are what the manifest asks for within the ceiling: no voice.
+    let card = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        f.general,
+        &dj,
+        json!({}),
+    ));
+    assert_eq!(card["capabilities"]["voice"], false);
 }
 
 /// The operator's ceiling applies to bots already installed (audit A8): after `[bots]`

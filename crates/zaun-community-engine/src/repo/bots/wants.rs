@@ -4,8 +4,9 @@ use rusqlite::Connection;
 use zaun_community_protocol::command::object::{BotState, Manifest, bot_events};
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 
-/// Whether member `m` is an enabled bot that gets events of `kind`: its manifest's `events`
-/// name it (or its group, or `*`) and its capabilities allow it.
+/// Whether member `m` is a running bot (enabled, or with an update waiting for approval) that
+/// gets events of `kind`: its manifest's `events` name it (or its group, or `*`) and its
+/// capabilities allow it.
 ///
 /// # Errors
 /// SQLite errors.
@@ -18,7 +19,7 @@ pub fn wants_event(
     let Some(row) = super::of_member(conn, community, m)? else {
         return Ok(false);
     };
-    if row.state != BotState::Enabled {
+    if !matches!(row.state, BotState::Enabled | BotState::PendingApproval) {
         return Ok(false);
     }
     let events = row

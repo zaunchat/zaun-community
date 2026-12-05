@@ -3,18 +3,15 @@
 use serde_json::json;
 use zaun_community_protocol::command::bot::Grant;
 use zaun_community_protocol::command::object::{Grants, Manifest};
-use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::CommunityId;
 
 use super::card::{card_for, load_effect, manifest};
 use super::events::{announce, check_grants};
 use super::owner_community;
-use super::update::{activate, hosted};
+use super::update::{activate, hosted, sync_member};
 use crate::bot_policy::BotPolicy;
 use crate::repo::bots::{self, BotRow};
-use crate::repo::roles;
-use crate::service::member::mr_roles;
-use crate::service::{Audience, Ctx, Handled, ServiceError, ok, views};
+use crate::service::{Ctx, Handled, ServiceError, ok};
 
 /// `bot.grant`: new effective grants within the (waiting or running) manifest's request and
 /// the ceiling; covering a waiting update's request activates it.
@@ -56,27 +53,17 @@ pub(crate) fn apply_grant(
         .map(Manifest::request)
         .unwrap_or_default();
     check_grants(&grants, &request, policy)?;
-    if let Some(role_id) = row.role_id
-        && let Some(mut role) = roles::get(ctx.tx, c, role_id)?
-        && role.permissions != grants.permissions
-    {
-        role.permissions = grants.permissions;
-        mr_roles::update(ctx.tx, c, &role)?;
-        ctx.emit_member(
-            &Audience::Admitted { except: None },
-            &Event::RoleUpdated(views::role(&role)),
-        )?;
-    }
     let old = row.grants.clone();
     row.grants = grants;
     row.granted_at = ctx.now_ms;
     if let (Some(m), Some(sha3), Some(json)) =
         (pending, row.pending_sha3, row.pending_manifest.clone())
-        && policy.needed(&m.request()).within(&row.grants)
+        && policy.cap(&m.request()).within(&row.grants)
     {
         activate(&mut row, sha3, json, &m);
         row.updated_at = ctx.now_ms;
     }
+    sync_member(ctx, c, &row)?;
     bots::save(ctx.tx, c, &row)?;
     super::card::prune_config(ctx.tx, c, &row)?;
     announce(ctx, &row)?;

@@ -128,9 +128,20 @@ fn signatures_and_the_ceiling() {
         Some(&key),
         &manifest("org.example.b", "1.0.0", P::BAN_MEMBERS.bits(), json!({})),
     );
-    let resp = install(&mut net, &files, &mut f.owner, ch, &greedy, json!({}));
+    // Grants chosen beyond the ceiling are refused; the defaults stay within it.
+    let chosen = json!({"grants": {"permissions": P::BAN_MEMBERS.bits().to_string()}});
+    let resp = install(&mut net, &files, &mut f.owner, ch, &greedy, chosen);
     assert_eq!(code(&resp), "FORBIDDEN");
     assert_eq!(resp["error"]["reason"], "ceiling");
+    let card = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        ch,
+        &greedy,
+        json!({}),
+    ));
+    assert_eq!(card["permissions"], "0");
     let net_bot = package(
         "org.example.c",
         "1.0.0",
@@ -149,19 +160,13 @@ fn signatures_and_the_ceiling() {
             &mut f.owner,
             ch,
             &net_bot,
-            json!({})
+            json!({"grants": {"capabilities": {"network": ["api.example.org"]}}})
         )),
         "FORBIDDEN"
     );
-    let narrowed = install(
-        &mut net,
-        &files,
-        &mut f.owner,
-        ch,
-        &net_bot,
-        json!({"grants": {"capabilities": {}}}),
-    );
+    let narrowed = install(&mut net, &files, &mut f.owner, ch, &net_bot, json!({}));
     let card = ok(&narrowed);
+    assert_eq!(card["capabilities"]["network"], json!([]));
     assert_eq!(card["signed"], true);
     assert!(card["publisher"].is_string());
 }

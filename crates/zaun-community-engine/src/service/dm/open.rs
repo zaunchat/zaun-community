@@ -46,7 +46,8 @@ fn pair(
         _ => return Err(ErrorBody::bad_request(Some("member_id")).into()),
     };
     let grants = crate::bot_policy::effective(ctx.host.bots.as_ref(), &grants);
-    let takes_dms = state == "enabled" && grants.capabilities.dms;
+    let running = matches!(state.as_str(), "enabled" | "pending_approval");
+    let takes_dms = running && grants.capabilities.dms;
     match (takes_dms, actor_is_bot) {
         (true, _) => Ok(Pair {
             bot,
