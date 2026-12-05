@@ -147,3 +147,36 @@ fn secrets_cannot_have_defaults() {
     let answer = install(&mut net, &files, &mut f.owner, f.general, &p, json!({}));
     assert_eq!(code(&answer), "BAD_REQUEST", "{answer}");
 }
+
+/// The operator's `zaun-host bot config` runs the same body rules as `bot.configure`.
+#[test]
+fn the_operators_settings_are_checked_like_the_owners() {
+    let (mut net, files) = net(dev_policy());
+    let mut f = community(&mut net, "cfg-op", 0);
+    let config = json!({"greeting": {"description": "Optional greeting"}});
+    let p = package(
+        "org.example.music",
+        "1.0.0",
+        None,
+        &manifest("1.0.0", config),
+    );
+    let card = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        f.general,
+        &p,
+        json!({}),
+    ));
+    let c = f.owner.community.unwrap();
+    let body: zaun_community_protocol::command::bot::Configure = serde_json::from_value(
+        json!({"bot_id": card["bot_id"], "set": {"greeting": "x".repeat(5_000)}}),
+    )
+    .unwrap();
+    let (answer, _) = net
+        .engine
+        .operator_bot(c, zaun_community_engine::OperatorBotOp::Configure(body));
+    let e = answer.unwrap_err();
+    assert_eq!(serde_json::to_value(&e).unwrap()["code"], "BAD_REQUEST");
+    let _ = bot_id(&card);
+}
