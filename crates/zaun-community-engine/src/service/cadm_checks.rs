@@ -6,8 +6,8 @@ use zaun_community_protocol::crypto::content_hash;
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::signed::{
-    AcceptedState, CommunityDescriptor, HostDelegation, Scopes, Signed, SignedRootRotation,
-    ValidityError,
+    AcceptedState, CommunityDescriptor, DelegationRef, HostDelegation, Scopes, Signed,
+    SignedRootRotation, ValidityError,
 };
 
 use super::store;
@@ -16,16 +16,23 @@ use crate::repo::{member_state, members};
 use crate::service::{HostInfo, ServiceError};
 
 /// The stored anti-rollback state (§4.3 rule 5) of the accepted descriptor `current`.
+///
+/// A suspended descriptor names no delegation, but the row keeps the last accepted one, so
+/// its epoch stays the floor (rule 5: the highest delegation epoch accepted).
 #[must_use]
 pub(super) fn accepted_state(
     rec: &CommunityRecord,
     current: &CommunityDescriptor,
     chain: &[SignedRootRotation],
 ) -> AcceptedState {
+    let kept = DelegationRef {
+        epoch: rec.delegation_epoch,
+        delegation_hash: content_hash(&rec.delegation),
+    };
     AcceptedState {
         revision: rec.revision,
         descriptor_hash: content_hash(&rec.descriptor),
-        delegation: current.delegation,
+        delegation: current.delegation.or(Some(kept)),
         rotation_seq: u64::try_from(chain.len()).unwrap_or(u64::MAX),
         root_key_hash: content_hash(current.root_public_key.as_bytes()),
         min_suite: current.min_suite,

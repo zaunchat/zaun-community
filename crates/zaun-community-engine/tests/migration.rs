@@ -684,6 +684,60 @@ fn a_descriptor_update_tells_a_member_where_the_community_went() {
     );
 }
 
+/// A suspension (a descriptor without a delegation) keeps the epoch floor: a takeover pair
+/// whose delegation has an older epoch than the one the bundle's host held is a rollback
+/// (§4.3 rule 5).
+#[test]
+fn a_suspended_bundle_keeps_its_delegation_epoch_floor() {
+    let mut b = before();
+    let c = b.f.genesis.community_id;
+    // Epoch 2, still on the old host; then suspended.
+    let again = hand_off(&b, &b.old);
+    publish(&mut b, &again);
+    b.root.current = zaun_community_protocol::signed::CommunityDescriptor::decode_unverified(
+        &again.descriptor.bytes,
+    )
+    .unwrap();
+    let now = b.old.clock_now();
+    let mut suspended = next_revision(&b.root.current, now);
+    suspended.delegation = None;
+    let (signed, body) = publish_body(suspended, &b.root.key, None, None).unwrap();
+    ok(&b.f.owner.call(
+        &mut b.old,
+        "community.descriptor.publish",
+        None,
+        serde_json::to_value(&body).unwrap(),
+    ));
+    b.root.accept(&signed);
+    let mut bundle = export(&mut b);
+    // The owner's pair for the new host, at epoch 1.
+    let mut new = host();
+    let info = owner::HostInfo::new(
+        new.host_public_key(),
+        vec!["simplex:/contact#/?v=2&smp=new-host".to_owned()],
+    );
+    let g = delegate(&b.root.key, c, &info, 1, None, now).unwrap();
+    let (d, _) = publish_body(
+        next_revision(&b.root.current, now),
+        &b.root.key,
+        Some(&g),
+        None,
+    )
+    .unwrap();
+    let older = Authority {
+        descriptor: d.to_json(),
+        delegation: g.to_json(),
+    };
+    let err = new
+        .engine
+        .import_community(&mut bundle, &mut Disk::default(), Some(&older))
+        .unwrap_err();
+    assert!(
+        matches!(err, ImportError::Adopt(AdoptError::Invalid(_))),
+        "{err}"
+    );
+}
+
 /// Replaces the bundle's manifest with `edit` of it, signed by `key`.
 fn resign_manifest(bundle: &mut Bundle, key: &SecretKey, edit: impl FnOnce(&mut ExportManifest)) {
     let Some(Record::Manifest(record)) = bundle.records.pop() else {
