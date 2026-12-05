@@ -14,7 +14,10 @@ use zaun_community_engine::{CreationPolicy, EngineConfig, IceCredentialSource, V
 use zaun_community_protocol::b64;
 use zaun_community_protocol::bits::Permissions as P;
 use zaun_community_protocol::command::object::{IcePolicy, IceServer};
-use zaun_community_protocol::ids::{ChannelId, MemberId, RoleId};
+use zaun_community_protocol::crypto::SecretKey;
+use zaun_community_protocol::crypto::voice::GroupKeys;
+use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, RoleId};
+use zaun_community_protocol::limits::VOICE_SIGNAL_MAX;
 
 fn turn() -> IceServer {
     IceServer {
@@ -378,6 +381,64 @@ fn signals_and_keys_reach_only_their_participant() {
         json!({"stream": "member", "after": 0, "limit": 100}),
     ));
     assert!(!stored.to_string().contains("voice."), "{stored}");
+}
+
+#[test]
+fn sealed_signals_are_relayed_as_they_came_without_the_host_reading_them() {
+    let mut net = net();
+    let mut f = community(&mut net, "Sealed", 1);
+    let ch = voice_channel(&mut net, &mut f.owner, None);
+    let mut sessions = Vec::new();
+    for who in crowd(&mut f, 1) {
+        let r = ok(&join(&mut net, who, ch));
+        sessions.push(r["voice_session"].clone());
+    }
+    let (owner, m) = (&mut f.owner, &mut f.members);
+    drain(&mut net, owner);
+    drain(&mut net, &mut m[0]);
+
+    // The two participants' media keys: the host holds none of them.
+    let community = CommunityId::from_bytes([3; 32]);
+    let (ka, kb) = (
+        SecretKey::generate().unwrap(),
+        SecretKey::generate().unwrap(),
+    );
+    let mut a = GroupKeys::new(&ka, community, ch, id(owner), 1, 0).unwrap();
+    let mut b = GroupKeys::new(&kb, community, ch, id(&m[0]), 1, 0).unwrap();
+    a.add_peer(id(&m[0]), &kb.public_key(), &b.key_package().to_wire())
+        .unwrap();
+    b.add_peer(id(owner), &ka.public_key(), &a.key_package().to_wire())
+        .unwrap();
+    let sdp = br#"{"t":"offer","sdp":"v=0\r\na=candidate:1 1 udp 1 192.0.2.7 4242 typ host\r\n"}"#;
+    let sealed = a.seal_signal(&ka, &b.voice_session(), sdp).unwrap();
+    let to = json!(id(&m[0]));
+    let body = json!({"to": to, "voice_session": sessions[1], "data": b64::encode(&sealed)});
+    ok(&owner.call(&mut net, "voice.signal", None, body));
+    let got = events(&mut net, &mut m[0], "voice.signal");
+    assert_eq!(got.len(), 1);
+    let data = b64::decode(got[0]["body"]["data"].as_str().unwrap()).unwrap();
+    assert_eq!(data, sealed, "relayed byte for byte");
+    assert!(!got[0].to_string().contains("192.0.2.7"));
+    assert_eq!(*b.open_signal(&a.voice_session(), &data).unwrap(), sdp);
+    drain(&mut net, &mut m[0]);
+
+    // Any bytes up to the sealed limit go through untouched; one more is refused.
+    let max: Vec<u8> = (0..VOICE_SIGNAL_MAX)
+        .map(|i| u8::try_from(i * 131 % 251).unwrap())
+        .collect();
+    let body = json!({"to": to, "voice_session": sessions[1], "data": b64::encode(&max)});
+    ok(&owner.call(&mut net, "voice.signal", None, body));
+    let got = events(&mut net, &mut m[0], "voice.signal");
+    let data = b64::decode(got[0]["body"]["data"].as_str().unwrap()).unwrap();
+    assert_eq!(data, max);
+    drain(&mut net, &mut m[0]);
+    let over = vec![0x5a; VOICE_SIGNAL_MAX + 1];
+    let body = json!({"to": to, "voice_session": sessions[1], "data": b64::encode(&over)});
+    assert_eq!(
+        code(&owner.call(&mut net, "voice.signal", None, body)),
+        "PAYLOAD_TOO_LARGE"
+    );
+    assert!(events(&mut net, &mut m[0], "voice.signal").is_empty());
 }
 
 #[test]
