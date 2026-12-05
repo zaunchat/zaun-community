@@ -13,7 +13,8 @@ const HOUR_MS: u64 = 3_600_000;
 /// Checks and records a `message.send` by the actor into `view` when it is a DM.
 ///
 /// # Errors
-/// `FORBIDDEN{reason:"dms_closed"}`, `RATE_LIMITED{category:"dms"}`, SQLite errors.
+/// `FORBIDDEN{reason:"ceiling"}` for a bot without `dms`, `FORBIDDEN{reason:"dms_closed"}`,
+/// `RATE_LIMITED{category:"dms"}`, SQLite errors.
 pub(crate) fn before_send(ctx: &Ctx<'_>, view: &ChannelView) -> Result<(), ServiceError> {
     if view.dm.is_none() {
         return Ok(());
@@ -29,6 +30,17 @@ pub(crate) fn before_send(ctx: &Ctx<'_>, view: &ChannelView) -> Result<(), Servi
             dms::set_closed(ctx.tx, c, d.channel_id, false, false)?;
         }
         return Ok(());
+    }
+    // The bot writes only while it holds `dms` (as it opens DMs only with it).
+    let grants = dms::bot_grants(ctx.tx, c, d.bot_member)?;
+    let holds = grants.is_some_and(|(state, g)| {
+        matches!(state.as_str(), "enabled" | "pending_approval")
+            && crate::bot_policy::effective(ctx.host.bots.as_ref(), &g)
+                .capabilities
+                .dms
+    });
+    if !holds {
+        return Err(ErrorBody::forbidden(None, Some(Reason::Ceiling)).into());
     }
     if d.member_closed || (!d.member_spoke && !dms::dms_from_bots(ctx.tx, c, d.member_id)?) {
         return Err(ErrorBody::forbidden(None, Some(Reason::DmsClosed)).into());
