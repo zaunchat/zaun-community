@@ -157,6 +157,46 @@ fn an_invitation_requiring_approval_through_its_overrides_queues_the_member() {
 }
 
 #[test]
+fn an_approved_member_keeps_its_invitations_settings() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "OverApproved", 0);
+    let c = f.genesis.community_id;
+    let ch = Some(f.general);
+    let overrides = json!({ "admission_overrides": { "requires_approval": true,
+        "probation_period_s": 3_600, "newcomer_restrictions": bits(P::EMBED_LINKS) } });
+    let link = invite_with(&mut net, &mut f.owner, overrides);
+    let (mut who, state) = join(&mut net, c, &link, "approved");
+    assert_eq!(state, "pending");
+    // The invitation is gone by the time a moderator gets to the request.
+    let id = raw(&net)
+        .query_row(
+            "SELECT invited_by_invite FROM members WHERE member_id = ?1",
+            [member_of(&who).as_bytes()],
+            |r| r.get::<_, Vec<u8>>(0),
+        )
+        .unwrap();
+    raw(&net)
+        .execute(
+            "UPDATE invites SET admission_overrides = '{}' WHERE invite_id = ?1",
+            [id],
+        )
+        .unwrap();
+    net.advance(5 * MIN);
+    let approved_at = net.clock_now();
+    ok(&f.owner.call(
+        &mut net,
+        "membership.approve",
+        None,
+        json!({ "member_id": who.member }),
+    ));
+    assert_eq!(state_of(&mut net, &mut who), "probation");
+    assert_eq!(probation_until(&net, &who), Some(approved_at + 60 * MIN));
+    let link_text = json!({ "content": "see https://example.org" });
+    let refused = who.call(&mut net, "message.send", ch, link_text);
+    assert_eq!(code(&refused), "FORBIDDEN", "{refused}");
+}
+
+#[test]
 fn an_invitations_stricter_probation_and_restrictions_bind_its_members() {
     let mut net = Net::new();
     let mut f = community(&mut net, "OverProbation", 0);
