@@ -254,4 +254,32 @@ fn migration_0017_fills_in_each_communitys_delegation_expiry() {
     assert_eq!(expiry(2), None);
     assert_eq!(expiry(3), Some(i64::MAX));
     assert_eq!(expiry(4), Some(0), "a corrupt delegation counts as expired");
+
+#[test]
+fn migration_0018_keeps_bot_settings_in_the_clear_for_the_engine_to_seal() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    apply(&mut conn, &MIGRATIONS[..14]).unwrap();
+    // A 0.4.x host's row; foreign keys off, so no community or bot is needed.
+    conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+    conn.execute(
+        "INSERT INTO bot_config (community_id, bot_id, key, value, updated_at) \
+         VALUES (x'01', x'02', 'token', 'abc', 5)",
+        [],
+    )
+    .unwrap();
+    apply(&mut conn, MIGRATIONS).unwrap();
+    let row: (String, Option<Vec<u8>>, i64) = conn
+        .query_row(
+            "SELECT value, sealed, updated_at FROM bot_config",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(row, ("abc".to_owned(), None, 5));
+    let both = conn.execute(
+        "INSERT INTO bot_config (community_id, bot_id, key, value, sealed, updated_at) \
+         VALUES (x'01', x'02', 'x', 'a', x'00', 5)",
+        [],
+    );
+    assert!(both.is_err(), "a value is either clear or sealed");
 }

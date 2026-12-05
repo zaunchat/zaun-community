@@ -9,6 +9,7 @@ mod backfill;
 mod error;
 mod file;
 mod migrate;
+pub mod secrets;
 mod writer;
 
 pub use error::DbError;

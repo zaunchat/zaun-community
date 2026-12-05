@@ -56,7 +56,7 @@ toml = "0.9"
 # Bundle encryption at rest (ADR-0013): the versions and features simplex-client already
 # builds, so no crate is compiled twice.
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
-chacha20poly1305 = "0.11.0"
+chacha20poly1305 = { version = "0.11.0", features = ["zeroize"] }
 # Hosted bots (ADR-0019): the WebAssembly component runtime, synchronous only. `wasmtime-wasi`
 # runs its sync bindings on a private tokio runtime (the one tokio exception, deny.toml).
 wasmtime = { version = "51", default-features = false, features = ["runtime", "std", "component-model", "cranelift", "cache"] }
@@ -92,3 +92,4 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 opt-level = 3
+

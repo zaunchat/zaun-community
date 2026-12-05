@@ -256,6 +256,7 @@ impl Engine {
             )],
             _ => Vec::new(),
         };
+        db.seal_secrets(&host_key)?;
         let public = host_key.public_key();
         let id = zaun_community_protocol::crypto::host_id(&public);
         let window = config

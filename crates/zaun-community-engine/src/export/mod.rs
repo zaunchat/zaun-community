@@ -600,6 +600,8 @@ fn load(
             "the community row is not the revision and epoch the manifest names",
         ));
     }
+    // The bundle carries bot secrets opened; seal them under this host's key.
+    crate::db::secrets::seal_plaintext(tx)?;
     let authority = authority.map(|a| (&a.descriptor, &a.delegation));
     let adopted = crate::service::adopt(tx, host, c, &m.host_public_key, authority, now)?;
     // §3.3: the manifest was verified before the community's `min_suite` was known; a

@@ -1,5 +1,6 @@
 //! A hosted bot's member secret (migration 0007, ADR-0020): kept so the host can sign the
 //! bot's voice key packages and sender keys (ADR-0018) as that member, and nothing else.
+//! Sealed under the host key at rest (migration 0015, [`crate::db::secrets`]).
 
 use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::crypto::SecretKey;
@@ -17,7 +18,9 @@ pub fn set_secret(
     key: &SecretKey,
 ) -> rusqlite::Result<()> {
     conn.prepare_cached(
-        "UPDATE bots SET member_secret = ?3 WHERE community_id = ?1 AND bot_id = ?2",
+        "UPDATE bots SET member_secret_sealed = \
+         zaun_seal('member_secret', community_id, bot_id, '', ?3), member_secret = NULL \
+         WHERE community_id = ?1 AND bot_id = ?2",
     )?
     .execute(params![
         community.as_bytes(),
@@ -30,14 +33,17 @@ pub fn set_secret(
 /// Bot `bot`'s member secret, if the host kept one.
 ///
 /// # Errors
-/// SQLite errors.
+/// SQLite errors, including a sealed secret that does not open under this host's key.
 pub fn secret(
     conn: &Connection,
     community: CommunityId,
     bot: BotId,
 ) -> rusqlite::Result<Option<SecretKey>> {
     let bytes: Option<Option<Vec<u8>>> = conn
-        .prepare_cached("SELECT member_secret FROM bots WHERE community_id = ?1 AND bot_id = ?2")?
+        .prepare_cached(
+            "SELECT coalesce(member_secret, zaun_unseal('member_secret', community_id, bot_id, \
+             '', member_secret_sealed)) FROM bots WHERE community_id = ?1 AND bot_id = ?2",
+        )?
         .query_row(params![community.as_bytes(), bot.as_bytes()], |r| r.get(0))
         .optional()?;
     let Some(Some(mut bytes)) = bytes else {

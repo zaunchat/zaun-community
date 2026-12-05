@@ -65,6 +65,35 @@ impl Writer {
         Ok(value)
     }
 
+    /// Registers the secrets-at-rest functions under `host`'s key ([`super::secrets`]) and
+    /// seals what is still in the clear (after migration 0015). When it sealed anything, the
+    /// WAL is checkpointed and truncated, so no page with the plaintext stays in
+    /// `host.db-wal` (`secure_delete` already overwrites it in `host.db`).
+    ///
+    /// # Errors
+    /// SQLite errors.
+    pub fn seal_secrets(
+        &mut self,
+        host: &zaun_community_protocol::crypto::SecretKey,
+    ) -> Result<(), DbError> {
+        super::secrets::install(&self.conn, host)?;
+        let sealed = self.transaction(|tx| super::secrets::seal_plaintext(tx))?;
+        if sealed > 0 {
+            self.checkpoint()?;
+        }
+        Ok(())
+    }
+
+    /// `PRAGMA wal_checkpoint(TRUNCATE)`: every committed page into `host.db`, the WAL emptied.
+    ///
+    /// # Errors
+    /// SQLite errors.
+    pub fn checkpoint(&self) -> Result<(), DbError> {
+        self.conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        Ok(())
+    }
+
     /// The connection, for reads outside a transaction (and for inspection in tests).
     #[must_use]
     pub const fn conn(&self) -> &Connection {

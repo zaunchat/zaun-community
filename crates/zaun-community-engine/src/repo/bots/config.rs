@@ -1,4 +1,5 @@
-//! `bot_config` (migration 0012): the values of a bot's declared settings.
+//! `bot_config` (migration 0012): the values of a bot's declared settings, sealed under the
+//! host key at rest (migration 0015, [`crate::db::secrets`]).
 
 use std::collections::BTreeMap;
 
@@ -10,17 +11,23 @@ use super::super::sql;
 /// Bot `bot`'s values, by key.
 ///
 /// # Errors
-/// SQLite errors.
+/// SQLite errors, including a sealed value that does not open under this host's key.
 pub fn config(
     conn: &Connection,
     c: CommunityId,
     bot: BotId,
 ) -> rusqlite::Result<BTreeMap<String, String>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT key, value FROM bot_config WHERE community_id = ?1 AND bot_id = ?2",
+        "SELECT key, coalesce(CAST(value AS BLOB), \
+         zaun_unseal('bot_config', community_id, bot_id, key, sealed)) \
+         FROM bot_config WHERE community_id = ?1 AND bot_id = ?2",
     )?;
     stmt.query_map(params![c.as_bytes(), bot.as_bytes()], |r| {
-        Ok((r.get(0)?, r.get(1)?))
+        let bytes: Vec<u8> = r.get(1)?;
+        let value = String::from_utf8(bytes).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Blob, e.into())
+        })?;
+        Ok((r.get(0)?, value))
     })?
     .collect()
 }
@@ -38,9 +45,10 @@ pub fn set_config(
     now: u64,
 ) -> rusqlite::Result<()> {
     conn.prepare_cached(
-        "INSERT INTO bot_config (community_id, bot_id, key, value, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (community_id, bot_id, key) \
-         DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        "INSERT INTO bot_config (community_id, bot_id, key, sealed, updated_at) \
+         VALUES (?1, ?2, ?3, zaun_seal('bot_config', ?1, ?2, ?3, CAST(?4 AS BLOB)), ?5) \
+         ON CONFLICT (community_id, bot_id, key) DO UPDATE SET value = NULL, \
+         sealed = excluded.sealed, updated_at = excluded.updated_at",
     )?
     .execute(params![
         c.as_bytes(),
