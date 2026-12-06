@@ -168,7 +168,7 @@ impl Engine {
             return;
         };
         if conn.binding.is_some() {
-            conn.flow.last_active_ms = now;
+            conn.flow.commanded(now);
         }
         // §7.3: a resend whose answer is still on its way is neither answered nor charged
         // again; the answer it would get queues behind the first one anyway.

@@ -4,6 +4,7 @@
 //! the negotiated version, the challenge, unbound idempotency records and flow control are
 //! not (`schema.md`).
 
+mod digest;
 mod flow;
 mod fragments;
 mod table;
@@ -17,7 +18,11 @@ use zaun_community_protocol::ids::{Challenge, CommunityId, DescriptorHash, Membe
 use crate::service::HelloProof;
 use crate::transport::TransportRef;
 
-pub use flow::{ACTIVE_MS, Flow, HINT_AGAIN_MS, PERSIST_ACK_MS, QUEUE_MAX, Queued, STALL_MS};
+pub use digest::{DIGEST_MIN_MS, Digest, Viewing, digest_ms};
+pub use flow::{
+    ACTIVE_MS, Flow, HINT_AGAIN_MS, LOST_MS, PERSIST_ACK_MS, QUEUE_MAX, Queued,
+    SIGNALS_UNACKED_MAX, STALL_MS,
+};
 pub use fragments::{UNBOUND_BUFFERED, UNBOUND_FRAME, unbound_reassembler};
 pub use table::ConnTable;
 

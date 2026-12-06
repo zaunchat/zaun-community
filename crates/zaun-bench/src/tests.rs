@@ -33,10 +33,25 @@ fn every_scenario_runs_end_to_end() {
             "{table}"
         );
         if matches!(scenario, "fanout" | "catchup") {
-            assert!(table.contains("/ expected (K x M) | 8 / 8 |"), "{table}");
+            assert!(
+                table.contains("/ expected (viewers x M) | 8 / 8 |"),
+                "{table}"
+            );
         }
         if scenario == "fanout-all" {
-            assert!(table.contains("/ expected (K x M) | 12 / 12 |"), "{table}");
+            assert!(
+                table.contains("/ expected (viewers x M) | 12 / 12 |"),
+                "{table}"
+            );
+            // One in ten views: the poster gets the posts, the other two catch up on view.
+            assert!(
+                table.contains("/ expected (viewers x M) | 4 / 4 |"),
+                "{table}"
+            );
+            assert!(
+                table.contains("non-viewers at the channel head after viewing it | 2 / 2 |"),
+                "{table}"
+            );
         }
         // The offline member also missed the one warm-up post between the two ack groups.
         if scenario == "catchup" {

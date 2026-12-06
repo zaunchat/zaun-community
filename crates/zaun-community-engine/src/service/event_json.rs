@@ -56,6 +56,7 @@ pub fn body(event: &Event) -> serde_json::Result<Value> {
         E::DmClosed(b) => v(b),
         E::SignalPresence(b) => v(b),
         E::SyncResumeHint(b) => v(b),
+        E::ChannelActivity(b) => v(b),
     }
 }
 

@@ -1,16 +1,17 @@
-//! Fan-out: one member posts while `K` members are online, acking as clients do (§10.5).
+//! Fan-out: one member posts while `K` members are online, acking as clients do (§10.5),
+//! with everyone or one in ten viewing the posting channel.
 
 use zaun_community_engine::conn::ACTIVE_MS;
 
 use crate::Result;
-use crate::online::{bring_online, poll, post};
+use crate::online::{View, bring_online, poll, post};
 use crate::proc;
 use crate::report::{Report, kib, per, secs, us};
 use crate::sim::Sim;
 use crate::timer::Stopwatch;
 
-/// Makes every member inactive, brings `active` online (each resumes), then `posts` messages
-/// from `active[0]`. Rows go under `phase`.
+/// Makes every member inactive, brings `active` online (each resumes and says what it views,
+/// as `view` says), then `posts` messages from `active[0]`. Rows go under `phase`.
 ///
 /// # Errors
 /// Any protocol or engine failure.
@@ -19,12 +20,13 @@ pub fn run(
     active: &[usize],
     posts: usize,
     phase: &str,
+    view: View,
     report: &mut Report,
 ) -> Result<()> {
     let poster = *active.first().ok_or("no active members")?;
     sim.clock.advance(ACTIVE_MS + 60_000);
     sim.tick();
-    let (online_ns, online_engine) = bring_online(sim, active, poster)?;
+    let (online_ns, online_engine) = bring_online(sim, active, poster, view)?;
     sim.take_meter();
     report.row(phase, "members online (K)", active.len().to_string());
     report.row(
@@ -34,6 +36,7 @@ pub fn run(
     );
     for &i in active {
         sim.nodes[i].messages = 0;
+        sim.nodes[i].digests = 0;
     }
     let cpu0 = proc::usage().cpu_ns;
     let sw = Stopwatch::start();
@@ -89,17 +92,21 @@ pub fn run(
         "client msgs to host per post (acks + send)",
         per(m.inbound_msgs, n),
     );
-    let delivered: u64 = active.iter().map(|&i| sim.nodes[i].messages).sum();
+    let viewers: Vec<usize> = (0..active.len())
+        .filter(|k| view.views(*k))
+        .map(|k| active[k])
+        .collect();
+    let delivered: u64 = viewers.iter().map(|&i| sim.nodes[i].messages).sum();
     report.row(
         phase,
-        "delivered message.created / expected (K x M)",
-        format!("{delivered} / {}", active.len() as u64 * n),
+        "delivered message.created / expected (viewers x M)",
+        format!("{delivered} / {}", viewers.len() as u64 * n),
     );
-    let got = active.iter().map(|&i| sim.nodes[i].messages);
+    let got = viewers.iter().map(|&i| sim.nodes[i].messages);
     let (low, high) = (got.clone().min().unwrap_or(0), got.max().unwrap_or(0));
     report.row(
         phase,
-        "message.created per online member: min / max",
+        "message.created per viewer: min / max",
         format!("{low} / {high}"),
     );
     report.row(
@@ -109,6 +116,9 @@ pub fn run(
     );
     let gaps: u64 = active.iter().map(|&i| sim.nodes[i].gaps).sum();
     report.row(phase, "client gaps detected", gaps.to_string());
+    if view != View::All {
+        crate::tiers::run(sim, active, &viewers, posts, phase, report)?;
+    }
     report.resources(phase, sim);
     Ok(())
 }

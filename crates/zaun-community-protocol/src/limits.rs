@@ -74,8 +74,8 @@ pub const PAGE_SMALL: usize = 100;
 pub const PAGE_LARGE: usize = 200;
 /// Page size: `community.rotations` (§8.1).
 pub const ROTATIONS_PAGE: usize = 4;
-/// `sync.resume`: channels per request.
-pub const RESUME_CHANNELS: usize = 100;
+/// `sync.resume`: channels per request (as many as a community may have).
+pub const RESUME_CHANNELS: usize = 500;
 /// `sync.resume`: events per stream.
 pub const RESUME_EVENTS_PER_STREAM: usize = 50;
 /// `sync.snapshot` page.
@@ -114,8 +114,8 @@ pub const NEWCOMER_WINDOW_MAX_S: u64 = 30 * DAY_MS / 1000;
 pub const REPORT_DESCRIPTION_MAX: usize = 2_000;
 /// Report evidence, maximum messages.
 pub const REPORT_EVIDENCE_MAX: usize = 20;
-/// `sync.ack` channels.
-pub const ACK_CHANNELS: usize = 100;
+/// `sync.ack` channels (as many as a community may have).
+pub const ACK_CHANNELS: usize = 500;
 /// Minimum interval between signals per member per channel, in milliseconds.
 pub const SIGNAL_INTERVAL_MS: u64 = 3_000;
 /// `last_n` history bounds.

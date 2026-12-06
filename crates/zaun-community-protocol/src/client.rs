@@ -35,7 +35,7 @@ pub mod member;
 pub mod owner;
 
 pub use config::{ExpectedHost, SessionConfig};
-pub use cursors::{Cursor, CursorTable};
+pub use cursors::{Cursor, CursorTable, Viewing};
 pub use decode::decode_response;
 pub use error::{BuildError, ClientError, WelcomeError};
 pub use event::{ClientEvent, Gap, ProtocolError, ReceivedEvent, Response};

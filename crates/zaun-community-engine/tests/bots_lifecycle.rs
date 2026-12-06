@@ -138,6 +138,8 @@ fn an_update_asking_for_less_narrows_the_grants_and_renames_the_bot() {
     assert_eq!(updated["permissions"], SEND.to_string());
     // Every member hears the managed role's new name and bits, and the member's new name.
     let person = &mut f.members[0];
+    // Member events go in the community's next batch (§10.5), at most every 3 s.
+    net.advance(3_000);
     person.pull(&mut net);
     let role = person
         .events_of("role.updated")

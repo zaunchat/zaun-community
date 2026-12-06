@@ -95,7 +95,7 @@ fn every_section_9_2_event_is_known_and_vice_versa() {
     assert_eq!(set.len(), listed.len());
     let known: BTreeSet<&str> = Event::NAMES.iter().copied().collect();
     assert_eq!(set, known);
-    assert_eq!(known.len(), 47);
+    assert_eq!(known.len(), 48);
     // The stream column agrees with the crate's primary stream.
     for line in catalogue.lines().filter(|l| l.starts_with("| `")) {
         let column = line.split('|').nth(2).unwrap().trim();

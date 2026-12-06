@@ -26,6 +26,8 @@ fn kick_ends_the_binding_and_closes_the_connection() {
         "NOT_BOUND"
     );
     let m1 = &mut f.members[1];
+    // Member events go in the community's next batch (§10.5), at most every 3 s.
+    net.advance(3_000);
     m1.pull(&mut net);
     assert_eq!(
         m1.events_of("member.left")[0]["body"]["member_id"],
