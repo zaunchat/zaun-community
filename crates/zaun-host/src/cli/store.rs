@@ -11,10 +11,8 @@ use zaun_community_engine::clock::SystemClock;
 use zaun_community_engine::{Engine, EngineConfig, HostKeys};
 use zeroize::Zeroizing;
 
-use crate::config::FileConfig;
-use crate::error::HostError;
 use crate::keys::{keyfile, private_file, secret_file};
-use crate::lock::StoreLock;
+use crate::prelude::*;
 
 /// Longest bundle passphrase file, in bytes.
 const PASSPHRASE_FILE_MAX: usize = 1024;

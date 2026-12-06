@@ -6,10 +6,8 @@ use std::path::Path;
 use zaun_community_protocol::ids::CommunityId;
 
 use super::store::engine;
-use crate::cli::say::say;
-use crate::config::FileConfig;
-use crate::error::HostError;
 use crate::files::FOLDER;
+use crate::prelude::*;
 
 /// Removes `dir` and everything in it; absent is fine.
 fn remove_tree(dir: &Path) -> Result<bool, HostError> {

@@ -1,9 +1,7 @@
 //! `zaun-host address`: prints the SimpleX address the last `run` wrote. Read-only and
 //! safe while the daemon runs.
 
-use crate::cli::say::say;
-use crate::config::FileConfig;
-use crate::error::HostError;
+use crate::prelude::*;
 
 /// Prints the address the last `run` wrote.
 pub(super) fn address(config: &FileConfig) -> Result<(), HostError> {

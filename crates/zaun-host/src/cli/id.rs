@@ -4,10 +4,7 @@
 use zaun_community_protocol::b64;
 use zaun_community_protocol::crypto::host_id;
 
-use crate::cli::say::say;
-use crate::config::FileConfig;
-use crate::error::HostError;
-use crate::keys::keyfile;
+use crate::prelude::*;
 
 /// Prints the host id and public key (base64url), for owners creating a delegation.
 pub(super) fn id(config: &FileConfig) -> Result<(), HostError> {

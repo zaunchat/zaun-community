@@ -5,8 +5,7 @@ use zaun_community_protocol::crypto::SecretKey;
 
 use super::keyfile;
 use super::passphrase::Passphrase;
-use crate::config::FileConfig;
-use crate::error::HostError;
+use crate::prelude::*;
 
 /// The host key from `[keys] host_key_file`, then the store passphrase as
 /// [`Passphrase::resolve`] finds it.

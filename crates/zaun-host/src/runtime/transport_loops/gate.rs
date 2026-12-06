@@ -7,8 +7,7 @@ use crossbeam_channel::Sender;
 use zaun_community_engine::transport::Inbound;
 
 use super::refs::transport_ref;
-use crate::log::Logger;
-use crate::transport::Port;
+use crate::prelude::*;
 
 /// Accepts `request` while the host holds fewer than `max` connections, else rejects it so it
 /// does not occupy one of the client's 50 pending slots. The cap is soft: requests accepted

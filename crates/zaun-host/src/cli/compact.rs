@@ -3,9 +3,7 @@
 use std::path::Path;
 
 use super::store::engine;
-use crate::cli::say::say;
-use crate::config::FileConfig;
-use crate::error::HostError;
+use crate::prelude::*;
 
 /// `zaun-host compact`: `VACUUM` and a truncated WAL.
 pub(super) fn compact(config: &FileConfig) -> Result<(), HostError> {

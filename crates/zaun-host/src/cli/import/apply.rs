@@ -8,11 +8,9 @@ use zaun_community_protocol::json::SignedJson;
 
 use super::preview::print_preview;
 use crate::bundle::Opener;
-use crate::cli::say::say;
 use crate::cli::store::{engine, passphrase};
-use crate::config::FileConfig;
-use crate::error::HostError;
 use crate::files::Store;
+use crate::prelude::*;
 
 /// Longest `--descriptor` file, in bytes (a descriptor and a delegation fit in `max_frame`).
 const DESCRIPTOR_FILE_MAX: usize = 1 << 20;

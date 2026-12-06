@@ -5,10 +5,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::cli::say::say;
-use crate::config::FileConfig;
 use crate::control::{BotRequest, grants, refusal, request};
-use crate::error::HostError;
+use crate::prelude::*;
 
 /// How often `logs --follow` asks for new lines.
 const FOLLOW_EVERY: Duration = Duration::from_secs(1);

@@ -10,12 +10,9 @@
 use std::sync::Arc;
 
 use crate::bots::EngineBotControl;
-use crate::config::FileConfig;
 use crate::control::ControlServer;
-use crate::error::HostError;
 use crate::host::{Host, HostConfig};
-use crate::keys::private_file;
-use crate::log::Logger;
+use crate::prelude::*;
 
 /// Writes the address for `zaun-host address`, replacing the previous one.
 fn write_address(config: &FileConfig, address: &str) -> Result<(), HostError> {

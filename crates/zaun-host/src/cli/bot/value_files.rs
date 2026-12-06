@@ -1,7 +1,6 @@
 //! `bot config --value-file`: setting values read from files or stdin.
 
-use crate::control::BotRequest;
-use crate::error::HostError;
+use crate::prelude::*;
 
 /// `bot config`'s request with each `--value-file KEY=FILE` read into a `KEY=VALUE` setting:
 /// at most [`BOT_CONFIG_VALUE_MAX`] bytes of UTF-8, one trailing newline dropped, `-` read from

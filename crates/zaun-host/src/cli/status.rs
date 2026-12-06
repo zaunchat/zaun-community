@@ -6,13 +6,9 @@ use std::path::{Path, PathBuf};
 use zaun_community_engine::CreationPolicy;
 use zaun_community_protocol::crypto::host_id;
 
-use crate::cli::say::say;
-use crate::config::FileConfig;
-use crate::error::HostError;
-use crate::keys::keyfile;
 use crate::keys::passphrase::PassphraseSource;
 use crate::keys::secret_file;
-use crate::lock::StoreLock;
+use crate::prelude::*;
 
 /// The host part of a server address, without its fingerprint.
 fn server_host(address: &str) -> &str {

@@ -12,8 +12,7 @@ use super::admin::{ADMIN_CAPACITY, AdminJob};
 use super::core::Core;
 use super::local::LocalRoute;
 use super::{engine_loop, silence};
-use crate::error::HostError;
-use crate::log::Logger;
+use crate::prelude::*;
 
 /// Inbound events queued for the engine before the reader waits (backpressure).
 pub const INBOUND_CAPACITY: usize = 256;

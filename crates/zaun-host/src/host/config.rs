@@ -7,9 +7,8 @@ use zaun_community_protocol::crypto::SecretKey;
 
 use super::engine::voice_config;
 use crate::config::{BotsConfig, DEFAULT_MAX_CONNECTIONS, FileConfig};
-use crate::error::HostError;
-use crate::keys::passphrase::Passphrase;
 use crate::log::Level;
+use crate::prelude::*;
 
 /// The SimpleX display name a new host store starts with.
 pub const DEFAULT_DISPLAY_NAME: &str = "Zaun community host";

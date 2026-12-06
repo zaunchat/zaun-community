@@ -4,10 +4,7 @@ use std::sync::Arc;
 
 use super::pipeline::{Pipeline, spawn};
 use super::transport_loops;
-use crate::error::HostError;
-use crate::files::Files;
-use crate::log::Logger;
-use crate::transport::{Port, TransportEvent};
+use crate::prelude::*;
 
 impl Pipeline {
     /// Starts the transport threads: the sender over `port`, the reader over `events`.

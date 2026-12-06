@@ -5,11 +5,8 @@ use std::path::Path;
 
 use super::backup_layout::{CHAT_DB, KEYS, KV_DB, key_paths};
 use super::copy;
-use crate::cli::say::say;
-use crate::config::FileConfig;
-use crate::error::HostError;
 use crate::files::FOLDER;
-use crate::lock::StoreLock;
+use crate::prelude::*;
 
 /// `zaun-host backup DIR`: copies the host's state into the new directory `dir`.
 pub(super) fn backup(config: &FileConfig, dir: &Path) -> Result<(), HostError> {

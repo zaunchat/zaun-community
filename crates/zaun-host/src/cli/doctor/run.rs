@@ -4,8 +4,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use super::{Env, Level, Report, files, keys, memory, servers, sqlite, volume};
-use crate::cli::say::say;
-use crate::error::HostError;
+use crate::prelude::*;
 
 /// Checks that need the configuration.
 const NEED_CONFIG: &[&str] = &["smp_servers", "xftp_servers", "data_dir"];

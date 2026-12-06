@@ -4,10 +4,8 @@ use std::fs::File;
 use std::path::Path;
 
 use super::{Report, sqlite};
-use crate::config::FileConfig;
-use crate::keys::private_file;
-use crate::layout::Layout;
 use crate::lock::{self, LockState};
+use crate::prelude::*;
 
 /// The `simplex-client` store file in `simplex/` (`client/spawn.rs`, `STORE_FILE`).
 pub(super) const CHAT_DB: &str = "chat.db";

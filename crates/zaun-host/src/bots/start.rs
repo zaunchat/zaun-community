@@ -10,9 +10,7 @@ use zaun_community_protocol::keys::PublicKey;
 
 use super::bridge;
 use super::logs::BotLogs;
-use crate::error::HostError;
-use crate::files::Files;
-use crate::log::Logger;
+use crate::prelude::*;
 use crate::runtime::LocalLink;
 
 /// The running bridge; dropping it stops the bridge and every bot.
