@@ -3,13 +3,12 @@
 //! `channel.deleted` (`access_gained` / `access_lost`) on their member streams.
 
 use rusqlite::Connection;
-use zaun_community_protocol::event::{ChannelCreated, ChannelDeleted, Event, VisibilityReason};
-use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
+use zaun_community_protocol::event::{ChannelCreated, ChannelDeleted, VisibilityReason};
 
+use crate::prelude::*;
 use crate::repo::{counters, delivery};
 use crate::service::channels::view::initial_floor_seq;
 use crate::service::common::views;
-use crate::service::{Actor, Audience, ChannelView, Ctx, ServiceError};
 
 /// The channels each member could view before the change.
 #[derive(Debug, Clone, Default)]

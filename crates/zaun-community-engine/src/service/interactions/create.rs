@@ -2,15 +2,14 @@
 
 use zaun_community_protocol::command::interaction::{Create, CreateData, Created};
 use zaun_community_protocol::command::object::{InteractionData, InteractionType};
-use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::{InteractionId, MessageId};
 use zaun_community_protocol::model::ChannelKind;
 
+use crate::prelude::*;
 use crate::repo::interactions::BotRow;
 use crate::repo::messages::MessageRecord;
 use crate::service::interactions::{deliver, options, select, submit};
 use crate::service::messages::send::channel_of;
-use crate::service::{Ctx, Handled, ok};
 
 /// A checked interaction, ready to deliver.
 pub(crate) struct Prepared {
@@ -36,11 +35,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
     if view.rec.kind == ChannelKind::Category {
         return Err(ErrorBody::bad_request(Some("channel_id")).into());
     }
-    let chp = ctx.require(
-        Some(&view),
-        false,
-        zaun_community_protocol::bits::Permissions::empty(),
-    )?;
+    let chp = ctx.require(Some(&view), false, Permissions::empty())?;
     let invoker = ctx.actor()?.clone();
     let prepared = match &body.data {
         CreateData::Command {

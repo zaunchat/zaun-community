@@ -2,11 +2,11 @@
 //! person allows it, and only a few unanswered messages an hour; a person writing reopens the
 //! DM for itself and lifts that limit.
 
-use zaun_community_protocol::envelope::{ErrorBody, RateCategory, RateScope, Reason};
+use zaun_community_protocol::envelope::{RateCategory, RateScope};
 use zaun_community_protocol::limits::DM_UNANSWERED_PER_HOUR;
 
+use crate::prelude::*;
 use crate::repo::dms;
-use crate::service::{ChannelView, Ctx, ServiceError};
 
 const HOUR_MS: u64 = 3_600_000;
 

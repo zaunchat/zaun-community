@@ -1,17 +1,15 @@
 //! `role.delete` (specification §8.4, permissions §4.2).
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::command::object::Empty;
 use zaun_community_protocol::command::role::Delete;
-use zaun_community_protocol::event::{Event, RoleDeleted};
+use zaun_community_protocol::event::RoleDeleted;
 use zaun_community_protocol::permissions::roles::role_delete;
 
+use crate::prelude::*;
 use crate::repo::{members, roles};
 use crate::service::members::visibility;
 use crate::service::roles::shared::{announce_moves, broadcast, hierarchy_role, moved};
 use crate::service::roles::update::load;
-use crate::service::{Ctx, Handled, ok};
 
 /// `role.delete`: `MANAGE_ROLES`, H4, not `@everyone`. Its assignments, invitation defaults
 /// and overrides go in the same transaction; positions above it close the gap. Holders get

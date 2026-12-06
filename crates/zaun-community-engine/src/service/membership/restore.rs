@@ -1,14 +1,13 @@
 //! `membership.restore` (specification §8.9).
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::membership::Restore;
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::members;
 
+use crate::prelude::*;
 use crate::service::membership::suspend::respond;
 use crate::service::membership::{transitions, view};
-use crate::service::{Ctx, Handled};
 
 /// Restores a `suspended` member to its previous state.
 ///

@@ -11,15 +11,16 @@
 
 use rusqlite::Connection;
 use zaun_community_protocol::command::object::{Mentions, Message, flags};
-use zaun_community_protocol::event::{EphemeralOp, Event, InteractionMessage};
+use zaun_community_protocol::event::{EphemeralOp, InteractionMessage};
 use zaun_community_protocol::ids::MessageId;
 use zaun_community_protocol::limits::INTERACTION_ANSWER_MS;
 
+use crate::prelude::*;
 use crate::repo::interactions;
 use crate::repo::interactions::InteractionRow;
+use crate::service::LiveEvent;
 use crate::service::common::event_json::envelope;
 use crate::service::interactions::reply::metadata;
-use crate::service::{Audience, LiveEvent, ServiceError};
 
 /// How long after its creation an interaction is deferred for its bot.
 pub(crate) const AUTO_DEFER_MS: u64 = 2_500;
@@ -68,11 +69,7 @@ pub(crate) fn auto_defer(tx: &Connection, now: u64) -> Result<Vec<LiveEvent>, Se
 
 /// The bot's ephemeral loading message, to the invoker only, as a type 5 with `EPHEMERAL`
 /// makes it.
-fn loading(
-    row: &InteractionRow,
-    bot: zaun_community_protocol::ids::MemberId,
-    now: u64,
-) -> Result<Message, ServiceError> {
+fn loading(row: &InteractionRow, bot: MemberId, now: u64) -> Result<Message, ServiceError> {
     Ok(Message {
         message_id: MessageId::random()?,
         channel_id: row.channel_id,

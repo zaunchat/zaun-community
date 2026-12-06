@@ -7,15 +7,14 @@ use serde::{Deserialize, Serialize};
 use zaun_community_protocol::command::object::{
     Component, InteractionData, SubmittedInput, modal_inputs,
 };
-use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::InteractionId;
 
+use crate::prelude::*;
 use crate::repo::interactions;
 use crate::service::interactions::create::Prepared;
 use crate::service::interactions::entities::Lookup;
 use crate::service::interactions::select;
 use crate::service::interactions::shared::invalid_state;
-use crate::service::{Actor, ChannelView, Ctx, ServiceError};
 
 /// A modal as stored on the interaction that opened it.
 #[derive(Debug, Clone, Serialize, Deserialize)]

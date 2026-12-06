@@ -29,7 +29,7 @@ pub(crate) use update::apply_update;
 
 use zaun_community_protocol::command::Command;
 
-use crate::service::{Ctx, Handled, not_yet};
+use crate::prelude::*;
 
 /// Routes `bot.*` (§8.13).
 ///

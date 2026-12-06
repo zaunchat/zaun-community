@@ -1,18 +1,16 @@
 //! Interactions of types 2 and 4: the command, its target and option values, checked against
 //! the stored definition (§8.14).
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::{
     CommandOption, CommandType, InteractionData, OptionType, OptionValue,
 };
-use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::CommandId;
 use zaun_community_protocol::permissions::Resolved as Perms;
 
+use crate::prelude::*;
 use crate::repo::{app_commands, interactions};
 use crate::service::interactions::create::Prepared;
 use crate::service::interactions::entities::Lookup;
-use crate::service::{Actor, ChannelView, Ctx, ServiceError};
 
 /// What the invoker sent.
 pub(crate) struct Request<'b> {

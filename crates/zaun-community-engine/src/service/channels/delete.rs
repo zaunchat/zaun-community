@@ -1,18 +1,16 @@
 //! `channel.delete` (specification §8.2, permissions §4.4).
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::channel::Delete;
-use zaun_community_protocol::command::object::Empty;
-use zaun_community_protocol::event::{ChannelDeleted, Event};
+use zaun_community_protocol::event::ChannelDeleted;
 use zaun_community_protocol::model::ChannelKind;
 
+use crate::prelude::*;
 use crate::repo::channels;
 use crate::service::channels::shared::{announce, audit, object, reload, target};
 use crate::service::channels::sync;
 use crate::service::channels::visibility::{Viewers, settle};
 use crate::service::community::update::clear_system_channel;
-use crate::service::{Audience, ChannelView, Ctx, Handled, ok};
 
 /// `channel.delete`: `VIEW_CHANNEL` + `MANAGE_CHANNELS` in the channel. Its viewers get
 /// `channel.deleted`; a category's children move to the top level with copies of their

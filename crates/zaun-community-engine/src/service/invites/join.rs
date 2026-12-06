@@ -1,16 +1,15 @@
 //! Helpers of `invite.redeem`: default roles and starting cursors.
 
 use zaun_community_protocol::command::object::{ChannelCursor, Cursors};
-use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::permissions::Role;
 use zaun_community_protocol::permissions::invites::redeemable_roles;
 
+use crate::prelude::*;
 use crate::repo::invites::InviteRecord;
 use crate::repo::members::roles as member_roles;
 use crate::repo::{counters, invites, roles};
 use crate::service::channels::view::floor_of;
 use crate::service::roles::grants::Grants;
-use crate::service::{Actor, ChannelView, Ctx, ServiceError};
 
 /// Default roles the issuer could still assign now (permissions §4.7); the rest are dropped.
 pub(crate) fn apply_default_roles(

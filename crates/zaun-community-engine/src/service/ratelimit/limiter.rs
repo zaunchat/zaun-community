@@ -4,9 +4,9 @@
 
 use std::collections::HashMap;
 
-use zaun_community_protocol::envelope::{ErrorBody, RateCategory, RateScope};
-use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
+use zaun_community_protocol::envelope::{RateCategory, RateScope};
 
+use crate::prelude::*;
 use crate::service::ratelimit::bucket::{Bucket, Rule};
 use crate::service::ratelimit::rules::Rules;
 

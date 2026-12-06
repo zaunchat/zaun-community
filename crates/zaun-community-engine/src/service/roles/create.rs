@@ -1,19 +1,16 @@
 //! `role.create` (specification §8.4, permissions §4.2).
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::role::Create;
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::RoleId;
 use zaun_community_protocol::limits::ROLES_PER_COMMUNITY;
 use zaun_community_protocol::permissions::roles::role_create;
 
+use crate::prelude::*;
 use crate::repo::roles;
 use crate::repo::roles::RoleRecord;
 use crate::service::common::views;
 use crate::service::roles::shared::{announce_moves, broadcast, moved};
-use crate::service::{Ctx, Handled, ok};
 
 /// `role.create`: `MANAGE_ROLES`; bits held by the actor (H3) unless owner/`ADMINISTRATOR`.
 /// The role takes the actor's top position and every role at or above it moves up one (the

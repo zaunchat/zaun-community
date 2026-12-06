@@ -4,8 +4,8 @@
 use zaun_community_protocol::command::object::Restriction as R;
 use zaun_community_protocol::permissions::{EXPENSIVE_EXEMPT, LockdownRestrictions as L};
 
+use crate::prelude::*;
 use crate::repo::moderation::lockdowns::LockdownRow;
-use crate::service::Actor;
 
 /// Every restriction in wire order, with its flag.
 const PAIRS: [(R, L); 10] = [

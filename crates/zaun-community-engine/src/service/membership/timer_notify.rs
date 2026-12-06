@@ -3,14 +3,14 @@
 
 use rusqlite::Connection;
 use serde_json::Value;
-use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::event::{Event, MembershipUpdated};
-use zaun_community_protocol::ids::{AuditId, CommunityId, MemberId};
+use zaun_community_protocol::event::MembershipUpdated;
+use zaun_community_protocol::ids::AuditId;
 use zaun_community_protocol::model::MembershipState as S;
 
+use crate::prelude::*;
 use crate::repo::audit::AuditRecord;
 use crate::repo::{audit, counters, events};
-use crate::service::{Audience, ServiceError, event_envelope, resolve_audience};
+use crate::service::{event_envelope, resolve_audience};
 
 /// An audit entry of a host timer about member `m`: no actor, because the host itself acted
 /// (§8.8: `actor_id` null; `audit_log.actor_member_id` NULL, `schema.md`).

@@ -1,15 +1,13 @@
 //! `report.resolve` (specification §8.10, permissions §4.6).
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::ReportStatus;
 use zaun_community_protocol::command::report::Resolve;
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
 
+use crate::prelude::*;
 use crate::repo::moderation::report_status;
 use crate::service::reports::list::visible;
 use crate::service::reports::review::updated;
-use crate::service::{Ctx, Handled};
 
 /// `report.resolve`: `open` or `reviewing` → `resolved` with an outcome and an optional note.
 // SPEC: §8.10 gives no state rule for resolve; resolving an already resolved report is

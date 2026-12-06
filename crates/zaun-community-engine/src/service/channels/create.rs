@@ -2,11 +2,9 @@
 //! `sync.snapshot{part: "channels"}` (§10.1); the specification has no `channel.list`.
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::channel::Create;
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::event::{ChannelCreated, Event};
-use zaun_community_protocol::ids::{ChannelId, RoleId};
+use zaun_community_protocol::event::ChannelCreated;
+use zaun_community_protocol::ids::RoleId;
 use zaun_community_protocol::limits::CHANNELS_PER_COMMUNITY;
 use zaun_community_protocol::model::{ChannelKind, HistoryAccess};
 use zaun_community_protocol::permissions::overrides::{
@@ -14,11 +12,11 @@ use zaun_community_protocol::permissions::overrides::{
 };
 use zaun_community_protocol::permissions::{Channel, Override, OverrideTarget, Resolved};
 
+use crate::prelude::*;
 use crate::repo::channels::ChannelRecord;
 use crate::repo::{channels, counters, overrides, roles};
 use crate::service::channels::view::grant_floors_for_channel;
 use crate::service::common::views;
-use crate::service::{Actor, Audience, ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// `channel.create`: `MANAGE_CHANNELS` (and in the parent category), overrides checked as by
 /// `channel.permissions.update` in the channel being created,

@@ -1,8 +1,9 @@
 //! Handler errors and their mapping to §11 error bodies.
 
 use zaun_community_protocol::command::BodyError;
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::permissions::{ConflictReason, Denial, DenialReason, Refusal};
+
+use crate::prelude::*;
 
 /// Why a handler did not produce a response body.
 #[derive(Debug)]

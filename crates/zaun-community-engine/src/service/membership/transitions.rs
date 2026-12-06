@@ -2,8 +2,9 @@
 //! boundaries": approval, rejection, suspension). Every statement filters by community.
 
 use rusqlite::{Connection, params};
-use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::model::MembershipState as S;
+
+use crate::prelude::*;
 
 /// A `u64` as an SQLite integer.
 pub(crate) fn int(v: u64) -> rusqlite::Result<i64> {

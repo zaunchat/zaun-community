@@ -2,9 +2,8 @@
 //! the envelope carries one too, the two must be equal.
 
 use zaun_community_protocol::command::Command;
-use zaun_community_protocol::envelope::ErrorBody;
 
-use crate::service::{Ctx, ServiceError};
+use crate::prelude::*;
 
 /// Checks that the body's `channel_id` (see [`Command::channel_id`]) and the envelope's agree
 /// when both are present.

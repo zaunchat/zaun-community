@@ -1,14 +1,13 @@
 //! Editing a bot's channel message in answer to an interaction (§8.14).
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::{
     Component, Embed, MessageBody, assign_ids, check_message_components, flags,
 };
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::{Event, MessageUpdated};
+use zaun_community_protocol::event::MessageUpdated;
 use zaun_community_protocol::ids::MessageId;
 use zaun_community_protocol::permissions::Resolved;
 
+use crate::prelude::*;
 use crate::repo::attachments::AttachmentRecord;
 use crate::repo::interactions::InteractionRow;
 use crate::repo::{attachments, messages};
@@ -17,7 +16,6 @@ use crate::service::interactions::post::component_files;
 use crate::service::interactions::reply;
 use crate::service::messages::mentions::replace_on_edit;
 use crate::service::messages::send::{embed_pictures, has_link, within_json_max};
-use crate::service::{Actor, ChannelView, Ctx, ServiceError};
 
 /// The flags after an edit: `LOADING` ends; given flags replace the settable ones, and
 /// `IS_COMPONENTS_V2` is never removed.

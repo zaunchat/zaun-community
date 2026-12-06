@@ -1,15 +1,14 @@
 //! The mentions a message keeps (specification §8.5): what `message.send`, `message.edit` and
 //! bots' interaction replies and edits ask for, filtered by the sender's permissions.
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::Mentions;
 use zaun_community_protocol::ids::MessageId;
 use zaun_community_protocol::model::MembershipState;
 use zaun_community_protocol::permissions::Resolved;
 
+use crate::prelude::*;
 use crate::repo::members::state as member_state;
 use crate::repo::{messages, roles};
-use crate::service::{Actor, Ctx, ServiceError};
 
 /// Mentions the host honours (§8.5): `everyone` and non-mentionable roles only with
 /// `MENTION_EVERYONE`; members not present (probation or active) and unknown roles are

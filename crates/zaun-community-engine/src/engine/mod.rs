@@ -1,0 +1,25 @@
+//! The engine contract (frozen for the host): a sans-IO state machine over [`Inbound`] events.
+//!
+//! The standalone host (`zaun-host`) and the embedded host run the same engine: an adapter
+//! feeds transport events to [`Engine::handle`], calls [`Engine::tick`] whenever
+//! [`Engine::next_deadline_ms`] passes (or at least every second), and performs the returned
+//! [`Effects`]. The engine never blocks on I/O other than its own SQLite file.
+//!
+//! [`machine`] holds the engine and its entry points, [`config`] what the host configures;
+//! the other files add the engine's parts: [`tick`] (timers), [`files`] (attachment
+//! transfers), [`bots`] and [`operator`] (the bot API for the host), [`purge`].
+
+pub(crate) mod bots;
+pub(crate) mod config;
+pub(crate) mod files;
+mod machine;
+pub(crate) mod operator;
+pub(crate) mod purge;
+pub(crate) mod tick;
+
+pub use config::{
+    AttachmentLimits, CreationPolicy, EngineConfig, IceCredentialSlot, IceCredentialSource,
+    VoiceConfig,
+};
+pub use machine::{Engine, EngineError};
+pub use operator::OperatorBotOp;

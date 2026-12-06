@@ -1,12 +1,12 @@
 //! `command.set` and `command.list` (§8.14).
 
 use zaun_community_protocol::command::app::{Commands, Set};
-use zaun_community_protocol::event::{CommandsUpdated, Event};
+use zaun_community_protocol::event::CommandsUpdated;
 use zaun_community_protocol::ids::CommandId;
 
+use crate::prelude::*;
 use crate::repo::app_commands;
 use crate::service::interactions::shared::bot_actor;
-use crate::service::{Audience, Ctx, Handled, ok};
 
 /// `command.set`: the bot replaces its commands; names keep their ids. Every admitted member
 /// learns the new list (`command.updated`).

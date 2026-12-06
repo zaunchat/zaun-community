@@ -1,13 +1,12 @@
 //! `interaction.followup` (specification §8.14).
 
 use zaun_community_protocol::command::interaction::{Followup, Replied};
-use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::limits::INTERACTION_FOLLOWUPS;
 
+use crate::prelude::*;
 use crate::repo::interactions;
 use crate::service::interactions::reply;
 use crate::service::interactions::shared::{invalid_state, own_interaction};
-use crate::service::{Ctx, Handled, ok};
 
 /// `interaction.followup`: after a response, at most 10.
 ///
@@ -20,9 +19,7 @@ pub fn followup(ctx: &mut Ctx<'_>, body: &Followup) -> Handled {
         return Err(invalid_state());
     }
     if row.followups as usize >= INTERACTION_FOLLOWUPS {
-        return Err(
-            ErrorBody::conflict(zaun_community_protocol::envelope::Reason::LimitReached).into(),
-        );
+        return Err(ErrorBody::conflict(Reason::LimitReached).into());
     }
     let sent = reply::send(ctx, &bot, &row, &body.body, 0)?;
     row.followups += 1;

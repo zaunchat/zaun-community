@@ -17,8 +17,8 @@ pub(crate) mod visibility;
 
 use zaun_community_protocol::command::Command;
 
+use crate::prelude::*;
 use crate::service::community::checks::operated;
-use crate::service::{Ctx, Handled, not_yet};
 
 /// Routes this group's commands, once this host is known to still operate the community.
 ///

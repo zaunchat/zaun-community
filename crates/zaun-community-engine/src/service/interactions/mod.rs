@@ -30,9 +30,8 @@ pub(crate) mod submit;
 pub(crate) mod timers;
 
 use zaun_community_protocol::command::Command;
-use zaun_community_protocol::envelope::ErrorBody;
 
-use crate::service::{Ctx, Handled};
+use crate::prelude::*;
 
 /// Runs a `command.*` or `interaction.*` command.
 ///

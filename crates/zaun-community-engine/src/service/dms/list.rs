@@ -2,9 +2,9 @@
 
 use zaun_community_protocol::command::dm::Channels;
 
+use crate::prelude::*;
 use crate::repo::dms;
 use crate::service::common::views;
-use crate::service::{ChannelView, Ctx, Handled, ok};
 
 /// `dm.list`: the DMs the actor has open.
 pub(crate) fn list(ctx: &mut Ctx<'_>) -> Handled {

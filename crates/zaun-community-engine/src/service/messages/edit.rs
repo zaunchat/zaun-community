@@ -1,19 +1,17 @@
 //! `message.edit` (specification §8.5), and the live-message lookup `message.delete` shares.
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::{Edit, Sequenced};
 use zaun_community_protocol::command::object::{assign_ids, check_message_components, flags};
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::{Event, MessageUpdated};
+use zaun_community_protocol::event::MessageUpdated;
 use zaun_community_protocol::ids::MessageId;
 
+use crate::prelude::*;
 use crate::repo::messages::MessageRecord;
 use crate::repo::{attachments, interactions, messages};
 use crate::service::common::error::body_error;
 use crate::service::interactions::post::component_files;
 use crate::service::messages::mentions::replace_on_edit;
 use crate::service::messages::send::{channel_of, embed_pictures, within_json_max};
-use crate::service::{ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// Loads a live message of the envelope's channel; `NOT_FOUND` otherwise.
 pub(crate) fn live_message(

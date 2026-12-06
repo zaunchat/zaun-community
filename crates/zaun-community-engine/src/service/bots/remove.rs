@@ -1,18 +1,17 @@
 //! `bot.remove` (§8.13).
 
 use serde_json::json;
-use zaun_community_protocol::command::object::Empty;
-use zaun_community_protocol::event::{Event, MemberLeft, RoleDeleted};
-use zaun_community_protocol::ids::{BotId, CommunityId};
+use zaun_community_protocol::event::{MemberLeft, RoleDeleted};
+use zaun_community_protocol::ids::BotId;
 
 use crate::bot_policy::BotEffect;
+use crate::prelude::*;
 use crate::repo::bots::BotRow;
 use crate::repo::members::state as member_state;
 use crate::repo::{bots, roles};
 use crate::service::bots::card::unload_effects;
 use crate::service::bots::events::{announce_commands, announce_removed};
 use crate::service::bots::shared::{found, owner_community};
-use crate::service::{Audience, Ctx, Handled, ServiceError, ok};
 
 /// `bot.remove`: the member leaves (its messages stay), the managed role and commands go, and
 /// with `delete_data` the packages and the bot's storage too.

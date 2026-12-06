@@ -3,9 +3,10 @@
 //! counted after it succeeds, both inside the command's transaction.
 
 use rusqlite::{Connection, OptionalExtension, params};
-use zaun_community_protocol::envelope::{ErrorBody, RateCategory, RateScope};
-use zaun_community_protocol::ids::{CommunityId, HostId, InviteId};
+use zaun_community_protocol::envelope::{RateCategory, RateScope};
+use zaun_community_protocol::ids::{HostId, InviteId};
 
+use crate::prelude::*;
 use crate::service::ratelimit::bucket::Rule;
 use crate::service::ratelimit::rules::Rules;
 

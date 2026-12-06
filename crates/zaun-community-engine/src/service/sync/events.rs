@@ -2,20 +2,18 @@
 //! re-checked on every request (§10.4).
 
 use serde_json::value::RawValue;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::Stream;
 use zaun_community_protocol::command::sync::{Events, EventsPage};
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::ids::ChannelId;
 use zaun_community_protocol::limits::PAGE_BYTES;
 
 use crate::distrib::strip::{for_bot, needs_stripping};
+use crate::prelude::*;
 use crate::repo::events::StreamEvent;
 use crate::repo::{counters, events};
 use crate::service::channels::history::Window;
 use crate::service::common::budget::{Budget, json_len};
 use crate::service::lockdown::query::expensive_cut;
-use crate::service::{Actor, ChannelView, Ctx, Handled, ServiceError, ok, render_event};
+use crate::service::render_event;
 
 /// A stream's events and whether more follow.
 type StreamPage = (Vec<Box<RawValue>>, bool);
@@ -102,10 +100,11 @@ pub(crate) fn member_read(
     rendered(ctx, actor, rows, limit, budget)
 }
 
-/// Where the channel page starts, above `max(after, floor)`, and the floor reported with it
-/// (the stream floor of [`crate::service::channels::history`], which also withholds history a policy change must not
-/// expose). The start is `None` when the cursor is older than the retained range or ahead of
-/// the head, and when a lockdown's `restrict_expensive` hides the cursor's range from `actor`.
+/// Where the channel page starts, above `max(after, floor)`, and the floor reported with it (the
+/// stream floor of [`crate::service::channels::history`], which also withholds history a policy
+/// change must not expose). The start is `None` when the cursor is older than the retained range or
+/// ahead of the head, and when a lockdown's `restrict_expensive` hides the cursor's range from
+/// `actor`.
 pub(crate) fn channel_start(
     ctx: &Ctx<'_>,
     actor: &Actor,

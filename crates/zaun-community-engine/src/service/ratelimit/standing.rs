@@ -4,13 +4,12 @@
 //! holding a moderation bit is treated as a moderator.
 
 use rusqlite::Connection;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::Command as C;
 use zaun_community_protocol::envelope::RateCategory as K;
 use zaun_community_protocol::model::MembershipState;
 
+use crate::prelude::*;
 use crate::repo::messages;
-use crate::service::Actor;
 
 /// Holding any of these makes a member a moderator for the rate plan.
 pub const MODERATION_BITS: Permissions = Permissions::KICK_MEMBERS

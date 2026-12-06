@@ -1,20 +1,18 @@
 //! `member.roles.update` (specification §8.3, permissions §4.2).
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::member::RolesUpdate;
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::{Event, MemberRolesUpdated};
+use zaun_community_protocol::event::MemberRolesUpdated;
 use zaun_community_protocol::ids::RoleId;
 use zaun_community_protocol::permissions::roles::member_role_change;
 use zaun_community_protocol::permissions::{Grant, Role};
 
+use crate::prelude::*;
 use crate::repo::members::roles as member_roles;
 use crate::repo::{members, roles};
 use crate::service::members::view::Viewer;
 use crate::service::members::{view, visibility};
 use crate::service::roles::grants::Grants;
-use crate::service::{Audience, Ctx, Handled, ServiceError, ok};
 
 /// Loads role `id` as the hierarchy sees it; `NOT_FOUND` when missing.
 ///
@@ -29,9 +27,9 @@ pub fn role(ctx: &Ctx<'_>, id: RoleId) -> Result<Role, ServiceError> {
     })
 }
 
-/// `member.roles.update`: `MANAGE_ROLES`; per role H1, H2 (unless self), H4, and H3 and the
-/// role's channel overrides held when assigning. Visibility changes reach the member (§9.3); the member gets
-/// `member.roles_updated` on its stream, the others live. Audited.
+/// `member.roles.update`: `MANAGE_ROLES`; per role H1, H2 (unless self), H4, and H3 and the role's
+/// channel overrides held when assigning. Visibility changes reach the member (§9.3); the member
+/// gets `member.roles_updated` on its stream, the others live. Audited.
 ///
 /// # Errors
 /// `FORBIDDEN`, `TIMED_OUT`, `NOT_FOUND`, `CONFLICT`, `INTERNAL`.

@@ -5,11 +5,11 @@
 //! and pass.
 
 use rusqlite::{Connection, params};
-use zaun_community_protocol::event::{Event, MemberRemoved, RemovalReason};
-use zaun_community_protocol::ids::{CommunityId, MemberId};
+use zaun_community_protocol::event::{MemberRemoved, RemovalReason};
 
 use crate::Engine;
-use crate::service::{ServiceError, event_envelope};
+use crate::prelude::*;
+use crate::service::event_envelope;
 use crate::transport::Effects;
 
 /// Items per kind and pass.

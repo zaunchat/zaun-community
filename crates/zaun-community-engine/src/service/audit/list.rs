@@ -3,14 +3,11 @@
 
 use std::collections::HashMap;
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::audit::{List, Page};
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::ids::ChannelId;
 use zaun_community_protocol::limits::PAGE_BYTES;
 
+use crate::prelude::*;
 use crate::service::common::budget::{fit, json_len};
-use crate::service::{ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// Whether the actor may see entries about channel `ch` (permissions §7).
 ///

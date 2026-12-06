@@ -1,6 +1,6 @@
-//! The original response after it was sent: `interaction.original.edit` and
-//! `UPDATE_MESSAGE` (§8.14). Follow-ups are in [`super::followup`], deletion in
-//! [`super::original_delete`].
+//! The original response after it was sent: `interaction.original.edit` and `UPDATE_MESSAGE`
+//! (§8.14). Follow-ups are in [`crate::service::interactions::followup`], deletion in
+//! [`crate::service::interactions::original_delete`].
 
 pub(crate) use crate::service::interactions::original_edit::edit_channel;
 
@@ -9,11 +9,11 @@ use zaun_community_protocol::command::object::{Message, MessageBody, assign_ids}
 use zaun_community_protocol::event::EphemeralOp;
 use zaun_community_protocol::ids::MessageId;
 
+use crate::prelude::*;
 use crate::repo::interactions;
 use crate::service::interactions::reply;
 use crate::service::interactions::shared::{invalid_state, own_interaction};
 use crate::service::messages::mentions::honoured_mentions;
-use crate::service::{Actor, Ctx, Handled, ServiceError, ok};
 
 /// `interaction.original.edit`: absent fields stay; a deferred reply stops loading.
 ///

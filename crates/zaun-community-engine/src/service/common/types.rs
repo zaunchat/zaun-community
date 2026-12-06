@@ -3,13 +3,11 @@
 
 use zaun_community_protocol::crypto::SecretKey;
 use zaun_community_protocol::event::RemovalReason;
-use zaun_community_protocol::ids::{
-    Challenge, ChannelId, CommunityId, DescriptorHash, HostId, Incarnation, MemberId, RequestId,
-};
+use zaun_community_protocol::ids::{Challenge, DescriptorHash, HostId, Incarnation, RequestId};
 use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::keys::PublicKey;
 
-use crate::service::Audience;
+use crate::prelude::*;
 
 /// The host's identity and limits.
 #[derive(Debug)]

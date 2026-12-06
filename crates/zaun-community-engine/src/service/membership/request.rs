@@ -2,13 +2,9 @@
 //! the community has open admission. Same checks as `invite.redeem`; the pipeline applies the
 //! rate limits and the pending cap before anything persists.
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::invite::Admitted;
 use zaun_community_protocol::command::membership::Request;
 use zaun_community_protocol::crypto::content_hash;
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::event::Event;
-use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::LockdownRestrictions as L;
 use zaun_community_protocol::signed::{
@@ -16,6 +12,7 @@ use zaun_community_protocol::signed::{
     SignedObject,
 };
 
+use crate::prelude::*;
 use crate::repo::members::{MemberRecord, state as member_state};
 use crate::repo::{admission, communities, connections, counters, delivery, members, rejections};
 use crate::service::channels::view::grant_floors;
@@ -23,7 +20,6 @@ use crate::service::common::views;
 use crate::service::invites::join::cursors;
 use crate::service::lockdown::query::active_restrictions;
 use crate::service::membership::{queue, view};
-use crate::service::{Actor, Audience, Ctx, Handled, ServiceError, ok};
 
 /// Admits the requester: verifies the purpose-3 registration, refuses closed admission,
 /// banned keys and paused joins with one code (`ADMISSION_CLOSED`, §11), decides the state

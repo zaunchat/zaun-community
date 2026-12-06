@@ -2,15 +2,15 @@
 //! failing it at once when the bot cannot answer (§8.14).
 
 use zaun_community_protocol::command::object::{Interaction, InteractionData, InteractionType};
-use zaun_community_protocol::event::{Event, FailReason, InteractionFailed};
+use zaun_community_protocol::event::{FailReason, InteractionFailed};
 use zaun_community_protocol::ids::InteractionId;
 use zaun_community_protocol::limits::{INTERACTION_ANSWER_MS, INTERACTION_LIFETIME_MS};
 
+use crate::prelude::*;
 use crate::repo::interactions;
 use crate::repo::interactions::InteractionRow;
 use crate::service::common::views;
 use crate::service::interactions::create::Prepared;
-use crate::service::{Actor, Audience, ChannelView, Ctx, ServiceError};
 
 /// Saves the interaction and sends it to the bot, or fails it with `bot_unavailable` when the
 /// bot is not enabled or not connected.

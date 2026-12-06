@@ -1,20 +1,19 @@
 //! `membership.reject` (specification §8.9).
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::membership::Reject;
-use zaun_community_protocol::command::object::Empty;
-use zaun_community_protocol::event::{Event, MemberRemoved, RemovalReason};
+use zaun_community_protocol::event::{MemberRemoved, RemovalReason};
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::members;
 
+use crate::prelude::*;
 use crate::repo::{connections, rejections};
 use crate::service::membership::{transitions, view};
-use crate::service::{Ctx, Handled, REMOVED_KEEP_MS, event_envelope, ok};
+use crate::service::{REMOVED_KEEP_MS, event_envelope};
 
-/// Rejects a `pending` member: it moves to `left` (`rejected`), its binding ends (§6.1); the
-/// member key is not banned, but cannot request membership or redeem an invitation here
-/// until `cooldown_s` (default one day) has passed (S9). After commit the subject's connection gets `member.removed`
+/// Rejects a `pending` member: it moves to `left` (`rejected`), its binding ends (§6.1); the member
+/// key is not banned, but cannot request membership or redeem an invitation here until `cooldown_s`
+/// (default one day) has passed (S9). After commit the subject's connection gets `member.removed`
 /// and closes.
 ///
 /// # Errors

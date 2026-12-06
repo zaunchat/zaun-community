@@ -2,13 +2,13 @@
 
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
-use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::model::MembershipState as S;
 
+use crate::prelude::*;
 use crate::repo::{connections, members};
+use crate::service::END_GRACE_MS;
 use crate::service::membership::defaults::default_activity;
 use crate::service::membership::timer_notify::{host_audit, notify};
-use crate::service::{END_GRACE_MS, ServiceError};
 
 /// A probation that ended without enough activity is checked again after this long.
 const RECHECK_MS: u64 = 10 * 60_000;

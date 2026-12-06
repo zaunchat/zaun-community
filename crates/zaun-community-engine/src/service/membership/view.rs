@@ -2,16 +2,14 @@
 //! `membership.updated` audience and the target lookup.
 
 use rusqlite::Connection;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::{Admission, AdmissionVia, Member};
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::{Event, MembershipUpdated};
-use zaun_community_protocol::ids::{CommunityId, MemberId};
+use zaun_community_protocol::event::MembershipUpdated;
 use zaun_community_protocol::model::MembershipState;
 
+use crate::prelude::*;
 use crate::repo::members::MemberRecord;
 use crate::service::common::views;
-use crate::service::{Actor, Audience, Ctx, ServiceError, resolve_audience};
+use crate::service::resolve_audience;
 
 /// How `r` was admitted (§8.3), for `APPROVE_MEMBERS` viewers.
 #[must_use]

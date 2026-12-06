@@ -2,10 +2,9 @@
 
 use rusqlite::Connection;
 use zaun_community_protocol::command::object::VoiceParticipant;
-use zaun_community_protocol::ids::{ChannelId, CommunityId};
 
+use crate::prelude::*;
 use crate::repo::voice;
-use crate::service::ServiceError;
 use crate::service::voice::shared::participant;
 
 /// The channel's current participants without key packages, for `sync.snapshot`.

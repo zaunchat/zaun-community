@@ -1,16 +1,15 @@
 //! `message.history` with history floors (specification §8.5, §10.6, ADR-0014).
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::{History, HistoryPage};
 use zaun_community_protocol::limits::PAGE_BYTES;
 
+use crate::prelude::*;
 use crate::repo::messages;
 use crate::service::channels::history::Window;
 use crate::service::common::budget::{Budget, json_len};
 use crate::service::common::views;
 use crate::service::lockdown::query::{expensive_cut, lockdown_denial};
 use crate::service::messages::send::channel_of;
-use crate::service::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// Whether `actor` may read live message `m` of `view`'s channel now under the history rules
 /// of `message.history` (§10.6, [`crate::service::channels::history`]), and within a lockdown's

@@ -2,17 +2,15 @@
 //! objects the bot receives (`resolved`, §8.14). Every id must be something the invoker may
 //! see; anything else is `BAD_REQUEST`, so nothing hidden is revealed by the error.
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::Resolved;
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::ids::{AttachmentId, ChannelId, MemberId, MessageId, RoleId};
+use zaun_community_protocol::ids::{AttachmentId, MessageId, RoleId};
 use zaun_community_protocol::model::{ChannelKind, MembershipState};
 
+use crate::prelude::*;
 use crate::repo::attachments::State;
 use crate::repo::{attachments, members, messages, roles};
 use crate::service::common::views;
 use crate::service::messages::history::readable;
-use crate::service::{Actor, ChannelView, Ctx, ServiceError};
 
 /// Looks ids up for one invoker and collects what it found.
 pub(crate) struct Lookup<'c, 'a> {

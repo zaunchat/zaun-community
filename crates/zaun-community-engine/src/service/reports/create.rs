@@ -1,12 +1,12 @@
 //! `report.create` (specification §8.10, permissions §4.6, `schema.md` retention caps).
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::{ReportStatus, ReportTarget};
 use zaun_community_protocol::command::report::{Create, Created};
-use zaun_community_protocol::envelope::{ErrorBody, RateCategory, RateScope};
+use zaun_community_protocol::envelope::{RateCategory, RateScope};
 use zaun_community_protocol::ids::{MessageId, ReportId};
 use zaun_community_protocol::model::MembershipState as S;
 
+use crate::prelude::*;
 use crate::repo::messages::MessageRecord;
 use crate::repo::moderation::evidence::EvidenceRow;
 use crate::repo::moderation::reports::ReportRow;
@@ -14,7 +14,6 @@ use crate::repo::moderation::{evidence, report_status, reports};
 use crate::repo::{members, messages};
 use crate::service::messages::history::readable as readable_message;
 use crate::service::reports::view::announce;
-use crate::service::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// Reports one member may file per 24 h.
 const PER_DAY: u64 = 10;

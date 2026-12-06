@@ -1,11 +1,10 @@
 //! `community.get` (specification §8.1).
 
 use zaun_community_protocol::command::community::Info;
-use zaun_community_protocol::envelope::ErrorBody;
 
+use crate::prelude::*;
 use crate::repo::communities;
 use crate::service::common::views;
-use crate::service::{Ctx, Handled, ok};
 
 /// `community.get`: the signed descriptor and delegation, the profile and the owner.
 ///

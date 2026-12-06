@@ -2,20 +2,18 @@
 //! transaction"): one member, or up to 100 in one transaction (`member_ids`, S11).
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::member::{
     BanDone, BanMember, BanRefusal, BanRefused, Banned,
 };
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::{Event, MessagesBulkDeleted};
-use zaun_community_protocol::ids::{BanId, ChannelId, MemberId, MessageId};
+use zaun_community_protocol::event::MessagesBulkDeleted;
+use zaun_community_protocol::ids::{BanId, MessageId};
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::{ConflictReason, Refusal, Top, members as checks};
 
+use crate::prelude::*;
 use crate::repo::bans::NewBan;
 use crate::repo::{bans, messages};
 use crate::service::members::end;
-use crate::service::{Actor, Ctx, Handled, ServiceError, ok};
 
 /// Most message ids in one `messages.bulk_deleted` event (§9.2).
 const BULK_MAX: usize = 1_000;

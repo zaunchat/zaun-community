@@ -8,9 +8,9 @@ pub(crate) mod target;
 
 use zaun_community_protocol::command::Command;
 
+use crate::prelude::*;
 use crate::service::reactions::add::add;
 use crate::service::reactions::remove::remove;
-use crate::service::{Ctx, Handled};
 
 /// Routes this group's commands.
 ///
@@ -20,6 +20,6 @@ pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
     match command {
         Command::ReactionAdd(b) => add(ctx, b),
         Command::ReactionRemove(b) => remove(ctx, b),
-        _ => crate::service::not_yet(),
+        _ => not_yet(),
     }
 }

@@ -1,9 +1,8 @@
 //! `presence.list` (specification §10.5).
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::presence::Presences;
 
-use crate::service::{Ctx, Handled, ok};
+use crate::prelude::*;
 
 /// `presence.list`: who is online, idle or dnd, and doing what.
 ///

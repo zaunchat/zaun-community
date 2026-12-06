@@ -2,9 +2,9 @@
 
 use zaun_community_protocol::ids::BotId;
 
+use crate::prelude::*;
 use crate::service::bots::card::card_for;
 use crate::service::bots::shared::{found, viewer};
-use crate::service::{Ctx, Handled, ok};
 
 /// Bot `bot`'s card, as the viewer may see it.
 ///

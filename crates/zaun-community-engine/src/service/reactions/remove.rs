@@ -1,14 +1,11 @@
 //! `reaction.remove` (specification §8.5, permissions §4.5).
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::ReactionRemove;
-use zaun_community_protocol::command::object::Empty;
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::{Event, ReactionChanged};
+use zaun_community_protocol::event::ReactionChanged;
 use zaun_community_protocol::permissions::members as checks;
 
+use crate::prelude::*;
 use crate::service::reactions::target;
-use crate::service::{Actor, Ctx, Handled, ServiceError, ok};
 
 /// `reaction.remove`: one's own with `VIEW_CHANNEL`; someone else's with `VIEW_CHANNEL` +
 /// `MANAGE_MESSAGES` and H1 (never the owner's, unless by the owner).

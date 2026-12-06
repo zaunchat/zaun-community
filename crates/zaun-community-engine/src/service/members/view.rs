@@ -2,15 +2,13 @@
 //! command.
 
 use rusqlite::Connection;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::{Admission, AdmissionVia, Member};
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::{ConflictReason, Refusal};
 
+use crate::prelude::*;
 use crate::repo::members::{MemberRecord, roles as member_roles};
-use crate::service::{Actor, Audience, Ctx, ServiceError, resolve_audience};
+use crate::service::resolve_audience;
 
 /// What a viewer may see of other members (§8.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,16 +1,15 @@
-//! `sync.snapshot` (specification §10.1). Stream reads are in [`super::events`].
+//! `sync.snapshot` (specification §10.1). Stream reads are in [`crate::service::sync::events`].
 
 use zaun_community_protocol::command::sync::{
     CommunitySnapshot, PageCursor, Snapshot, SnapshotItem, SnapshotPage, SnapshotPart,
 };
-use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::limits::{PAGE_BYTES, SNAPSHOT_PAGE};
 use zaun_community_protocol::model::ChannelKind;
 
+use crate::prelude::*;
 use crate::repo::{communities, counters, roles};
 use crate::service::common::budget::{Budget, json_len};
 use crate::service::common::views;
-use crate::service::{ChannelView, Ctx, Handled, ok};
 
 /// `sync.snapshot`: one part, paged by id (§10.1): at most `limit` items, cut sooner when
 /// their JSON would pass `PAGE_BYTES` (the first always goes), `next` resuming after the

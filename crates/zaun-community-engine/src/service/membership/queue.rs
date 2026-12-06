@@ -1,8 +1,9 @@
 //! The approval queue (`membership_requests`): the request row, its note, the pending list.
 
 use rusqlite::{Connection, OptionalExtension, params};
-use zaun_community_protocol::ids::{CommunityId, InviteId, MemberId};
+use zaun_community_protocol::ids::InviteId;
 
+use crate::prelude::*;
 use crate::service::membership::transitions::id16;
 
 /// A request row: `(via_invite, note, expires_at)`.

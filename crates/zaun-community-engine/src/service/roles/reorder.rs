@@ -1,16 +1,15 @@
 //! `role.reorder` (specification §8.4, permissions §2.1, §4.2): positions stay dense.
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::command::object::{Empty, RolePosition};
+use zaun_community_protocol::command::object::RolePosition;
 use zaun_community_protocol::command::role::Reorder;
 use zaun_community_protocol::ids::RoleId;
 use zaun_community_protocol::permissions::Role;
 use zaun_community_protocol::permissions::roles::role_reorder;
 
+use crate::prelude::*;
 use crate::repo::roles;
 use crate::service::roles::shared::{announce_moves, hierarchy_role};
-use crate::service::{Ctx, Handled, ok};
 
 /// The final positions after `moves`: every role but `@everyone`, ordered by its requested
 /// (or current) position, renumbered `1..=n`. Returns the roles whose position changes.

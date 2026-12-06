@@ -3,11 +3,10 @@
 //! so a moderator at or below the reported member cannot pass the name on for retaliation.
 
 use rusqlite::Connection;
-use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::permissions::Top;
 
+use crate::prelude::*;
 use crate::repo::moderation::reports::ReportRow;
-use crate::service::Actor;
 
 /// The `reporter_id` `viewer` gets for `row` at `now`.
 ///

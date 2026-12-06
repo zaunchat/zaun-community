@@ -2,8 +2,8 @@
 //! `Serialize`, so its body is serialised per variant here.
 
 use serde_json::{Map, Value, json};
-use zaun_community_protocol::event::Event;
-use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
+
+use crate::prelude::*;
 
 /// The JSON body of `event`.
 ///

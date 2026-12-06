@@ -1,11 +1,10 @@
 //! `voice.leave` (specification §8.12).
 
-use zaun_community_protocol::command::object::Empty;
 use zaun_community_protocol::event::VoiceLeftReason;
 
+use crate::prelude::*;
 use crate::repo::voice;
 use crate::service::voice::shared::end_stay;
-use crate::service::{Ctx, Handled, ok};
 
 /// `voice.leave`: ends the member's stay, if any.
 ///

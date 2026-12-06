@@ -2,11 +2,9 @@
 //! the channel.
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::signal::Typing;
-use zaun_community_protocol::envelope::ErrorBody;
 
-use crate::service::{Ctx, Handled, ok};
+use crate::prelude::*;
 
 /// Authorises a typing signal and reports its channel.
 ///

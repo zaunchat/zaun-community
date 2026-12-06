@@ -2,14 +2,13 @@
 
 use zaun_community_protocol::bits::Permissions as P;
 use zaun_community_protocol::command::voice::{Join, Joined};
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::event::{Event, VoiceJoined, VoiceLeftReason};
-use zaun_community_protocol::ids::{MemberId, VoiceSessionId};
+use zaun_community_protocol::event::{VoiceJoined, VoiceLeftReason};
+use zaun_community_protocol::ids::VoiceSessionId;
 
+use crate::prelude::*;
 use crate::repo::voice;
 use crate::repo::voice::ParticipantRecord;
 use crate::service::voice::shared::{bot_voice, config, end_stay, participant, voice_channel};
-use crate::service::{Audience, Ctx, Handled, ok};
 
 /// `voice.join`: `VIEW_CHANNEL` and `CONNECT`, not timed out, not waiting; at most
 /// `min(user_limit, mesh_max)` participants. A stay in another channel (or this one) ends

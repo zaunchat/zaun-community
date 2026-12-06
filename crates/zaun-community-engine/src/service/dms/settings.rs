@@ -2,8 +2,8 @@
 
 use zaun_community_protocol::command::dm::{Settings, SettingsUpdate};
 
+use crate::prelude::*;
 use crate::repo::dms;
-use crate::service::{Ctx, Handled, ok};
 
 /// `member.settings.get` and `member.settings.update`.
 pub(crate) fn settings(ctx: &mut Ctx<'_>, update: Option<&SettingsUpdate>) -> Handled {

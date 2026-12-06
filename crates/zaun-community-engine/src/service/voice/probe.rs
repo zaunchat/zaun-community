@@ -1,12 +1,12 @@
 //! The voice probe the host runs for a connection (specification §8.12).
 
 use rusqlite::Connection;
-use zaun_community_protocol::event::{Event, VoiceUpdated};
-use zaun_community_protocol::ids::CommunityId;
+use zaun_community_protocol::event::VoiceUpdated;
 
+use crate::prelude::*;
 use crate::repo::voice::ParticipantRecord;
+use crate::service::LiveEvent;
 use crate::service::voice::shared::{live, participant};
-use crate::service::{Audience, LiveEvent, ServiceError};
 
 /// The member's own `voice.updated`, unchanged, to the member alone: the probe the host
 /// sends a voice participant whose connection has been quiet, so that a client still there

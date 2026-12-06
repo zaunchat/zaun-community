@@ -2,9 +2,9 @@
 
 use zaun_community_protocol::command::community::{RotationPage, Rotations};
 
+use crate::prelude::*;
 use crate::service::community::chain;
 use crate::service::community::checks::operated;
-use crate::service::{Ctx, Handled, ok};
 
 /// `community.rotations`: a page of the rotation chain from the genesis key (§4.6). Public
 /// signed data, so it needs no permission and works for an unbound connection too.

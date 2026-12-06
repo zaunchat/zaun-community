@@ -1,6 +1,6 @@
-//! Column helpers of the member and role repositories ([`super::bans`], [`super::members::admin`], [`super::roles::admin`]). They mirror the
-//! private `repo::sql` codecs, which these files (declared from `service::member`) cannot
-//! reach.
+//! Column helpers of the member and role repositories ([`crate::repo::bans`],
+//! [`crate::repo::members::admin`], [`crate::repo::roles::admin`]). They mirror the private
+//! `repo::sql` codecs, which these files (declared from `service::member`) cannot reach.
 
 use rusqlite::types::Type;
 use rusqlite::{Error, Row};

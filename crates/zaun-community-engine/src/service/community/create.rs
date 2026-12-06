@@ -3,13 +3,13 @@
 use zaun_community_protocol::command::community::{Create, Created};
 use zaun_community_protocol::command::object::{ChannelCursor, CommunityProfile, Cursors};
 use zaun_community_protocol::crypto::content_hash;
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::ids::{ChannelId, DescriptorHash, MemberId};
+use zaun_community_protocol::ids::DescriptorHash;
 use zaun_community_protocol::model::MembershipState;
 use zaun_community_protocol::signed::{
     MemberKeyRegistration, Purpose, RegistrationExpectation, Scopes, ValidPair, validate_pair,
 };
 
+use crate::prelude::*;
 use crate::repo::communities::{CommunityRecord, CommunityState};
 use crate::repo::members::MemberRecord;
 use crate::repo::{
@@ -19,7 +19,6 @@ use crate::service::common::defaults;
 use crate::service::community::setup::{
     creation_allowed, everyone, general_channel, validity_object,
 };
-use crate::service::{Ctx, Handled, ServiceError, ok};
 
 /// Verifies the owner's signed pair for this host, applies the creation policy and creates the
 /// community: owner member, `@everyone`, a `general` text channel, counters, and the binding.

@@ -3,16 +3,14 @@
 //! `moderation.lockdown.updated` announcement.
 
 use rusqlite::Connection;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::{Lockdown, LockdownPublic, LockdownView};
-use zaun_community_protocol::event::Event;
-use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::permissions::LockdownRestrictions as L;
 
+use crate::prelude::*;
 use crate::repo::moderation::lockdowns::LockdownRow;
 use crate::service::lockdown::emit::{Groups, to_members};
 use crate::service::lockdown::restrictions::{affecting, wire};
-use crate::service::{Actor, Audience, ServiceError, resolve_audience};
+use crate::service::resolve_audience;
 
 /// The full form.
 #[must_use]

@@ -1,11 +1,11 @@
 //! `moderation.lockdown.enable` (specification §8.10, permissions §4.6).
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::lockdown::Enable;
 use zaun_community_protocol::ids::LockdownId;
 use zaun_community_protocol::permissions::{LockdownRestrictions as L, Top, safety};
 
+use crate::prelude::*;
 use crate::repo::admission;
 use crate::repo::moderation::lockdowns::LockdownRow;
 use crate::repo::moderation::{lockdown_expiry, lockdowns};
@@ -13,7 +13,6 @@ use crate::service::lockdown::expire::end_if_due;
 use crate::service::lockdown::get::active;
 use crate::service::lockdown::restrictions::{flags, wire};
 use crate::service::lockdown::view::{announce, full};
-use crate::service::{Ctx, Handled, ok};
 
 /// `restrict_newcomers` window when the body gives none: one day.
 // SPEC: §8.10 makes `newcomer_window_s` optional without a default.

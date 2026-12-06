@@ -1,5 +1,5 @@
-//! Column codecs for the moderation repositories ([`super::lockdowns`], [`super::reports`]); the
-//! shared `repo::sql` codecs are private to `repo`.
+//! Column codecs for the moderation repositories ([`crate::repo::moderation::lockdowns`],
+//! [`crate::repo::moderation::reports`]); the shared `repo::sql` codecs are private to `repo`.
 
 use rusqlite::types::Type;
 use rusqlite::{Error, Row};

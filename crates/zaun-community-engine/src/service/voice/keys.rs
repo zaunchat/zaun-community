@@ -1,12 +1,10 @@
 //! `voice.keys` (specification §8.12): wrapped keys relayed to the participants they name.
 
-use zaun_community_protocol::command::object::Empty;
 use zaun_community_protocol::command::voice::Keys;
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::{Event, VoiceKeys};
+use zaun_community_protocol::event::VoiceKeys;
 
+use crate::prelude::*;
 use crate::service::voice::shared::{config, peer};
-use crate::service::{Audience, Ctx, Handled, ok};
 
 /// `voice.keys`: relays each wrapped key to its participant, live. Entries for members no
 /// longer in the channel are dropped (they may have just left). At most `mesh_max − 1`

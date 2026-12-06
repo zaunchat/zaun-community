@@ -3,10 +3,9 @@
 use zaun_community_protocol::command::object::{
     ChoiceValue, CommandOption, OptionType, OptionValue, OptionValueKind,
 };
-use zaun_community_protocol::envelope::ErrorBody;
 
+use crate::prelude::*;
 use crate::service::interactions::entities::Lookup;
-use crate::service::{ChannelView, ServiceError};
 
 const FIELD: &str = "options.value";
 /// Largest integer a JSON number carries exactly (§2).

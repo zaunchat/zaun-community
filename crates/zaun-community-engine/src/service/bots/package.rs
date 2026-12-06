@@ -3,15 +3,15 @@
 use zaun_community_protocol::command::Validate;
 use zaun_community_protocol::command::object::Manifest;
 use zaun_community_protocol::crypto::content_hash;
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::ids::{AttachmentId, CommunityId, PublisherId};
+use zaun_community_protocol::ids::{AttachmentId, PublisherId};
 use zaun_community_protocol::signed::{
     PackageError, SUPPORTED_WORLDS, parse_package, verify_package,
 };
 
+use crate::prelude::*;
 use crate::repo::attachments;
 use crate::repo::attachments::State;
-use crate::service::{Ctx, ServiceError, body_error};
+use crate::service::body_error;
 use crate::transport::FileRef;
 
 /// A verified package.

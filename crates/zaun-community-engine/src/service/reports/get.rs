@@ -1,12 +1,11 @@
 //! `report.get` (specification §8.10, permissions §4.6).
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::report::Get;
 
+use crate::prelude::*;
 use crate::repo::moderation::reports;
 use crate::service::reports::list::visible;
 use crate::service::reports::view::{Viewer, render};
-use crate::service::{Ctx, Handled, ok};
 
 /// `report.get`: `MANAGE_REPORTS`, or the reporter for their own report (without the
 /// moderators' resolution data). Evidence snapshots from `evidence_from` on, as many as fit

@@ -1,6 +1,6 @@
-//! Emergency lockdown (specification §8.10): `moderation.lockdown.get`, `.enable`,
-//! `.disable`. Routed by [`route`]. The active lockdown is already read by [`crate::service::Actor::load`]
-//! and applied by the resolver (step 7c) and `message.send` (forced slowmode).
+//! Emergency lockdown (specification §8.10): `moderation.lockdown.get`, `.enable`, `.disable`.
+//! Routed by [`route`]. The active lockdown is already read by [`crate::service::Actor::load`] and
+//! applied by the resolver (step 7c) and `message.send` (forced slowmode).
 //!
 //! Entry points for other parts of the engine:
 //! - [`query::active_restrictions`]: the command-checked lockdown restrictions;
@@ -19,7 +19,7 @@ pub(crate) mod view;
 
 use zaun_community_protocol::command::Command;
 
-use crate::service::{Ctx, Handled, not_yet};
+use crate::prelude::*;
 
 /// Routes this group's commands.
 ///

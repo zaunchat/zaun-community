@@ -4,10 +4,6 @@
 use serde_json::Value;
 use zaun_community_protocol::ids::BotId;
 
-mod operator;
-
-pub use operator::OperatorBotOp;
-
 use crate::Engine;
 use crate::bot_policy::{BOT_REF_PREFIX, BotEffect, BotLoad, PackageFiles};
 use crate::conn::ConnState;

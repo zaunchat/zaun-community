@@ -1,15 +1,13 @@
 //! `community.leave` (specification §8.1, §6.1), and how long an ended binding's connection
 //! is kept.
 
-use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::command::object::Empty;
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::event::{Event, MemberLeft, MembershipUpdated};
+use zaun_community_protocol::event::{MemberLeft, MembershipUpdated};
 use zaun_community_protocol::model::MembershipState;
 
+use crate::prelude::*;
 use crate::repo::connections;
 use crate::repo::members::state as member_state;
-use crate::service::{Audience, Ctx, Handled, ok, resolve_audience};
+use crate::service::resolve_audience;
 
 /// Grace period before a connection whose binding ended is deleted (§6.1: at least 60 s).
 pub const END_GRACE_MS: u64 = 60_000;

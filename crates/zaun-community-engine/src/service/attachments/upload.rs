@@ -3,19 +3,17 @@
 //! the `attachment.updated` event the host sends the uploader without a command.
 
 use rusqlite::Connection;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::attachment::{Upload, Uploading};
 use zaun_community_protocol::command::object::{Attachment, Availability, UploadFailure};
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::AttachmentId;
 use zaun_community_protocol::model::ChannelKind;
 
 use crate::AttachmentLimits;
+use crate::prelude::*;
 use crate::repo::attachments::{AttachmentRecord, State};
 use crate::repo::{attachments, counters, events};
 use crate::service::messages::send::channel_of;
-use crate::service::{Audience, Ctx, Handled, ServiceError, event_envelope, ok, resolve_audience};
+use crate::service::{event_envelope, resolve_audience};
 
 pub(crate) fn limits(ctx: &Ctx<'_>) -> Result<AttachmentLimits, ServiceError> {
     ctx.host

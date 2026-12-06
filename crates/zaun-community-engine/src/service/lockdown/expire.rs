@@ -3,12 +3,12 @@
 //! lockdown handlers so an expired row never blocks a new one.
 
 use rusqlite::Connection;
-use zaun_community_protocol::ids::{AuditId, CommunityId};
+use zaun_community_protocol::ids::AuditId;
 
+use crate::prelude::*;
 use crate::repo::audit;
 use crate::repo::audit::AuditRecord;
 use crate::repo::moderation::{lockdown_expiry, lockdowns, report_status};
-use crate::service::ServiceError;
 use crate::service::lockdown::view::announce;
 
 /// One day, ms.

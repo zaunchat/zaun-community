@@ -3,8 +3,8 @@
 use serde_json::Value;
 use zaun_community_protocol::b64;
 use zaun_community_protocol::command::object::{AuditChange, AuditEntry, AuditTarget};
-use zaun_community_protocol::ids::ChannelId;
 
+use crate::prelude::*;
 use crate::repo::audit::read::AuditRow;
 
 /// Field names that may hold message content, report evidence, secrets or keys. A change of

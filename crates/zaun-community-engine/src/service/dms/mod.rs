@@ -12,7 +12,7 @@ pub(crate) mod settings;
 
 use zaun_community_protocol::command::Command;
 
-use crate::service::{Ctx, Handled, not_yet};
+use crate::prelude::*;
 
 /// Runs a `dm.*` or `member.settings.*` command.
 ///

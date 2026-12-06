@@ -1,15 +1,14 @@
-//! `member.status.set` (specification §8.3, §10.5). The list is in [`super::list`], the
-//! expiry of custom statuses in [`super::timers`].
+//! `member.status.set` (specification §8.3, §10.5). The list is in
+//! [`crate::service::presence::list`], the expiry of custom statuses in
+//! [`crate::service::presence::timers`].
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::presence::StatusSet;
-use zaun_community_protocol::event::Event;
 
+use crate::prelude::*;
 use crate::repo::members;
 use crate::repo::members::status as member_status;
 use crate::service::members::view;
 use crate::service::members::view::Viewer;
-use crate::service::{Audience, Ctx, Handled, ServiceError, ok};
 
 /// `member.status.set`: replaces (or clears) the actor's own custom status; everyone else
 /// gets `member.updated` (live).

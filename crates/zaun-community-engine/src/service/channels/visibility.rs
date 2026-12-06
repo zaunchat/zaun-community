@@ -11,15 +11,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::Connection;
-use zaun_community_protocol::event::{ChannelCreated, ChannelDeleted, Event, VisibilityReason};
-use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
+use zaun_community_protocol::event::{ChannelCreated, ChannelDeleted, VisibilityReason};
 use zaun_community_protocol::model::MembershipState;
 
+use crate::prelude::*;
 use crate::repo::members::state as member_state;
 use crate::repo::{counters, delivery};
+use crate::service::CommunityScope;
 use crate::service::channels::view::initial_floor_seq;
 use crate::service::common::views;
-use crate::service::{Actor, Audience, ChannelView, CommunityScope, Ctx, ServiceError};
 
 /// Who among the admitted members can view each captured channel.
 #[derive(Debug, Clone, Default)]

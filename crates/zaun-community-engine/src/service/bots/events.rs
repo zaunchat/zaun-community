@@ -1,14 +1,13 @@
 //! What every member hears about bots, and the grant check.
 
 use zaun_community_protocol::command::object::Grants;
-use zaun_community_protocol::event::{BotRemoved, CommandsUpdated, Event};
-use zaun_community_protocol::ids::CommunityId;
+use zaun_community_protocol::event::{BotRemoved, CommandsUpdated};
 
 use crate::bot_policy::BotPolicy;
+use crate::prelude::*;
 use crate::repo::bots;
 use crate::repo::bots::BotRow;
 use crate::service::bots::card::card;
-use crate::service::{Audience, Ctx, ServiceError};
 
 /// `bot.updated` with the card, to every admitted member.
 pub(crate) fn announce(ctx: &mut Ctx<'_>, row: &BotRow) -> Result<(), ServiceError> {
@@ -56,10 +55,6 @@ pub(crate) fn check_grants(
     if grants.within(request) && policy.allows(grants) {
         Ok(())
     } else {
-        Err(zaun_community_protocol::envelope::ErrorBody::forbidden(
-            None,
-            Some(zaun_community_protocol::envelope::Reason::Ceiling),
-        )
-        .into())
+        Err(ErrorBody::forbidden(None, Some(Reason::Ceiling)).into())
     }
 }

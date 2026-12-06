@@ -20,7 +20,7 @@ pub use adopt::{AdoptError, Adopted};
 
 use zaun_community_protocol::command::Command;
 
-use crate::service::{Ctx, Handled, not_yet};
+use crate::prelude::*;
 
 /// Routes this group's commands. Every command first checks that this host still operates
 /// the community ([`checks::operated`]).

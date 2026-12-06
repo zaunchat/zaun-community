@@ -1,11 +1,10 @@
 //! What the interaction handlers share: the bot actor and its own interaction.
 
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::ids::InteractionId;
 
+use crate::prelude::*;
 use crate::repo::interactions;
 use crate::repo::interactions::{BotRow, InteractionRow};
-use crate::service::{Actor, Ctx, ServiceError};
 
 /// The actor, which must be a bot (`FORBIDDEN` otherwise).
 pub(crate) fn bot_actor(ctx: &Ctx<'_>) -> Result<(Actor, BotRow), ServiceError> {

@@ -1,12 +1,11 @@
 //! What the bot handlers share: the viewer, the operator's policy, the owner check, the bot
 //! lookup and the managed-role guard.
 
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::ids::{CommunityId, RoleId};
+use zaun_community_protocol::ids::RoleId;
 
 use crate::bot_policy::BotPolicy;
+use crate::prelude::*;
 use crate::repo::{bots, roles};
-use crate::service::{Ctx, ServiceError};
 
 /// The community and whether the viewer is its owner (or the operator).
 pub(crate) fn viewer(ctx: &Ctx<'_>) -> Result<(CommunityId, bool), ServiceError> {

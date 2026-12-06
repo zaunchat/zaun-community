@@ -3,10 +3,10 @@
 //! [`overrides_held`](zaun_community_protocol::permissions::grants::overrides_held).
 
 use rusqlite::{Connection, params};
-use zaun_community_protocol::ids::{CommunityId, RoleId};
+use zaun_community_protocol::ids::RoleId;
 use zaun_community_protocol::permissions::{ChannelOverride, Grant, OverrideTarget, Role};
 
-use crate::service::{Actor, ChannelView};
+use crate::prelude::*;
 
 /// Roles about to be granted by one actor, each with its channel overrides.
 #[derive(Debug, Default)]

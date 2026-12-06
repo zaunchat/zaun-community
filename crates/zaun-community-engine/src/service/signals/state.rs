@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
+use crate::prelude::*;
 
 /// At most one signal per member per channel, and one coalesced typing event per channel,
 /// per this many ms (§10.5, §12).

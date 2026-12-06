@@ -11,7 +11,8 @@ pub(crate) mod update;
 
 use zaun_community_protocol::command::Command;
 
-use crate::service::{Ctx, Handled, bots, not_yet};
+use crate::prelude::*;
+use crate::service::bots;
 
 /// Routes this group's commands.
 ///

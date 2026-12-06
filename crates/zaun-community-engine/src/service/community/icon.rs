@@ -1,12 +1,11 @@
 //! `community.icon.get` (specification §8.1).
 
 use zaun_community_protocol::command::community::Icon;
-use zaun_community_protocol::envelope::ErrorBody;
 
+use crate::prelude::*;
 use crate::repo::communities;
 use crate::service::community::chain;
 use crate::service::community::checks::operated;
-use crate::service::{Ctx, Handled, ok};
 
 /// `community.icon.get`: the stored icon whose hash the current descriptor names.
 ///

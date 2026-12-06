@@ -2,16 +2,14 @@
 //! workflow `open` → `reviewing` → `resolved`. A sanction is a separate moderation command.
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::ReportStatus;
 use zaun_community_protocol::command::report::Review;
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::ids::ReportId;
 
+use crate::prelude::*;
 use crate::repo::moderation::{report_status, reports};
 use crate::service::reports::list::visible;
 use crate::service::reports::view::{Viewer, announce, render};
-use crate::service::{Ctx, Handled, ServiceError, ok};
 
 /// Reloads report `id` after a change, announces `report.updated`, and answers the report.
 pub(crate) fn updated(ctx: &mut Ctx<'_>, id: ReportId) -> Handled {

@@ -5,17 +5,17 @@ use zaun_community_protocol::command::object as wire;
 use zaun_community_protocol::command::object::{
     Channel, CommunityProfile, Member, Message, ReactionCount, Retention, Role,
 };
-use zaun_community_protocol::ids::{CommunityId, DescriptorHash, MemberId};
+use zaun_community_protocol::ids::DescriptorHash;
 use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::model::{ChannelKind, DistributionMode};
 use zaun_community_protocol::permissions::{Override, OverrideTarget};
 
+use crate::prelude::*;
 use crate::repo::communities::CommunityRecord;
 use crate::repo::members::{MemberRecord, roles as member_roles};
 use crate::repo::messages;
 use crate::repo::messages::MessageRecord;
 use crate::repo::roles::RoleRecord;
-use crate::service::ChannelView;
 
 /// A wire override from a stored one.
 #[must_use]
@@ -131,7 +131,7 @@ pub fn member(
 pub fn with_voice(
     conn: &Connection,
     c: CommunityId,
-    viewer: &crate::service::Actor,
+    viewer: &Actor,
     m: &mut Member,
     now: u64,
 ) -> rusqlite::Result<()> {

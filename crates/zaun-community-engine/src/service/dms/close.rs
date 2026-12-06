@@ -1,12 +1,10 @@
 //! `dm.close` (specification §8.15).
 
 use zaun_community_protocol::command::dm::Close;
-use zaun_community_protocol::command::object::Empty;
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::{DmClosed, Event};
+use zaun_community_protocol::event::DmClosed;
 
+use crate::prelude::*;
 use crate::repo::dms;
-use crate::service::{Audience, Ctx, Handled, ok};
 
 /// `dm.close`: hides the DM for the actor; `dm.closed` to its own stream. A member who
 /// closes a DM also stops the bot from writing into it until the member opens it again.

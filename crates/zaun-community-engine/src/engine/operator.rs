@@ -120,7 +120,7 @@ impl Engine {
     }
 
     /// One operator transaction on community `c`, then its events and controls.
-    pub(super) fn run_operator(
+    pub(crate) fn run_operator(
         &mut self,
         c: CommunityId,
         f: impl FnOnce(&mut Ctx<'_>, CommunityId) -> Result<Value, ServiceError>,

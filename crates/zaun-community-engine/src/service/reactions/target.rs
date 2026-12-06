@@ -1,12 +1,11 @@
 //! The message a reaction command names (specification §8.5, §10.6).
 
-use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::MessageId;
 
+use crate::prelude::*;
 use crate::repo::messages;
 use crate::repo::messages::MessageRecord;
 use crate::service::messages::send::channel_of;
-use crate::service::{Actor, ChannelView, Ctx, ServiceError};
 
 /// The envelope's channel (visible to the actor) and live message `id` in it; `NOT_FOUND`
 /// when the channel is hidden or missing, or the message is missing, deleted or elsewhere.

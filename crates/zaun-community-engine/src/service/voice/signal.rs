@@ -1,12 +1,10 @@
 //! `voice.signal` (specification §8.12): relayed to the one participant it names.
 
-use zaun_community_protocol::command::object::Empty;
 use zaun_community_protocol::command::voice::Signal;
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::{Event, VoiceSignal};
+use zaun_community_protocol::event::VoiceSignal;
 
+use crate::prelude::*;
 use crate::service::voice::shared::peer;
-use crate::service::{Audience, Ctx, Handled, ok};
 
 /// `voice.signal`: relays `data` to one other participant of the same channel, live.
 ///

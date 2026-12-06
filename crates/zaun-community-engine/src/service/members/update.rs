@@ -1,15 +1,13 @@
 //! `member.update`: a display-name change (specification §8.3, permissions §4.3).
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::member::Update;
-use zaun_community_protocol::event::Event;
 use zaun_community_protocol::permissions::members as checks;
 
+use crate::prelude::*;
 use crate::repo::members;
 use crate::service::members::view;
 use crate::service::members::view::Viewer;
-use crate::service::{Audience, Ctx, Handled, ServiceError, ok};
 
 /// `member.update`: one's own name with `CHANGE_NICKNAME`; another's with `MANAGE_NICKNAMES`,
 /// H1 and H2. Others get `member.updated` (live); audited.

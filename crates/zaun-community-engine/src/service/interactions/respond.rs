@@ -2,15 +2,14 @@
 
 use zaun_community_protocol::command::interaction::{Replied, Respond, ResponseData, ResponseType};
 use zaun_community_protocol::command::object::{MessageBody, assign_ids, flags};
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::{Event, InteractionAutocomplete, InteractionModal};
+use zaun_community_protocol::event::{InteractionAutocomplete, InteractionModal};
 
+use crate::prelude::*;
 use crate::repo::interactions;
 use crate::repo::interactions::InteractionRow;
 use crate::service::interactions::shared::{invalid_state, own_interaction};
 use crate::service::interactions::submit::StoredModal;
 use crate::service::interactions::{original, reply};
-use crate::service::{Audience, Ctx, Handled, ok};
 
 /// Whether response `r` answers an interaction of type `kind`.
 fn allowed(row: &InteractionRow, r: ResponseType) -> bool {
@@ -91,7 +90,7 @@ pub fn respond(ctx: &mut Ctx<'_>, body: &Respond) -> Handled {
             assign_ids(&mut stored.components);
             row.modal = Some(
                 serde_json::to_string(&stored)
-                    .map_err(|e| crate::service::ServiceError::Internal(e.to_string()))?,
+                    .map_err(|e| ServiceError::Internal(e.to_string()))?,
             );
             let event = Event::InteractionModal(InteractionModal {
                 interaction_id: row.id,
@@ -113,11 +112,11 @@ pub fn respond(ctx: &mut Ctx<'_>, body: &Respond) -> Handled {
 /// Sends the original response; returns the channel message id (none when ephemeral).
 fn answer(
     ctx: &mut Ctx<'_>,
-    bot: &crate::service::Actor,
+    bot: &Actor,
     row: &mut InteractionRow,
     body: &MessageBody,
     extra: u32,
-) -> Result<Option<zaun_community_protocol::ids::MessageId>, crate::service::ServiceError> {
+) -> Result<Option<zaun_community_protocol::ids::MessageId>, ServiceError> {
     let sent = reply::send(ctx, bot, row, body, extra)?;
     row.original_id = Some(sent.id);
     row.ephemeral = sent.ephemeral.is_some();

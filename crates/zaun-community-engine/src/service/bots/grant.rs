@@ -3,17 +3,15 @@
 use serde_json::json;
 use zaun_community_protocol::command::bot::Grant;
 use zaun_community_protocol::command::object::{BotKind, Grants, Manifest};
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::ids::CommunityId;
 
 use crate::bot_policy::BotPolicy;
+use crate::prelude::*;
 use crate::repo::bots;
 use crate::repo::bots::BotRow;
 use crate::service::bots::card::{card_for, load_effect, manifest};
 use crate::service::bots::events::{announce, check_grants};
 use crate::service::bots::shared::owner_community;
 use crate::service::bots::update::{activate, hosted, sync_member};
-use crate::service::{Ctx, Handled, ServiceError, ok};
 
 /// `bot.grant`: new effective grants within the (waiting or running) manifest's request and
 /// the ceiling; covering a waiting update's request activates it.

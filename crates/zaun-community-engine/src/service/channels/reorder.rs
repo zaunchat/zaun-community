@@ -3,20 +3,17 @@
 use std::collections::BTreeMap;
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::channel::Reorder;
-use zaun_community_protocol::command::object::{ChannelPosition, Empty};
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::{ChannelsReordered, Event};
-use zaun_community_protocol::ids::MemberId;
+use zaun_community_protocol::command::object::ChannelPosition;
+use zaun_community_protocol::event::ChannelsReordered;
 use zaun_community_protocol::model::ChannelKind;
 
+use crate::prelude::*;
 use crate::repo::channels;
 use crate::repo::channels::ChannelRecord;
 use crate::service::channels::shared::audit;
 use crate::service::channels::sync;
 use crate::service::channels::visibility::{Change, Viewers, settle};
-use crate::service::{Audience, ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// `channel.reorder`: `VIEW_CHANNEL` on every listed channel (else `NOT_FOUND`), and
 /// `VIEW_CHANNEL` + `MANAGE_CHANNELS` on each one whose position or parent changes (and in
@@ -104,7 +101,7 @@ fn moved_record(
 fn notify(
     ctx: &mut Ctx<'_>,
     positions: &[ChannelPosition],
-    diff: &BTreeMap<zaun_community_protocol::ids::ChannelId, Change>,
+    diff: &BTreeMap<ChannelId, Change>,
 ) -> Result<(), ServiceError> {
     let mut seen: BTreeMap<MemberId, Vec<usize>> = BTreeMap::new();
     for (i, p) in positions.iter().enumerate() {

@@ -1,13 +1,10 @@
 //! `invite.revoke` (specification §8.6, permissions §4.7).
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::invite::Revoke;
-use zaun_community_protocol::command::object::Empty;
-use zaun_community_protocol::envelope::ErrorBody;
 
+use crate::prelude::*;
 use crate::repo::invites;
-use crate::service::{Ctx, Handled, ok};
 
 /// `invite.revoke`: the creator, or `MANAGE_INVITES`. Revoking twice is a no-op.
 ///

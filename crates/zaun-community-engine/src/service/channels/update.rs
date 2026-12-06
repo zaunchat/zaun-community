@@ -1,19 +1,16 @@
 //! `channel.update` (specification §8.2, permissions §2.4, §4.4, ADR-0014).
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::channel::Update;
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::ids::ChannelId;
 use zaun_community_protocol::json::Patch;
 use zaun_community_protocol::model::{ChannelKind, HistoryAccess};
 use zaun_community_protocol::permissions::Resolved;
 
+use crate::prelude::*;
 use crate::repo::channels::ChannelRecord;
 use crate::repo::{channels, counters, delivery, overrides};
 use crate::service::channels::shared::{announce, audit, changes, object, reload, target};
 use crate::service::channels::sync;
 use crate::service::channels::visibility::{Viewers, settle};
-use crate::service::{ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// `channel.update`: `VIEW_CHANNEL` + `MANAGE_CHANNELS` in the channel; a new parent must be
 /// a category where the actor has `MANAGE_CHANNELS`; `sync_with_parent: true` follows §2.4;

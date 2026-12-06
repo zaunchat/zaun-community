@@ -1,15 +1,13 @@
 //! `attachment.download` (specification §8.5, "Attachments").
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::attachment::Download;
-use zaun_community_protocol::envelope::ErrorBody;
 
+use crate::prelude::*;
 use crate::repo::attachments::State;
 use crate::repo::{attachments, messages};
 use crate::service::attachments::upload::{busy, limits};
 use crate::service::messages::history::readable;
 use crate::service::messages::send::channel_of;
-use crate::service::{Ctx, Handled, ServiceError, ok};
 use crate::transport::FileRef;
 
 /// `attachment.download`: answers the attachment object, then the host sends the file.

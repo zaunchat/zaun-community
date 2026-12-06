@@ -1,19 +1,18 @@
-//! `invite.create` (specification §8.6, permissions §4.7). Redemption is in [`super::redeem`].
+//! `invite.create` (specification §8.6, permissions §4.7). Redemption is in
+//! [`crate::service::invites::redeem`].
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::invite::{Create, Created};
 use zaun_community_protocol::command::object::{InviteCreation as Wire, InviteLink};
-use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::{InviteId, InviteSecret};
 use zaun_community_protocol::permissions::Role;
 use zaun_community_protocol::permissions::invites::{InviteCreation, InviteRequest, invite_create};
 
+use crate::prelude::*;
 use crate::repo::invites::InviteRecord;
 use crate::repo::{invites, roles};
 use crate::service::invites::link::{derive_secret, link, secret_hash, stricter};
 use crate::service::roles::grants::Grants;
-use crate::service::{Ctx, Handled, ok};
 
 /// `invite.create`.
 ///

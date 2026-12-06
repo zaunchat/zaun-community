@@ -4,11 +4,12 @@
 //! go.
 
 use rusqlite::Connection;
-use zaun_community_protocol::event::{Event, FailReason, InteractionFailed};
+use zaun_community_protocol::event::{FailReason, InteractionFailed};
 
+use crate::prelude::*;
 use crate::repo::interactions;
+use crate::service::LiveEvent;
 use crate::service::common::event_json::envelope;
-use crate::service::{Audience, LiveEvent, ServiceError};
 
 /// Defers external bots' interactions, fails overdue ones and deletes expired ones;
 /// returns the live events to push.

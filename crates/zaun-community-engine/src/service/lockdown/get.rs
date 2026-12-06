@@ -1,15 +1,14 @@
 //! `moderation.lockdown.get` (specification §8.10, permissions §4.6, governance §9), and the
 //! active-lockdown object `.enable` shares.
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::lockdown::GetResponse;
 use zaun_community_protocol::permissions::{ActiveLockdown, Lockdown, Top};
 
+use crate::prelude::*;
 use crate::repo::moderation::lockdowns;
 use crate::repo::moderation::lockdowns::LockdownRow;
 use crate::service::lockdown::expire::end_if_due;
 use crate::service::lockdown::view::view_for;
-use crate::service::{Ctx, Handled, ok};
 
 /// `moderation.lockdown.get`: `{lockdown}`, the full form for `MANAGE_SAFETY` holders, the
 /// public form otherwise, `null` when none is active.

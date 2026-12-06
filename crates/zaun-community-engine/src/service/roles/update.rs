@@ -2,19 +2,17 @@
 //! shares.
 
 use serde_json::{Map, Value, json};
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::role::Update;
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::Event;
 use zaun_community_protocol::json::Patch;
 use zaun_community_protocol::permissions::roles::role_update;
 
+use crate::prelude::*;
 use crate::repo::roles::RoleRecord;
 use crate::repo::{members, roles};
 use crate::service::common::views;
 use crate::service::members::visibility;
+use crate::service::resolve_audience;
 use crate::service::roles::shared::{broadcast, hierarchy_role};
-use crate::service::{Audience, Ctx, Handled, ServiceError, ok, resolve_audience};
 
 /// Loads role `id` of the bound community; `NOT_FOUND` when missing.
 pub(crate) fn load(

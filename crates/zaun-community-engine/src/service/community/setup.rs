@@ -1,10 +1,11 @@
 //! Pieces of `community.create`: the creation policy, validity errors, the initial rows.
 
-use zaun_community_protocol::ids::{ChannelId, CommunityId, RoleId};
+use zaun_community_protocol::ids::RoleId;
 use zaun_community_protocol::model::{ChannelKind, HistoryAccess};
 use zaun_community_protocol::signed::ValidityError;
 
 use crate::CreationPolicy;
+use crate::prelude::*;
 use crate::repo::channels::ChannelRecord;
 use crate::repo::roles::RoleRecord;
 use crate::service::common::defaults;

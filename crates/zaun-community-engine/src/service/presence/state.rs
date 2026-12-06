@@ -16,9 +16,9 @@ use std::collections::{BTreeSet, HashMap};
 use zaun_community_protocol::command::object::Activity;
 use zaun_community_protocol::command::signal::PresenceStatus;
 use zaun_community_protocol::event::PresenceSignal;
-use zaun_community_protocol::ids::{CommunityId, MemberId};
 
-use crate::pipeline::SIGNAL_MS;
+use crate::prelude::*;
+use crate::service::signals::state::SIGNAL_MS;
 
 /// The longest interval between two presence lists of one community, ms.
 pub const PRESENCE_MAX_MS: u64 = 30_000;

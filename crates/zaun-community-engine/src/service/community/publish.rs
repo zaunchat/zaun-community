@@ -3,18 +3,18 @@
 use serde_json::{Map, json};
 use zaun_community_protocol::command::community::{DescriptorPublish, Published};
 use zaun_community_protocol::crypto;
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::event::{DescriptorUpdated, Event};
+use zaun_community_protocol::event::DescriptorUpdated;
 use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::signed::{Signed, claimed_embedded_rotation, validate_descriptor};
 
+use crate::prelude::*;
 use crate::repo::communities;
 use crate::repo::communities::CommunityRecord;
+use crate::service::END_GRACE_MS;
 use crate::service::community::chain;
 use crate::service::community::checks::{
     accepted_state, icon, operated, operates, owner_of, record, refusal,
 };
-use crate::service::{Audience, Ctx, END_GRACE_MS, Handled, ServiceError, ok};
 
 /// `community.descriptor.publish`: the owner, or (recovery) the member whose key a
 /// descriptor that extends the rotation chain names as owner. The new descriptor (and the

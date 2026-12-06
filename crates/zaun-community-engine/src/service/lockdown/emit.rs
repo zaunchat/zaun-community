@@ -6,11 +6,9 @@ use std::collections::BTreeMap;
 
 use rusqlite::Connection;
 use serde::Serialize;
-use zaun_community_protocol::event::Event;
-use zaun_community_protocol::ids::{CommunityId, MemberId};
 
+use crate::prelude::*;
 use crate::repo::{counters, events};
-use crate::service::ServiceError;
 use crate::service::common::event_json::envelope;
 
 /// Appends `event` to the member stream of each of `members` (already resolved): one

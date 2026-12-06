@@ -1,14 +1,13 @@
 //! `message.delete` (specification §8.5).
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::{Delete, Sequenced};
-use zaun_community_protocol::event::{Event, MessageDeleted};
+use zaun_community_protocol::event::MessageDeleted;
 use zaun_community_protocol::permissions::members as checks;
 
+use crate::prelude::*;
 use crate::repo::messages;
 use crate::service::messages::edit::live_message;
-use crate::service::{Actor, Ctx, Handled, ServiceError, ok};
 
 /// `message.delete`: the author, or `MANAGE_MESSAGES` with H1 (audited).
 ///

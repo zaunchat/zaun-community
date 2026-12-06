@@ -1,27 +1,5 @@
-//! Secrets at rest in `host.db` (migration 0018): a hosted bot's member secret and the values
-//! of its settings are sealed with XChaCha20-Poly1305 under a key derived from the host secret
-//! (`secret.key`, [`HostSecret`]), so a copy of `host.db` alone (a backup, a stolen disk
-//! image) does not give them away.
-//!
-//! The key is `HKDF-SHA3-256(salt = "zaun/v1/at-rest", ikm = host secret,
-//! info = "xchacha20poly1305")`. Hosts before `secret.key` derived it from the signing key;
-//! [`rekey`] re-seals their values once ([`Writer::seal_secrets`](crate::db::Writer::seal_secrets)).
-//! A sealed value is `0x01 ‖ nonce[24] ‖ ciphertext ‖ tag[16]`
-//! with a fresh random nonce; its associated data binds it to its column, community, bot and
-//! setting key, so a value cannot be moved to another row or column.
-//!
-//! The key rides on the connection as two SQL functions, registered by [`install`]:
-//! `zaun_seal(column, community_id, bot_id, key, plaintext)` and
-//! `zaun_unseal(column, community_id, bot_id, key, sealed)` (`NULL` in, `NULL` out). The
-//! repository's getters stay plain SQL over a connection, and a value that does not open under
-//! this host's key is an SQL error, never a silent `NULL`. [`seal_plaintext`] seals rows a
-//! migration or an import left in the clear: an export bundle carries them opened (under the
-//! bundle's own encryption), and the importer seals them under its own host secret.
-
-mod rekey;
-
-pub use rekey::{CHECK_KEY, RekeyError, rekey};
-
+//! Sealing and unsealing secret columns under the host key: the at-rest key, the SQL
+//! functions and the first seal of plaintext rows.
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use hkdf::SimpleHkdf;
@@ -48,7 +26,7 @@ const INFO: &[u8] = b"xchacha20poly1305";
 const AAD_LABEL: &[u8] = b"zaun/v1/host-db-secret";
 
 /// The secrets-at-rest key of one host.
-struct AtRestKey(Zeroizing<[u8; 32]>);
+pub(super) struct AtRestKey(Zeroizing<[u8; 32]>);
 
 impl AtRestKey {
     fn derive(secret: &HostSecret) -> Option<Self> {
@@ -56,7 +34,7 @@ impl AtRestKey {
     }
 
     /// The key hosts derived from the signing key before `secret.key` (re-sealing only).
-    fn legacy(host: &SecretKey) -> Option<Self> {
+    pub(super) fn legacy(host: &SecretKey) -> Option<Self> {
         Self::hkdf(LEGACY_SALT, host.expose_secret())
     }
 
@@ -72,7 +50,7 @@ impl AtRestKey {
         XChaCha20Poly1305::new_from_slice(self.0.as_slice()).ok()
     }
 
-    fn seal(&self, aad: &[u8], plain: &[u8]) -> Option<Vec<u8>> {
+    pub(super) fn seal(&self, aad: &[u8], plain: &[u8]) -> Option<Vec<u8>> {
         let mut nonce = [0u8; NONCE_LEN];
         getrandom::fill(&mut nonce).ok()?;
         let ct = self
@@ -101,7 +79,7 @@ impl AtRestKey {
 }
 
 /// The associated data: label, then each field length-prefixed.
-fn aad(fields: [&[u8]; 4]) -> Vec<u8> {
+pub(super) fn aad(fields: [&[u8]; 4]) -> Vec<u8> {
     let mut out = AAD_LABEL.to_vec();
     for f in fields {
         out.extend_from_slice(&u32::try_from(f.len()).unwrap_or(u32::MAX).to_be_bytes());
@@ -127,7 +105,7 @@ fn args<'a>(ctx: &'a Context<'_>) -> rusqlite::Result<(Vec<u8>, Option<&'a [u8]>
     Ok((aad, bytes_arg(ctx, 4)?))
 }
 
-fn failed(what: &str) -> rusqlite::Error {
+pub(super) fn failed(what: &str) -> rusqlite::Error {
     rusqlite::Error::UserFunctionError(what.into())
 }
 
@@ -163,7 +141,11 @@ pub fn install(conn: &Connection, secret: &HostSecret) -> rusqlite::Result<()> {
 }
 
 /// Registers `name` on `conn` as an unseal function under `key` (the re-sealing's old key).
-fn install_unseal(conn: &Connection, name: &str, key: AtRestKey) -> rusqlite::Result<()> {
+pub(super) fn install_unseal(
+    conn: &Connection,
+    name: &str,
+    key: AtRestKey,
+) -> rusqlite::Result<()> {
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DIRECTONLY;
     conn.create_scalar_function(name, 5, flags, move |ctx| {
         let (aad, sealed) = args(ctx)?;

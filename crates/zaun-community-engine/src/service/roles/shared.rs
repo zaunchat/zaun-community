@@ -1,11 +1,11 @@
 //! What the role handlers share: the hierarchy view of a role and the role events.
 
 use zaun_community_protocol::command::object::RolePosition;
-use zaun_community_protocol::event::{Event, RolesReordered};
+use zaun_community_protocol::event::RolesReordered;
 use zaun_community_protocol::permissions::Role;
 
+use crate::prelude::*;
 use crate::repo::roles::RoleRecord;
-use crate::service::{Audience, Ctx, ServiceError};
 
 /// A stored role as the hierarchy sees it.
 pub(crate) fn hierarchy_role(r: &RoleRecord) -> Role {

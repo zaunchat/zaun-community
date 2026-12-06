@@ -2,9 +2,8 @@
 //! body, [`not_yet`] for a command without a handler.
 
 use serde::Serialize;
-use zaun_community_protocol::envelope::ErrorBody;
 
-use crate::service::ServiceError;
+use crate::prelude::*;
 
 /// What a handler returns: the response body, or why not.
 pub type Handled = Result<serde_json::Value, ServiceError>;
@@ -18,7 +17,8 @@ pub fn ok<T: Serialize>(body: &T) -> Handled {
 }
 
 /// The answer of every command not implemented yet: `UNSUPPORTED_FEATURE{feature:
-/// "not_implemented"}`. Replace the command's match arm in [`dispatch`](crate::service::dispatch) to implement it.
+/// "not_implemented"}`. Replace the command's match arm in [`dispatch`](crate::service::dispatch)
+/// to implement it.
 ///
 /// # Errors
 /// Always.

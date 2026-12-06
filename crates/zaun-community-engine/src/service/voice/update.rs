@@ -1,12 +1,10 @@
 //! `voice.update` (specification §8.12).
 
-use zaun_community_protocol::command::object::Empty;
 use zaun_community_protocol::command::voice::Update;
-use zaun_community_protocol::envelope::ErrorBody;
 
+use crate::prelude::*;
 use crate::repo::voice;
 use crate::service::voice::shared::{bot_voice, not_in_voice, updated};
-use crate::service::{Ctx, Handled, ok};
 
 /// `voice.update`: the member's own mute and deafen. A hosted bot never undeafens.
 ///

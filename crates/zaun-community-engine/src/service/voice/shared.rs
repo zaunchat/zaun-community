@@ -1,18 +1,18 @@
-//! What the voice handlers share: the configuration, access checks, the participant object and the events about a stay.
+//! What the voice handlers share: the configuration, access checks, the participant object and the
+//! events about a stay.
 
 use rusqlite::Connection;
 use zaun_community_protocol::bits::Permissions as P;
 use zaun_community_protocol::command::object::{BotKind, Opaque, VoiceParticipant};
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::event::{Event, VoiceLeft, VoiceLeftReason, VoiceUpdated};
-use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
+use zaun_community_protocol::event::{VoiceLeft, VoiceLeftReason, VoiceUpdated};
 use zaun_community_protocol::keys::PublicKey;
 use zaun_community_protocol::model::ChannelKind;
 
 use crate::VoiceConfig;
+use crate::prelude::*;
 use crate::repo::voice;
 use crate::repo::voice::ParticipantRecord;
-use crate::service::{Actor, Audience, ChannelView, Ctx, LiveEvent, ServiceError, event_envelope};
+use crate::service::{LiveEvent, event_envelope};
 
 pub(crate) fn config(ctx: &Ctx<'_>) -> Result<VoiceConfig, ServiceError> {
     ctx.host

@@ -1,23 +1,21 @@
 //! `message.send`, `message.edit`, `message.delete` (specification §8.5, §8.7).
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::{Send, Sent};
 use zaun_community_protocol::command::object::{
     Component, Embed, check_pictures, flags, message_json_len_with,
 };
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::ids::{AttachmentId, ChannelId};
+use zaun_community_protocol::ids::AttachmentId;
 use zaun_community_protocol::limits::MESSAGE_JSON_MAX;
 use zaun_community_protocol::model::ChannelKind;
 use zaun_community_protocol::permissions::Resolved;
 
+use crate::prelude::*;
 use crate::repo::attachments::{AttachmentRecord, State as AttachmentState};
 use crate::repo::{attachments, delivery, interactions, messages};
 use crate::service::common::error::body_error;
 use crate::service::interactions::post::{Post, component_files, post};
 use crate::service::messages::history::within_history;
 use crate::service::messages::mentions::honoured_mentions;
-use crate::service::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// The channel of a channel-scoped command: the envelope's `channel_id` (§7.1).
 ///

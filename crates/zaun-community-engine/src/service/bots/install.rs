@@ -3,11 +3,11 @@
 use serde_json::json;
 use zaun_community_protocol::command::bot::{GrantChoice, Install, chosen};
 use zaun_community_protocol::command::object::{BotKind, BotState};
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::ids::{BotId, CommunityId};
+use zaun_community_protocol::ids::BotId;
 use zaun_community_protocol::limits::BOTS_PER_COMMUNITY;
 
 use crate::bot_policy::BotPolicy;
+use crate::prelude::*;
 use crate::repo::bots;
 use crate::repo::bots::BotRow;
 use crate::service::bots::card::{card, load_effect};
@@ -15,7 +15,6 @@ use crate::service::bots::events::{announce, check_grants};
 use crate::service::bots::member::{insert_member, managed_role, welcome};
 use crate::service::bots::package::{Package, from_attachment};
 use crate::service::bots::shared::owner_community;
-use crate::service::{Actor, Ctx, Handled, ServiceError, ok};
 
 /// `bot.install`: the owner; the host allows installs over the protocol.
 ///

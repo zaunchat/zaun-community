@@ -1,19 +1,15 @@
 //! `community.update` (specification §8.1, permissions §5): the host-managed profile only.
 
 use serde_json::{Map, Value, json};
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::community::{ProfileResponse, Update};
 use zaun_community_protocol::command::object::CommunityProfile;
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::Event;
-use zaun_community_protocol::ids::{ChannelId, CommunityId};
 use zaun_community_protocol::json::Patch;
 use zaun_community_protocol::model::ChannelKind;
 
+use crate::prelude::*;
 use crate::repo::communities;
 use crate::service::common::views;
 use crate::service::community::checks::operated;
-use crate::service::{Audience, Ctx, Handled, ServiceError, ok};
 
 /// `community.update`: `MANAGE_COMMUNITY`; `system_channel_id` must name a non-category
 /// channel the actor can view (`null` clears it). Emits `community.updated` and audits.

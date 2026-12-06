@@ -3,7 +3,7 @@
 use zaun_community_protocol::envelope::ResponseEnvelope;
 
 use crate::Engine;
-use crate::pipeline::frame;
+use crate::pipeline::apply::frame;
 use crate::transport::{Effects, Outbound, TransportRef};
 
 impl Engine {

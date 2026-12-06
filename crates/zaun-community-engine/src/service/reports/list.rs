@@ -2,17 +2,15 @@
 //! shares. A moderator never
 //! sees reports about themselves; the reported member never sees the report.
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::report::{List, Page};
-use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::ReportId;
 use zaun_community_protocol::limits::PAGE_BYTES;
 
+use crate::prelude::*;
 use crate::repo::moderation::reports;
 use crate::repo::moderation::reports::ReportRow;
 use crate::service::common::budget::{Budget, json_len};
 use crate::service::reports::view::{Viewer, render};
-use crate::service::{Ctx, Handled, ServiceError, ok};
 
 /// Report `id` as a moderator may act on it: `NOT_FOUND` when missing or about the actor.
 // SPEC: permissions §4.6 lets the owner see reports about themselves; specification §8.10

@@ -1,12 +1,11 @@
 //! `member.get` (specification §8.3).
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::member::Get;
 
+use crate::prelude::*;
 use crate::service::common::views;
 use crate::service::members::view;
 use crate::service::members::view::Viewer;
-use crate::service::{Ctx, Handled, ok};
 
 /// `member.get`: `NOT_FOUND` for a member that left, was banned, or is `pending` and the
 /// viewer lacks `APPROVE_MEMBERS`.

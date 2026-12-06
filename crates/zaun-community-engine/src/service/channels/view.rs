@@ -1,14 +1,12 @@
 //! A channel with the overrides resolution needs (permissions §2.4).
 
 use rusqlite::Connection;
-use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 use zaun_community_protocol::model::HistoryAccess;
 use zaun_community_protocol::permissions::{Channel, Override};
 
+use crate::prelude::*;
 use crate::repo::channels::ChannelRecord;
 use crate::repo::{channels, counters, delivery, dms, overrides};
-use crate::service::Actor;
 
 /// A channel row, its own overrides and its parent's.
 #[derive(Debug, Clone)]
@@ -191,12 +189,7 @@ pub fn grant_floors_for_channel(
     };
     let head = counters::channel(conn, c, ch)?.head;
     let floor = initial_floor_seq(view.rec.history, head);
-    for m in crate::service::resolve_audience(
-        conn,
-        c,
-        &crate::service::Audience::ChannelViewers(ch),
-        now,
-    )? {
+    for m in crate::service::resolve_audience(conn, c, &Audience::ChannelViewers(ch), now)? {
         delivery::set_floor(conn, c, m, ch, floor, head, now)?;
     }
     Ok(())

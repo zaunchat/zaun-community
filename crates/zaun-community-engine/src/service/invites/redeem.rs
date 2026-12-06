@@ -1,19 +1,16 @@
 //! `invite.redeem` (specification §8.6, §4.4, §6.4; `schema.md` "Invitation redemption is one
 //! transaction").
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::invite::{Admitted, Redeem};
 use zaun_community_protocol::command::object::AdmissionOverrides;
 use zaun_community_protocol::crypto::content_hash;
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::event::Event;
-use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::LockdownRestrictions as L;
 use zaun_community_protocol::signed::{
     CommunityDescriptor, MemberKeyRegistration, Purpose, RegistrationExpectation, SignedObject,
 };
 
+use crate::prelude::*;
 use crate::repo::invites::InviteRecord;
 use crate::repo::members::{AdmissionOverride, MemberRecord, state as member_state};
 use crate::repo::{
@@ -23,7 +20,6 @@ use crate::service::channels::view::grant_floors;
 use crate::service::common::views;
 use crate::service::invites::join::{apply_default_roles, cursors};
 use crate::service::invites::link::secret_hash;
-use crate::service::{Actor, Audience, Ctx, Handled, ServiceError, ok};
 
 /// Admits the holder of a valid invitation: verifies its member-key registration, refuses
 /// banned keys and paused admission, decides the state (`pending` / `probation` / `active`),

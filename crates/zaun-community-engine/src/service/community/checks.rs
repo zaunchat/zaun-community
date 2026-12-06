@@ -3,17 +3,16 @@
 
 use rusqlite::Connection;
 use zaun_community_protocol::crypto::content_hash;
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::signed::{
     AcceptedState, CommunityDescriptor, DelegationRef, HostDelegation, Scopes, Signed,
     SignedRootRotation, ValidityError,
 };
 
+use crate::prelude::*;
 use crate::repo::communities::{CommunityRecord, CommunityState};
 use crate::repo::members::state as member_state;
 use crate::repo::{communities, members};
-use crate::service::{Ctx, HostInfo, ServiceError};
+use crate::service::HostInfo;
 
 /// The stored anti-rollback state (§4.3 rule 5) of the accepted descriptor `current`.
 ///

@@ -10,8 +10,8 @@ use crate::repo::admission::PolicyRecord;
 
 /// `@everyone`'s permissions in a new community.
 // SPEC: the specification fixes no default for `@everyone`. Conservative choice: see and read
-// channels, post, react, embed links, attach files, invite, change one's own nickname, and
-// connect and speak in voice channels, use bots' commands; nothing administrative, no mass mentions.
+// channels, post, react, embed links, attach files, invite, change one's own nickname, and connect
+// and speak in voice channels, use bots' commands; nothing administrative, no mass mentions.
 pub const EVERYONE: P = P::VIEW_CHANNEL
     .union(P::READ_MESSAGE_HISTORY)
     .union(P::SEND_MESSAGES)

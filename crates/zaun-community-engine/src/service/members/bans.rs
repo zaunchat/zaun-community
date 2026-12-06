@@ -1,12 +1,11 @@
 //! `member.bans`: the ban records, a page at a time (specification §8.3, permissions §4.3).
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::member::{BanPage, Bans};
 use zaun_community_protocol::limits::PAGE_BYTES;
 
+use crate::prelude::*;
 use crate::repo::bans;
 use crate::service::common::budget::{fit, json_len};
-use crate::service::{Ctx, Handled, ok};
 
 /// `member.bans`: ban records by id, with `next` when a further page exists; cut sooner
 /// when their JSON would pass `PAGE_BYTES` (the first always goes).

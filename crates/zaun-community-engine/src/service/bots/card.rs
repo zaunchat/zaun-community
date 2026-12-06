@@ -4,15 +4,13 @@ use std::sync::Arc;
 
 use rusqlite::Connection;
 use zaun_community_protocol::command::object::{BotCard, Manifest, ManifestLimits};
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::ids::CommunityId;
 
 use crate::bot_policy::{
     BotEffect, BotLoad, BotPolicy, ComponentBytes, ConfigValues, VoiceKey, effective,
 };
+use crate::prelude::*;
 use crate::repo::bots;
 use crate::repo::bots::BotRow;
-use crate::service::ServiceError;
 use crate::transport::Control;
 
 /// The public card of `row`: `requested` only while an update waits for grants.

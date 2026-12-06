@@ -1,14 +1,11 @@
 //! `reaction.add` (specification §8.5, permissions §4.5).
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::ReactionAdd;
-use zaun_community_protocol::command::object::Empty;
-use zaun_community_protocol::envelope::{ErrorBody, Reason};
-use zaun_community_protocol::event::{Event, ReactionChanged};
+use zaun_community_protocol::event::ReactionChanged;
 use zaun_community_protocol::limits::REACTIONS_PER_MESSAGE;
 
+use crate::prelude::*;
 use crate::service::reactions::target;
-use crate::service::{Ctx, Handled, ok};
 
 /// `reaction.add`: `VIEW_CHANNEL` + `READ_MESSAGE_HISTORY`, plus `ADD_REACTIONS` when the
 /// emoji is not yet on the message; at most 20 distinct emoji per message. The emoji itself

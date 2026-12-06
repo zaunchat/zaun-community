@@ -1,14 +1,13 @@
 //! `membership.suspend` (specification §8.9), and the reply `membership.restore` shares.
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::membership::Suspend;
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::members;
 
+use crate::prelude::*;
 use crate::repo;
 use crate::service::membership::{transitions, view};
-use crate::service::{Ctx, Handled, ServiceError, ok};
 
 /// Suspends a `probation` or `active` member until `until` (absent = until restored). The
 /// binding stays (§6.4: a suspended member may issue what a pending one may); it holds no
@@ -37,7 +36,7 @@ pub fn suspend(ctx: &mut Ctx<'_>, body: &Suspend) -> Handled {
     respond(ctx, m)
 }
 
-pub(crate) fn respond(ctx: &Ctx<'_>, m: zaun_community_protocol::ids::MemberId) -> Handled {
+pub(crate) fn respond(ctx: &Ctx<'_>, m: MemberId) -> Handled {
     let c = ctx.community()?;
     let rec = repo::members::get(ctx.tx, c, m)?
         .ok_or_else(|| ServiceError::Internal("member vanished".into()))?;

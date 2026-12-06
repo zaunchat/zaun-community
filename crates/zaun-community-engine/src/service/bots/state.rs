@@ -2,15 +2,15 @@
 
 use serde_json::json;
 use zaun_community_protocol::command::object::{BotKind, BotState};
-use zaun_community_protocol::ids::{BotId, CommunityId, MemberId};
+use zaun_community_protocol::ids::BotId;
 
 use crate::bot_policy::BotPolicy;
+use crate::prelude::*;
 use crate::repo::bots;
 use crate::repo::bots::BotRow;
 use crate::service::bots::card::{card_for, load_effect, unload_effects};
 use crate::service::bots::events::{announce, announce_commands};
 use crate::service::bots::shared::{found, owner_community};
-use crate::service::{Ctx, Handled, ServiceError, ok};
 
 /// `bot.enable` / `bot.disable`. Disabling stops a hosted bot, closes its connection and
 /// hides its commands; enabling (also after a crash) brings both back.

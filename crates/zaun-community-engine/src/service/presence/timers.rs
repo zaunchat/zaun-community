@@ -1,14 +1,13 @@
 //! The expiry of custom statuses run by the tick (specification §8.3).
 
 use rusqlite::Connection;
-use zaun_community_protocol::event::Event;
-use zaun_community_protocol::ids::{CommunityId, MemberId};
 
+use crate::prelude::*;
 use crate::repo::members;
 use crate::repo::members::status as member_status;
 use crate::service::members::view;
 use crate::service::members::view::Viewer;
-use crate::service::{Audience, LiveEvent, ServiceError, event_envelope};
+use crate::service::{LiveEvent, event_envelope};
 
 /// Clears the custom statuses whose time is up; one `member.updated` per member to the rest
 /// of its community.

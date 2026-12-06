@@ -3,17 +3,17 @@
 //! be a host the community's root delegated to.
 
 use rusqlite::Connection;
-use zaun_community_protocol::ids::CommunityId;
 use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::keys::{PublicKey, Signature};
 use zaun_community_protocol::signed::{
     HostDelegation, Signed, ValidPair, claimed_embedded_rotation, validate_pair,
 };
 
+use crate::prelude::*;
 use crate::repo::communities;
+use crate::service::HostInfo;
 use crate::service::community::chain;
 use crate::service::community::checks::{accepted_state, icon, operates, owner_of, record};
-use crate::service::{HostInfo, ServiceError};
 
 /// Why an imported community cannot be taken over.
 #[derive(Debug, thiserror::Error)]

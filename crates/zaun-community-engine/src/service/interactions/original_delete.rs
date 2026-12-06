@@ -1,13 +1,12 @@
 //! `interaction.original.delete` (specification §8.14).
 
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::{EphemeralOp, Event, MessageDeleted};
+use zaun_community_protocol::event::{EphemeralOp, MessageDeleted};
 use zaun_community_protocol::ids::InteractionId;
 
+use crate::prelude::*;
 use crate::repo::{interactions, messages};
 use crate::service::interactions::reply;
 use crate::service::interactions::shared::{invalid_state, own_interaction};
-use crate::service::{Ctx, Handled, ok};
 
 /// `interaction.original.delete`.
 ///

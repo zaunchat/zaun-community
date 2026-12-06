@@ -3,12 +3,9 @@
 
 use serde_json::{Map, Value, json};
 use zaun_community_protocol::command::object::Channel;
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::Event;
-use zaun_community_protocol::ids::{ChannelId, MemberId};
 
+use crate::prelude::*;
 use crate::service::common::views;
-use crate::service::{Audience, ChannelView, Ctx, ServiceError};
 
 /// The channel the command names (body, else envelope), if the actor can view it.
 ///
@@ -27,9 +24,7 @@ pub(crate) fn target(ctx: &Ctx<'_>, body: Option<ChannelId>) -> Result<ChannelVi
 /// `CONFLICT{invalid_state}` for a DM.
 pub(crate) fn not_dm(view: ChannelView) -> Result<ChannelView, ServiceError> {
     if view.dm.is_some() {
-        return Err(
-            ErrorBody::conflict(zaun_community_protocol::envelope::Reason::InvalidState).into(),
-        );
+        return Err(ErrorBody::conflict(Reason::InvalidState).into());
     }
     Ok(view)
 }

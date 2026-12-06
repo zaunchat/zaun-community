@@ -2,11 +2,10 @@
 //! for none or a channel the member cannot view), absent when the body does not set it.
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::signal::Presence;
 use zaun_community_protocol::json::Patch;
 
-use crate::service::{Ctx, Handled, ok};
+use crate::prelude::*;
 
 /// Authorises a presence signal and reports what it views.
 ///

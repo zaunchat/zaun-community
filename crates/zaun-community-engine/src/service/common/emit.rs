@@ -2,15 +2,14 @@
 //! "Transaction boundaries" steps 5–6).
 
 use serde_json::Value;
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::Event;
-use zaun_community_protocol::ids::{AuditId, ChannelId, CommunityId, MemberId};
+use zaun_community_protocol::ids::AuditId;
 
+use crate::prelude::*;
 use crate::repo::audit::AuditRecord;
 use crate::repo::messages::events as message_events;
 use crate::repo::{audit, counters, events};
 use crate::service::common::event_json::{envelope, related_channel};
-use crate::service::{Audience, Ctx, LiveEvent, ServiceError, resolve_audience};
+use crate::service::{LiveEvent, resolve_audience};
 
 impl Ctx<'_> {
     /// The community events are emitted in: the actor's, or the one just bound.
@@ -27,7 +26,7 @@ impl Ctx<'_> {
     fn event_actor(&self) -> Option<MemberId> {
         self.actor
             .as_ref()
-            .map(crate::service::Actor::id)
+            .map(Actor::id)
             .or(self.changes.bind.map(|(_, m)| m))
     }
 

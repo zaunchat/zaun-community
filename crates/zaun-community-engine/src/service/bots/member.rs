@@ -1,18 +1,17 @@
 //! The bot's member and managed role (§8.13, permissions §2.1), and `bot.register`.
 
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::RolePosition;
 use zaun_community_protocol::crypto::{SecretKey, content_hash};
-use zaun_community_protocol::event::{Event, RolesReordered};
-use zaun_community_protocol::ids::{BotId, CommunityId, MemberId, RoleId};
+use zaun_community_protocol::event::RolesReordered;
+use zaun_community_protocol::ids::{BotId, RoleId};
 use zaun_community_protocol::model::MembershipState;
 
+use crate::prelude::*;
 use crate::repo::members::{MemberRecord, roles as member_roles};
 use crate::repo::roles::RoleRecord;
 use crate::repo::{counters, delivery, members, roles};
 use crate::service::channels::view::grant_floors;
 use crate::service::common::views;
-use crate::service::{Actor, Audience, Ctx, ServiceError};
 
 /// Inserts an active bot member named `name` with a fresh key. A hosted bot binds through its
 /// local connection, never with this key; the caller keeps the secret only to sign the bot's

@@ -1,15 +1,14 @@
-//! `member.kick` (specification §6.1, §8.3). The end of the membership is in [`super::end`].
+//! `member.kick` (specification §6.1, §8.3). The end of the membership is in
+//! [`crate::service::members::end`].
 
 use serde_json::json;
-use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::member::Kick;
-use zaun_community_protocol::command::object::Empty;
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::members as checks;
 
+use crate::prelude::*;
 use crate::service::members::end::end;
 use crate::service::members::view;
-use crate::service::{Ctx, Handled, ok};
 
 /// `member.kick`: `KICK_MEMBERS`, not self, H1, H2; the member is `probation`, `active` or
 /// `suspended`. It moves to `left` (`kicked`); audited.

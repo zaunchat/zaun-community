@@ -6,7 +6,8 @@ use zaun_community_protocol::command::attachment::parse_caption;
 use zaun_community_protocol::command::object::UploadFailure;
 
 use crate::Engine;
-use crate::repo::attachments::{self, State};
+use crate::repo::attachments;
+use crate::repo::attachments::State;
 use crate::service::{ServiceError, UploadOutcome, notify_uploader};
 use crate::transport::{Control, Effects, FileRef, TransportRef};
 

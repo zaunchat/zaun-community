@@ -9,13 +9,12 @@ use std::collections::BTreeMap;
 
 use rusqlite::Connection;
 use zaun_community_protocol::command::object::SignedRotation;
-use zaun_community_protocol::ids::CommunityId;
 use zaun_community_protocol::signed::{
     CommunityDescriptor, RootRotation, SignedError, SignedObject, SignedRootRotation,
 };
 
+use crate::prelude::*;
 use crate::repo::communities;
-use crate::service::ServiceError;
 
 /// Decodes stored descriptor bytes. They were verified when accepted (ADR-0006), so a
 /// failure here is a corrupt row.

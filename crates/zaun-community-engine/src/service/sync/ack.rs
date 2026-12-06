@@ -1,9 +1,8 @@
 //! `sync.ack` (specification §10.5).
 
-use zaun_community_protocol::command::object::Empty;
 use zaun_community_protocol::command::sync::Ack;
 
-use crate::service::{Ctx, Handled, ok};
+use crate::prelude::*;
 
 /// `sync.ack`: frees the in-flight window with the cursors (forward only, §10.5); the member
 /// cursor is written later (`pipeline/ack.rs`). Not idempotency-recorded. A bound, live

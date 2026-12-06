@@ -1,18 +1,14 @@
 //! The end of a membership, shared by `member.kick` and `member.ban` (specification §6.1, §8.3;
 //! `schema.md` "A ban is one transaction").
 
-use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::envelope::{ErrorBody, ResponseEnvelope};
-use zaun_community_protocol::event::{
-    Event, MemberLeft, MemberRemoved, MembershipUpdated, RemovalReason,
-};
+use zaun_community_protocol::envelope::ResponseEnvelope;
+use zaun_community_protocol::event::{MemberLeft, MemberRemoved, MembershipUpdated, RemovalReason};
 use zaun_community_protocol::model::MembershipState as S;
 
+use crate::prelude::*;
 use crate::repo::{connections, members};
 use crate::service::members::{view, visibility};
-use crate::service::{
-    Actor, Audience, Ctx, END_GRACE_MS, Handled, REMOVED_KEEP_MS, ServiceError, event_envelope,
-};
+use crate::service::{END_GRACE_MS, REMOVED_KEEP_MS, event_envelope};
 
 /// Ends `target`'s membership (`banned`, or `left` by a kick) in this transaction: the rows
 /// membership granted go, its binding ends, and after commit its live connection gets
@@ -76,11 +72,7 @@ pub fn end(ctx: &mut Ctx<'_>, target: &Actor, banned: bool) -> Result<(), Servic
 ///
 /// # Errors
 /// `NOT_BOUND`, SQLite errors.
-pub(crate) fn bot_gone(
-    ctx: &mut Ctx<'_>,
-    m: zaun_community_protocol::ids::MemberId,
-    reply: serde_json::Value,
-) -> Handled {
+pub(crate) fn bot_gone(ctx: &mut Ctx<'_>, m: MemberId, reply: serde_json::Value) -> Handled {
     let c = ctx.community()?;
     crate::service::bots::member_removed(ctx, c, m)?;
     Ok(reply)

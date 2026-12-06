@@ -4,14 +4,13 @@
 use zaun_community_protocol::command::object::{
     Component, Embed, InteractionMetadata, Mentions, assign_ids, component_attachments,
 };
-use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::{Event, MessageCreated};
+use zaun_community_protocol::event::MessageCreated;
 use zaun_community_protocol::ids::MessageId;
 
+use crate::prelude::*;
 use crate::repo::attachments::AttachmentRecord;
 use crate::repo::messages::MessageRecord;
 use crate::repo::{attachments, messages};
-use crate::service::{Actor, ChannelView, Ctx, ServiceError};
 use crate::transport::{Control, FileRef};
 
 /// A message to post, already checked.
