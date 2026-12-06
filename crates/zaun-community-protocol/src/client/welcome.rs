@@ -44,6 +44,8 @@ pub struct VerifiedWelcome {
     pub community: Option<ValidPair>,
     /// What the host accepts as attachments; `None` when it takes none.
     pub attachments: Option<HostAttachments>,
+    /// How the host runs voice (§6.2, §8.12); `None` when voice is off.
+    pub voice: Option<crate::command::session::HostVoice>,
 }
 
 /// What the welcome is checked against.
@@ -125,6 +127,7 @@ pub(super) fn verify(
         binding: welcome.binding,
         community: pair,
         attachments: welcome.attachments,
+        voice: welcome.voice,
     })
 }
 
