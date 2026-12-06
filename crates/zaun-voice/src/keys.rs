@@ -180,7 +180,7 @@ impl StayKeys {
                 (t.voice_session, entry)
             })
             .collect();
-        let sent = (!keys.is_empty()).then(|| Sent {
+        let sent = (!keys.is_empty()).then_some(Sent {
             epoch: r.epoch,
             sender_keys: Opaque(r.sender_keys),
             keys,
