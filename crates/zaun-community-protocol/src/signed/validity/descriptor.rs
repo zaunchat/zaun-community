@@ -1,12 +1,12 @@
 //! Descriptor validity and the anti-rollback state (specification §4.3).
 
+use crate::crypto::content_hash;
+use crate::ids::CommunityId;
+use crate::json::SignedJson;
 use crate::signed::descriptor::{CommunityDescriptor, DelegationRef};
 use crate::signed::error::{SignedError, ValidityError};
 use crate::signed::object::Signed;
 use crate::signed::rotation::{ChainHead, SignedRootRotation, claimed_genesis, verify_chain};
-use crate::crypto::content_hash;
-use crate::ids::CommunityId;
-use crate::json::SignedJson;
 
 /// Clock-skew allowance on delegation validity windows (rule 4), in milliseconds.
 pub const CLOCK_SKEW_MS: u64 = 300_000;

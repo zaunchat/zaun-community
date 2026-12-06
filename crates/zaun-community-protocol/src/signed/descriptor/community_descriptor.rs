@@ -1,12 +1,12 @@
 //! The `CommunityDescriptor` object and its claimed embedded rotation (specification §4.1).
 
 use super::{AdmissionSummary, DelegationRef, Discovery};
-use crate::signed::object::{SignedObject, read_format};
-use crate::signed::rotation::SignedRootRotation;
 use crate::crypto::Context;
 use crate::encoding::{DecodeError, Reader};
 use crate::ids::CommunityId;
 use crate::keys::PublicKey;
+use crate::signed::object::{SignedObject, read_format};
+use crate::signed::rotation::SignedRootRotation;
 
 /// The community's public, owner-signed statement. Signed by the current root key.
 #[derive(Debug, Clone, PartialEq, Eq)]

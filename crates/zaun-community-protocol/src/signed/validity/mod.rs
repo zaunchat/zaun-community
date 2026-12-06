@@ -5,5 +5,5 @@ mod descriptor;
 mod pair;
 mod rollback;
 
+pub use descriptor::{AcceptedState, CLOCK_SKEW_MS, ValidDescriptor, validate_descriptor};
 pub use pair::{ValidPair, delegation_expired, validate_pair};
-pub use descriptor::{CLOCK_SKEW_MS, AcceptedState, ValidDescriptor, validate_descriptor};

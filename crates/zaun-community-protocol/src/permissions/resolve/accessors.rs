@@ -2,8 +2,8 @@
 
 use crate::bits::Permissions;
 
-use super::super::hierarchy::{Party, Top};
 use super::Resolver;
+use crate::permissions::hierarchy::{Party, Top};
 
 impl Resolver<'_> {
     /// `base(m)` (steps 1–2), before any restriction; empty for a non-admitted member.

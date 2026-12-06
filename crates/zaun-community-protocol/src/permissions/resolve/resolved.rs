@@ -2,8 +2,8 @@
 
 use crate::bits::Permissions;
 
-use super::denial::{Denial, DenialReason};
-use super::resolve::with_dependants;
+use super::unrestricted::with_dependants;
+use crate::permissions::denial::{Denial, DenialReason};
 
 /// The masks each step 7 restriction removed, in application order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

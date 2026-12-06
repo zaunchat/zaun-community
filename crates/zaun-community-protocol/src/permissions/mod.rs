@@ -22,8 +22,6 @@ mod input;
 mod lockdown;
 mod requirement;
 mod resolve;
-mod resolved;
-mod restrict;
 mod table;
 
 pub mod grants;
@@ -47,10 +45,9 @@ pub use lockdown::{
 };
 pub use requirement::{Access, Requirement, Scope};
 pub use resolve::{
-    ALL, LOCK_MASK, TIMEOUT_KEEP, all_in, applicable, base, channel_grants, community_dependencies,
-    dependencies, with_dependants,
+    ALL, DM_GRANTS, DM_IF_GRANTED, LOCK_MASK, Resolved, Resolver, Steps, TIMEOUT_KEEP,
+    WAITING_MASK, all_in, applicable, base, channel_grants, community_dependencies, dependencies,
+    with_dependants,
 };
-pub use resolved::{Resolved, Steps};
-pub use restrict::{DM_GRANTS, DM_IF_GRANTED, Resolver, WAITING_MASK};
 pub use safety::ActiveLockdown;
 pub use table::{TABLE, commands, required};

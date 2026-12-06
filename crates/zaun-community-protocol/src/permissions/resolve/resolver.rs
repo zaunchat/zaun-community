@@ -1,17 +1,15 @@
 //! The two-phase resolver and step 7 restrictions (permissions §3, §3.3).
 
-mod accessors;
-
 use crate::bits::Permissions;
 use crate::ids::MemberId;
 use crate::model::MembershipState;
 
-use super::input::{Channel, Context, Subject};
-use super::resolve::{
+use super::resolved::{Resolved, Steps};
+use super::unrestricted::{
     ALL, LOCK_MASK, TIMEOUT_KEEP, all_in, base, channel_grants, community_dependencies,
     dependencies,
 };
-use super::resolved::{Resolved, Steps};
+use crate::permissions::input::{Channel, Context, Subject};
 
 /// Bits the admission policy's waiting period withholds: posting, reacting and creating
 /// invitations (specification §6.4).
@@ -37,13 +35,13 @@ pub const DM_IF_GRANTED: Permissions = Permissions::EMBED_LINKS.union(Permission
 /// are cheap enough to call for every channel of a snapshot.
 #[derive(Debug, Clone, Copy)]
 pub struct Resolver<'a> {
-    subject: Subject<'a>,
-    owner: bool,
+    pub(super) subject: Subject<'a>,
+    pub(super) owner: bool,
     admitted: bool,
-    base: Permissions,
-    admin: bool,
-    timed_out: bool,
-    waiting: bool,
+    pub(super) base: Permissions,
+    pub(super) admin: bool,
+    pub(super) timed_out: bool,
+    pub(super) waiting: bool,
     probation: Permissions,
     lockdown: Permissions,
 }

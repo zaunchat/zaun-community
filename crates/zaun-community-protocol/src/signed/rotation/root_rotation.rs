@@ -1,11 +1,11 @@
 //! The `RootRotation` object and its field rules (specification §4.6).
 
-use crate::signed::fields::{Rule, decode_checked, encode_checked, ensure};
-use crate::signed::object::{FORMAT_V1, SignedObject, read_format};
 use crate::crypto::{self, Context};
 use crate::encoding::{Decode, DecodeError, Encode, EncodeError, Reader, Writer};
 use crate::ids::CommunityId;
 use crate::keys::PublicKey;
+use crate::signed::fields::{Rule, decode_checked, encode_checked, ensure};
+use crate::signed::object::{FORMAT_V1, SignedObject, read_format};
 
 /// The replacement of the community's root key by the key the previous commitment named,
 /// signed by that new key only.

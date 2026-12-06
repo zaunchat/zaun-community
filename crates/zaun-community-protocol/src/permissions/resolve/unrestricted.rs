@@ -4,7 +4,7 @@ use crate::bits::Permissions;
 use crate::ids::{MemberId, RoleId};
 use crate::model::ChannelKind;
 
-use super::input::{Channel, Override, OverrideTarget, Role};
+use crate::permissions::input::{Channel, Override, OverrideTarget, Role};
 
 /// `ALL` means every known bit, never `u64::MAX` (permissions §1.1).
 pub const ALL: Permissions = Permissions::KNOWN;
