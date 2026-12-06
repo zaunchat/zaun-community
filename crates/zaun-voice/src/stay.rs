@@ -21,8 +21,9 @@
 //!
 //! Key changes are coalesced: an epoch is sent at most once per [`COALESCE_MS`]; joins, leaves
 //! and deafen changes that land within that time after one go into a single next epoch, made
-//! when it is over (a leave still forces it over a pending epoch). A change that leaves nobody
-//! to wrap to sends nothing, so it rekeys at once.
+//! when it is over. Two changes rekey at once regardless: a leave while an epoch is pending
+//! (that epoch went to the leaver, so it is replaced before it can seal), and a change that
+//! leaves nobody to wrap to (it sends nothing).
 //!
 //! A `voice.keys` lost on the way is recovered (specification §8.12): a peer's frames that do
 //! not open for want of a key for [`KEY_MISSING_MS`] make this stay ask that peer for its keys
@@ -395,6 +396,8 @@ impl Stay {
                     k.wrapped.as_bytes(),
                 ) {
                     Ok(epoch) => {
+                        // Its key is here: nothing to ask for, until a frame says otherwise.
+                        self.missing.remove(&k.voice_session);
                         if let Some(peer) = self.peers.get(&k.voice_session) {
                             acts.push(Act::Tell {
                                 session: k.voice_session,
@@ -729,10 +732,14 @@ impl Stay {
             return;
         }
         // An epoch for somebody waits until COALESCE_MS after the last one sent; whatever
-        // changes meanwhile goes into it. One for nobody sends nothing and is made at once.
+        // changes meanwhile goes into it. One for nobody sends nothing and is made at once,
+        // and so does a leave over a pending epoch: that epoch went to the leaver, and must be
+        // replaced before it seals.
         let sends = self.peers.values().any(|p| p.listens);
+        let over_pending = urgent && self.pending.is_some();
         if let Some(at) = self.last_sent.map(|t| t + COALESCE_MS)
             && sends
+            && !over_pending
             && wall < at
         {
             let forced = urgent || self.due.is_some_and(|(_, f)| f);
