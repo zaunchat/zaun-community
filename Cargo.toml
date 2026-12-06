@@ -75,8 +75,11 @@ url = "2.5"
 # source of app installs call it; nothing in it is restated here. `net` is `HttpFetch`, on the
 # same ureq 3 + rustls stack as above, so no HTTP crate is built twice.
 #
-# Pinned to a commit of zaun-registry's `main`, so a release builds what was tested.
-zaun-registry = { git = "https://github.com/zaunchat/zaun-registry", rev = "c8818a67bba09206e8e28baf26d19f1c48c537e0", default-features = false, features = ["net"] }
+# zaun-registry's `main`, locked in Cargo.lock. Not a `rev`: zaun-registry names a commit of this
+# branch for its zaun-community-protocol, and zaun-client pins this branch at that same commit, so
+# in zaun-client's graph this dependency must resolve to zaun-registry's current `main` for the
+# graph to hold one protocol crate.
+zaun-registry = { git = "https://github.com/zaunchat/zaun-registry", branch = "main", default-features = false, features = ["net"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
