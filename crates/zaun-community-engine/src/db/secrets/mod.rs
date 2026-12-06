@@ -1,6 +1,6 @@
 //! Secrets at rest in `host.db` (migration 0018): a hosted bot's member secret and the values
 //! of its settings are sealed with XChaCha20-Poly1305 under a key derived from the host secret
-//! (`secret.key`, [`HostSecret`]), so a copy of `host.db` alone (a backup, a stolen disk
+//! (`secret.key`, [`HostSecret`](crate::HostSecret)), so a copy of `host.db` alone (a backup, a stolen disk
 //! image) does not give them away.
 //!
 //! The key is `HKDF-SHA3-256(salt = "zaun/v1/at-rest", ikm = host secret, info =

@@ -130,7 +130,7 @@ impl Engine {
     }
 
     /// Where `voice.join` reads the TURN credentials from each time it hands ICE servers out,
-    /// in place of the ones in [`VoiceConfig::ice_servers`].
+    /// in place of the ones in [`VoiceConfig::ice_servers`](crate::VoiceConfig::ice_servers).
     pub fn set_ice_credentials(&mut self, source: Box<dyn IceCredentialSource>) {
         self.host.ice_credentials.0 = Some(source);
     }

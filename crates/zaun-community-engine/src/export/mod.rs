@@ -1,12 +1,12 @@
 //! Moving a community to another host (ADR-0013, migration.md): `zaun-export/v1` bundles.
 //!
-//! [`Engine::export_community`] reads one community in one transaction: its rows (the tables
+//! [`Engine::export_community`](crate::Engine::export_community) reads one community in one transaction: its rows (the tables
 //! of [`TABLES`], parents first) as table chunks, then the bytes of every attachment the host
-//! still stores as file chunks, then an [`ExportManifest`] signed by the host key that names
+//! still stores as file chunks, then an [`ExportManifest`](zaun_community_protocol::signed::ExportManifest) signed by the host key that names
 //! every chunk with its length and `SHA3-256`. Invitation secrets were never stored (only
 //! their hashes are), so they cannot leave.
 //!
-//! [`Engine::import_community`] reads a bundle twice. The first pass checks the manifest's
+//! [`Engine::import_community`](crate::Engine::import_community) reads a bundle twice. The first pass checks the manifest's
 //! signature and every chunk's hash before anything is written; the second re-checks each
 //! chunk and loads it in one transaction, then requires a descriptor in force that delegates
 //! the community to this host, a manifest signer the community's root delegated to, and an

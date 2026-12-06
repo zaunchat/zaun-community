@@ -210,7 +210,7 @@ pub enum ImportError {
 }
 
 impl Engine {
-    /// Exports community `c` (see the [module](self) documentation). Run it while no client
+    /// Exports community `c` (see the [module](crate::export) documentation). Run it while no client
     /// is served: the host must be stopped so the files and rows agree.
     ///
     /// # Errors
@@ -227,7 +227,7 @@ impl Engine {
             .transaction(|tx| export(tx, host, c, now, files, out))
     }
 
-    /// Imports a bundle (see the [module](self) documentation). `authority` is the owner's
+    /// Imports a bundle (see the [module](crate::export) documentation). `authority` is the owner's
     /// newer pair when the bundle does not carry the one naming this host. `approval` is the
     /// owner's signed `ExportApproval` of this bundle (§4.10): it must verify under the root
     /// key of the descriptor in force and name the community and the manifest's hash.
