@@ -7,7 +7,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use super::{HttpConfig, HttpError, Target, agent, map_error, target};
+use super::request::map_error;
+use super::target::target;
+use super::{HttpConfig, HttpError, Target, agent};
 use crate::grants::Capabilities;
 
 /// How long connecting and the response headers may take; the body then flows at its pace.

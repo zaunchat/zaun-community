@@ -1,8 +1,6 @@
-//! One thread per bot: a bounded input queue, one export call at a time, timers, restart
-//! with backoff after a trap, and disabling after 5 traps in 10 minutes.
+//! The supervisor loop: one bot instance, its inputs, timers and traps.
 
-mod timers;
-pub(crate) mod watchdog;
+use crate::prelude::*;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -10,29 +8,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
-use serde_json::{Value, json};
 
-use crate::convert::in_event::{event, events};
-use crate::convert::in_interaction::interaction;
-use crate::convert::out_command::choice;
+use super::busy::BusyCall;
+use super::message::Msg;
+use super::timers::Timers;
+use super::watchdog::{Watch, Watchdog};
+use crate::convert::inbound::event::{event, events};
+use crate::convert::inbound::interaction::interaction;
+use crate::convert::outbound::command::choice;
 use crate::imports::set_commands;
 use crate::instance::{Instance, Parts};
 use crate::report::{BotInput, LogLevel, RuntimeReport};
-use timers::Timers;
-pub(crate) use watchdog::Watch;
-use watchdog::Watchdog;
 
 /// Traps within [`TRAP_WINDOW`] that disable a bot.
 const TRAPS_TO_DISABLE: usize = 5;
-const TRAP_WINDOW: Duration = Duration::from_secs(600);
 
-/// What the bot thread receives.
-#[derive(Debug)]
-pub(crate) enum Msg {
-    Input(BotInput),
-    /// New configuration values.
-    Config(Vec<(String, String)>),
-}
+const TRAP_WINDOW: Duration = Duration::from_secs(600);
 
 struct Supervisor {
     parts: Parts,
@@ -47,27 +38,6 @@ struct Supervisor {
     /// The last `bot.ready`: an instance started again after a trap or a restart for new
     /// configuration hears it first, as the first one did.
     ready: Option<Value>,
-}
-
-/// Marks the bot's thread busy for as long as it lives (one call).
-struct BusyCall<'a>(&'a crate::instance::Busy);
-
-impl<'a> BusyCall<'a> {
-    fn enter(busy: &'a crate::instance::Busy) -> Self {
-        *busy
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(crate::clock::now());
-        Self(busy)
-    }
-}
-
-impl Drop for BusyCall<'_> {
-    fn drop(&mut self) {
-        *self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-    }
 }
 
 /// Runs a bot until it is stopped (`stop`, or the sender dropped) or disabled. Once `stop`
@@ -90,7 +60,7 @@ pub(crate) fn run(
                     reports: &reports,
                     bot_id: &bot_id,
                 };
-                watchdog::run(&watch_rx, &w);
+                super::watchdog::run(&watch_rx, &w);
             })
     };
     let mut s = Supervisor {
@@ -351,11 +321,11 @@ impl Supervisor {
     fn interaction(&mut self, v: &Value) {
         let it = interaction(v);
         let guards = Arc::clone(&self.parts.guards);
-        if watchdog::arrive(&guards, v, crate::clock::now()).is_some() {
+        if super::watchdog::arrive(&guards, v, crate::clock::now()).is_some() {
             let _ = self.watch.try_send(Watch::Wake);
         }
         self.with(|i| i.on_interaction(&it));
-        watchdog::done(&guards, &it.interaction_id);
+        super::watchdog::done(&guards, &it.interaction_id);
     }
 
     /// New configuration: `on-config-change` for a running 0.2.0 instance; a 0.1.0 one is

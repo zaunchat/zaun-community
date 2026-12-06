@@ -1,12 +1,12 @@
 //! `voice` (capability `voice`, ADR-0020): checked here, carried out by the host's voice
 //! participant through [`HostLink::voice`](crate::HostLink::voice).
 
-use crate::bindings::zaun::bot::types::HostError;
+use crate::prelude::*;
+
 use crate::bindings::zaun::bot::voice::{
     self as wit, LoopMode as WitLoop, PlayerStatus as Status, Source, Track, VoiceEvent,
 };
 use crate::link::{host_error, not_granted, parse_error};
-use crate::state::State;
 use crate::voice::{
     LoopMode, VoiceNotice, VoiceOp, VoiceReply, VoiceSource, VoiceState, VoiceStatus, VoiceTrack,
 };

@@ -1,12 +1,10 @@
 //! Incoming messages and their components. A component kind the WIT cannot hold in that
 //! place is dropped (the host validated the message; a bot only reads it).
 
-mod components;
+use crate::prelude::*;
 
-use serde_json::Value;
-
-use super::Read;
-use super::in_objects::{attachment, embed, mentions};
+use super::components;
+use super::objects::{attachment, embed, mentions};
 use crate::bindings::zaun::bot::types::{InteractionMetadata, Message};
 
 /// A message object (§8.5). `channel_id`, `sequence` and `created_at` may come from the

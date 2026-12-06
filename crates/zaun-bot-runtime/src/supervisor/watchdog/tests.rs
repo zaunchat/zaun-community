@@ -1,12 +1,16 @@
 //! The auto-defer clock starts when an interaction reaches the runtime, not when its handler
 //! starts (specification §8.14).
 
+use crate::prelude::*;
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use crossbeam_channel::Sender;
 
+use super::guard::AUTO_DEFER;
 use super::*;
+use crate::state::Guards;
 
 /// Records the commands it is sent and accepts them all.
 #[derive(Default)]

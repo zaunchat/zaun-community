@@ -1,24 +1,9 @@
-//! The `zaun:bot` imports. Every call that touches the community is an ordinary protocol
-//! command sent over the bot's connection ([`crate::link`]), so the engine checks it like
-//! any member's; the runtime adds only the capability checks that are not permission bits.
+//! Sending a command on the bot's connection, and reading a response's `message_id`.
 
-mod audio;
-mod community;
-mod dms;
-mod interactions;
-mod local;
-mod messages;
-pub(crate) mod presence;
-mod voice;
+use crate::prelude::*;
 
-pub(crate) use interactions::set_commands;
-pub(crate) use voice::voice_event;
-
-use serde_json::Value;
-
-use crate::bindings::zaun::bot::types::{self, HostError};
+use crate::bindings::zaun::bot::types;
 use crate::link::call;
-use crate::state::State;
 
 impl types::Host for State {}
 

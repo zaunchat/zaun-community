@@ -1,17 +1,18 @@
 //! Imports served by the runtime itself: `storage`, `http`, `timers`, `log`.
 
+use crate::prelude::*;
+
 use std::sync::Arc;
 use std::time::Duration;
 
 use crate::bindings::zaun::bot::http::{self, HttpError, Request, Response};
 use crate::bindings::zaun::bot::log::{self, Level};
-use crate::bindings::zaun::bot::types::HostError;
 use crate::bindings::zaun::bot::{storage, timers};
 use crate::http::{HttpError as E, Request as Req, fetch};
 use crate::kv::{KvError, LIST_MAX};
 use crate::link::{host_error, not_granted};
 use crate::report::LogLevel;
-use crate::state::{State, TimerCmd};
+use crate::state::TimerCmd;
 
 /// Timer requests one call may make (the supervisor also caps the timers it keeps).
 const TIMER_REQUESTS_PER_CALL: usize = 100;

@@ -1,15 +1,4 @@
-//! Translation between the `zaun:bot` WIT types and the protocol's JSON (specification §8.5,
-//! §8.13, §8.14). Outgoing values become command bodies; incoming events and interactions
-//! become WIT values. Incoming JSON is read leniently: a missing field takes its default,
-//! because the host already validated it.
-
-pub(crate) mod in_event;
-pub(crate) mod in_interaction;
-pub(crate) mod in_message;
-pub(crate) mod in_objects;
-pub(crate) mod out_command;
-pub(crate) mod out_component;
-pub(crate) mod out_message;
+//! JSON helpers shared by both directions: [`Obj`] for building, [`Read`] for lenient reading, and the `kind` field.
 
 use serde_json::{Map, Value};
 

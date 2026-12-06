@@ -1,9 +1,8 @@
 //! Outgoing message bodies, embeds, mentions and flags (§8.5, §8.14).
 
-use serde_json::Value;
+use crate::prelude::*;
 
-use super::Obj;
-use super::out_component::component;
+use super::component::component;
 use crate::bindings::zaun::bot::types::{Embed, Mentions, MessageBody, MessageFlags};
 
 /// Discord's flag values (§8.14).

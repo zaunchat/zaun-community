@@ -2,9 +2,7 @@
 //! in-process `bot:<id>` connection, so every call is an ordinary protocol command checked by
 //! the permission engine (ADR-0019 §1).
 
-use serde_json::Value;
-
-use crate::bindings::zaun::bot::types::HostError;
+use crate::prelude::*;
 
 /// The bot's connection to its community, as the runtime sees it. Calls block until the
 /// engine answers.

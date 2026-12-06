@@ -1,5 +1,4 @@
-//! What a bot may do (specification §8.13): permission bits and capabilities. The effective
-//! grants are the manifest's request ∩ the installer's choice ∩ the operator's ceiling.
+//! What a bot may do beyond its permission bits: [`Capabilities`], [`Grants`] and host patterns.
 
 /// Capabilities beyond permission bits.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -137,6 +136,3 @@ fn covers(outer: &str, inner: &str) -> bool {
         None => inner != "*" && host_matches(outer, inner),
     }
 }
-
-#[cfg(test)]
-mod tests;
