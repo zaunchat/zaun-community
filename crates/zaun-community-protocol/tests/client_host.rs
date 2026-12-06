@@ -135,6 +135,7 @@ impl FakeHost {
             descriptor: pair.map(|g| g.descriptor.to_json()),
             delegation: pair.map(|g| g.delegation.to_json()),
             attachments: self.attachments.clone(),
+            voice: None,
         }
     }
 
