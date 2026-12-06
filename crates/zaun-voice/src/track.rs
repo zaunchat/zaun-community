@@ -5,9 +5,8 @@
 
 use std::io::{self, BufRead, BufReader, Read};
 
-use super::ogg::OggOpus;
-use super::ogg_seek::{last_granule, seek_point};
-use super::webm::{Webm, read_cues};
+use crate::ogg::{OggOpus, last_granule, seek_point};
+use crate::webm::{Webm, read_cues};
 
 /// Samples per millisecond (Opus in WebRTC is 48 kHz).
 const PER_MS: u64 = 48;

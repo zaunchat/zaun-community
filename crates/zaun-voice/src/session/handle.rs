@@ -1,139 +1,39 @@
-//! One stay in a voice channel over a [`VoiceLink`].
+//! [`VoiceSession`]: a joined voice channel, until it is dropped.
 
-mod join;
+use crate::prelude::*;
 
 use std::collections::BTreeMap;
-use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
-use zaun_community_protocol::command::voice::{Join, Joined, Keys, KeysRequest, Signal, Update};
-use zaun_community_protocol::crypto::SecretKey;
+use zaun_community_protocol::command::voice::Update;
 use zaun_community_protocol::event::Event as Catalogue;
-use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, VoiceSessionId};
 
+use super::link::VoiceLink;
 use crate::error::Result;
 use crate::media::Input;
-use crate::ogg;
-use crate::pins::Pins;
-use crate::player::{self, AudioPlayer};
-use crate::stay::VoiceEvent;
-
-/// How a stay talks to its host: the member's (or bot's) connection. Calls may block until
-/// the host answers; they are made from the stay's own threads, never the media thread.
-pub trait VoiceLink: Send + Sync + 'static {
-    /// `voice.join` in the join's channel.
-    ///
-    /// # Errors
-    /// The host's refusal, as text.
-    fn join(&self, body: Join) -> std::result::Result<Joined, String>;
-    /// `voice.signal`.
-    ///
-    /// # Errors
-    /// The host's refusal.
-    fn signal(&self, body: Signal) -> std::result::Result<(), String>;
-    /// `voice.keys`.
-    ///
-    /// # Errors
-    /// The host's refusal.
-    fn keys(&self, body: Keys) -> std::result::Result<(), String>;
-    /// `voice.keys.request`: ask a participant to send its keys again.
-    ///
-    /// # Errors
-    /// The host's refusal.
-    fn keys_request(&self, body: KeysRequest) -> std::result::Result<(), String>;
-    /// `voice.update`.
-    ///
-    /// # Errors
-    /// The host's refusal.
-    fn update(&self, body: Update) -> std::result::Result<(), String>;
-    /// `voice.leave` (best effort).
-    fn leave(&self);
-}
-
-/// How a voice session connects. By default media goes through the host's TURN relay.
-#[derive(Debug, Clone, Default)]
-pub struct VoiceOptions {
-    /// Also offer peers a direct path, when the host allows it.
-    pub allow_direct: bool,
-    /// The address the socket binds to; `None` takes the one that reaches the relay.
-    pub host_ip: Option<IpAddr>,
-    /// Join muted.
-    pub self_mute: bool,
-    /// Join deafened: incoming audio is dropped, peers wrap this stay none of their keys, and
-    /// keys that reach it anyway are not installed.
-    pub self_deaf: bool,
-    /// Never listen: join deafened and stay so whatever [`VoiceSession::set_self`] says. A
-    /// hosted bot's stay runs inside the host, which must never hold members' media keys
-    /// (ADR-0020).
-    pub never_listen: bool,
-    /// Extra certificate authorities (DER) for `turns:` relays.
-    pub turn_tls_roots: Vec<Vec<u8>>,
-    /// End the stay ([`VoiceEvent::Ended`] without a reason) once every participant it
-    /// reached has been unreachable this long, so the application can join again. A TURN
-    /// server that restarts forgets the allocation silently, and the stay would only learn
-    /// at the next refresh, up to half an hour later. A participant never reached, or an
-    /// empty channel, does not count. `None` (the default) never ends the stay for this:
-    /// one participant's network failing looks the same.
-    pub end_when_stranded: Option<Duration>,
-    /// The peers' candidate addresses a direct path may try; `None` tries all of them. A
-    /// stay that runs inside a server (a hosted bot's) passes a check for public addresses, so
-    /// a peer cannot make the server probe its own network. Paths through the relay are the
-    /// TURN server's to police.
-    pub direct_peers: Option<fn(IpAddr) -> bool>,
-    /// Rewrites this stay's SDP offers and answers before they are sealed. Tests only: the
-    /// host cannot read signals, so a test that stands in for a browser's SDP does it here.
-    #[doc(hidden)]
-    pub rewrite_sdp: Option<fn(String) -> String>,
-}
-
-/// What a stay needs besides its link.
-pub struct JoinConfig {
-    /// The member's signing key: key packages and sender keys are signed with it.
-    pub member_key: SecretKey,
-    /// The community.
-    pub community: CommunityId,
-    /// The voice channel.
-    pub channel: ChannelId,
-    /// This member.
-    pub me: MemberId,
-    /// Connection choices.
-    pub options: VoiceOptions,
-    /// How peers' member keys are trusted.
-    pub pins: Box<dyn Pins>,
-    /// Wall time in ms (key packages are stamped with it).
-    pub wall: Box<dyn Fn() -> u64 + Send>,
-}
-
-impl std::fmt::Debug for JoinConfig {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("JoinConfig")
-            .field("community", &self.community)
-            .field("channel", &self.channel)
-            .field("me", &self.me)
-            .finish_non_exhaustive()
-    }
-}
+use crate::player::AudioPlayer;
+use crate::{ogg, player};
 
 /// One stay in a voice channel. Dropping it leaves the channel.
 pub struct VoiceSession {
-    community: CommunityId,
-    channel: ChannelId,
-    session: VoiceSessionId,
-    input: Sender<Input>,
-    events: Receiver<VoiceEvent>,
-    can_send: Arc<AtomicBool>,
-    refused: Arc<AtomicU64>,
-    link: Arc<dyn VoiceLink>,
-    threads: Vec<JoinHandle<()>>,
+    pub(super) community: CommunityId,
+    pub(super) channel: ChannelId,
+    pub(super) session: VoiceSessionId,
+    pub(super) input: Sender<Input>,
+    pub(super) events: Receiver<VoiceEvent>,
+    pub(super) can_send: Arc<AtomicBool>,
+    pub(super) refused: Arc<AtomicU64>,
+    pub(super) link: Arc<dyn VoiceLink>,
+    pub(super) threads: Vec<JoinHandle<()>>,
     /// Who was in the channel when this stay joined, oldest first, this member left out.
-    present: Vec<MemberId>,
-    left: bool,
+    pub(super) present: Vec<MemberId>,
+    pub(super) left: bool,
     /// The others in the channel, by stay, as the host last said.
-    roster: Mutex<BTreeMap<VoiceSessionId, MemberId>>,
+    pub(super) roster: Mutex<BTreeMap<VoiceSessionId, MemberId>>,
 }
 
 impl std::fmt::Debug for VoiceSession {

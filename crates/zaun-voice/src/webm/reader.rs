@@ -1,67 +1,15 @@
-//! WebM (Matroska) Opus demuxing, as YouTube serves itag 251 and `yt-dlp -f 251` saves it:
-//! the `A_OPUS` track's frames are sent unchanged (no decode, no re-encode).
-//!
-//! The reader walks elements in order and treats `Segment`, `Cluster` and `BlockGroup` as
-//! transparent, so files of unknown size (live WebM) stream like any other. The bytes are
-//! untrusted: nothing is allocated from a declared size beyond a small per-element cap, other
-//! tracks' blocks (video) are skipped without being kept, and every parse is bounds-checked.
-
-mod ebml;
+//! [`Webm`]: Opus packets out of a WebM stream.
 
 use std::collections::VecDeque;
-use std::io::{self, Read};
+use std::io;
+use std::io::Read;
 
-use ebml::{Counting, Header, read_body, skip, uint, vint_value};
-
-/// Element ids (with their length markers).
-const SEGMENT: u32 = 0x1853_8067;
-const CLUSTER: u32 = 0x1F43_B675;
-const BLOCK_GROUP: u32 = 0xA0;
-const BLOCK: u32 = 0xA1;
-const SIMPLE_BLOCK: u32 = 0xA3;
-const TIMECODE: u32 = 0xE7;
-const INFO: u32 = 0x1549_A966;
-const TRACKS: u32 = 0x1654_AE6B;
-const SEEK_HEAD: u32 = 0x114D_9B74;
-const CUES: u32 = 0x1C53_BB6B;
-
-/// The most a header element (Info, Tracks, SeekHead) may hold.
-const HEAD_MAX: u64 = 1 << 20;
-/// The most `Cues` may hold.
-const CUES_MAX: u64 = 4 << 20;
-/// The most one Opus block may hold (a few laced frames).
-const BLOCK_MAX: u64 = 64 << 10;
-
-fn bad(why: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, why)
-}
-
-/// What the demuxer learned of the file.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Facts {
-    /// The Opus track's number.
-    pub(crate) track: Option<u64>,
-    /// Nanoseconds per timecode unit.
-    pub(crate) scale_ns: u64,
-    pub(crate) duration_ms: Option<u64>,
-    /// Absolute offset where the Segment's data starts.
-    pub(crate) segment: Option<u64>,
-    /// Absolute offset of `Cues`, from the SeekHead.
-    pub(crate) cues_at: Option<u64>,
-    /// (time ms, absolute cluster offset), in order.
-    pub(crate) cues: Vec<(u64, u64)>,
-}
-
-/// The `Cues` element at the start of `r` (from the SeekHead's position).
-///
-/// # Errors
-/// A read failure, or no `Cues` there.
-pub(crate) fn read_cues(r: &mut impl Read, facts: &Facts) -> io::Result<Vec<(u64, u64)>> {
-    match Header::read(r)? {
-        Some(h) if h.id == CUES => Ok(ebml::cues(&read_body(r, h.size, CUES_MAX)?, facts)),
-        _ => Err(bad("no WebM cues where the seek head says")),
-    }
-}
+use super::cues::Facts;
+use super::ebml::{Counting, Header, read_body, skip, uint, vint_value};
+use super::elements::{
+    BLOCK, BLOCK_GROUP, BLOCK_MAX, CLUSTER, CUES, CUES_MAX, HEAD_MAX, INFO, SEEK_HEAD, SEGMENT,
+    SIMPLE_BLOCK, TIMECODE, TRACKS, bad,
+};
 
 /// Opus frames out of a WebM stream.
 pub(crate) struct Webm<R> {
@@ -125,24 +73,26 @@ impl<R: Read> Webm<R> {
             SIMPLE_BLOCK | BLOCK => self.block(h.size)?,
             INFO => {
                 let body = read_body(&mut self.r, h.size, HEAD_MAX)?;
-                ebml::info(&body, &mut self.facts);
+                super::ebml::info(&body, &mut self.facts);
             }
             TRACKS => {
                 let body = read_body(&mut self.r, h.size, HEAD_MAX)?;
-                self.facts.track = ebml::opus_track(&body);
+                self.facts.track = super::ebml::opus_track(&body);
                 if self.facts.track.is_none() {
                     return Err(bad("no Opus track in the WebM file"));
                 }
             }
             SEEK_HEAD => {
                 let body = read_body(&mut self.r, h.size, HEAD_MAX)?;
-                if let (Some(pos), Some(seg)) = (ebml::cues_position(&body), self.facts.segment) {
+                if let (Some(pos), Some(seg)) =
+                    (super::ebml::cues_position(&body), self.facts.segment)
+                {
                     self.facts.cues_at = Some(seg.saturating_add(pos));
                 }
             }
             CUES => {
                 let body = read_body(&mut self.r, h.size, CUES_MAX)?;
-                self.facts.cues = ebml::cues(&body, &self.facts);
+                self.facts.cues = super::ebml::cues(&body, &self.facts);
             }
             // An unknown-size element we do not know is read into.
             _ => {
@@ -157,7 +107,7 @@ impl<R: Read> Webm<R> {
     /// A block: frames of the Opus track are kept, others skipped unread.
     fn block(&mut self, size: Option<u64>) -> io::Result<()> {
         let size = size.ok_or_else(|| bad("a WebM block of unknown size"))?;
-        let (track, len) = ebml::read_vint(&mut self.r)?;
+        let (track, len) = super::ebml::read_vint(&mut self.r)?;
         let rest = size
             .checked_sub(len)
             .ok_or_else(|| bad("a WebM block shorter than its header"))?;
@@ -173,7 +123,7 @@ impl<R: Read> Webm<R> {
             .unwrap_or(i64::MAX)
             .saturating_add(rel);
         let at = self.ms(u64::try_from(units).unwrap_or(0));
-        let frames = ebml::frames(*flags, laced)?;
+        let frames = super::ebml::frames(*flags, laced)?;
         if self.skip_before.is_some_and(|t| at < t) {
             return Ok(());
         }

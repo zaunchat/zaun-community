@@ -5,8 +5,8 @@
 
 use std::io::{self, Read};
 
-use super::ogg::crc32;
-use super::track::RangeSource;
+use super::crc32;
+use crate::track::RangeSource;
 
 /// Bytes read around one probe: enough for any whole page (at most 65 307 bytes).
 pub(crate) const WINDOW: u64 = 128 << 10;

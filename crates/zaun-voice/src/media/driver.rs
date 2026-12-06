@@ -1,396 +1,67 @@
-//! The media thread of one stay: a str0m connection per other participant, the roster and
-//! keys, and the frames in and out.
-//!
-//! str0m is sans-IO: every change to a connection is followed by draining its output until it
-//! asks for a timeout. The thread waits on one channel for the network, the host's voice
-//! events, the application's frames and the next timeout, whichever comes first.
-//!
-//! When the stay relays (the default), the thread first takes a TURN allocation, so a join
-//! returns only once the relay works. Every connection then relays through an allocation of
-//! its own, as a browser's does: the first connection takes the join's, each other one a new
-//! allocation on the same server, from its own socket (or TCP connection), released when the
-//! connection closes. A connection offers only its relayed address, so it offers or answers
-//! once that is up, and every datagram leaves through [`Wire`] to the TURN server.
-//!
-//! One allocation for every connection runs out: a TURN server may serve only so many peer
-//! addresses per allocation (Cloudflare's, about ten, drops the rest without a word), a
-//! browser offers a relay candidate per TURN transport (five with Cloudflare's URLs), and
-//! TURN cannot take a permission back. A stay that stays, like a hosted bot's, then went
-//! silent for everyone who joined after the first two browsers.
+//! [`Media`]: the media thread's state and its event loop.
+
+use crate::prelude::*;
 
 use std::collections::BTreeMap;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
-use str0m::change::{SdpAnswer, SdpOffer, SdpPendingOffer};
+use str0m::change::{SdpAnswer, SdpOffer};
 use str0m::format::Codec;
-use str0m::media::{Direction, Frequency, MediaKind, MediaTime, Mid};
+use str0m::media::{Direction, Frequency, MediaKind, MediaTime};
 use str0m::net::{Protocol, Receive};
-use str0m::{Candidate, Event, IceConnectionState, Input as RtcInput, Output, Rtc, RtcConfig};
-use zaun_community_protocol::command::object::{Opaque, VoiceParticipant};
+use str0m::{Candidate, Input as RtcInput, Output, Rtc, RtcConfig};
 use zaun_community_protocol::command::voice::{Joined, KeysRequest, Signal as SignalBody};
-use zaun_community_protocol::event::{VoiceKeys, VoiceKeysRequest, VoiceLeft, VoiceSignal};
-use zaun_community_protocol::ids::{MemberId, VoiceSessionId};
 
-use super::VoiceEvent;
-use super::keys::StayKeys;
-use super::policy::{self, Paths};
-use super::relay::{Leg, Relay, RelayNews, TurnServer, Wire};
-use super::signal::Signal;
-use super::stay::{Act, HostInput, Stay};
-use super::worker::Cmd;
+use super::input::{
+    ALLOCATE_EACH, ALLOCATE_WITHIN, Allocation, FIRST, IDLE, Input, QUEUED_MAX,
+    REMOTE_CANDIDATES_MAX, now,
+};
+use super::link::{Link, Out, Sock, Turn};
+use super::spawn::{drive_turn, on_event, spawn_reader, spawn_tcp_reader, turn_wire, wire};
+use super::stranded::Stranded;
+use crate::policy;
+use crate::relay::{Leg, Relay, RelayNews, TurnServer};
+use crate::stay::{Act, HostInput, Stay};
 
-mod stranded;
-
-use stranded::Stranded;
-
-/// The longest the thread sleeps without a reason.
-const IDLE: Duration = Duration::from_millis(500);
-/// How long one TURN server has to give an allocation.
-const ALLOCATE_EACH: Duration = Duration::from_secs(4);
-/// How long all of them have.
-pub(crate) const ALLOCATE_WITHIN: Duration = Duration::from_secs(8);
-/// The stay's first socket: the join's allocation and any direct path use it.
-const FIRST: u32 = 0;
-/// A peer's signals kept while its connection waits for its allocation.
-const QUEUED_MAX: usize = 8;
-/// A peer's candidates one connection tries, SDP and trickled together: a browser offers a
-/// few per network interface and TURN transport, and each one takes a relay permission and
-/// connectivity checks, so a peer cannot make this stay probe without end.
-const REMOTE_CANDIDATES_MAX: usize = 16;
-
-/// What the media thread hears.
-pub(crate) enum Input {
-    /// A datagram on the stay's socket `sock`.
-    Udp {
-        sock: u32,
-        from: SocketAddr,
-        data: Vec<u8>,
-    },
-    /// Bytes from the TCP connection to the TURN server `leg` (an allocation's).
-    Tcp {
-        leg: u32,
-        data: Vec<u8>,
-    },
-    /// That connection closed.
-    TcpClosed {
-        leg: u32,
-    },
-    Joined(VoiceParticipant),
-    Updated(VoiceParticipant),
-    Left(VoiceLeft),
-    Signal(VoiceSignal),
-    Keys(VoiceKeys),
-    KeysRequest(VoiceKeysRequest),
-    /// One Opus packet and the samples (48 kHz) it holds.
-    Audio {
-        frame: Vec<u8>,
-        samples: u32,
-    },
-    SetSelf {
-        mute: Option<bool>,
-        deaf: Option<bool>,
-    },
-    HostGone,
-    Stop,
-}
-
-/// Why no allocation was taken.
-enum Allocation {
-    /// Every server failed or timed out; the text names no address or secret.
-    Failed(String),
-    /// The stay ended first.
-    Stopped,
-}
-
-/// What a stay starts with.
-pub(crate) struct Start {
-    /// Counts frames that arrived and did not open.
-    pub(crate) refused: Arc<AtomicU64>,
-    pub(crate) me: MemberId,
-    pub(crate) joined: Joined,
-    pub(crate) keys: StayKeys,
-    pub(crate) paths: Paths,
-    /// The TURN servers to try in order, when `paths.relay`.
-    pub(crate) turn: Vec<TurnServer>,
-    /// The TLS configuration for `turns:` servers, when one is listed.
-    pub(crate) tls: Option<Arc<rustls::ClientConfig>>,
-    /// Said to the application once the stay begins (a relay this client cannot use).
-    pub(crate) notice: Option<String>,
-    pub(crate) host_ip: Option<IpAddr>,
-    pub(crate) self_mute: bool,
-    pub(crate) self_deaf: bool,
-    /// Never undeafened, and no peer's keys installed (a hosted bot's stay).
-    pub(crate) never_listen: bool,
-    /// Wall time in ms (key packages and sender keys are stamped with it).
-    pub(crate) wall: Box<dyn Fn() -> u64 + Send>,
-    /// End the stay once every participant it reached was unreachable this long.
-    pub(crate) stranded: Option<Duration>,
-    /// The peers' addresses a direct path may try (all when `None`).
-    pub(crate) reach: Option<fn(IpAddr) -> bool>,
-    /// Rewrites this stay's SDP before it is sealed (tests only).
-    pub(crate) rewrite_sdp: Option<fn(String) -> String>,
-}
-
-#[allow(
-    clippy::disallowed_methods,
-    reason = "str0m is driven by std Instants; the media thread keeps its own time"
-)]
-fn now() -> Instant {
-    Instant::now()
-}
-
-/// One media connection.
-struct Link {
-    member: MemberId,
-    rtc: Rtc,
-    mid: Option<Mid>,
-    pending: Option<SdpPendingOffer>,
-    connected: bool,
-    /// It was connected once in this stay.
-    was_up: bool,
-    timeout: Instant,
-    /// Its TURN allocation, when the stay relays.
-    turn: Option<Turn>,
-    /// Its allocation is up (or the stay does not relay): it may offer and answer.
-    ready: bool,
-    /// It makes the offer, once ready.
-    offers: bool,
-    /// The peer's signals that came before it was ready.
-    queued: Vec<Signal>,
-    /// The peer's candidates tried so far (at most [`REMOTE_CANDIDATES_MAX`]).
-    remote: usize,
-}
-
-/// One of the stay's UDP sockets, and the flag that stops its reader.
-struct Sock {
-    socket: Arc<UdpSocket>,
-    local: SocketAddr,
-    stop: Arc<AtomicBool>,
-}
-
-/// One TURN allocation: a connection's, or the join's until a connection takes it.
-struct Turn {
-    relay: Relay,
-    /// The socket it uses ([`FIRST`] over TCP, where it sends nothing).
-    sock: u32,
-    /// The TURN server's address, over UDP.
-    server: Option<SocketAddr>,
-    /// Its TCP connection, over TCP or TLS.
-    tcp: Option<u32>,
-    /// When it must be up.
-    due: Instant,
-}
-
-/// Where a connection's output goes.
-struct Out<'a> {
-    events: &'a Sender<VoiceEvent>,
-}
-
-impl Out<'_> {
-    fn emit(&self, e: VoiceEvent) {
-        // A full queue drops the event: blocking would stall the media of everyone.
-        let _ = self.events.try_send(e);
-    }
-}
-
-struct Media {
+pub(super) struct Media {
     /// The roster, keys and rules; this thread is its transport.
-    stay: Stay,
-    paths: Paths,
+    pub(super) stay: Stay,
+    pub(super) paths: Paths,
     /// The stay's sockets: [`FIRST`], and one per connection relaying over UDP.
-    sockets: BTreeMap<u32, Sock>,
+    pub(super) sockets: BTreeMap<u32, Sock>,
     /// The first socket's address.
-    local: SocketAddr,
+    pub(super) local: SocketAddr,
     /// The TURN servers the join tries in order.
-    turn: Vec<TurnServer>,
+    pub(super) turn: Vec<TurnServer>,
     /// The one that gave the join its allocation: every connection's comes from it too.
-    server: Option<TurnServer>,
-    tls: Option<Arc<rustls::ClientConfig>>,
+    pub(super) server: Option<TurnServer>,
+    pub(super) tls: Option<Arc<rustls::ClientConfig>>,
     /// The id the next socket or TCP connection gets; another's bytes are stale.
-    next_id: u32,
+    pub(super) next_id: u32,
     /// Where the readers hand what they read.
-    inputs: Sender<Input>,
+    pub(super) inputs: Sender<Input>,
     /// The join's allocation, until a connection takes it.
-    spare: Option<Turn>,
+    pub(super) spare: Option<Turn>,
     /// Why an allocation went away or never came: the stay ends (unless it may go direct).
-    relay_lost: Option<&'static str>,
-    stranded: Stranded,
+    pub(super) relay_lost: Option<&'static str>,
+    pub(super) stranded: Stranded,
     /// The peers' addresses a direct path may try (all when `None`).
-    reach: Option<fn(IpAddr) -> bool>,
-    rewrite_sdp: Option<fn(String) -> String>,
+    pub(super) reach: Option<fn(IpAddr) -> bool>,
+    pub(super) rewrite_sdp: Option<fn(String) -> String>,
     /// The TURN client's clock starts here.
-    base: Instant,
-    links: BTreeMap<VoiceSessionId, Link>,
-    refused: Arc<AtomicU64>,
-    rtp: u64,
-    events: Sender<VoiceEvent>,
-    cmds: Sender<Cmd>,
-    can_send: Arc<AtomicBool>,
-    stop: Arc<AtomicBool>,
-    wall: Box<dyn Fn() -> u64 + Send>,
-}
-
-/// Starts the media thread and the socket reader. `ready` hears once whether the stay could
-/// start: with a relay, only after the allocation is up.
-pub(crate) fn spawn(
-    start: Start,
-    tx: Sender<Input>,
-    rx: Receiver<Input>,
-    events: Sender<VoiceEvent>,
-    cmds: Sender<Cmd>,
-    can_send: Arc<AtomicBool>,
-    ready: Sender<Result<(), String>>,
-) -> Result<Vec<JoinHandle<()>>, String> {
-    // A relayed stay sends from the address that reaches its first TURN server.
-    let ip = start
-        .host_ip
-        .or_else(|| {
-            start
-                .turn
-                .first()
-                .filter(|_| start.paths.relay)
-                .and_then(|s| super::relay::route_ip(s.addr))
-        })
-        .or_else(default_ip)
-        .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
-    let socket = UdpSocket::bind(SocketAddr::new(ip, 0)).map_err(|e| format!("socket: {e}"))?;
-    let local = socket.local_addr().map_err(|e| format!("socket: {e}"))?;
-    let socket = Arc::new(socket);
-    let stop = Arc::new(AtomicBool::new(false));
-    let inputs = tx.clone();
-    let reader = spawn_reader(Arc::clone(&socket), tx, FIRST, Arc::clone(&stop))
-        .map_err(|e| format!("thread: {e}"))?;
-    let turn = start
-        .turn
-        .into_iter()
-        .filter(|s| s.addr.is_ipv4() == local.is_ipv4())
-        .collect();
-    let stay = Stay::new(
-        start.me,
-        &start.joined,
-        start.keys,
-        start.self_mute,
-        start.self_deaf,
-        start.never_listen,
-    );
-    let first = Sock {
-        socket,
-        local,
-        stop: Arc::clone(&stop),
-    };
-    let mut media = Media {
-        stay,
-        paths: start.paths,
-        sockets: BTreeMap::from([(FIRST, first)]),
-        local,
-        turn,
-        server: None,
-        tls: start.tls,
-        next_id: FIRST + 1,
-        inputs,
-        spare: None,
-        relay_lost: None,
-        stranded: Stranded::new(start.stranded),
-        reach: start.reach,
-        rewrite_sdp: start.rewrite_sdp,
-        base: now(),
-        links: BTreeMap::new(),
-        refused: start.refused,
-        rtp: 0,
-        events,
-        cmds,
-        can_send,
-        stop: Arc::clone(&stop),
-        wall: start.wall,
-    };
-    let joined = start.joined;
-    let mut notice = start.notice;
-    let thread = std::thread::Builder::new()
-        .name("zaun-voice-media".into())
-        .spawn(move || {
-            let mut held = Vec::new();
-            let started = if media.paths.relay {
-                match media.allocate(&rx, &mut held) {
-                    Ok(()) => Ok(()),
-                    // The application accepted a direct path, and the host allows one.
-                    Err(Allocation::Failed(text)) if media.paths.host => {
-                        media.paths = Paths::DIRECT;
-                        notice = Some(format!("{text}; using the direct path only"));
-                        Ok(())
-                    }
-                    Err(Allocation::Failed(text)) => Err(text),
-                    Err(Allocation::Stopped) => {
-                        Err("the stay ended while its relay was being set up".into())
-                    }
-                }
-            } else {
-                Ok(())
-            };
-            let ok = started.is_ok();
-            let _ = ready.send(started);
-            if ok {
-                if let Some(text) = notice {
-                    media.emit(VoiceEvent::Warning(text));
-                }
-                media.begin(&joined);
-                media.run(&rx, held);
-            }
-            media.stop.store(true, Ordering::Relaxed);
-            media.can_send.store(false, Ordering::Relaxed);
-            for session in media.links.keys().copied().collect::<Vec<_>>() {
-                media.close(session);
-            }
-            if let Some(turn) = media.spare.take() {
-                media.release(turn);
-            }
-        })
-        .map_err(|e| {
-            stop.store(true, Ordering::Relaxed);
-            format!("thread: {e}")
-        })?;
-    Ok(vec![thread, reader])
-}
-
-/// The one way out of the socket (see [`Wire`]).
-const fn wire(socket: &UdpSocket, paths: Paths, turn: Option<SocketAddr>) -> Wire<'_> {
-    Wire {
-        socket,
-        direct: paths.host,
-        turn,
-    }
-}
-
-/// The way out of socket `sock` for an allocation on `server`: only to the TURN server, but
-/// for a direct path on the first socket.
-fn turn_wire(
-    sockets: &BTreeMap<u32, Sock>,
-    paths: Paths,
-    sock: u32,
-    server: Option<SocketAddr>,
-) -> Option<Wire<'_>> {
-    sockets.get(&sock).map(|s| Wire {
-        socket: &s.socket,
-        direct: sock == FIRST && paths.host,
-        turn: server,
-    })
-}
-
-/// Runs an allocation's timers and sends what it has due.
-fn drive_turn(
-    turn: &mut Turn,
-    sockets: &BTreeMap<u32, Sock>,
-    paths: Paths,
-    t: Instant,
-) -> Vec<RelayNews> {
-    match turn_wire(sockets, paths, turn.sock, turn.server) {
-        Some(w) => turn.relay.drive(&w, t),
-        None => Vec::new(),
-    }
+    pub(super) base: Instant,
+    pub(super) links: BTreeMap<VoiceSessionId, Link>,
+    pub(super) refused: Arc<AtomicU64>,
+    pub(super) rtp: u64,
+    pub(super) events: Sender<VoiceEvent>,
+    pub(super) cmds: Sender<Cmd>,
+    pub(super) can_send: Arc<AtomicBool>,
+    pub(super) stop: Arc<AtomicBool>,
+    pub(super) wall: Box<dyn Fn() -> u64 + Send>,
 }
 
 impl Media {
@@ -402,7 +73,11 @@ impl Media {
 
     /// Takes an allocation on the first TURN server that gives one. Inputs that arrive
     /// meanwhile are kept in `held` for [`run`](Self::run); nothing is offered before.
-    fn allocate(&mut self, rx: &Receiver<Input>, held: &mut Vec<Input>) -> Result<(), Allocation> {
+    pub(super) fn allocate(
+        &mut self,
+        rx: &Receiver<Input>,
+        held: &mut Vec<Input>,
+    ) -> Result<(), Allocation> {
         let all_by = now() + ALLOCATE_WITHIN;
         let servers = std::mem::take(&mut self.turn);
         if servers.is_empty() {
@@ -611,7 +286,7 @@ impl Media {
     }
 
     /// Gives up an allocation (best effort) and stops its socket's reader.
-    fn release(&mut self, mut turn: Turn) {
+    pub(super) fn release(&mut self, mut turn: Turn) {
         if let Some(w) = turn_wire(&self.sockets, self.paths, turn.sock, turn.server) {
             turn.relay.release(&w, now());
         }
@@ -623,7 +298,7 @@ impl Media {
     }
 
     /// Closes a connection and gives up its allocation.
-    fn close(&mut self, session: VoiceSessionId) {
+    pub(super) fn close(&mut self, session: VoiceSessionId) {
         if let Some(mut link) = self.links.remove(&session) {
             link.rtc.disconnect();
             if let Some(turn) = link.turn.take() {
@@ -671,7 +346,7 @@ impl Media {
         }
     }
 
-    fn emit(&self, e: VoiceEvent) {
+    pub(super) fn emit(&self, e: VoiceEvent) {
         self.out().emit(e);
     }
 
@@ -684,7 +359,7 @@ impl Media {
     }
 
     /// The participants already in the channel: verify each and offer it a connection.
-    fn begin(&mut self, joined: &Joined) {
+    pub(super) fn begin(&mut self, joined: &Joined) {
         self.update_can_send();
         let acts = self.stay.begin(joined, self.wall());
         self.act(acts);
@@ -816,7 +491,7 @@ impl Media {
         self.send_signal(member, session, &Signal::Offer { sdp });
     }
 
-    fn run(&mut self, rx: &Receiver<Input>, held: Vec<Input>) {
+    pub(super) fn run(&mut self, rx: &Receiver<Input>, held: Vec<Input>) {
         for input in held {
             if !self.step(input) {
                 return;
@@ -1233,115 +908,4 @@ impl Media {
             }
         }
     }
-}
-
-fn on_event(
-    link: &mut Link,
-    session: &VoiceSessionId,
-    stay: &mut Stay,
-    refused: &AtomicU64,
-    out: &Out<'_>,
-    e: Event,
-    wall: u64,
-) {
-    match e {
-        Event::Connected => {
-            link.connected = true;
-            link.was_up = true;
-            out.emit(VoiceEvent::Connected(link.member));
-        }
-        Event::IceConnectionStateChange(IceConnectionState::Disconnected) => {
-            link.connected = false;
-        }
-        // ICE came back after a drop; `Connected` fires only once, for the first DTLS
-        // handshake, so without this a short drop would silence the peer for good.
-        Event::IceConnectionStateChange(
-            IceConnectionState::Connected | IceConnectionState::Completed,
-        ) => {
-            link.connected = link.rtc.is_connected();
-        }
-        Event::MediaAdded(m) if m.kind == MediaKind::Audio => link.mid = Some(m.mid),
-        // An empty payload (a sender's padding, bandwidth probes) carries nothing to open, and
-        // a peer that is not played (deafened here, or server-muted or without SPEAK there)
-        // is dropped before decrypting, uncounted.
-        Event::MediaData(d)
-            if Some(d.mid) == link.mid && stay.plays(session) && !d.data.is_empty() =>
-        {
-            match stay.open(session, &d.data, wall) {
-                Some((member, frame)) => out.emit(VoiceEvent::Audio { member, frame }),
-                None => {
-                    refused.fetch_add(1, Ordering::Relaxed);
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-/// The address of the default route, found without sending anything.
-fn default_ip() -> Option<IpAddr> {
-    let probe = UdpSocket::bind("0.0.0.0:0").ok()?;
-    // TEST-NET-1 (RFC 5737): connecting a UDP socket sends nothing.
-    probe.connect("192.0.2.1:9").ok()?;
-    let ip = probe.local_addr().ok()?.ip();
-    (!ip.is_unspecified()).then_some(ip)
-}
-
-/// The socket's reader: every datagram goes to the media thread.
-/// Reads the TCP connection to a TURN server until it closes; `leg` names the attempt.
-fn spawn_tcp_reader(
-    mut stream: std::net::TcpStream,
-    tx: Sender<Input>,
-    leg: u32,
-) -> std::io::Result<JoinHandle<()>> {
-    use std::io::Read;
-    std::thread::Builder::new()
-        .name("zaun-voice-turn".into())
-        .spawn(move || {
-            let mut buf = vec![0u8; 16 * 1024];
-            loop {
-                match stream.read(&mut buf) {
-                    Ok(0) | Err(_) => {
-                        let _ = tx.send(Input::TcpClosed { leg });
-                        return;
-                    }
-                    Ok(n) => {
-                        let data = buf[..n].to_vec();
-                        if tx.send(Input::Tcp { leg, data }).is_err() {
-                            return;
-                        }
-                    }
-                }
-            }
-        })
-}
-
-fn spawn_reader(
-    socket: Arc<UdpSocket>,
-    tx: Sender<Input>,
-    sock: u32,
-    stop: Arc<AtomicBool>,
-) -> std::io::Result<JoinHandle<()>> {
-    socket.set_read_timeout(Some(Duration::from_millis(200)))?;
-    std::thread::Builder::new()
-        .name("zaun-voice-net".into())
-        .spawn(move || {
-            let mut buf = vec![0u8; 2048];
-            while !stop.load(Ordering::Relaxed) {
-                match socket.recv_from(&mut buf) {
-                    Ok((n, from)) => {
-                        let data = buf[..n].to_vec();
-                        if tx.send(Input::Udp { sock, from, data }).is_err() {
-                            return;
-                        }
-                    }
-                    Err(e)
-                        if matches!(
-                            e.kind(),
-                            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                        ) => {}
-                    Err(_) => return,
-                }
-            }
-        })
 }
