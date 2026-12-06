@@ -65,9 +65,9 @@ impl Engine {
     }
 
     /// Sends `sync.resume_hint` (live) when `tref`'s member missed pushes since it last
-    /// caught up (a stall, or events while it was inactive) and was not told yet (§10.5).
-    /// Not after `sync.resume` or `session.hello`, which catch up themselves; not to a
-    /// hosted bot, whose connection is local.
+    /// caught up (a stall, or events while it was inactive) and was not told within
+    /// `HINT_AGAIN_MS` (§10.5). Not after `sync.resume` or `session.hello`, which catch up
+    /// themselves. Hosted bots get it too: their bridge runs the same client session.
     pub(super) fn hint_resume(
         &mut self,
         tref: &TransportRef,
@@ -75,9 +75,7 @@ impl Engine {
         now: u64,
         out: &mut Effects,
     ) {
-        if matches!(kind, "sync.resume" | "session.hello")
-            || tref.0.starts_with(crate::bot_policy::BOT_REF_PREFIX)
-        {
+        if matches!(kind, "sync.resume" | "session.hello") {
             return;
         }
         let Some(conn) = self.conns.get_mut(tref) else {
@@ -87,7 +85,7 @@ impl Engine {
         let Some((c, _)) = conn.binding.filter(|_| live) else {
             return;
         };
-        if !conn.flow.owes_hint() {
+        if !conn.flow.owes_hint(now) {
             return;
         }
         let hint = Event::SyncResumeHint(Empty {});

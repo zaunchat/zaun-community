@@ -28,12 +28,16 @@ pub struct ConnTable {
 
 impl ConnTable {
     /// The connections persisted in `connections`, after a restart: bindings come back,
-    /// sessions do not (every member says hello again, `schema.md`).
+    /// sessions do not (every member says hello again, `schema.md`). An unbound one gets the
+    /// strict unbound reassembler until the transport announces it again.
     #[must_use]
     pub fn restore(rows: Vec<ConnRow>, window: u32) -> Self {
         let mut table = Self::default();
         for row in rows {
             let mut state = ConnState::new(row.conn_id, TransportRef(row.transport_ref), window);
+            if row.binding.is_none() {
+                state.reassembler = unbound_reassembler(false);
+            }
             state.binding = row.binding;
             state.closing = row.state == "closing";
             state.deadline = row.deadline_at;

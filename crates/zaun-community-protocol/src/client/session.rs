@@ -71,6 +71,9 @@ pub struct Session {
     /// `sync.resume` requests awaiting their response.
     resumes_in_flight: usize,
     gap_pending: bool,
+    /// The host said it left out pushes (`sync.resume_hint`): a resume is owed even if a
+    /// page that lands meanwhile clears `gap_pending`.
+    resume_owed: bool,
     /// `sync.events` requests continuing streams a `sync.resume` (or such a request) left
     /// with `has_more`, sent on the next input.
     follow_ups: Vec<crate::command::sync::Events>,
@@ -117,6 +120,7 @@ impl Session {
             ack_ripe_ms: None,
             resumes_in_flight: 0,
             gap_pending: false,
+            resume_owed: false,
             follow_ups: Vec::new(),
             transmit: VecDeque::new(),
             heard_ms: None,

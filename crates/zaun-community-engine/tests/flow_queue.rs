@@ -111,6 +111,50 @@ fn a_stall_lasts_until_resume_and_the_member_is_told() {
 }
 
 #[test]
+fn a_frame_sent_long_after_the_last_ack_does_not_stall() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Quiet", 1);
+    let ch = f.general;
+    f.members[0].pull(&mut net);
+    ok(&f.members[0].ack(&mut net));
+    // Its last ack is over two minutes old when a response, then two posts, go out.
+    net.advance(150_000);
+    ok(&f.members[0].call(&mut net, "community.get", None, json!({})));
+    net.advance(30_000);
+    post(&mut net, &mut f.owner, ch, 1);
+    net.advance(1_000);
+    post(&mut net, &mut f.owner, ch, 1);
+    let m = &mut f.members[0];
+    m.pull(&mut net);
+    assert_eq!(created(m).len(), 2);
+    assert_eq!(hints(m), 0);
+}
+
+#[test]
+fn a_member_still_owed_a_catch_up_is_told_again_after_a_minute() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Again", 1);
+    let ch = f.general;
+    post(&mut net, &mut f.owner, ch, 1);
+    for _ in 0..5 {
+        net.advance(30_000);
+        ok(&f.members[0].call(&mut net, "community.get", None, json!({})));
+    }
+    post(&mut net, &mut f.owner, ch, 1);
+    ok(&f.members[0].call(&mut net, "community.get", None, json!({})));
+    f.members[0].pull(&mut net);
+    assert_eq!(hints(&f.members[0]), 1);
+    net.advance(10_000);
+    ok(&f.members[0].call(&mut net, "community.get", None, json!({})));
+    f.members[0].pull(&mut net);
+    assert_eq!(hints(&f.members[0]), 1, "not again so soon");
+    net.advance(60_000);
+    ok(&f.members[0].call(&mut net, "community.get", None, json!({})));
+    f.members[0].pull(&mut net);
+    assert_eq!(hints(&f.members[0]), 2);
+}
+
+#[test]
 fn an_inactive_member_that_missed_events_is_told_when_it_speaks() {
     let mut net = Net::new();
     let mut f = community(&mut net, "Idle", 2);

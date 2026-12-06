@@ -14,6 +14,9 @@ pub const ACTIVE_MS: u64 = 5 * 60_000;
 pub const STALL_MS: u64 = 2 * 60_000;
 /// Events queued for one member beyond this stall it (bounded memory).
 pub const QUEUE_MAX: usize = 1_000;
+/// A member still owed a catch-up is told again after this long (its resume may have been
+/// lost, or refused while it was pending or suspended).
+pub const HINT_AGAIN_MS: u64 = 60_000;
 /// The acknowledged member cursor is written to `delivery_state` at most this often while
 /// the connection lasts, and when it closes.
 pub const PERSIST_ACK_MS: u64 = 30_000;
@@ -57,8 +60,9 @@ pub struct Flow {
     /// Pushes were left out since the member last caught up (a stall, or events while it
     /// was inactive): it is owed a `sync.resume_hint`.
     pub missed: bool,
-    /// The hint was sent; not again before the member catches up.
-    hinted: bool,
+    /// When the hint was last sent; not again within [`HINT_AGAIN_MS`] before the member
+    /// catches up.
+    hinted_ms: Option<u64>,
     /// Last command or ack.
     pub last_active_ms: u64,
     /// Last ack (or session start).
@@ -80,7 +84,7 @@ impl Flow {
             persisted: (0, 0),
             stalled: true,
             missed: false,
-            hinted: false,
+            hinted_ms: None,
             last_active_ms: 0,
             last_ack_ms: 0,
             queue: VecDeque::new(),
@@ -148,10 +152,15 @@ impl Flow {
         self.queue.clear();
     }
 
-    /// Whether the member is owed a `sync.resume_hint` now; marks it sent.
-    pub fn owes_hint(&mut self) -> bool {
-        let owed = self.missed && !self.hinted;
-        self.hinted |= owed;
+    /// Whether the member is owed a `sync.resume_hint` at `now`; marks it sent.
+    pub fn owes_hint(&mut self, now: u64) -> bool {
+        let owed = self.missed
+            && self
+                .hinted_ms
+                .is_none_or(|t| now.saturating_sub(t) >= HINT_AGAIN_MS);
+        if owed {
+            self.hinted_ms = Some(now);
+        }
         owed
     }
 
@@ -219,15 +228,17 @@ impl Flow {
         self.used = 0;
         self.stalled = false;
         self.missed = false;
-        self.hinted = false;
+        self.hinted_ms = None;
         self.last_ack_ms = now;
         self.last_active_ms = now;
     }
 
-    /// Whether frames have been in flight without an ack for [`STALL_MS`].
+    /// Whether frames have been in flight without an ack for [`STALL_MS`]: since the oldest
+    /// still in flight was sent, or since the last ack if that came later. A member whose
+    /// last ack is old is not stalled by the next frame it is sent.
     #[must_use]
     pub fn stall_due(&self, now: u64) -> bool {
-        !self.stalled && self.used > 0 && now.saturating_sub(self.last_ack_ms) >= STALL_MS
+        self.stall_deadline().is_some_and(|at| now >= at)
     }
 
     /// When the first message still in flight that was sent after the member's last command
@@ -244,6 +255,8 @@ impl Flow {
     /// When [`Flow::stall_due`] becomes true, if frames are in flight.
     #[must_use]
     pub fn stall_deadline(&self) -> Option<u64> {
-        (!self.stalled && self.used > 0).then(|| self.last_ack_ms.saturating_add(STALL_MS))
+        let oldest = self.entries.front().map(|f| f.sent_ms)?;
+        (!self.stalled && self.used > 0)
+            .then(|| oldest.max(self.last_ack_ms).saturating_add(STALL_MS))
     }
 }

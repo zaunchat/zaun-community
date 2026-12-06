@@ -96,7 +96,7 @@ impl Session {
         let event = match Event::parse(&envelope.kind, envelope.body.get()) {
             // The host left out pushes: catch up from the cursors (§10.5).
             Ok(Parsed::Known(Event::SyncResumeHint(_))) => {
-                self.gap_pending = true;
+                self.resume_owed = true;
                 return;
             }
             Ok(Parsed::Known(event)) => Some(event),
@@ -146,8 +146,9 @@ impl Session {
                 Err(e) => out.push(ClientEvent::ProtocolError(ProtocolError::AutoSend(e))),
             }
         }
-        if self.gap_pending && self.resumes_in_flight == 0 {
+        if (self.gap_pending || self.resume_owed) && self.resumes_in_flight == 0 {
             self.gap_pending = false;
+            self.resume_owed = false;
             if let Err(e) = self.resume_request(now_ms) {
                 out.push(ClientEvent::ProtocolError(ProtocolError::AutoSend(e)));
             }

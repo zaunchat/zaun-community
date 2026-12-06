@@ -62,6 +62,23 @@ fn a_resume_hint_makes_the_session_resume() {
 }
 
 #[test]
+fn a_hint_during_a_follow_up_page_is_not_forgotten() {
+    let (mut host, mut s, c) = bound_setup();
+    s.resume_request(NOW).unwrap();
+    let resume = host.take(&mut s).remove(0);
+    let page = json!({ "member": { "events": [], "has_more": true } });
+    feed(&mut s, host.ok(resume.request_id.unwrap(), &page), NOW + 1);
+    let follow = host.take(&mut s);
+    let events = follow.iter().find(|e| e.kind == "sync.events").unwrap();
+    let hint = event_value(c, "live", None, None, "sync.resume_hint", json!({}));
+    feed(&mut s, whole(&hint), NOW + 2);
+    assert!(commands(&mut host, &mut s).is_empty(), "waits for the page");
+    let done = json!({ "events": [], "has_more": false });
+    feed(&mut s, host.ok(events.request_id.unwrap(), &done), NOW + 3);
+    assert_eq!(commands(&mut host, &mut s), ["sync.resume"]);
+}
+
+#[test]
 fn every_fragment_counts_toward_the_next_ack() {
     let (mut host, mut s, c) = bound_setup();
     // One member event, cut into many small fragments: each is a message of the window.
