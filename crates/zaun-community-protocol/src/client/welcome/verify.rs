@@ -1,13 +1,7 @@
-//! Verification of `session.welcome` (§4.3, §4.5, §6.2).
+//! Verifying `session.welcome` against the configured host and community (§6.2).
 
-mod chain;
-mod dialled;
-
-pub use dialled::Dialled;
-
-use serde_json::{Map, Value};
-
-use super::{ExpectedHost, WelcomeError};
+use super::Dialled;
+use crate::client::{ExpectedHost, WelcomeError};
 use crate::command::object::Binding;
 use crate::command::session::{HostAttachments, Welcome};
 use crate::crypto;
@@ -18,6 +12,7 @@ use crate::keys::PublicKey;
 use crate::signed::{
     AcceptedState, HostSessionProof, Scopes, SignedRootRotation, ValidPair, validate_pair,
 };
+use serde_json::{Map, Value};
 
 /// A welcome that passed every check. Everything in it comes from verified signed objects
 /// or was compared with them.
@@ -48,18 +43,18 @@ pub struct VerifiedWelcome {
 
 /// What the welcome is checked against.
 #[derive(Debug)]
-pub(super) struct Expectation<'a> {
+pub(in crate::client) struct Expectation<'a> {
     /// The pair the hello named as held, used when the welcome leaves it out.
-    pub(super) held: Option<&'a (SignedJson, SignedJson)>,
-    pub(super) nonce: &'a Nonce,
-    pub(super) offered: VersionRange,
-    pub(super) host: &'a ExpectedHost,
+    pub(in crate::client) held: Option<&'a (SignedJson, SignedJson)>,
+    pub(in crate::client) nonce: &'a Nonce,
+    pub(in crate::client) offered: VersionRange,
+    pub(in crate::client) host: &'a ExpectedHost,
     /// The address the session reached the host at.
-    pub(super) dialled: &'a Dialled,
-    pub(super) community: Option<CommunityId>,
-    pub(super) accepted: Option<&'a AcceptedState>,
-    pub(super) rotations: &'a [SignedRootRotation],
-    pub(super) now_ms: u64,
+    pub(in crate::client) dialled: &'a Dialled,
+    pub(in crate::client) community: Option<CommunityId>,
+    pub(in crate::client) accepted: Option<&'a AcceptedState>,
+    pub(in crate::client) rotations: &'a [SignedRootRotation],
+    pub(in crate::client) now_ms: u64,
 }
 
 /// Checks, in order: version, host identity (pinned by the caller, since the proof only
@@ -69,7 +64,7 @@ pub(super) struct Expectation<'a> {
 ///
 /// # Errors
 /// The first failing check.
-pub(super) fn verify(
+pub(in crate::client) fn verify(
     welcome: Welcome,
     exp: &Expectation<'_>,
 ) -> Result<VerifiedWelcome, WelcomeError> {
@@ -141,7 +136,7 @@ fn verify_pair(
         (None, None, Some((d, g))) => (d, g),
         _ => return Err(WelcomeError::MissingCommunity),
     };
-    let rotations = chain::complete(&descriptor.bytes, exp.rotations)?;
+    let rotations = super::chain::complete(&descriptor.bytes, exp.rotations)?;
     let pair = validate_pair(
         &community,
         descriptor,

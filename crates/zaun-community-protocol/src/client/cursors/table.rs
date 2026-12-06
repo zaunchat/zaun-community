@@ -1,32 +1,24 @@
-//! Stream cursors (§10): dedup, gap detection, events held aside until the gap is filled.
+//! [`CursorTable`]: the stream cursors of one community, and their held events.
 
-mod bodies;
-mod cursor;
-mod view;
-
-pub use cursor::Cursor;
-pub(super) use cursor::Held;
-pub use view::Viewing;
-
-use std::collections::{BTreeMap, BTreeSet};
-
+use super::{Cursor, Held, Viewing};
 use crate::command::object::Cursors;
 use crate::envelope::MAX_JSON_INTEGER;
 use crate::ids::ChannelId;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Most events held aside per stream; later ones are dropped (the repair fetches them).
 const MAX_HELD: usize = 1_024;
 
 /// Which stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Key {
+pub(in crate::client) enum Key {
     Member,
     Channel(ChannelId),
 }
 
 /// The result of offering one sequenced event.
 #[derive(Debug)]
-pub(super) enum Offer {
+pub(in crate::client) enum Offer {
     /// `sequence ≤ cursor`: drop it.
     Duplicate,
     /// Apply these, in order (the event and any held ones it made contiguous).
@@ -42,13 +34,13 @@ pub(super) enum Offer {
 /// `sync.resume` reports the channel's floor (§10.6), which then raises the cursor.
 #[derive(Debug, Clone, Default)]
 pub struct CursorTable {
-    member: Cursor,
-    channels: BTreeMap<ChannelId, Cursor>,
-    dirty: BTreeSet<ChannelId>,
+    pub(super) member: Cursor,
+    pub(super) channels: BTreeMap<ChannelId, Cursor>,
+    pub(super) dirty: BTreeSet<ChannelId>,
     /// Heads the host reported above the cursors (`channel.activity`, §10.5).
-    remote: BTreeMap<ChannelId, u64>,
+    pub(super) remote: BTreeMap<ChannelId, u64>,
     /// What the client last said it views.
-    viewing: Viewing,
+    pub(super) viewing: Viewing,
 }
 
 impl CursorTable {
@@ -104,7 +96,7 @@ impl CursorTable {
         }
     }
 
-    pub(super) fn offer(&mut self, key: Key, seq: u64, held: Held) -> Offer {
+    pub(in crate::client) fn offer(&mut self, key: Key, seq: u64, held: Held) -> Offer {
         if let Key::Channel(id) = key {
             self.dirty.insert(id);
         }
@@ -128,7 +120,7 @@ impl CursorTable {
 
     /// Raises a cursor to `floor` (§10.6) and releases what became contiguous.
     /// Host-supplied values are clamped to `2^53 − 1` (§2), so nothing overflows.
-    pub(super) fn raise(&mut self, key: Key, floor: u64) -> Vec<Held> {
+    pub(in crate::client) fn raise(&mut self, key: Key, floor: u64) -> Vec<Held> {
         let floor = floor.min(MAX_JSON_INTEGER);
         let cursor = self.cursor(key);
         cursor.applied = cursor.applied.max(floor);
@@ -137,7 +129,7 @@ impl CursorTable {
 
     /// Accepts a gap the host cannot fill (§10.2: no `READ_MESSAGE_HISTORY`): jumps to the
     /// first held event and releases from there.
-    pub(super) fn skip_gap(&mut self, key: Key) -> Vec<Held> {
+    pub(in crate::client) fn skip_gap(&mut self, key: Key) -> Vec<Held> {
         let cursor = self.cursor(key);
         match cursor.held.keys().next() {
             Some(first) => {
@@ -149,7 +141,7 @@ impl CursorTable {
     }
 
     /// Every stream with events held behind a gap.
-    pub(super) fn gap_keys(&self) -> Vec<Key> {
+    pub(in crate::client) fn gap_keys(&self) -> Vec<Key> {
         let member = (!self.member.held.is_empty()).then_some(Key::Member);
         let channels = self
             .channels
@@ -159,7 +151,7 @@ impl CursorTable {
         member.into_iter().chain(channels).collect()
     }
 
-    pub(super) fn drop_held(&mut self, key: Key) {
+    pub(in crate::client) fn drop_held(&mut self, key: Key) {
         self.cursor(key).held.clear();
     }
 }

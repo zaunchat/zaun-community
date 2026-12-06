@@ -1,93 +1,57 @@
-//! One connection to one host (§6): state, outbound queue and accessors.
-
-mod incarnation;
-mod outbound;
-mod receive;
-mod respond;
-mod sync;
-mod timers;
-mod view;
-mod welcome;
+//! [`Session`]: one connection to one host (§6): state, outbound queue and accessors.
 
 use std::collections::VecDeque;
 use std::fmt;
 
-use super::ack::AckClock;
-use super::pending::PendingTable;
-use super::{CursorTable, SessionConfig, VerifiedWelcome, WelcomeError};
+use super::state::SessionState;
+use crate::client::ack::AckClock;
+use crate::client::pending::PendingTable;
+use crate::client::{CursorTable, SessionConfig, VerifiedWelcome};
 use crate::command::object::Binding;
 use crate::framing::Reassembler;
 use crate::ids::{Challenge, ChannelId, CommunityId, RequestId};
 use crate::signed::ValidPair;
 
-/// Where the session is in its lifecycle (§6.1, §6.2).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SessionState {
-    /// No `session.hello` sent yet.
-    Idle,
-    /// `session.hello` sent; commands wait for the welcome.
-    AwaitingWelcome,
-    /// The welcome verified; commands flow.
-    Ready,
-    /// The welcome failed verification; nothing more may be sent on this session.
-    Failed(WelcomeError),
-}
-
-/// How long a due `sync.ack` waits for a command to go with (§10.5). A SimpleX connection
-/// sends one message at a time, so a command sent right after a lone ack would wait a relay
-/// round trip behind it; the cadence (16 frames or 15 s) has room for this. It is the §5.4
-/// packing hold, which no frame may exceed.
-pub const ACK_LINGER_MS: u64 = 100;
-
-/// A session that sent nothing for this long sends a `sync.ack` with its cursors (§10.5): the
-/// host pushes only to members that sent a command or ack within the last 5 minutes.
-pub const KEEP_ALIVE_MS: u64 = 4 * 60_000;
-
-/// A session that sent nothing for longer than this was inactive at the host, which left
-/// out pushes meanwhile: it sends `sync.resume`, ahead of its next command when one goes at
-/// the same moment (§10.5).
-pub const RESUME_AFTER_SILENCE_MS: u64 = 5 * 60_000;
-
 /// A sans-IO client session. See the [module documentation](super).
 pub struct Session {
-    config: SessionConfig,
-    state: SessionState,
-    welcome: Option<VerifiedWelcome>,
+    pub(super) config: SessionConfig,
+    pub(super) state: SessionState,
+    pub(super) welcome: Option<VerifiedWelcome>,
     /// The latest `session.hello`'s id and nonce, for later answers to its resends.
-    hello_sent: Option<(RequestId, crate::ids::Nonce)>,
+    pub(super) hello_sent: Option<(RequestId, crate::ids::Nonce)>,
     /// The `held_descriptor` the latest hello named (§6.2).
-    held_sent: Option<crate::ids::DescriptorHash>,
-    binding: Option<Binding>,
+    pub(super) held_sent: Option<crate::ids::DescriptorHash>,
+    pub(super) binding: Option<Binding>,
     /// The host, and its database's incarnation, the cursors belong to (§6.3), kept across
     /// hellos.
-    incarnation: Option<(crate::ids::HostId, crate::ids::Incarnation)>,
-    pending: PendingTable,
-    reassembler: Reassembler,
-    cursors: CursorTable,
-    ack: AckClock,
+    pub(super) incarnation: Option<(crate::ids::HostId, crate::ids::Incarnation)>,
+    pub(super) pending: PendingTable,
+    pub(super) reassembler: Reassembler,
+    pub(super) cursors: CursorTable,
+    pub(super) ack: AckClock,
     /// Recent `sync.ack` request ids and the channels each carried. Their responses are not
     /// counted as frames; a transient refusal schedules `ack_retry_ms`.
-    ack_ids: VecDeque<(RequestId, Vec<ChannelId>)>,
+    pub(super) ack_ids: VecDeque<(RequestId, Vec<ChannelId>)>,
     /// When a new `sync.ack` replaces one the host refused (§10.5); at most one at a time.
-    ack_retry_ms: Option<u64>,
+    pub(super) ack_retry_ms: Option<u64>,
     /// When the cadence first made an ack due: it waits [`ACK_LINGER_MS`] for a command to go
     /// with, so the two share a SimpleX message instead of the command queueing behind it.
-    ack_ripe_ms: Option<u64>,
+    pub(super) ack_ripe_ms: Option<u64>,
     /// `sync.resume` requests awaiting their response.
-    resumes_in_flight: usize,
-    gap_pending: bool,
+    pub(super) resumes_in_flight: usize,
+    pub(super) gap_pending: bool,
     /// The host said it left out pushes (`sync.resume_hint`): a resume is owed even if a
     /// page that lands meanwhile clears `gap_pending`.
-    resume_owed: bool,
+    pub(super) resume_owed: bool,
     /// `sync.events` requests continuing streams a `sync.resume` (or such a request) left
     /// with `has_more`, sent on the next input.
-    follow_ups: Vec<crate::command::sync::Events>,
-    transmit: VecDeque<String>,
+    pub(super) follow_ups: Vec<crate::command::sync::Events>,
+    pub(super) transmit: VecDeque<String>,
     /// When the host last sent anything (a whole frame or a fragment): resends wait while
     /// it is still sending (§7.3).
-    heard_ms: Option<u64>,
+    pub(super) heard_ms: Option<u64>,
     /// When this session last sent a command, ack or signal (the keep-alive, §10.5).
-    sent_ms: Option<u64>,
+    pub(super) sent_ms: Option<u64>,
 }
 
 impl fmt::Debug for Session {
@@ -209,7 +173,7 @@ impl Session {
     }
 
     /// The bound community, else the configured target.
-    fn community_id(&self) -> Option<CommunityId> {
+    pub(super) fn community_id(&self) -> Option<CommunityId> {
         self.binding
             .map(|b| b.community_id)
             .or(self.config.community_id)
