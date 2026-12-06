@@ -9,7 +9,9 @@
 //! ```
 //!
 //! `fanout` runs with `K = min(N, 100)` members online; `catchup` adds the other `N - K`
-//! members reconnecting and resuming after the posts; `fanout-all` runs with all `N` online;
+//! members reconnecting and resuming after the posts; `fanout-all` runs with all `N` online,
+//! first all viewing the posting channel, then only one in ten (the others get digests and
+//! catch up when they view it, §10.5);
 //! `all` runs fan-out, catch-up and fan-out-all in one process. `store` posts `posts` messages
 //! within an hour from a few members, pages back through them and restarts the engine.
 
@@ -28,8 +30,10 @@ mod stats;
 mod store;
 #[cfg(test)]
 mod tests;
+mod tiers;
 mod timer;
 
+use online::View;
 use report::{Report, kib, per, secs};
 use sim::Sim;
 use timer::Stopwatch;
@@ -74,13 +78,35 @@ fn run(scenario: &str, n: usize, posts: usize, active_max: usize) -> Result<Stri
     let members: Vec<usize> = (1..=n).collect();
     let k = n.min(active_max).max(1);
     if matches!(scenario, "fanout" | "catchup" | "all") {
-        fanout::run(&mut sim, &members[..k], posts, "fanout K", &mut report)?;
+        fanout::run(
+            &mut sim,
+            &members[..k],
+            posts,
+            "fanout K",
+            View::All,
+            &mut report,
+        )?;
     }
     if matches!(scenario, "catchup" | "all") && n > k {
         catchup::run(&mut sim, &members[k..], "catchup", &mut report)?;
     }
     if matches!(scenario, "fanout-all" | "all") {
-        fanout::run(&mut sim, &members, posts, "fanout all N", &mut report)?;
+        fanout::run(
+            &mut sim,
+            &members,
+            posts,
+            "fanout all N",
+            View::All,
+            &mut report,
+        )?;
+        fanout::run(
+            &mut sim,
+            &members,
+            posts,
+            "fanout all N, 10 % view",
+            View::Tenth,
+            &mut report,
+        )?;
     }
     if scenario == "store" {
         store::run(&mut sim, &members, posts, &mut report)?;

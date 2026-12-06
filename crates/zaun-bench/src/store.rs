@@ -5,7 +5,7 @@ use zaun_community_engine::conn::ACTIVE_MS;
 use zaun_community_protocol::command::message;
 
 use crate::Result;
-use crate::online::{bring_online, poll, post_after};
+use crate::online::{View, bring_online, poll, post_after};
 use crate::report::{Report, secs, us};
 use crate::setup::send;
 use crate::sim::Sim;
@@ -32,7 +32,7 @@ pub fn run(sim: &mut Sim, members: &[usize], messages: usize, report: &mut Repor
     let posters = &members[..members.len().min(POSTERS_MAX)];
     sim.clock.advance(ACTIVE_MS + 60_000);
     sim.tick();
-    bring_online(sim, posters, posters[0])?;
+    bring_online(sim, posters, posters[0], View::All)?;
     sim.take_meter();
     seed(sim, posters, messages, report)?;
     history(sim, posters[0], report)?;
