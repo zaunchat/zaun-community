@@ -1,17 +1,12 @@
-//! Engine output for `bot:` connections: frames, bot loads and stops, file transfers.
+//! Engine output for `bot:` connections: frames and file transfers (bot loads and stops:
+//! `load.rs`).
 
-use std::sync::Arc;
-
-use zaun_bot_runtime::BotInput;
-use zaun_community_engine::bot_policy::{BotEffect, BotLoad};
+use zaun_community_engine::bot_policy::BotEffect;
 use zaun_community_engine::transport::{Control, FileRef, Inbound, TransportRef};
 use zaun_community_protocol::ids::BotId;
 
 use super::Bridge;
-use crate::bots::conn::BotConn;
-use crate::bots::link::Link;
-use crate::bots::voice::{BotVoice, VoiceSetup};
-use crate::bots::{convert, upload};
+use crate::bots::upload;
 use crate::runtime::LocalOutbound;
 
 impl Bridge {
@@ -76,112 +71,6 @@ impl Bridge {
         };
         self.session_events(bot, events);
         self.transmit(bot);
-    }
-
-    /// Opens the bot's connection, greets the engine, then starts (or restarts) its
-    /// component. Its first calls wait for the welcome. Neither stopping the old instance
-    /// nor compiling the new one blocks this thread (the runtime does both on the bot's own
-    /// thread), so one bot's update never stalls the others.
-    fn load(&mut self, load: BotLoad) {
-        let bot = load.bot_id;
-        let key = bot.to_b64();
-        self.runtime.unload(&key);
-        if !self.conns.contains_key(&bot) {
-            let mut conn = BotConn::new(&load, &self.setup.host_key);
-            let now = self.setup.clock.now_ms();
-            if let Err(e) = conn.session.hello(now) {
-                self.log.warn(format_args!("bot {key}: hello: {e}"));
-                return;
-            }
-            let opened = Inbound::Opened(conn.tref.clone());
-            if self.setup.link.inbound().send(opened).is_err() {
-                return;
-            }
-            self.conns.insert(bot, conn);
-            self.transmit(bot);
-        } else if let Some(conn) = self.conns.get_mut(&bot) {
-            conn.events.clone_from(&load.events);
-            conn.caps.clone_from(&load.grants.capabilities);
-        }
-        let voice = self.voice_for(&load);
-        let link = Box::new(Link {
-            bot,
-            tx: self.req_tx.clone(),
-            voice,
-        });
-        let loaded = self.runtime.load(
-            &key,
-            &load.component.0,
-            convert::grants(&load),
-            convert::limits(&load),
-            link,
-            load.config.0.clone(),
-        );
-        match loaded {
-            Ok(()) => self
-                .log
-                .info(format_args!("bot {} ({key}) loaded", load.app_id)),
-            Err(e) => {
-                self.log.warn(format_args!("bot {key}: {e}"));
-                return;
-            }
-        }
-        // A reload (an update, new grants) keeps the welcomed connection, so
-        // no welcome will deliver `ready`: the new instance gets it here, first.
-        if let Some(conn) = self.conns.get(&bot).filter(|c| c.ready) {
-            let ready = BotInput::Event(convert::ready(bot, conn));
-            if let Err(e) = self.runtime.deliver(&key, ready) {
-                self.log
-                    .debug(format_args!("bot {key}: ready not delivered: {e}"));
-            }
-        }
-    }
-
-    /// The bot's voice thread when it may join voice (ADR-0020): kept across reloads, dropped
-    /// (leaving the channel) when the grant goes.
-    fn voice_for(&mut self, load: &BotLoad) -> Option<Arc<BotVoice>> {
-        let conn = self.conns.get_mut(&load.bot_id)?;
-        let Some(key) = &load.voice_key else {
-            conn.voice = None;
-            if convert::grants(load).capabilities.voice {
-                self.log.warn(format_args!(
-                    "bot {}: granted voice but the host kept no member key for it (lost by an \
-                     update on zaun-host 0.3.0); reinstall the bot to join voice",
-                    load.app_id
-                ));
-            }
-            return None;
-        };
-        if conn.voice.is_none() {
-            let setup = VoiceSetup {
-                bot: load.bot_id,
-                community: load.community,
-                me: load.member_id,
-                key: (*key.0).clone(),
-                http: Arc::new(self.setup.runtime.http.clone()),
-                caps: convert::grants(load).capabilities,
-                clock: Arc::clone(&self.setup.clock),
-                direct: self.setup.voice_direct,
-                notices: self.notices.0.clone(),
-                ogg_budget: convert::limits(load)
-                    .memory_bytes
-                    .min(crate::bots::voice::OGG_BUDGET_MAX),
-            };
-            match BotVoice::start(setup, self.req_tx.clone()) {
-                Ok(v) => conn.voice = Some(v),
-                Err(e) => self.log.warn(format_args!("bot voice: {e}")),
-            }
-        }
-        conn.voice.clone()
-    }
-
-    pub(super) fn stop(&mut self, bot: BotId) {
-        self.runtime.unload(&bot.to_b64());
-        self.watch.forget_bot(bot);
-        if let Some(mut conn) = self.conns.remove(&bot) {
-            conn.fail_all("bot stopped");
-            drop(self.setup.link.inbound().send(Inbound::Closed(conn.tref)));
-        }
     }
 
     /// The engine accepted an upload's file: write it and report it received.

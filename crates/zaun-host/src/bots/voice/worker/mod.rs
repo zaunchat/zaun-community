@@ -4,6 +4,7 @@
 mod audio;
 mod events;
 mod ops;
+mod playback;
 mod rejoin;
 #[cfg(test)]
 mod tests;

@@ -18,6 +18,7 @@ mod report;
 mod run;
 mod servers;
 pub(super) mod sqlite;
+mod store;
 #[cfg(test)]
 mod tests;
 mod volume;

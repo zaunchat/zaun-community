@@ -21,13 +21,15 @@
 //! - Address requests are answered by the host (the connection cap), not by the client's
 //!   auto-accept; the client keeps at most 50 pending requests and rejects the oldest.
 
+mod classify;
 mod error;
 mod event;
 mod port;
 mod simplex;
 pub mod wire;
 
+pub use classify::classify;
 pub use error::{ReceiveError, TransportError};
 pub use event::{TransportEvent, UploadEnd};
 pub use port::Port;
-pub use simplex::{SimplexTransport, classify};
+pub use simplex::SimplexTransport;

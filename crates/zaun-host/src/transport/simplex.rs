@@ -2,13 +2,10 @@
 
 use std::path::Path;
 
-use simplex_client::{
-    ChatMessage, ChatRef, Client, ClientBuilder, Event, FileState, MessageBody, Request,
-    SendStatus, types,
-};
+use simplex_client::{ChatRef, Client, ClientBuilder, Request};
 use zeroize::Zeroizing;
 
-use super::{Port, ReceiveError, TransportError, TransportEvent, UploadEnd, wire};
+use super::{Port, ReceiveError, TransportError, TransportEvent, classify, wire};
 use crate::keys::passphrase::Passphrase;
 use crate::log::{Logger, SimplexLogSink};
 
@@ -97,103 +94,6 @@ impl SimplexTransport {
     }
 }
 
-/// Maps one client event onto the seam: Zaun frames from a friend only, never texts.
-#[must_use]
-pub fn classify(event: Event) -> TransportEvent {
-    match event {
-        Event::Request(r) => TransportEvent::Request(r.id()),
-        Event::FriendAdd(f) => TransportEvent::Opened(f.id(), f.info().pq),
-        Event::FriendUpdate(f) => TransportEvent::Changed(f.id(), f.info().pq),
-        Event::FriendRemove(f) => TransportEvent::Closed(f.id()),
-        Event::Data {
-            chat: ChatRef::Direct(id),
-            member: None,
-            tag,
-            json,
-        } => wire::frame(&tag, &json).map_or(TransportEvent::Ignored, |frame| {
-            TransportEvent::Frame(id, frame.to_owned())
-        }),
-        Event::SendStatus { handle, status, .. } => match status {
-            SendStatus::Refused { code, .. } => TransportEvent::Refused {
-                handle: handle.0,
-                code: code.to_string(),
-            },
-            SendStatus::Failed { .. } => {
-                TransportEvent::Failed(format!("send {}: not delivered", handle.0))
-            }
-            SendStatus::Queued { .. } | SendStatus::Sent => TransportEvent::Ignored,
-        },
-        Event::Message(m) => offered(m.info()),
-        Event::MessageUpdate(m) => file_update(m.info()),
-        Event::Offline(offline) => TransportEvent::Offline(offline),
-        Event::Raw(types::Event::Failed { request, code, .. }) => {
-            TransportEvent::Failed(format!("{request:?}: {code}"))
-        }
-        Event::Raw(types::Event::Exited { .. }) => TransportEvent::Exited,
-        // The downloads waiting for a failed upload fail on their own, which ends their sends.
-        Event::Raw(types::Event::Upload { name, state }) => TransportEvent::UploadEnded {
-            name,
-            end: match state {
-                types::model::UploadState::Ready { .. } => UploadEnd::Up,
-                types::model::UploadState::Failed { detail } => UploadEnd::Failed(detail),
-                types::model::UploadState::Deleted => UploadEnd::Deleted,
-            },
-        },
-        _ => TransportEvent::Ignored,
-    }
-}
-
-/// The friend and file of a direct-chat file message.
-fn direct_file(info: &ChatMessage) -> Option<(i64, &simplex_client::Media)> {
-    let ChatRef::Direct(friend) = info.chat else {
-        return None;
-    };
-    match &info.body {
-        MessageBody::File(media) => Some((friend, media)),
-        _ => None,
-    }
-}
-
-/// A friend's new file message, while it is still offered.
-fn offered(info: &ChatMessage) -> TransportEvent {
-    match direct_file(info) {
-        Some((friend, media)) if !info.mine() && media.state == FileState::Offered => {
-            TransportEvent::FileOffered {
-                friend,
-                item: info.id,
-                caption: media.caption.clone(),
-                size: media.size,
-            }
-        }
-        _ => TransportEvent::Ignored,
-    }
-}
-
-/// A file message that changed: a receive or a send ended.
-fn file_update(info: &ChatMessage) -> TransportEvent {
-    let Some((friend, media)) = direct_file(info) else {
-        return TransportEvent::Ignored;
-    };
-    let item = info.id;
-    match (&media.state, info.mine()) {
-        (FileState::Sent | FileState::Failed | FileState::Cancelled, true) => {
-            TransportEvent::FileSendEnded {
-                friend,
-                caption: media.caption.clone(),
-            }
-        }
-        (FileState::Received(path), false) => TransportEvent::FileArrived {
-            friend,
-            item,
-            path: path.clone(),
-        },
-        (FileState::Failed | FileState::Cancelled, false) => {
-            TransportEvent::FileFailed { friend, item }
-        }
-        _ => TransportEvent::Ignored,
-    }
-}
-
 impl Port for SimplexTransport {
     fn accept(&self, request: i64) -> Result<(), TransportError> {
         self.client.accept(request).map_err(|e| describe(&e))
@@ -277,30 +177,5 @@ impl Port for SimplexTransport {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn failed(detail: &str) -> simplex_client::Error {
-        simplex_client::Error::Failed {
-            request: simplex_client::RequestKind::SendFile,
-            code: simplex_client::ErrorCode::RequestFailed,
-            detail: detail.to_owned(),
-        }
-    }
-
-    #[test]
-    fn an_unapproved_file_server_is_told_apart_from_other_refusals() {
-        assert_eq!(
-            receive_error(&failed("file server not approved")),
-            ReceiveError::UnknownServer
-        );
-        assert!(matches!(
-            receive_error(&failed("too many files in transfer")),
-            ReceiveError::Failed(_)
-        ));
-        assert!(matches!(
-            receive_error(&simplex_client::Error::Closed),
-            ReceiveError::Failed(_)
-        ));
-    }
-}
+#[path = "simplex_tests.rs"]
+mod tests;

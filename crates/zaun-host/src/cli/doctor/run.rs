@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use super::{Env, Level, Report, files, keys, memory, servers, sqlite, volume};
+use super::{Env, Level, Report, files, keys, memory, servers, sqlite, store, volume};
 use crate::prelude::*;
 
 /// Checks that need the configuration.
@@ -39,10 +39,10 @@ pub(crate) fn checks(config_path: &Path, env: &Env) -> Report {
                     &env.sys,
                     &mut report,
                 );
-                let in_use = files::locks(&layout, &mut report);
+                let in_use = store::locks(&layout, &mut report);
                 sqlite::host_db(&layout.host_db(), in_use, &mut report);
-                files::simplex_store(&layout, in_use, &mut report);
-                files::address(&layout, &mut report);
+                store::simplex_store(&layout, in_use, &mut report);
+                store::address(&layout, &mut report);
             } else {
                 report.skip_all(NEED_DATA_DIR, "no usable data directory");
             }
