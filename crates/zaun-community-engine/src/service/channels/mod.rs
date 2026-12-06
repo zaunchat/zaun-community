@@ -9,6 +9,7 @@ pub(crate) mod delete;
 pub(crate) mod history;
 pub(crate) mod permissions;
 pub(crate) mod reorder;
+pub(crate) mod resolutions;
 pub(crate) mod shared;
 pub(crate) mod sync;
 pub(crate) mod update;

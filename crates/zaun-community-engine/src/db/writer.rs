@@ -150,6 +150,25 @@ impl Writer {
         &self.conn
     }
 
+    /// Opens a read transaction (`BEGIN DEFERRED`) for many reads in a row: they see one
+    /// snapshot and take the read lock once, where each statement alone would open and end
+    /// its own. Only reads may run until [`Writer::end_read`], which the caller runs on every
+    /// path; [`Writer::transaction`] fails while it is open.
+    ///
+    /// # Errors
+    /// SQLite errors (a transaction is already open).
+    pub fn begin_read(&self) -> rusqlite::Result<()> {
+        self.conn.execute_batch("BEGIN DEFERRED")
+    }
+
+    /// Ends the read transaction [`Writer::begin_read`] opened.
+    ///
+    /// # Errors
+    /// SQLite errors (none is open).
+    pub fn end_read(&self) -> rusqlite::Result<()> {
+        self.conn.execute_batch("COMMIT")
+    }
+
     /// The schema version recorded in the database.
     ///
     /// # Errors

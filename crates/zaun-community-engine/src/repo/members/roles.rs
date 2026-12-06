@@ -1,9 +1,9 @@
 //! The `member_roles` table. `@everyone` is implicit and never stored (the schema refuses it).
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, params, params_from_iter};
 use zaun_community_protocol::ids::{CommunityId, MemberId, RoleId};
 
-use crate::repo::sql;
+use crate::repo::{batch, sql};
 
 /// Assigns `role` to `member`, both in `community`. Assigning a held role again is a no-op.
 ///
@@ -69,4 +69,33 @@ pub fn list(
         sql::id(row, 0)
     })?
     .collect()
+}
+
+/// The `(member, role)` pairs `members` hold in `community`, excluding `@everyone`, in no
+/// particular order; a role that no longer exists may be listed (callers look roles up). One
+/// statement per 64 members.
+///
+/// # Errors
+/// SQLite errors, or a stored id of the wrong length.
+pub fn list_many(
+    conn: &Connection,
+    community: CommunityId,
+    members: &[MemberId],
+) -> rusqlite::Result<Vec<(MemberId, RoleId)>> {
+    let sql = format!(
+        "SELECT member_id, role_id FROM member_roles \
+         WHERE community_id = ?1 AND member_id IN ({})",
+        batch::placeholders(2)
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let mut out = Vec::new();
+    for chunk in batch::chunks(members) {
+        let args = std::iter::once(community.as_bytes().as_slice()).chain(chunk);
+        for row in stmt.query_map(params_from_iter(args), |r| {
+            Ok((sql::id(r, 0)?, sql::id(r, 1)?))
+        })? {
+            out.push(row?);
+        }
+    }
+    Ok(out)
 }

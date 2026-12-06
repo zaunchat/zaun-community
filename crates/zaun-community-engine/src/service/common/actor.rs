@@ -1,9 +1,7 @@
 //! A member as the permission engine sees it: loaded once per command and turned into a
 //! [`Resolver`] on demand. Code that loads many members of one community at one instant (the
-//! distributor, audience filters) reads the community-wide part once as a [`CommunityScope`]
-//! and only the member's own rows per member.
-
-use std::collections::HashMap;
+//! distributor, audience filters) reads the community-wide part once as a
+//! [`CommunityScope`](crate::service::CommunityScope) and only the members' own rows.
 
 use rusqlite::Connection;
 use zaun_community_protocol::ids::RoleId;
@@ -126,88 +124,5 @@ impl Actor {
     #[must_use]
     pub fn party(&self, now: u64) -> Party {
         self.resolver(now).party()
-    }
-}
-
-/// The community-wide inputs of an [`Actor`] at one instant: the owner, every role (with
-/// `@everyone`), the admission policy and the active lockdown. [`CommunityScope::actor`]
-/// then reads only the member row and its role ids, and gives the same `Actor` as
-/// [`Actor::load`] would at the same `now` on the same database state; so a scope must not
-/// outlive a write to those tables (the distributor keeps one per drain batch).
-#[derive(Debug, Clone)]
-pub struct CommunityScope {
-    community: CommunityId,
-    owner: Option<MemberId>,
-    roles: HashMap<RoleId, Role>,
-    everyone: Permissions,
-    newcomer: Permissions,
-    waiting_ms: u64,
-    lockdown: Option<(Lockdown, u32)>,
-}
-
-impl CommunityScope {
-    /// Reads the community-wide part of `c` at `now`.
-    ///
-    /// # Errors
-    /// SQLite errors.
-    pub fn load(conn: &Connection, c: CommunityId, now: u64) -> rusqlite::Result<Self> {
-        let mut roles = HashMap::new();
-        for r in roles::list(conn, c)? {
-            roles.insert(
-                r.role_id,
-                Role {
-                    id: r.role_id,
-                    permissions: r.permissions,
-                    position: u32::try_from(r.position).unwrap_or(0),
-                },
-            );
-        }
-        let everyone = roles
-            .get(&RoleId::EVERYONE)
-            .map_or(Permissions::empty(), |r| r.permissions);
-        let policy = admission::get(conn, c)?;
-        Ok(Self {
-            community: c,
-            owner: communities::owner(conn, c)?,
-            roles,
-            everyone,
-            newcomer: policy
-                .as_ref()
-                .map_or(Permissions::empty(), |p| p.newcomer_restrictions),
-            waiting_ms: policy.map_or(0, |p| p.waiting_period_s.saturating_mul(1000)),
-            lockdown: audit::active_lockdown(conn, c, now)?,
-        })
-    }
-
-    /// The community.
-    #[must_use]
-    pub const fn community(&self) -> CommunityId {
-        self.community
-    }
-
-    /// Member `m` with this scope; `None` when no such member exists.
-    ///
-    /// # Errors
-    /// SQLite errors.
-    pub fn actor(&self, conn: &Connection, m: MemberId) -> rusqlite::Result<Option<Actor>> {
-        let c = self.community;
-        let Some(member) = members::get(conn, c, m)? else {
-            return Ok(None);
-        };
-        let held = member_roles::list(conn, c, m)?
-            .into_iter()
-            .filter_map(|id| self.roles.get(&id).copied())
-            .collect();
-        Ok(Some(Actor {
-            community: c,
-            is_owner: self.owner == Some(m),
-            newcomer: member.admission.newcomer(self.newcomer),
-            waiting_ms: member.admission.waiting_ms(self.waiting_ms),
-            member,
-            roles: held,
-            everyone: self.everyone,
-            forced_slowmode_s: self.lockdown.map_or(0, |(_, s)| s),
-            lockdown: self.lockdown.map(|(l, _)| l),
-        }))
     }
 }

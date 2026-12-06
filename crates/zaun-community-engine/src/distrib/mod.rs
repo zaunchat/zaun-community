@@ -10,9 +10,11 @@
 //! handed to the connection queues: the event itself stays in its stream, which is where a
 //! member who missed it reads it (`sync.*`).
 
+mod cache;
 mod flush;
 mod members;
 mod outbox;
+mod recipients;
 pub(crate) mod strip;
 mod tier;
 
