@@ -101,11 +101,14 @@ pub fn verify(
 
 /// RFC 10073 `id-MLDSA65-Ed25519-SHA512` verification over raw components (no suite byte):
 /// `pk = mldsaPK ‖ edPK` (1 984 B), `sig = mldsaSig ‖ edSig` (3 373 B), any `ctx` ≤ 255 B.
-/// Both components are always checked. Protocol code uses [`verify`]; this exists for the RFC
-/// test vectors, whose `ctx` is not a protocol context.
+/// Both components must verify. Ed25519, the cheaper one, is checked first: a signature it
+/// rejects is refused without the ML-DSA check, so a forged signature costs the verifier
+/// little; a valid signature always runs both. Protocol code uses [`verify`]; this exists
+/// for the RFC test vectors, whose `ctx` is not a protocol context.
 ///
 /// # Errors
-/// [`VerifyError`] for malformed input or when either component fails.
+/// [`VerifyError`] for malformed input or when either component fails
+/// ([`VerifyError::Ed25519`] when both do).
 pub fn verify_raw(pk: &[u8], sig: &[u8], ctx: &[u8], message: &[u8]) -> Result<(), VerifyError> {
     if pk.len() != MLDSA65_PK_LEN + ED25519_PK_LEN || sig.len() != MLDSA65_SIG_LEN + ED25519_SIG_LEN
     {
@@ -114,13 +117,13 @@ pub fn verify_raw(pk: &[u8], sig: &[u8], ctx: &[u8], message: &[u8]) -> Result<(
     let m_prime = message_prime(ctx, message).ok_or(VerifyError::ContextTooLong)?;
     let (ml_pk, ed_pk) = pk.split_at(MLDSA65_PK_LEN);
     let (ml_sig, ed_sig) = sig.split_at(MLDSA65_SIG_LEN);
-    let ml_ok = verify_mldsa(ml_pk, ml_sig, &m_prime)?;
-    let ed_ok = verify_ed25519(ed_pk, ed_sig, &m_prime)?;
-    match (ml_ok, ed_ok) {
-        (true, true) => Ok(()),
-        (false, _) => Err(VerifyError::MlDsa),
-        (true, false) => Err(VerifyError::Ed25519),
+    if !verify_ed25519(ed_pk, ed_sig, &m_prime)? {
+        return Err(VerifyError::Ed25519);
     }
+    if !verify_mldsa(ml_pk, ml_sig, &m_prime)? {
+        return Err(VerifyError::MlDsa);
+    }
+    Ok(())
 }
 
 fn verify_mldsa(pk: &[u8], sig: &[u8], m_prime: &[u8]) -> Result<bool, VerifyError> {

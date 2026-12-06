@@ -42,7 +42,9 @@ pub struct SessionConfig {
     pub binding: Option<Binding>,
     /// The caller's stored anti-rollback state for the community (§4.3 rule 5).
     pub accepted: Option<AcceptedState>,
-    /// The full rotation chain from the genesis key, if the caller has it (§4.6).
+    /// The full rotation chain from the genesis key, if the caller has it (§4.6). A verified
+    /// welcome replaces it with the chain that verified (`ValidPair::chain().links()`), which
+    /// the caller persists with [`Self::accepted`].
     pub rotations: Vec<SignedRootRotation>,
     /// The signed descriptor and delegation of the community, as verified before (a stored
     /// [`crate::signed::ValidPair`]): the hello names it and the host may leave it out of the
@@ -60,11 +62,16 @@ pub struct SessionConfig {
     pub ack_every_frames: u32,
     /// Ack after this long while frames arrive (§10.5: at most 30 s).
     pub ack_every_ms: u64,
+    /// Keep receiving live pushes while idle (§10.5): a `sync.ack` after
+    /// [`super::KEEP_ALIVE_MS`] without sending anything, and a `sync.resume` after
+    /// [`super::RESUME_AFTER_SILENCE_MS`]. A client that only sends now and then and catches
+    /// up itself turns it off.
+    pub keep_alive: bool,
 }
 
 impl SessionConfig {
-    /// Defaults for `host` and `community_id`: version 1, `frag`, the §7.3 schedule and the
-    /// §10.5 ack cadence (8 frames / 30 s).
+    /// Defaults for `host` and `community_id`: version 1, `frag`, the §7.3 schedule, the
+    /// §10.5 ack cadence (8 frames / 30 s) and the keep-alive.
     #[must_use]
     pub fn new(host: ExpectedHost, community_id: Option<CommunityId>) -> Self {
         Self {
@@ -83,6 +90,7 @@ impl SessionConfig {
             retry: RetryPolicy::SPEC,
             ack_every_frames: 8,
             ack_every_ms: 30_000,
+            keep_alive: true,
         }
     }
 }

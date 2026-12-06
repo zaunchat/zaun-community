@@ -2,13 +2,10 @@
 
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::MessageId;
-use zaun_community_protocol::model::HistoryAccess;
 
 use crate::repo::messages::{self, MessageRecord};
-use crate::repo::{channels, counters};
 use crate::service::message::channel_of;
-use crate::service::message_history::policy_low;
-use crate::service::{Actor, ChannelView, Ctx, ServiceError, floor_of};
+use crate::service::{Actor, ChannelView, Ctx, ServiceError};
 
 /// The envelope's channel (visible to the actor) and live message `id` in it; `NOT_FOUND`
 /// when the channel is hidden or missing, or the message is missing, deleted or elsewhere.
@@ -23,8 +20,8 @@ pub fn target(ctx: &Ctx<'_>, id: MessageId) -> Result<(ChannelView, MessageRecor
     }
 }
 
-/// Whether `actor` may read `msg` in history: above its floor and allowed by both the
-/// message's stamped history policy and the current one (§10.6), as `message.history`.
+/// Whether `actor` may read `msg` in history: as `message.history`, including a lockdown's
+/// `restrict_expensive` window (`message_history::readable`).
 ///
 /// SPEC: §8.5 does not say whether a reaction may target a message the member cannot read in
 /// history; it may not, so a reaction never reveals a message hidden by the floor.
@@ -37,18 +34,5 @@ pub fn readable(
     view: &ChannelView,
     msg: &MessageRecord,
 ) -> Result<bool, ServiceError> {
-    let ch = view.id();
-    let head = counters::channel(ctx.tx, actor.community, ch)?.head;
-    let floor = floor_of(ctx.tx, actor, ch)?.max(policy_low(view.rec.history, head));
-    if msg.created_seq <= floor {
-        return Ok(false);
-    }
-    let stamped = if msg.policy_rev == view.rec.history_rev {
-        view.rec.history
-    } else {
-        // A missing revision fails closed, as in `message.history`.
-        channels::policy(ctx.tx, actor.community, ch, msg.policy_rev)?
-            .unwrap_or(HistoryAccess::LastN(0))
-    };
-    Ok(msg.created_seq > policy_low(stamped, head))
+    crate::service::message_history::readable(ctx, actor, view, msg)
 }

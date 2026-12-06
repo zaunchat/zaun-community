@@ -52,11 +52,20 @@ fn check_window(delegation: &HostDelegation, now_ms: u64) -> Result<(), Validity
     if delegation.not_before > now_ms.saturating_add(CLOCK_SKEW_MS) {
         return Err(ValidityError::NotYetValid);
     }
-    match delegation.expires_at {
-        Some(expires) if now_ms > expires.saturating_add(CLOCK_SKEW_MS) => {
-            Err(ValidityError::Expired)
-        }
-        _ => Ok(()),
+    if delegation_expired(delegation.expires_at, now_ms) {
+        return Err(ValidityError::Expired);
+    }
+    Ok(())
+}
+
+/// Whether a delegation with this `expires_at` (§4.2 field 9) has expired at `now_ms`: the
+/// expiry half of rule 4, `now > expires_at + 300 000`. A host checks it for the delegation
+/// it operates under on every command, not only when it accepts the delegation.
+#[must_use]
+pub const fn delegation_expired(expires_at: Option<u64>, now_ms: u64) -> bool {
+    match expires_at {
+        Some(expires) => now_ms > expires.saturating_add(CLOCK_SKEW_MS),
+        None => false,
     }
 }
 
@@ -89,33 +98,56 @@ pub fn validate_pair(
     accepted: Option<&AcceptedState>,
     now_ms: u64,
 ) -> Result<ValidPair, ValidityError> {
-    let valid = validate_descriptor(community_id, descriptor, chain, accepted)?;
-    let mut state = valid.accepted_state(accepted);
-    let ValidDescriptor {
-        descriptor,
-        chain: chain_head,
-    } = valid;
-    let d = descriptor.object();
-    let reference = d.delegation.ok_or(ValidityError::NoDelegation)?;
-    if content_hash(&delegation.bytes) != reference.delegation_hash {
-        return Err(ValidityError::DelegationHash);
+    validate_descriptor(community_id, descriptor, chain, accepted)?
+        .with_delegation(delegation, accepted, now_ms)
+}
+
+impl ValidDescriptor {
+    /// Rules 2–5 for `delegation` against this verified descriptor: the second half of
+    /// [`validate_pair`], for a verifier that first needs the verified descriptor (for
+    /// example to see whether it names a delegation at all). `accepted` must be the state
+    /// the descriptor was validated against.
+    ///
+    /// # Errors
+    /// [`ValidityError`] naming the first rule that fails.
+    pub fn with_delegation(
+        self,
+        delegation: &SignedJson,
+        accepted: Option<&AcceptedState>,
+        now_ms: u64,
+    ) -> Result<ValidPair, ValidityError> {
+        let mut state = self.accepted_state(accepted);
+        let Self {
+            descriptor,
+            chain: chain_head,
+            rotated,
+        } = self;
+        let d = descriptor.object();
+        let reference = d.delegation.ok_or(ValidityError::NoDelegation)?;
+        if content_hash(&delegation.bytes) != reference.delegation_hash {
+            return Err(ValidityError::DelegationHash);
+        }
+        let delegation =
+            Signed::<HostDelegation>::from_json(delegation, chain_head.key(), d.min_suite)
+                .map_err(ValidityError::Delegation)?;
+        let g = delegation.object();
+        if g.epoch != reference.epoch {
+            return Err(ValidityError::DelegationEpoch);
+        }
+        if g.community_id != d.community_id {
+            return Err(ValidityError::DelegationCommunity);
+        }
+        check_window(g, now_ms)?;
+        // A longer chain supersedes the epochs of the shorter one (recovery, §4.6).
+        if !rotated {
+            check_epoch(reference, accepted)?;
+        }
+        state.delegation = Some(reference);
+        Ok(ValidPair {
+            descriptor,
+            delegation,
+            chain: chain_head,
+            state,
+        })
     }
-    let delegation = Signed::<HostDelegation>::from_json(delegation, chain_head.key(), d.min_suite)
-        .map_err(ValidityError::Delegation)?;
-    let g = delegation.object();
-    if g.epoch != reference.epoch {
-        return Err(ValidityError::DelegationEpoch);
-    }
-    if g.community_id != d.community_id {
-        return Err(ValidityError::DelegationCommunity);
-    }
-    check_window(g, now_ms)?;
-    check_epoch(reference, accepted)?;
-    state.delegation = Some(reference);
-    Ok(ValidPair {
-        descriptor,
-        delegation,
-        chain: chain_head,
-        state,
-    })
 }

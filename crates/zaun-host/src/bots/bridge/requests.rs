@@ -188,13 +188,21 @@ impl Bridge {
                     .flatten();
                 let input = if kind == "interaction.created" {
                     BotInput::Interaction(ev.envelope.body.get().to_owned())
-                } else if convert::wants(&conn.events, &conn.caps, kind) {
-                    match serde_json::to_string(&ev.envelope) {
-                        Ok(json) => BotInput::Event(json),
-                        Err(_) => return,
-                    }
                 } else {
-                    return;
+                    let wanted = convert::wants(&conn.events, &conn.caps, kind);
+                    // The runtime learns of every new DM, subscribed or not, so a message in
+                    // it says `is-dm`.
+                    if !wanted && kind != "dm.created" {
+                        return;
+                    }
+                    let Ok(json) = serde_json::to_string(&ev.envelope) else {
+                        return;
+                    };
+                    if wanted {
+                        BotInput::Event(json)
+                    } else {
+                        BotInput::Track(json)
+                    }
                 };
                 let kind = kind.to_owned();
                 match self.runtime.deliver(&bot.to_b64(), input) {

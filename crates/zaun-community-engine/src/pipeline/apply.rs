@@ -96,7 +96,8 @@ impl Engine {
         let controls = std::mem::take(&mut reply.changes.controls);
         // §10.5: a successful `sync.ack` is not answered; the answer would tell the client
         // nothing and cost it a message and a window slot.
-        let quiet = reply.changes.ack.is_some();
+        let ack = reply.changes.ack.take();
+        let quiet = ack.is_some();
         if let Some(binding) = reply.changes.bind {
             self.conns.bind(tref, binding);
         }
@@ -126,12 +127,12 @@ impl Engine {
                 conn.closing = true;
                 conn.deadline = Some(now.saturating_add(crate::service::END_GRACE_MS));
             }
-            if let Some((member, channels)) = ch.ack {
-                conn.flow.ack(member, &channels, now);
-            }
             if ch.resynced {
                 conn.flow.resync(now);
             }
+        }
+        if let Some((member, channels)) = &ack {
+            self.apply_ack(tref, *member, channels, now);
         }
         if !quiet {
             self.send_json(tref, &reply.json, out);

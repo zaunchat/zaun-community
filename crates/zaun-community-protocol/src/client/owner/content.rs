@@ -2,7 +2,7 @@
 
 use crate::signed::{AdmissionMode, AdmissionSummary, Discovery, VerificationLevel};
 
-/// The owner-editable, public fields of a descriptor (§4.1 fields 7–17).
+/// The owner-editable, public fields of a descriptor (§4.1 fields 9–19).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DescriptorContent {
     /// 2–100 scalars.

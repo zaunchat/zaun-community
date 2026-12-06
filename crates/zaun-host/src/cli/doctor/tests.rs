@@ -225,7 +225,7 @@ fn a_config_others_can_write_is_a_warning() {
 fn the_data_directory_must_exist_and_stay_private() {
     let f = Fixture::new();
     chmod(f.layout.dir(), 0o755);
-    assert_eq!(level(&f.run(), "data_dir"), Level::Warn);
+    assert_eq!(level(&f.run(), "data_dir"), Level::Fail, "run refuses it");
     chmod(f.layout.dir(), 0o777);
     assert_eq!(level(&f.run(), "data_dir"), Level::Fail);
     chmod(f.layout.dir(), 0o700);

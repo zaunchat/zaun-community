@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 use zaun_community_engine::clock::SystemClock;
-use zaun_community_engine::export::Authority;
+use zaun_community_engine::export::{Authority, ImportPreview};
 use zaun_community_engine::{Engine, EngineConfig};
 use zaun_community_protocol::ids::CommunityId;
 use zaun_community_protocol::json::SignedJson;
@@ -38,7 +38,8 @@ fn passphrase(path: &Path) -> Result<Zeroizing<Vec<u8>>, HostError> {
     Ok(bytes)
 }
 
-fn engine(config: &FileConfig) -> Result<(StoreLock, Engine), HostError> {
+/// The store lock (so `run` is not serving) and the engine on `host.db`.
+pub(super) fn engine(config: &FileConfig) -> Result<(StoreLock, Engine), HostError> {
     let layout = config.layout();
     let lock = StoreLock::acquire(&layout.simplex_dir())?;
     let key = keyfile::load(&layout.host_key())?;
@@ -87,7 +88,27 @@ pub(super) fn export(
         summary.bytes,
         out.display()
     );
+    say!(
+        "  manifest hash {} (the owner approves it with the root key; the importer needs that approval)",
+        zaun_community_protocol::b64::encode(&summary.manifest_hash)
+    );
     Ok(())
+}
+
+/// Reads a JSON file of at most [`DESCRIPTOR_FILE_MAX`] bytes; `what` names it in errors.
+fn json_file<T: serde::de::DeserializeOwned>(
+    path: &Path,
+    what: &'static str,
+) -> Result<T, HostError> {
+    let io = |source| HostError::Io {
+        path: path.to_owned(),
+        source,
+    };
+    let text = std::fs::read(path).map_err(io)?;
+    if text.len() > DESCRIPTOR_FILE_MAX {
+        return Err(HostError::Invalid(what));
+    }
+    serde_json::from_slice(&text).map_err(|_| HostError::Invalid(what))
 }
 
 #[derive(Deserialize)]
@@ -98,26 +119,22 @@ struct DescriptorFile {
 }
 
 /// `zaun-host import`: loads the bundle `bundle`, with the owner's newer pair from
-/// `descriptor` when the bundle does not carry the one naming this host.
+/// `descriptor` when the bundle does not carry the one naming this host, and the owner's
+/// export approval from `approval` (required unless `dry_run`).
 pub(super) fn import(
     config: &FileConfig,
     bundle: &Path,
     passphrase_file: &Path,
     descriptor: Option<&Path>,
+    approval: Option<&Path>,
+    dry_run: bool,
 ) -> Result<(), HostError> {
     let authority = match descriptor {
         Some(path) => {
-            let io = |source| HostError::Io {
-                path: path.to_owned(),
-                source,
-            };
-            let text = std::fs::read(path).map_err(io)?;
-            if text.len() > DESCRIPTOR_FILE_MAX {
-                return Err(HostError::Invalid("--descriptor file is too large"));
-            }
-            let d: DescriptorFile = serde_json::from_slice(&text).map_err(|_| {
-                HostError::Invalid("--descriptor must be {\"descriptor\": …, \"delegation\": …}")
-            })?;
+            let d: DescriptorFile = json_file(
+                path,
+                "--descriptor must be {\"descriptor\": …, \"delegation\": …} (≤ 1 MiB)",
+            )?;
             Some(Authority {
                 descriptor: d.descriptor,
                 delegation: d.delegation,
@@ -125,11 +142,28 @@ pub(super) fn import(
         }
         None => None,
     };
+    let approval: Option<SignedJson> = match approval {
+        Some(path) => Some(json_file(
+            path,
+            "--approval must be {\"bytes\": …, \"sig\": …} (≤ 1 MiB)",
+        )?),
+        None => None,
+    };
     let pass = passphrase(passphrase_file)?;
     let mut opener = Opener::open(bundle, &pass)?;
     let (_lock, mut engine) = engine(config)?;
+    if dry_run {
+        let preview = engine.preview_import(&mut opener, authority.as_ref(), approval.as_ref())?;
+        print_preview(&preview);
+        if approval.is_none() {
+            say!("  export approval: not given, not checked (the import requires --approval)");
+        }
+        return Ok(());
+    }
+    let approval = approval.ok_or(HostError::Invalid("import needs --approval"))?;
     let mut store = Store::new(&config.layout().simplex_dir());
-    let summary = engine.import_community(&mut opener, &mut store, authority.as_ref())?;
+    let summary =
+        engine.import_community(&mut opener, &mut store, authority.as_ref(), &approval)?;
     say!(
         "imported community {} (descriptor revision {}, delegation epoch {})",
         summary.community_id.to_b64(),
@@ -144,4 +178,54 @@ pub(super) fn import(
     );
     say!("  members reconnect to this host's address by their member keys");
     Ok(())
+}
+
+/// `import --dry-run`: what the bundle would bring in. Prints ids, names and grants; never
+/// message content or secrets.
+fn print_preview(p: &ImportPreview) {
+    let s = &p.summary;
+    say!("dry run: the bundle verifies; nothing was imported");
+    say!(
+        "community {} (descriptor revision {}, delegation epoch {})",
+        s.community_id.to_b64(),
+        s.revision,
+        s.epoch
+    );
+    say!(
+        "  {} members, {} messages, {} attachment files",
+        s.members,
+        s.messages,
+        s.attachments
+    );
+    say!("  who can run it:");
+    for a in &p.admins {
+        let role = if a.owner { "owner" } else { "ADMINISTRATOR" };
+        let name = a.nickname.as_deref().unwrap_or("-");
+        say!("    {} {name:?} ({role})", a.member_id.to_b64());
+    }
+    if p.everyone_admin {
+        say!("    WARNING: @everyone holds ADMINISTRATOR: every member can run it");
+    }
+    if p.bots.is_empty() {
+        say!("  bots: none");
+    }
+    for b in &p.bots {
+        say!(
+            "  bot {} {} {:?} ({}, {}, {})",
+            b.app_id,
+            b.version,
+            b.name,
+            b.bot_id.to_b64(),
+            b.state,
+            if b.signed { "signed" } else { "UNSIGNED" }
+        );
+        let names: Vec<&str> = b.permissions.iter_names().map(|(n, _)| n).collect();
+        let names = if names.is_empty() {
+            "none".to_owned()
+        } else {
+            names.join(", ")
+        };
+        say!("    permissions: {names}");
+        say!("    grants: {}", b.grants);
+    }
 }

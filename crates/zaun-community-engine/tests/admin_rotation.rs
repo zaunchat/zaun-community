@@ -14,15 +14,16 @@ use zaun_community_protocol::client::owner::{
 use zaun_community_protocol::crypto::SecretKey;
 use zaun_community_protocol::ids::{CommunityId, RequestId};
 
-/// Rotates the root key in a new revision; returns the publish body.
+/// Rotates the root key to the recovery key in a new revision; returns the publish body.
 fn rotate(root: &mut Root, now: u64, resign: bool) -> Value {
-    let new_key = SecretKey::generate().unwrap();
-    let link = rotate_root(&root.current, &root.key, &new_key, now).unwrap();
-    let d = rotated_revision(&root.current, link, &new_key.public_key(), now);
+    let new_key = SecretKey::from_bytes(root.recovery.expose_secret());
+    let rotated = rotate_root(&root.current, &new_key, now).unwrap();
+    let d = rotated_revision(&root.current, &rotated, now);
     let g = resign_delegation(&new_key, root.delegation.object()).unwrap();
     let (signed, b) = publish_body(d, &new_key, resign.then_some(&g), None).unwrap();
     if resign {
         root.key = new_key;
+        root.recovery = rotated.recovery;
         root.delegation = g;
         root.accept(&signed);
     }
@@ -132,4 +133,71 @@ fn rotations_are_served_to_an_unbound_connection() {
     assert_eq!(code(&unknown), "NOT_FOUND");
     let unnamed = unbound_rotations(&mut net, None);
     assert_eq!(code(&unnamed), "BAD_REQUEST");
+}
+
+/// §4.6 recovery: a thief with the root key (and the owner's session) raises the revision
+/// and hands ownership to another member. The owner, no longer the owner here, publishes a
+/// rotation by the recovery key with a lower revision naming its own key again: the host
+/// takes it, and the old root's descriptors are dead from then on.
+#[test]
+fn recovery_with_the_recovery_key_supersedes_the_old_roots_descriptors() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Recover", 2);
+    let mut root = Root::of(&f.genesis);
+    let thief = f.members[0].key.public_key();
+    let (stolen, b) = root.revise(net.clock_now(), |d| {
+        d.revision = 1_000;
+        d.owner_member_key = thief.clone();
+    });
+    ok(&f
+        .owner
+        .call(&mut net, "community.descriptor.publish", None, body(&b)));
+    // The owner is no longer the owner: a plain revision is refused.
+    let (_, plain) = root.revise(net.clock_now(), |d| d.revision = 1_001);
+    let resp = f
+        .owner
+        .call(&mut net, "community.descriptor.publish", None, body(&plain));
+    assert_eq!(code(&resp), "FORBIDDEN");
+    // Recovery: revision 2, rotated to the recovery key, owner binding back to the owner.
+    let recovery = rotate(&mut root, net.clock_now(), true);
+    assert_eq!(root.current.revision, 2);
+    // Another member (neither owner nor named by it) cannot relay the recovery.
+    let relayed = f.members[1].call(
+        &mut net,
+        "community.descriptor.publish",
+        None,
+        recovery.clone(),
+    );
+    assert_eq!(code(&relayed), "FORBIDDEN");
+    // Nor can a non-owner make the host verify a rotation that reveals another key.
+    let mut junk = Root::of(&f.genesis);
+    junk.recovery = SecretKey::generate().unwrap();
+    junk.current.next_root_hash =
+        zaun_community_protocol::crypto::next_root_hash(&junk.recovery.public_key());
+    let forged = rotate(&mut junk, net.clock_now(), true);
+    let resp = f.members[1].call(&mut net, "community.descriptor.publish", None, forged);
+    assert_eq!(code(&resp), "FORBIDDEN");
+    ok(&f
+        .owner
+        .call(&mut net, "community.descriptor.publish", None, recovery));
+    // The old root is dead, whatever the revision, even through the owner's session.
+    let mut old = Root::of(&f.genesis);
+    old.accept(&stolen);
+    let (_, late) = old.revise(net.clock_now(), |d| d.revision = 5_000);
+    let resp = f
+        .owner
+        .call(&mut net, "community.descriptor.publish", None, body(&late));
+    assert_eq!(code(&resp), "INVALID_SIGNATURE");
+    // The owner goes on from the recovered revision.
+    let (signed, next) = root.revise(net.clock_now(), |d| d.name = "Recovered".into());
+    ok(&f
+        .owner
+        .call(&mut net, "community.descriptor.publish", None, body(&next)));
+    root.accept(&signed);
+    // A revision the superseded root used stays taken: a conflict, not a storage error.
+    let (_, taken) = root.revise(net.clock_now(), |d| d.revision = 1_000);
+    let resp = f
+        .owner
+        .call(&mut net, "community.descriptor.publish", None, body(&taken));
+    assert_eq!(code(&resp), "CONFLICT");
 }

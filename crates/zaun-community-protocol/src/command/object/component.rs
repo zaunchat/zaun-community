@@ -7,11 +7,13 @@
 
 mod check;
 mod find;
+mod ids;
 mod kinds;
 mod serde_impl;
 
 pub use check::{check_message_components, check_modal, component_attachments};
 pub use find::{find_interactive, modal_inputs};
+pub use ids::assign_ids;
 pub use kinds::{
     ActionRow, Button, ButtonStyle, Checkbox, CheckboxGroup, Container, DefaultValue,
     DefaultValueKind, EntitySelect, FileComponent, FileUpload, Label, MediaGallery, MediaItem,

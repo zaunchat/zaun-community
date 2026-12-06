@@ -77,7 +77,11 @@ pub(super) fn data_dir(dir: &Path, report: &mut Report) -> bool {
         report.fail("data_dir", format!("{} is not a directory", dir.display()));
         return false;
     }
-    dir_mode(report, "data_dir", dir, &meta, "init makes it 700");
+    // `run` refuses a data directory open to group or others, so doctor fails it too.
+    match private_file::check_private_dir(dir) {
+        Ok(()) => dir_mode(report, "data_dir", dir, &meta, "init makes it 700"),
+        Err(e) => report.fail("data_dir", format!("{e}: `run` refuses it")),
+    }
     true
 }
 

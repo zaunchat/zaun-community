@@ -83,6 +83,7 @@ fn the_proof_must_match_the_held_pair() {
     let content = owner::DescriptorContent::new("Elsewhere");
     let other = owner::genesis(
         &key(ROOT2),
+        &key(OTHER).public_key(),
         &key(MEMBER).public_key(),
         content,
         &host_info(),

@@ -27,9 +27,11 @@ pub struct Actor {
     pub is_owner: bool,
     /// `@everyone`'s permissions.
     pub everyone: Permissions,
-    /// The admission policy's newcomer mask.
+    /// The newcomer mask in force for the member: the admission policy's, plus its
+    /// invitation's (§8.6).
     pub newcomer: Permissions,
-    /// The admission policy's waiting period, ms.
+    /// The waiting period in force for the member, ms: the longer of the admission policy's
+    /// and its invitation's (§8.6).
     pub waiting_ms: u64,
     /// The active lockdown, if any.
     pub lockdown: Option<Lockdown>,
@@ -63,19 +65,25 @@ impl Actor {
         }
         let everyone =
             roles::get(conn, c, RoleId::EVERYONE)?.map_or(Permissions::empty(), |r| r.permissions);
-        let owner = communities::get(conn, c)?.and_then(|r| r.owner_member_id);
+        let owner = communities::owner(conn, c)?;
         let policy = admission::get(conn, c)?;
         let lockdown = audit::active_lockdown(conn, c, now)?;
+        let newcomer = member.admission.newcomer(
+            policy
+                .as_ref()
+                .map_or(Permissions::empty(), |p| p.newcomer_restrictions),
+        );
+        let waiting_ms = member
+            .admission
+            .waiting_ms(policy.map_or(0, |p| p.waiting_period_s.saturating_mul(1000)));
         Ok(Some(Self {
             community: c,
             is_owner: owner == Some(m),
             member,
             roles: held,
             everyone,
-            newcomer: policy
-                .as_ref()
-                .map_or(Permissions::empty(), |p| p.newcomer_restrictions),
-            waiting_ms: policy.map_or(0, |p| p.waiting_period_s.saturating_mul(1000)),
+            newcomer,
+            waiting_ms,
             forced_slowmode_s: lockdown.map_or(0, |(_, s)| s),
             lockdown: lockdown.map(|(l, _)| l),
         }))
@@ -193,11 +201,11 @@ impl CommunityScope {
         Ok(Some(Actor {
             community: c,
             is_owner: self.owner == Some(m),
+            newcomer: member.admission.newcomer(self.newcomer),
+            waiting_ms: member.admission.waiting_ms(self.waiting_ms),
             member,
             roles: held,
             everyone: self.everyone,
-            newcomer: self.newcomer,
-            waiting_ms: self.waiting_ms,
             forced_slowmode_s: self.lockdown.map_or(0, |(_, s)| s),
             lockdown: self.lockdown.map(|(l, _)| l),
         }))

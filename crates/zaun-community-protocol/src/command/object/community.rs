@@ -50,27 +50,23 @@ pub struct Binding {
     pub member_id: MemberId,
 }
 
-/// A `SignedRootRotation` in JSON (§4.6): `{bytes, sig_old, sig_new}`, all base64url.
+/// A `SignedRootRotation` in JSON (§4.6): `{bytes, sig}`, both base64url.
 /// Kept undecoded, like [`crate::json::SignedJson`]; the `signed` module verifies it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignedRotation {
     /// Canonical bytes of the `RootRotation`.
     #[serde(with = "crate::b64::bytes")]
     pub bytes: Vec<u8>,
-    /// Signature by the retiring root key.
+    /// Signature by the new (revealed, pre-committed) root key.
     #[serde(with = "crate::b64::bytes")]
-    pub sig_old: Vec<u8>,
-    /// Signature by the new root key.
-    #[serde(with = "crate::b64::bytes")]
-    pub sig_new: Vec<u8>,
+    pub sig: Vec<u8>,
 }
 
 impl fmt::Debug for SignedRotation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SignedRotation")
             .field("bytes_len", &self.bytes.len())
-            .field("sig_old_len", &self.sig_old.len())
-            .field("sig_new_len", &self.sig_new.len())
+            .field("sig_len", &self.sig.len())
             .finish()
     }
 }

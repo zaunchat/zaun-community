@@ -103,14 +103,14 @@ fn content_of_a_hidden_channel_never_reaches_a_member() {
         None,
         json!({ "stream": "channel", "channel_id": staff, "after": 0, "limit": 50 }),
     );
-    assert_eq!(code(&ev), "FORBIDDEN");
+    assert_eq!(code(&ev), "NOT_FOUND");
     let hist = m.call(
         &mut net,
         "message.history",
         Some(staff),
         json!({ "limit": 50 }),
     );
-    assert_eq!(code(&hist), "FORBIDDEN");
+    assert_eq!(code(&hist), "NOT_FOUND");
     let snap = ok(&m.call(
         &mut net,
         "sync.snapshot",
@@ -137,4 +137,36 @@ fn content_of_a_hidden_channel_never_reaches_a_member() {
         json!({ "limit": 50 }),
     ));
     assert_eq!(owner_hist["messages"][0]["content"], "secret plans");
+}
+
+#[test]
+fn a_visible_channel_without_read_history_is_forbidden_not_hidden() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "NoHistory", 1);
+    let general = f.general;
+    let deny = zaun_community_protocol::bits::Permissions::READ_MESSAGE_HISTORY
+        .bits()
+        .to_string();
+    ok(&f.owner.call(
+        &mut net,
+        "channel.permissions.update",
+        Some(general),
+        json!({ "set": [{ "target": { "t": "role", "c": "AAAAAAAAAAAAAAAAAAAAAA" },
+                          "allow": "0", "deny": deny }], "remove": [] }),
+    ));
+    let m = &mut f.members[0];
+    let hist = m.call(
+        &mut net,
+        "message.history",
+        Some(general),
+        json!({ "limit": 5 }),
+    );
+    assert_eq!(code(&hist), "FORBIDDEN");
+    let ev = m.call(
+        &mut net,
+        "sync.events",
+        None,
+        json!({ "stream": "channel", "channel_id": general, "after": 0, "limit": 5 }),
+    );
+    assert_eq!(code(&ev), "FORBIDDEN");
 }

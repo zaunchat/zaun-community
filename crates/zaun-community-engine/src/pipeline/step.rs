@@ -6,7 +6,7 @@ use rusqlite::Connection;
 use zaun_community_protocol::command::Command;
 use zaun_community_protocol::envelope::{CommandEnvelope, ErrorBody, ResponseEnvelope};
 use zaun_community_protocol::ids::RequestId;
-use zaun_community_protocol::permissions::{UNBOUND_ONLY, gate, gate_unbound};
+use zaun_community_protocol::permissions::{Access, gate, gate_unbound, required};
 
 use super::guard::rl_limiter::Limiter;
 use super::idem::{gate_error, lookup, record};
@@ -75,7 +75,7 @@ pub(crate) struct Input<'a> {
     pub now: u64,
 }
 
-/// Runs gating → parse → idempotency → rate limits → handler → pending cap and quota
+/// Runs idempotency → gating → parse → rate limits → handler → pending cap and quota
 /// counts → record, all in `tx`.
 pub(crate) fn run(tx: &Connection, inp: &Input<'_>, limiter: &mut Limiter) -> Result<Step, TxErr> {
     let kind = inp.env.kind.as_str();
@@ -92,38 +92,40 @@ pub(crate) fn run(tx: &Connection, inp: &Input<'_>, limiter: &mut Limiter) -> Re
             if !hello_without_id && inp.env.community_id != Some(key.0) {
                 return Err(TxErr::Early(ErrorBody::wrong_community()));
             }
-            // After a hand-off or suspension (`community.descriptor.publish` naming another host,
-            // or no delegation) this host no longer operates the community. The owner may still
-            // hello and publish a descriptor that re-delegates here.
-            let recovery = matches!(kind, "session.hello" | "community.descriptor.publish");
-            if !recovery
-                && !crate::repo::communities::get(tx, key.0)?
-                    .is_some_and(|r| r.state == crate::repo::communities::CommunityState::Active)
-            {
-                return Err(TxErr::Early(ErrorBody::host_not_authorized()));
-            }
-            // SPEC: `schema.md` stores community.create / invite.redeem records under the new
-            // binding "so a retry on the now-bound connection finds it": such a retry is looked
-            // up before the unbound-only `CONFLICT` of §6.1.
-            if UNBOUND_ONLY.contains(&kind)
-                && inp.mutating
+            // §7.3: a retry of a command that already ran gets its stored response, whatever
+            // happened since: a suspension, a hand-off, and (`schema.md`) the binding that
+            // `community.create` / `invite.redeem` made, before the unbound-only `CONFLICT` of
+            // §6.1. A banned member hears `BANNED` instead (§6.4).
+            if inp.mutating
+                && a.state() != zaun_community_protocol::model::MembershipState::Banned
                 && let Some(step) = lookup(tx, inp, key)?
             {
                 return Ok(step);
             }
+            // After a hand-off or suspension (`community.descriptor.publish` naming another host,
+            // or no delegation), or once the delegation expired (§4.3 rule 4), this host no
+            // longer operates the community. The owner may still hello and publish a
+            // descriptor that re-delegates here.
+            let recovery = matches!(kind, "session.hello" | "community.descriptor.publish");
+            if !recovery
+                && !crate::repo::communities::state_owner(tx, key.0)?
+                    .is_some_and(|r| r.operating(inp.now))
+            {
+                return Err(TxErr::Early(ErrorBody::host_not_authorized()));
+            }
             gate(a.state(), kind).map_err(|d| TxErr::Early(gate_error(d, a)))?;
+            // An owner-only row admits nobody else, whatever its bits (permissions §6),
+            // checked here once for every such command; handlers keep their own check. The
+            // host operator's bot commands do not come through here.
+            if required(kind).is_some_and(|r| r.access == Access::Owner) && !a.is_owner {
+                return Err(TxErr::Early(ErrorBody::forbidden(None, None)));
+            }
         }
         _ => gate_unbound(kind).map_err(|_| TxErr::Early(ErrorBody::not_bound()))?,
     }
     let command = Command::parse(kind, inp.env.body.get())
         .and_then(|c| c.validate_at(inp.now).map(|()| c))
         .map_err(|e| TxErr::Early(body_error(&e)))?;
-    if inp.mutating
-        && let Some(key) = inp.session.binding
-        && let Some(step) = lookup(tx, inp, key)?
-    {
-        return Ok(step);
-    }
     let quotas = limits::before(tx, limiter, inp, &command)?;
     let mut ctx = Ctx::new(tx, inp.now, inp.host, inp.info, inp.session, actor);
     let body = dispatch(&command, &mut ctx)?;

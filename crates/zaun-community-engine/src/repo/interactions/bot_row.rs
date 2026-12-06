@@ -17,10 +17,11 @@ pub struct BotRow {
 }
 
 impl BotRow {
-    /// Whether the bot runs and may answer.
+    /// Whether the bot runs and may answer: enabled, or running its current version while an
+    /// update waits for approval (§8.13).
     #[must_use]
     pub fn enabled(&self) -> bool {
-        self.state == "enabled"
+        matches!(self.state.as_str(), "enabled" | "pending_approval")
     }
 }
 

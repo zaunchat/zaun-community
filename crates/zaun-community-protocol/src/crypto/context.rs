@@ -19,7 +19,7 @@ pub enum Context {
     Descriptor,
     /// `HostDelegation`, signed by the root key.
     Delegation,
-    /// `RootRotation`, signed by the old and the new root key.
+    /// `RootRotation`, signed by the new (pre-committed) root key only.
     RootRotation,
     /// `MemberKeyRegistration`, signed by the member key.
     MemberKey,
@@ -37,13 +37,18 @@ pub enum Context {
     VoiceKeyPackage,
     /// `VoiceSenderKeys`, signed by the member key (ADR-0018). Experimental.
     VoiceSenderKeys,
+    /// A sealed `voice.signal` payload, signed by the member key (ADR-0018 §6). Experimental.
+    VoiceSignal,
     /// `BotPackage`, signed by a publisher key (ADR-0019, §4.9).
     BotPackage,
+    /// `ExportApproval`, signed by the community's current root key (§4.10).
+    ExportApproval,
 }
 
 impl Context {
-    /// Every context, in the order of the §3.5 table.
-    pub const ALL: [Self; 12] = [
+    /// Every context this crate signs or verifies. Not the §3.5 table's order or set: its
+    /// `zaun/v1/registry-catalog` has no code.
+    pub const ALL: [Self; 14] = [
         Self::Descriptor,
         Self::Delegation,
         Self::RootRotation,
@@ -55,7 +60,9 @@ impl Context {
         Self::Verification,
         Self::VoiceKeyPackage,
         Self::VoiceSenderKeys,
+        Self::VoiceSignal,
         Self::BotPackage,
+        Self::ExportApproval,
     ];
 
     /// The ASCII `ctx` bytes.
@@ -73,7 +80,9 @@ impl Context {
             Self::Verification => b"zaun/v1/verification",
             Self::VoiceKeyPackage => b"zaun/v1/voice-key-package",
             Self::VoiceSenderKeys => b"zaun/v1/voice-sender-keys",
+            Self::VoiceSignal => b"zaun/v1/voice-signal",
             Self::BotPackage => b"zaun/v1/bot-package",
+            Self::ExportApproval => b"zaun/v1/export-approval",
         }
     }
 
@@ -88,10 +97,12 @@ impl Context {
             | Self::HostSession
             | Self::MemberReauth
             | Self::ExportManifest
-            | Self::BotPackage => ContextStatus::V1,
-            Self::Checkpoint | Self::VoiceKeyPackage | Self::VoiceSenderKeys => {
-                ContextStatus::Experimental
-            }
+            | Self::BotPackage
+            | Self::ExportApproval => ContextStatus::V1,
+            Self::Checkpoint
+            | Self::VoiceKeyPackage
+            | Self::VoiceSenderKeys
+            | Self::VoiceSignal => ContextStatus::Experimental,
             Self::Verification => ContextStatus::Reserved,
         }
     }

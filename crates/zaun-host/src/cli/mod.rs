@@ -1,5 +1,5 @@
 //! The `zaun-host` command line: `init`, `run`, `address`, `id`, `status`, `doctor`,
-//! `export`, `import`, `help`.
+//! `export`, `import`, `purge`, `compact`, `bot`, `help`.
 //!
 //! Output never contains keys, passphrases or message content. `address` prints the SimpleX
 //! address on purpose (it is how owners and members connect); logs never do.
@@ -24,6 +24,7 @@ mod doctor;
 mod info;
 mod init;
 mod migrate;
+mod purge;
 mod run;
 
 use std::path::PathBuf;
@@ -101,15 +102,34 @@ pub fn main_with(args: &[String]) -> ExitCode {
             bundle,
             passphrase_file,
             descriptor,
+            approval,
+            dry_run,
         } => load(&source).and_then(|(_, c)| {
-            migrate::import(&c, &bundle, &passphrase_file, descriptor.as_deref())
+            migrate::import(
+                &c,
+                &bundle,
+                &passphrase_file,
+                descriptor.as_deref(),
+                approval.as_deref(),
+                dry_run,
+            )
         }),
+        Command::Purge {
+            source,
+            community,
+            yes,
+        } => load(&source).and_then(|(_, c)| purge::purge(&c, &community, yes)),
+        Command::Compact(source) => load(&source).and_then(|(_, c)| purge::compact(&c)),
         Command::Bot {
             source,
             request,
             yes,
             follow,
-        } => load(&source).and_then(|(_, c)| bot::bot(&c, request, yes, follow)),
+            value_files,
+        } => load(&source).and_then(|(_, c)| {
+            let request = bot::with_value_files(request, &value_files)?;
+            bot::bot(&c, request, yes, follow)
+        }),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

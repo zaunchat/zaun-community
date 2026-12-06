@@ -166,3 +166,119 @@ fn editing_a_synced_channel_copies_the_category_and_unsyncs() {
     assert_eq!(gained(&f.members[0], other), 1);
     assert_eq!(gained(&f.members[0], child), 1);
 }
+
+#[test]
+fn creating_a_channel_with_overrides_needs_manage_roles_there() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "CreateOverrides", 1);
+    let c = f.genesis.community_id;
+    let m0 = member_of(&f.members[0]);
+    let channels = seed_role(&net, c, Some(m0), P::MANAGE_CHANNELS, 1);
+    let deny_send = json!([role(RoleId::EVERYONE, P::empty(), P::SEND_MESSAGES)]);
+    let text = |overrides: Option<Value>| {
+        let mut b = json!({ "kind": { "t": "text" }, "name": "t" });
+        if let Some(o) = overrides {
+            b["overrides"] = o;
+        }
+        b
+    };
+    let refused = f.members[0].call(
+        &mut net,
+        "channel.create",
+        None,
+        text(Some(deny_send.clone())),
+    );
+    assert_eq!(code(&refused), "FORBIDDEN");
+    assert_eq!(refused["error"]["missing"], bits(P::MANAGE_ROLES));
+    // Dropping an announcement channel's default deny is an override decision too.
+    let announce = json!({ "kind": { "t": "announcement" }, "name": "a", "overrides": [] });
+    let dropped = f.members[0].call(&mut net, "channel.create", None, announce);
+    assert_eq!(code(&dropped), "FORBIDDEN");
+    ok(&f.members[0].call(&mut net, "channel.create", None, text(None)));
+    // With MANAGE_ROLES, the bits are checked in the channel being created: a parent that
+    // denies the actor a bit keeps it from granting that bit to others.
+    raw(&net)
+        .execute(
+            "UPDATE roles SET permissions = ?3 WHERE community_id = ?1 AND role_id = ?2",
+            rusqlite::params![
+                c.as_bytes(),
+                channels.as_bytes(),
+                (P::MANAGE_CHANNELS | P::MANAGE_ROLES).bits() as i64
+            ],
+        )
+        .unwrap();
+    ok(&f.members[0].call(
+        &mut net,
+        "channel.create",
+        None,
+        text(Some(deny_send.clone())),
+    ));
+    let cat = channel(
+        &mut net,
+        &mut f.owner,
+        json!({ "kind": { "t": "category" }, "name": "cat",
+                "overrides": [member(m0, P::empty(), P::ATTACH_FILES)] }),
+    );
+    let grant = json!({ "kind": { "t": "text" }, "name": "child", "parent_id": cat,
+        "overrides": [role(RoleId::EVERYONE, P::ATTACH_FILES, P::empty())] });
+    let beyond = f.members[0].call(&mut net, "channel.create", None, grant);
+    assert_eq!(code(&beyond), "FORBIDDEN");
+}
+
+#[test]
+fn stored_unknown_bits_pass_through_and_new_ones_are_refused() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Unknown", 1);
+    let c = f.genesis.community_id;
+    let ch = f.general;
+    let m0 = member_of(&f.members[0]);
+    let future = P::from_bits_retain(1 << 60);
+    ok(&f.owner.call(
+        &mut net,
+        "channel.permissions.update",
+        Some(ch),
+        set(json!([role(
+            RoleId::EVERYONE,
+            P::empty(),
+            P::SEND_MESSAGES
+        )])),
+    ));
+    // A newer peer stored an unknown bit (permissions §1.2).
+    raw(&net)
+        .execute(
+            "UPDATE permission_overwrites SET deny = deny | (1 << 60) \
+             WHERE community_id = ?1 AND channel_id = ?2",
+            rusqlite::params![c.as_bytes(), ch.as_bytes()],
+        )
+        .unwrap();
+    // Sent back unchanged, it passes through (§2.2).
+    let kept = ok(&f.owner.call(
+        &mut net,
+        "channel.permissions.update",
+        Some(ch),
+        set(json!([role(
+            RoleId::EVERYONE,
+            P::empty(),
+            P::SEND_MESSAGES | P::ADD_REACTIONS | future
+        )])),
+    ));
+    let everyone = kept["overrides"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["target"]["t"] == "role")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        everyone["deny"],
+        bits(P::SEND_MESSAGES | P::ADD_REACTIONS | future)
+    );
+    // Newly set on another target, it is refused.
+    let fresh = f.owner.call(
+        &mut net,
+        "channel.permissions.update",
+        Some(ch),
+        set(json!([member(m0, P::empty(), future)])),
+    );
+    assert_eq!(code(&fresh), "BAD_REQUEST");
+}

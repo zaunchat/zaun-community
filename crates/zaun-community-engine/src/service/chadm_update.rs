@@ -11,7 +11,7 @@ use zaun_community_protocol::permissions::Resolved;
 use super::visibility::{Viewers, settle};
 use super::{announce, audit, changes, object, reload, store, sync, target};
 use crate::repo::channels::ChannelRecord;
-use crate::repo::overrides;
+use crate::repo::{counters, delivery, overrides};
 use crate::service::{ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// `channel.update`: `VIEW_CHANNEL` + `MANAGE_CHANNELS` in the channel; a new parent must be
@@ -56,13 +56,17 @@ pub(super) fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
         Patch::Clear => rec.user_limit = None,
         Patch::Set(n) => rec.user_limit = Some(n),
     }
-    // SPEC: `retention.max_count` has no column; as in `channel.create`, only `max_age_s`
-    // is kept and the returned object shows `max_count: null`.
     if let Patch::Set(r) = body.retention {
         rec.retention_s = r.max_age_s;
+        rec.retention_count = r.max_count;
     }
     rec.parent_id = new_parent(ctx, &view, &body.parent_id)?;
-    let before = Viewers::capture(ctx.tx, c, &[ch], ctx.now_ms)?;
+    // Only a new parent or a `sync_with_parent` edit can change who views the channel
+    // (`locked` removes sending bits, never VIEW_CHANNEL).
+    let may_change = rec.parent_id != view.rec.parent_id || !body.sync_with_parent.is_keep();
+    let before = may_change
+        .then(|| Viewers::capture(ctx.tx, c, &[ch], ctx.now_ms))
+        .transpose()?;
     set_sync(ctx, &view, &mut rec, body.sync_with_parent.clone(), &chp)?;
     if let Patch::Set(h) = body.history
         && h != rec.history
@@ -70,7 +74,10 @@ pub(super) fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
         set_history(ctx, &mut rec, h)?;
     }
     store::update(ctx.tx, c, &rec)?;
-    let diff = settle(ctx, &before)?;
+    let diff = match &before {
+        Some(before) => settle(ctx, before)?,
+        None => Viewers::capture(ctx.tx, c, &[ch], ctx.now_ms)?.unchanged(),
+    };
     let now = reload(ctx, ch)?;
     let new = object(&now);
     let kept = diff.get(&ch).map(|d| d.kept.clone()).unwrap_or_default();
@@ -148,11 +155,18 @@ fn set_history(
     h: HistoryAccess,
 ) -> Result<(), ServiceError> {
     let c = ctx.community()?;
+    let leaving_none = rec.history == HistoryAccess::None;
     rec.history = h;
     rec.history_rev = rec.history_rev.saturating_add(1);
     store::add_policy(ctx.tx, c, rec.channel_id, (rec.history_rev, h), ctx.now_ms)?;
     if matches!(h, HistoryAccess::SinceJoined | HistoryAccess::None) {
         store::raise_floors_to_access(ctx.tx, c, rec.channel_id)?;
+    }
+    if leaving_none {
+        // What was posted under `none` was live-only; the stricter stamp keeps it out of
+        // history after the change (§10.6).
+        let head = counters::channel(ctx.tx, c, rec.channel_id)?.head;
+        delivery::raise_access(ctx.tx, c, rec.channel_id, head)?;
     }
     Ok(())
 }

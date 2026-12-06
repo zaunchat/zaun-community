@@ -11,8 +11,9 @@ use super::card::{config_values, manifest};
 use super::{found, owner_community};
 use crate::bot_policy::{BotEffect, ConfigValues};
 use crate::repo::bots::{self, BotRow};
-use crate::service::{Ctx, Handled, ServiceError, ok};
+use crate::service::{Ctx, Handled, ServiceError, body_error, ok};
 use crate::transport::Control;
+use zaun_community_protocol::command::Validate;
 
 /// `bot.configure`.
 ///
@@ -35,6 +36,8 @@ pub(crate) fn apply_config(
     row: &BotRow,
     body: &Configure,
 ) -> Result<Configured, ServiceError> {
+    // The operator's path skips the pipeline's body check: run it here for both.
+    body.validate().map_err(|e| body_error(&e))?;
     let declared = manifest(row).map(|m| m.config).unwrap_or_default();
     for key in body.set.keys().chain(&body.unset) {
         if !declared.contains_key(key) {

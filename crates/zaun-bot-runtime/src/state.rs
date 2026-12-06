@@ -79,7 +79,8 @@ pub(crate) enum TimerCmd {
 pub(crate) struct Guard {
     /// Its id.
     pub(crate) id: String,
-    /// A component click (auto-defer with `DEFERRED_UPDATE_MESSAGE`).
+    /// A component click (auto-defer with `DEFERRED_UPDATE_MESSAGE`; otherwise with an
+    /// ephemeral `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE`).
     pub(crate) component: bool,
     /// The bot (or the watchdog) has sent the initial response.
     pub(crate) responded: bool,

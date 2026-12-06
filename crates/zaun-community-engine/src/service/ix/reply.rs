@@ -3,14 +3,14 @@
 
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::{
-    InteractionMetadata, InteractionType, Message, MessageBody, flags,
+    InteractionMetadata, InteractionType, Message, MessageBody, assign_ids, flags,
 };
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{EphemeralOp, Event, InteractionMessage};
 use zaun_community_protocol::ids::MessageId;
 
 use super::super::mentions::honoured_mentions;
-use super::super::message::{embed_pictures, own_uploads, within_json_max};
+use super::super::message::{embed_pictures, has_link, own_uploads, within_json_max};
 use super::super::{Actor, Audience, ChannelView, Ctx, ServiceError};
 use super::post::{Post, component_files, post};
 use crate::repo::interactions::InteractionRow;
@@ -56,13 +56,26 @@ pub(super) fn send(
     let wire_flags = body.flag_bits() | extra;
     let content = body.content.clone().unwrap_or_default();
     let embeds = body.embeds.clone().unwrap_or_default();
-    let components = body.components.clone().unwrap_or_default();
+    let mut components = body.components.clone().unwrap_or_default();
+    assign_ids(&mut components);
     within_json_max(&content, &embeds, &components)?;
     let meta = metadata(row)?;
+    let mut needed = Permissions::VIEW_CHANNEL;
+    if !embeds.is_empty() || has_link(&content) {
+        needed |= Permissions::EMBED_LINKS;
+    }
     if wire_flags & flags::EPHEMERAL != 0 {
         if !body.attachments.is_empty() {
             return Err(ErrorBody::bad_request(Some("attachments")).into());
         }
+        // The same checks as a channel reply: an ephemeral message only reaches the invoker,
+        // but it shows the same things (and holds no attachments for pictures to name).
+        let chp = bot.resolver(ctx.now_ms).channel(&view.input());
+        chp.require(needed).map_err(|d| ctx.deny(&d))?;
+        embed_pictures(&embeds, &[])?;
+        component_files(&components, &[])?;
+        let mentions =
+            honoured_mentions(ctx, bot, &chp, body.mentions.clone().unwrap_or_default())?;
         let message = Message {
             message_id: ctx.new_id(MessageId::random)?,
             channel_id: view.id(),
@@ -76,7 +89,7 @@ pub(super) fn send(
             flags: wire_flags,
             interaction_metadata: Some(Box::new(meta)),
             reply_to: None,
-            mentions: body.mentions.clone().unwrap_or_default(),
+            mentions,
             attachments: Vec::new(),
             reactions: Vec::new(),
         };
@@ -86,10 +99,6 @@ pub(super) fn send(
             id,
             ephemeral: json,
         });
-    }
-    let mut needed = Permissions::VIEW_CHANNEL;
-    if !embeds.is_empty() || content.contains("://") {
-        needed |= Permissions::EMBED_LINKS;
     }
     if !body.attachments.is_empty() {
         needed |= Permissions::ATTACH_FILES;

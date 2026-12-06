@@ -20,6 +20,11 @@ pub enum Who {
     Connection(i64),
     /// One member.
     Member(CommunityId, MemberId),
+    /// One member's `voice.keys`, a budget of its own inside `voice` (each fans out to every
+    /// participant).
+    MemberKeys(CommunityId, MemberId),
+    /// One member's `voice.signal`s to one other participant.
+    MemberTarget(CommunityId, MemberId, MemberId),
     /// One invitation, by its secret hash.
     Invite([u8; 32]),
     /// One channel.
@@ -37,6 +42,8 @@ impl Who {
         match self {
             Self::Connection(_) => "connection",
             Self::Member(..) => "member",
+            Self::MemberKeys(..) => "member_keys",
+            Self::MemberTarget(..) => "member_target",
             Self::Invite(_) => "invite",
             Self::Channel(..) => "channel",
             Self::Community(_) => "community",
@@ -49,7 +56,7 @@ impl Who {
     pub const fn scope(self) -> RateScope {
         match self {
             Self::Connection(_) => RateScope::Connection,
-            Self::Member(..) => RateScope::Member,
+            Self::Member(..) | Self::MemberKeys(..) | Self::MemberTarget(..) => RateScope::Member,
             Self::Invite(_) => RateScope::Invite,
             Self::Channel(..) => RateScope::Channel,
             Self::Community(_) => RateScope::Community,

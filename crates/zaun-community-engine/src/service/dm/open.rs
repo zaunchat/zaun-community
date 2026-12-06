@@ -45,7 +45,9 @@ fn pair(
         // A DM is always between one bot and one person.
         _ => return Err(ErrorBody::bad_request(Some("member_id")).into()),
     };
-    let takes_dms = state == "enabled" && grants.capabilities.dms;
+    let grants = crate::bot_policy::effective(ctx.host.bots.as_ref(), &grants);
+    let running = matches!(state.as_str(), "enabled" | "pending_approval");
+    let takes_dms = running && grants.capabilities.dms;
     match (takes_dms, actor_is_bot) {
         (true, _) => Ok(Pair {
             bot,
@@ -128,6 +130,7 @@ fn create(ctx: &mut Ctx<'_>, c: CommunityId, p: &Pair) -> Result<ChannelId, Serv
         // Two participants: names reveal nothing the DM does not.
         typing: zaun_community_protocol::model::TypingMode::Named,
         retention_s: None,
+        retention_count: None,
         history: HistoryAccess::Full,
         history_rev: 1,
         created_at: now,
@@ -151,7 +154,8 @@ fn create(ctx: &mut Ctx<'_>, c: CommunityId, p: &Pair) -> Result<ChannelId, Serv
         },
     )?;
     for m in [p.bot, p.person] {
-        delivery::set_floor(ctx.tx, c, m, id, 1, now)?;
+        // A DM participant has had access since the DM began (§8.15).
+        delivery::set_floor(ctx.tx, c, m, id, 1, 0, now)?;
     }
     announce(ctx, c, id, vec![p.bot, p.person])?;
     Ok(id)

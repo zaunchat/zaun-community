@@ -88,4 +88,11 @@ pub enum RateCategory {
     Reports,
     /// `dms`: opening direct messages, and a bot writing into one nobody answered (§8.15).
     Dms,
+    /// `interactions`: `interaction.create` (§8.14, §12).
+    Interactions,
+    /// `hello`: `session.hello`, whose welcome the host signs (§6.2).
+    Hello,
+    /// `profile`: changes every online member is told about (`member.status.set`, one's own
+    /// `member.update`).
+    Profile,
 }

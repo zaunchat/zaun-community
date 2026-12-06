@@ -127,7 +127,7 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("signal.typing", json!({"channel_id": A, "member_ids": [A]})),
         (
             "signal.presence",
-            json!({"member_id": A, "status": {"t": "dnd"}}),
+            json!({"presences": [{"member_id": A, "status": {"t": "dnd"}}]}),
         ),
         (
             "bot.updated",
@@ -173,6 +173,7 @@ fn samples() -> Vec<(&'static str, Value)> {
             dm
         }),
         ("dm.closed", json!({"channel_id": A})),
+        ("sync.resume_hint", json!({})),
     ]
 }
 

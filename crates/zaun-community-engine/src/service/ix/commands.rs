@@ -15,11 +15,14 @@ use crate::repo::app_commands;
 /// `FORBIDDEN` for a member that is not a bot, `INTERNAL`.
 pub fn set(ctx: &mut Ctx<'_>, body: &Set) -> Handled {
     let (actor, bot) = bot_actor(ctx)?;
+    let before = app_commands::of_bot(ctx.tx, actor.community, bot.bot_id)?;
     let stored =
         app_commands::replace(ctx.tx, actor.community, bot.bot_id, &body.commands, || {
             CommandId::random().map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
         })?;
-    if bot.enabled() {
+    // A bot sets its commands on every start: an unchanged list tells nobody anything.
+    let changed = !same_commands(&before, &stored);
+    if bot.enabled() && changed {
         let event = Event::CommandUpdated(CommandsUpdated {
             bot_id: bot.bot_id,
             commands: stored.clone(),
@@ -27,6 +30,14 @@ pub fn set(ctx: &mut Ctx<'_>, body: &Set) -> Handled {
         ctx.emit_member(&Audience::Admitted { except: None }, &event)?;
     }
     ok(&Commands { commands: stored })
+}
+
+/// Whether two lists hold the same commands, whatever their order.
+fn same_commands(
+    a: &[zaun_community_protocol::command::object::ApplicationCommand],
+    b: &[zaun_community_protocol::command::object::ApplicationCommand],
+) -> bool {
+    a.len() == b.len() && a.iter().all(|x| b.contains(x))
 }
 
 /// `command.list`: the commands of enabled bots.

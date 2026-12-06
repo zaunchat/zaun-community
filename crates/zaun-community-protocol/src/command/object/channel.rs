@@ -93,16 +93,17 @@ pub struct Override {
 }
 
 impl Override {
-    /// `allow & deny == 0` and only channel-scoped bits (permissions §2.2).
-    ///
-    /// SPEC: permissions §1.2 says unknown bits in overrides are preserved, but §2.2 says
-    /// bits outside `CHANNEL_SCOPED` MUST be 0; for a command that sets an override the
-    /// stricter §2.2 rule applies, so unknown bits are rejected here.
+    /// `allow & deny == 0` and no known bit outside `CHANNEL_SCOPED` (permissions §2.2).
+    /// Unknown bits pass here: only the host knows which are already stored, and it rejects
+    /// the newly set ones (`validate_override`, permissions §1.2).
     pub(crate) fn check(&self, field: &str) -> Result<(), BodyError> {
         if self.allow.intersects(self.deny) {
             return Err(BodyError::bad(field, "allow and deny overlap"));
         }
-        if !Permissions::CHANNEL_SCOPED.contains(self.allow.union(self.deny)) {
+        // Known bits only: bitflags' `!` would truncate, so intersect with `KNOWN` first.
+        if (self.allow.union(self.deny) & Permissions::KNOWN)
+            .intersects(Permissions::COMMUNITY_SCOPED)
+        {
             return Err(BodyError::bad(
                 field,
                 "only channel-scoped bits may be overridden",

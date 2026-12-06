@@ -5,6 +5,7 @@
 //! not (`schema.md`).
 
 mod flow;
+mod fragments;
 mod table;
 
 use std::collections::VecDeque;
@@ -13,9 +14,11 @@ use zaun_community_protocol::event::RemovalReason;
 use zaun_community_protocol::framing::Reassembler;
 use zaun_community_protocol::ids::{Challenge, CommunityId, DescriptorHash, MemberId, RequestId};
 
+use crate::service::HelloProof;
 use crate::transport::TransportRef;
 
-pub use flow::{ACTIVE_MS, Flow, QUEUE_MAX, Queued, STALL_MS};
+pub use flow::{ACTIVE_MS, Flow, HINT_AGAIN_MS, PERSIST_ACK_MS, QUEUE_MAX, Queued, STALL_MS};
+pub use fragments::{UNBOUND_BUFFERED, UNBOUND_FRAME, unbound_reassembler};
 pub use table::ConnTable;
 
 /// Most idempotency records kept for one unbound connection (§7.3, `(connection, request_id)`).
@@ -32,7 +35,7 @@ pub const REPEAT_QUIET_MS: u64 = 30_000;
 
 /// The `session.hello` that issued the current challenge: a resend with the same
 /// `request_id` and body hash gets that challenge again (§7.3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IssuedHello {
     /// The hello's id.
     pub request_id: RequestId,
@@ -40,6 +43,8 @@ pub struct IssuedHello {
     pub body_hash: [u8; 32],
     /// The challenge it was given.
     pub challenge: Challenge,
+    /// The proof its welcome carried.
+    pub proof: Option<HelloProof>,
 }
 
 /// A request this connection answered, and when.
@@ -144,18 +149,19 @@ impl ConnState {
     }
 
     /// The challenge an earlier send of this same hello was given, if it is still the
-    /// current, valid one.
+    /// current, valid one, and the proof that send got.
     #[must_use]
     pub fn retried_hello(
         &self,
         request_id: RequestId,
         body_hash: &[u8; 32],
         now: u64,
-    ) -> Option<Challenge> {
-        let h = self.hello?;
+    ) -> Option<(Challenge, Option<HelloProof>)> {
+        let h = self.hello.as_ref()?;
         (h.request_id == request_id && h.body_hash == *body_hash)
             .then_some(h.challenge)
             .filter(|c| self.valid_challenge(now) == Some(*c))
+            .map(|c| (c, h.proof.clone()))
     }
 
     /// Whether this same request (id and body) was answered here less than

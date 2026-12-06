@@ -30,6 +30,7 @@ pub mod member_roles;
 pub mod member_state;
 pub mod member_status;
 pub mod members;
+pub mod message_events;
 mod message_read;
 pub mod messages;
 pub mod overrides;

@@ -36,6 +36,9 @@ fn write_address(config: &FileConfig, address: &str) -> Result<(), HostError> {
 
 /// Runs `run`: starts the host and blocks until the SimpleX client stops.
 pub(super) fn run(config: &FileConfig) -> Result<(), HostError> {
+    // host.db, the store and the bots' data live here: refuse to serve from a directory
+    // others can read or write (`zaun-host doctor` reports the same).
+    private_file::check_private_dir(config.layout().dir())?;
     let log = Logger::new(config.log_level);
     let host_config = HostConfig::from_file(config)?;
     let mut host = Host::start(host_config)?;
@@ -60,4 +63,29 @@ pub(super) fn run(config: &FileConfig) -> Result<(), HostError> {
     host.wait();
     drop(control);
     Err(HostError::Invalid("the SimpleX client stopped"))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+    use crate::private_file::PrivateFileError;
+
+    #[test]
+    fn run_refuses_a_data_directory_open_to_others_before_starting() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o750)).unwrap();
+        let config = FileConfig::parse(&crate::config::render(dir.path(), &[], &[])).unwrap();
+        let err = run(&config).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                HostError::SecretFile(PrivateFileError::DirTooOpen { mode: 0o750, .. })
+            ),
+            "{err}"
+        );
+        assert!(err.to_string().contains("chmod 700"));
+    }
 }

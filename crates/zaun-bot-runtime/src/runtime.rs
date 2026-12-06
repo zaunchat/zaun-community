@@ -128,13 +128,7 @@ impl Runtime {
         link: Box<dyn HostLink>,
         config: Vec<(String, String)>,
     ) -> Result<(), RuntimeError> {
-        if bot_id.is_empty()
-            || !bot_id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        {
-            return Err(RuntimeError::Engine("bot id must be base64url".to_owned()));
-        }
+        safe_id(bot_id)?;
         let mut bots = self
             .bots
             .lock()
@@ -144,7 +138,7 @@ impl Runtime {
         }
         let kv_path = (grants.capabilities.storage_bytes > 0)
             .then(|| self.config.storage_dir.join(bot_id))
-            .map(|dir| std::fs::create_dir_all(&dir).map(|()| dir.join("kv.db")))
+            .map(|dir| private_dir(&dir).map(|()| dir.join("kv.db")))
             .transpose()
             .map_err(|e| RuntimeError::Engine(format!("storage: {e}")))?;
         let limits = Limits {
@@ -247,6 +241,42 @@ impl Runtime {
         }
     }
 
+    /// Stops the bot (as [`unload`](Self::unload)) and deletes its storage folder
+    /// (`<storage_dir>/<bot_id>`: `kv.db` and the rest) once its thread has finished, on a
+    /// thread of its own, so the caller never waits on the bot.
+    ///
+    /// # Errors
+    /// [`RuntimeError::Engine`] for an id that is not base64url, or when the thread cannot
+    /// start.
+    pub fn delete_data(&self, bot_id: &str) -> Result<(), RuntimeError> {
+        safe_id(bot_id)?;
+        self.unload(bot_id);
+        let last = self.retiring.lock().ok().and_then(|mut r| r.remove(bot_id));
+        let dir = self.config.storage_dir.join(bot_id);
+        let reports = self.reports_tx.clone();
+        let id = bot_id.to_owned();
+        std::thread::Builder::new()
+            .name(format!("zaun-bot-delete-{bot_id}"))
+            .spawn(move || {
+                if let Some(t) = last {
+                    let _ = t.join();
+                }
+                match std::fs::remove_dir_all(&dir) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => {
+                        let _ = reports.try_send(RuntimeReport::Log {
+                            bot_id: id,
+                            level: crate::report::LogLevel::Warn,
+                            line: format!("storage not deleted: {e}"),
+                        });
+                    }
+                }
+            })
+            .map(drop)
+            .map_err(|e| RuntimeError::Engine(format!("thread: {e}")))
+    }
+
     /// What the bot's thread is doing: its queue and the call it is in. `None` when it is
     /// not loaded.
     #[must_use]
@@ -277,6 +307,28 @@ impl Runtime {
     pub fn reports(&self) -> Receiver<RuntimeReport> {
         self.reports.clone()
     }
+}
+
+/// Creates `dir` (and its parents) for the host's user only, narrowing an existing one.
+fn private_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)?;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+}
+
+/// `bot_id` names a folder under the storage directory: base64url only.
+fn safe_id(bot_id: &str) -> Result<(), RuntimeError> {
+    if bot_id.is_empty()
+        || !bot_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(RuntimeError::Engine("bot id must be base64url".to_owned()));
+    }
+    Ok(())
 }
 
 impl Drop for Runtime {

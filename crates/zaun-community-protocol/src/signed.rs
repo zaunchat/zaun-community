@@ -1,4 +1,4 @@
-//! Signed objects (specification §4.1–4.6).
+//! Signed objects (specification §4.1–4.10).
 //!
 //! Each object has a canonical encoding (§3.1) starting with its `format` byte (`0x01`), a
 //! fixed signature context (§3.5) and per-field rules checked on both encode and decode, so an
@@ -14,6 +14,7 @@ mod bot_package;
 mod delegation;
 mod descriptor;
 mod error;
+mod export_approval;
 mod export_manifest;
 mod fields;
 mod member_key;
@@ -32,9 +33,12 @@ pub use bot_package::{
 pub use delegation::{HostDelegation, Scopes};
 pub use descriptor::{
     AdmissionMode, AdmissionSummary, CommunityDescriptor, DelegationRef, Discovery,
-    VerificationLevel,
+    VerificationLevel, claimed_embedded_rotation,
 };
-pub use error::{RegistrationError, RotationError, SessionProofError, SignedError, ValidityError};
+pub use error::{
+    ApprovalError, RegistrationError, RotationError, SessionProofError, SignedError, ValidityError,
+};
+pub use export_approval::ExportApproval;
 pub use export_manifest::{
     ENTRY_NAME_MAX, EXPORT_FORMAT, ExportManifest, MANIFEST_ENTRIES_MAX, ManifestEntry,
 };
@@ -44,5 +48,6 @@ pub use object::{FORMAT_V1, Signed, SignedObject};
 pub use rotation::{ChainHead, RootRotation, SignedRootRotation, claimed_genesis, verify_chain};
 pub use session::HostSessionProof;
 pub use validity::{
-    AcceptedState, CLOCK_SKEW_MS, ValidDescriptor, ValidPair, validate_descriptor, validate_pair,
+    AcceptedState, CLOCK_SKEW_MS, ValidDescriptor, ValidPair, delegation_expired,
+    validate_descriptor, validate_pair,
 };

@@ -1,17 +1,13 @@
-//! The genesis descriptor, the first delegation and `community.create` (§4.1, §4.2, §8.1).
+//! The genesis descriptor and the first delegation (§4.1, §4.2).
 
 use super::{DescriptorContent, HostInfo};
 use crate::client::BuildError;
-use crate::command::Validate;
-use crate::command::community::Create;
-use crate::command::object::NewProfile;
 use crate::crypto::{self, SecretKey};
-use crate::ids::{Challenge, CommunityId};
+use crate::ids::CommunityId;
 use crate::keys::PublicKey;
 use crate::limits::PROTOCOL_VERSION;
 use crate::signed::{
-    CommunityDescriptor, DelegationRef, HostDelegation, MemberKeyRegistration, Purpose, Scopes,
-    Signed, SignedObject,
+    CommunityDescriptor, DelegationRef, HostDelegation, Scopes, Signed, SignedObject,
 };
 
 /// A signed genesis descriptor (revision 1) and the delegation it references (epoch 1).
@@ -60,22 +56,38 @@ pub fn delegate(
 /// Builds and signs the genesis pair: delegation epoch 1 to `host` (no expiry, ADR-0005),
 /// descriptor revision 1 naming it, with `owner_member_key` as the owner binding.
 ///
+/// `recovery` is the public half of the recovery key (the next root key,
+/// [`super::generate_recovery_key`]): its `next_root_hash` is the genesis commitment, part of
+/// the community id (§2, §4.6). Its secret is needed for the first rotation.
+///
 /// # Errors
+/// [`BuildError::OwnerIsRoot`] when `owner_member_key` is the root key;
+/// [`BuildError::WrongRecoveryKey`] when `recovery` is the root key or the owner key;
 /// [`BuildError::Signed`] for a field rule or a signing failure.
 pub fn genesis(
     root: &SecretKey,
+    recovery: &PublicKey,
     owner_member_key: &PublicKey,
     content: DescriptorContent,
     host: &HostInfo,
     now_ms: u64,
 ) -> Result<Genesis, BuildError> {
     let root_public_key = root.public_key();
-    let community_id = crypto::community_id(&root_public_key);
+    if *owner_member_key == root_public_key {
+        return Err(BuildError::OwnerIsRoot);
+    }
+    if *recovery == root_public_key || recovery == owner_member_key {
+        return Err(BuildError::WrongRecoveryKey);
+    }
+    let genesis_next_hash = crypto::next_root_hash(recovery);
+    let community_id = crypto::community_id(&root_public_key, &genesis_next_hash);
     let delegation = delegate(root, community_id, host, 1, None, now_ms)?;
     let descriptor = CommunityDescriptor {
         community_id,
         revision: 1,
         root_public_key,
+        genesis_next_hash,
+        next_root_hash: genesis_next_hash,
         rotations: Vec::new(),
         min_suite: 1,
         name: content.name,
@@ -104,42 +116,4 @@ pub fn genesis(
         descriptor,
         delegation,
     })
-}
-
-/// The `community.create` body (§8.1): the genesis pair, the owner's member key and its
-/// registration (purpose 1) for the host's current `host_challenge` (from the welcome).
-///
-/// # Errors
-/// [`BuildError::OwnerKey`] when `member` is not the owner binding; signing or body errors.
-pub fn create_body(
-    genesis: &Genesis,
-    member: &SecretKey,
-    host_challenge: Challenge,
-    display_name: impl Into<String>,
-    now_ms: u64,
-) -> Result<Create, BuildError> {
-    let member_public_key = member.public_key();
-    if member_public_key != genesis.descriptor.object().owner_member_key {
-        return Err(BuildError::OwnerKey);
-    }
-    let registration = MemberKeyRegistration {
-        purpose: Purpose::CreateCommunity,
-        community_id: genesis.community_id(),
-        host_id: genesis.delegation.object().host_id,
-        host_challenge,
-        member_public_key: member_public_key.clone(),
-        issued_at: now_ms,
-    };
-    let registration = registration.sign(member)?;
-    let body = Create {
-        descriptor: genesis.descriptor.to_json(),
-        delegation: genesis.delegation.to_json(),
-        member_public_key,
-        registration: registration.to_json(),
-        profile: NewProfile {
-            display_name: display_name.into(),
-        },
-    };
-    body.validate().map_err(BuildError::Body)?;
-    Ok(body)
 }

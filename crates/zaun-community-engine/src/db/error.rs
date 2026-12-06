@@ -52,6 +52,9 @@ pub enum DbError {
         #[source]
         source: rusqlite::Error,
     },
+    /// Another connection kept `wal_checkpoint(TRUNCATE)` from emptying the WAL.
+    #[error("another process is reading host.db, so its WAL was not emptied; try again")]
+    CheckpointBusy,
     /// Any other SQLite error.
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),

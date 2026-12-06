@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use serde_json::{Value, json};
 
-use crate::convert::in_event::event;
+use crate::convert::in_event::{event, events};
 use crate::convert::in_interaction::{interaction, is_component};
 use crate::convert::out_command::choice;
 use crate::imports::set_commands;
@@ -264,6 +264,12 @@ impl Supervisor {
                 self.with(|i| i.on_voice_event(&e));
                 return;
             }
+            BotInput::Track(json) => {
+                if let Ok(v) = serde_json::from_str::<Value>(json) {
+                    self.track_dms(&v);
+                }
+                return;
+            }
         };
         let Ok(v) = serde_json::from_str::<Value>(json) else {
             self.log("unreadable input");
@@ -272,8 +278,9 @@ impl Supervisor {
         match input {
             BotInput::Event(_) => {
                 self.track_dms(&v);
-                let e = event(&v, &self.dms);
-                self.with(|i| i.on_event(&e));
+                for e in events(&v, &self.dms) {
+                    self.with(|i| i.on_event(&e));
+                }
                 // Kept after it was handled, so a start inside `with` does not replay it too.
                 if v.get("type").and_then(Value::as_str) == Some("bot.ready") {
                     self.ready = Some(v);
@@ -283,7 +290,7 @@ impl Supervisor {
                 self.autocomplete(&v)
             }
             BotInput::Interaction(_) => self.interaction(&v),
-            BotInput::Voice(_) => {}
+            BotInput::Voice(_) | BotInput::Track(_) => {}
         }
     }
 

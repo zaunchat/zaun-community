@@ -41,7 +41,14 @@ pub(crate) struct VoiceSetup {
     /// Media may go directly to listeners when the host has no relay.
     pub(crate) direct: bool,
     pub(crate) notices: Sender<(BotId, VoiceNotice)>,
+    /// Most bytes of Ogg tracks the bot may have handed over at once (queued and playing):
+    /// its memory grant, at most [`OGG_BUDGET_MAX`]. They live in the host, outside the
+    /// bot's own memory limit.
+    pub(crate) ogg_budget: usize,
 }
+
+/// The largest [`VoiceSetup::ogg_budget`].
+pub(crate) const OGG_BUDGET_MAX: usize = 64 << 20;
 
 pub(super) struct Worker {
     setup: VoiceSetup,
@@ -123,7 +130,7 @@ impl Worker {
                 recv(stay) -> e => match e {
                     Ok(e) => self.stay_event(e),
                     // The stay's threads are gone and its `Ended` was lost.
-                    Err(_) => self.stay_ended(None),
+                    Err(_) => self.stay_ended(None, None),
                 },
                 recv(player_events) -> e => if let Ok(e) = e { self.player_event(e) },
                 default(Duration::from_millis(500)) => {}
@@ -146,7 +153,7 @@ impl Worker {
                 self.participants.retain(|m| *m != member);
                 self.notify(VoiceNotice::MemberLeft(member.to_b64()));
             }
-            VoiceEvent::Ended { reason, .. } => self.stay_ended(reason),
+            VoiceEvent::Ended { reason, moved_to } => self.stay_ended(reason, moved_to),
             _ => {}
         }
     }

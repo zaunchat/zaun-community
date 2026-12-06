@@ -351,6 +351,7 @@ dependencies = [
  "cipher",
  "cpufeatures 0.3.1",
  "rand_core 0.10.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -363,6 +364,7 @@ dependencies = [
  "chacha20",
  "cipher",
  "poly1305",
+ "zeroize",
 ]
 
 [[package]]
@@ -2589,7 +2591,7 @@ checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 [[package]]
 name = "simplex-client"
 version = "0.6.0"
-source = "git+https://github.com/zaunchat/zaun-client?rev=02daa14887c279bace8a09b64ec7ae3baddc28b7#02daa14887c279bace8a09b64ec7ae3baddc28b7"
+source = "git+https://github.com/zaunchat/zaun-client?rev=bf61f0df33cc0e39c3d003c25974a64abcbf4875#bf61f0df33cc0e39c3d003c25974a64abcbf4875"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -2855,7 +2857,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.52.0",
@@ -3840,7 +3842,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-bench"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -3850,7 +3852,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-bot-runtime"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
  "crossbeam-channel",
  "rusqlite",
@@ -3865,12 +3867,16 @@ dependencies = [
 
 [[package]]
 name = "zaun-community-engine"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
+ "chacha20poly1305",
+ "getrandom 0.3.4",
+ "hkdf",
  "proptest",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha3",
  "tempfile",
  "thiserror",
  "zaun-community-protocol",
@@ -3879,7 +3885,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-community-protocol"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
  "aes-gcm",
  "base64 0.23.1",
@@ -3901,15 +3907,19 @@ dependencies = [
 
 [[package]]
 name = "zaun-host"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
  "argon2",
+ "base64 0.23.1",
  "chacha20poly1305",
  "crossbeam-channel",
  "getrandom 0.3.4",
+ "hmac",
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
+ "sha1",
  "simplex-client",
  "tempfile",
  "thiserror",
@@ -3923,7 +3933,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-voice"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
  "crossbeam-channel",
  "rustls",

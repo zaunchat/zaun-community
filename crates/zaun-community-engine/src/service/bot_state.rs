@@ -20,7 +20,7 @@ pub(super) fn set_enabled(ctx: &mut Ctx<'_>, policy: &BotPolicy, bot: BotId, on:
     let c = owner_community(ctx)?;
     let row = found(ctx, c, bot)?;
     let row = switch(ctx, c, policy, row, on)?;
-    ok(&card_for(&row, true))
+    ok(&card_for(&row, Some(policy), true))
 }
 
 /// Enables or disables `row` (shared with the operator path).

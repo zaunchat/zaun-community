@@ -20,6 +20,14 @@ impl Bridge {
             LocalOutbound::Text { to, text } => self.frame(&to, &text),
             LocalOutbound::Control(Control::Bot(BotEffect::Load(load))) => self.load(*load),
             LocalOutbound::Control(Control::Bot(BotEffect::Unload { bot_id })) => self.stop(bot_id),
+            LocalOutbound::Control(Control::Bot(BotEffect::DeleteData { bot_id })) => {
+                self.stop(bot_id);
+                let key = bot_id.to_b64();
+                if let Err(e) = self.runtime.delete_data(&key) {
+                    self.log
+                        .warn(format_args!("bot {key}: storage not deleted: {e}"));
+                }
+            }
             LocalOutbound::Control(Control::Bot(BotEffect::Config { bot_id, config })) => {
                 let key = bot_id.to_b64();
                 if let Err(e) = self.runtime.configure(&key, config.0) {
@@ -155,6 +163,9 @@ impl Bridge {
                 clock: Arc::clone(&self.setup.clock),
                 direct: self.setup.voice_direct,
                 notices: self.notices.0.clone(),
+                ogg_budget: convert::limits(load)
+                    .memory_bytes
+                    .min(crate::bots::voice::OGG_BUDGET_MAX),
             };
             match BotVoice::start(setup, self.req_tx.clone()) {
                 Ok(v) => conn.voice = Some(v),

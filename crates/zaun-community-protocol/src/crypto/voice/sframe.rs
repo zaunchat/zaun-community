@@ -275,13 +275,13 @@ impl fmt::Debug for FrameSealer {
 
 /// Counters seen behind the highest one (RFC 9605 §9.3 leaves replay protection to us).
 #[derive(Debug, Clone, Copy, Default)]
-struct ReplayWindow {
+pub(super) struct ReplayWindow {
     highest: Option<u64>,
     seen: u128,
 }
 
 impl ReplayWindow {
-    fn check(&self, ctr: u64) -> Result<(), VoiceError> {
+    pub(super) fn check(&self, ctr: u64) -> Result<(), VoiceError> {
         let Some(top) = self.highest else {
             return Ok(());
         };
@@ -295,7 +295,7 @@ impl ReplayWindow {
         Ok(())
     }
 
-    fn mark(&mut self, ctr: u64) {
+    pub(super) fn mark(&mut self, ctr: u64) {
         match self.highest {
             Some(top) if ctr <= top => self.seen |= 1u128 << (top - ctr),
             Some(top) => {

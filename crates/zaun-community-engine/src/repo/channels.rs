@@ -33,6 +33,8 @@ pub struct ChannelRecord {
     pub typing: TypingMode,
     /// Retention in seconds; `None` keeps messages.
     pub retention_s: Option<u64>,
+    /// The most messages kept (`retention.max_count`); `None` keeps every message.
+    pub retention_count: Option<u64>,
     /// The current history policy.
     pub history: HistoryAccess,
     /// The current `channel_history_policies.rev`.
@@ -45,11 +47,11 @@ pub struct ChannelRecord {
 
 const COLUMNS: &str = "channel_id, kind, name, topic, parent_id, position, sync_with_parent, \
     slowmode_s, locked, retention_s, history_access, history_last_n, history_policy_rev, created_at, \
-    typing";
+    typing, retention_count";
 /// [`COLUMNS`] plus the kind-specific settings kept in `config`.
 const SELECT: &str = "channel_id, kind, name, topic, parent_id, position, sync_with_parent, \
     slowmode_s, locked, retention_s, history_access, history_last_n, history_policy_rev, \
-    created_at, json_extract(config, '$.user_limit'), typing";
+    created_at, json_extract(config, '$.user_limit'), typing, retention_count";
 
 /// The `config` JSON of `rec`: its kind-specific settings.
 #[must_use]
@@ -72,7 +74,7 @@ pub fn insert(
     let (access, last_n) = history_text(rec.history);
     conn.prepare_cached(&format!(
         "INSERT INTO channels (community_id, {COLUMNS}, config) VALUES \
-             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)"
+             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)"
     ))?
     .execute(params![
         community.as_bytes(),
@@ -91,6 +93,7 @@ pub fn insert(
         sql::int(rec.history_rev)?,
         sql::int(rec.created_at)?,
         typing_text(rec.typing),
+        sql::opt_int(rec.retention_count)?,
         config_json(rec),
     ])?;
     conn.prepare_cached(
@@ -161,6 +164,75 @@ pub fn policy(
     .optional()
 }
 
+/// The lowest and highest `created_seq` of the messages accepted under revision `rev` of the
+/// channel (deleted ones included); `None` when there are none. Two seeks on
+/// `messages_by_rev`.
+///
+/// # Errors
+/// SQLite errors.
+pub fn rev_span(
+    conn: &Connection,
+    community: CommunityId,
+    channel: ChannelId,
+    rev: u64,
+) -> rusqlite::Result<Option<(u64, u64)>> {
+    let mut span = [None, None];
+    for (i, f) in ["min", "max"].into_iter().enumerate() {
+        span[i] = conn
+            .prepare_cached(&format!(
+                "SELECT {f}(created_seq) FROM messages WHERE community_id = ?1 \
+                 AND channel_id = ?2 AND policy_rev = ?3"
+            ))?
+            .query_row(
+                params![community.as_bytes(), channel.as_bytes(), sql::int(rev)?],
+                |row| row.get::<_, Option<i64>>(0),
+            )?
+            .and_then(|v| u64::try_from(v).ok());
+    }
+    Ok(span[0].zip(span[1]))
+}
+
+/// The highest `created_seq` at or below `upto` of a message accepted under a
+/// `since_joined` or `none` revision of the channel; 0 when none. One seek per such revision
+/// (`messages_by_rev`); a channel that never had one costs one primary-key range read.
+///
+/// # Errors
+/// SQLite errors.
+pub fn last_restricted_message(
+    conn: &Connection,
+    community: CommunityId,
+    channel: ChannelId,
+    upto: u64,
+) -> rusqlite::Result<u64> {
+    let strict = conn
+        .prepare_cached(
+            "SELECT rev FROM channel_history_policies WHERE community_id = ?1 \
+             AND channel_id = ?2 AND access IN ('since_joined', 'none')",
+        )?
+        .query_map(params![community.as_bytes(), channel.as_bytes()], |row| {
+            sql::uint(row, 0)
+        })?
+        .collect::<rusqlite::Result<Vec<u64>>>()?;
+    let mut last = conn.prepare_cached(
+        "SELECT max(created_seq) FROM messages WHERE community_id = ?1 AND channel_id = ?2 \
+         AND policy_rev = ?3 AND created_seq <= ?4",
+    )?;
+    let mut out = 0;
+    for rev in strict {
+        let seq: Option<i64> = last.query_row(
+            params![
+                community.as_bytes(),
+                channel.as_bytes(),
+                sql::int(rev)?,
+                sql::int(upto)?
+            ],
+            |row| row.get(0),
+        )?;
+        out = out.max(seq.map_or(0, |s| u64::try_from(s).unwrap_or(0)));
+    }
+    Ok(out)
+}
+
 fn decode(row: &Row<'_>) -> rusqlite::Result<ChannelRecord> {
     let access: String = row.get(10)?;
     Ok(ChannelRecord {
@@ -180,6 +252,7 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<ChannelRecord> {
         created_at: sql::uint(row, 13)?,
         user_limit: row.get(14)?,
         typing: sql::text(row, 15, parse_typing)?,
+        retention_count: sql::opt_uint(row, 16)?,
     })
 }
 

@@ -84,6 +84,7 @@ fn channel(
         locked: false,
         typing: zaun_community_protocol::model::TypingMode::Named,
         retention_s: None,
+        retention_count: None,
         history: HistoryAccess::Full,
         history_rev: 1,
         created_at: T0,

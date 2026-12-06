@@ -89,6 +89,8 @@ mod tests {
             ("2001:db8::1", false),
             ("2001::1", false),
             ("64:ff9b::a00:1", false),
+            // NAT64's local-use prefix (RFC 8215), inside the 64:ff9b::/32 refused.
+            ("64:ff9b:1::a00:1", false),
             ("2002:a00:1::", false),
             ("::ffff:127.0.0.1", false),
             ("::ffff:10.0.0.1", false),

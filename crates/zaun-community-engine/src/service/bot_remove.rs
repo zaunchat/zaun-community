@@ -8,13 +8,14 @@ use zaun_community_protocol::ids::{BotId, CommunityId};
 use super::card::unload_effects;
 use super::events::{announce_commands, announce_removed};
 use super::{found, owner_community};
+use crate::bot_policy::BotEffect;
 use crate::repo::bots::{self, BotRow};
 use crate::repo::member_state;
 use crate::service::member::mr_roles;
 use crate::service::{Audience, Ctx, Handled, ServiceError, ok};
 
 /// `bot.remove`: the member leaves (its messages stay), the managed role and commands go, and
-/// with `delete_data` the packages too.
+/// with `delete_data` the packages and the bot's storage too.
 ///
 /// # Errors
 /// `FORBIDDEN`, `NOT_FOUND`, `INTERNAL`.
@@ -54,6 +55,13 @@ pub(crate) fn remove_row(
             }),
         )?;
         ctx.changes.controls.extend(unload_effects(row));
+        if delete_data {
+            ctx.changes
+                .controls
+                .push(crate::transport::Control::Bot(BotEffect::DeleteData {
+                    bot_id: row.bot_id,
+                }));
+        }
     }
     if delete_data {
         for sha3 in [row.package_sha3, row.previous_sha3, row.pending_sha3]

@@ -105,6 +105,7 @@ impl Engine {
                         request_id,
                         body_hash,
                         challenge,
+                        proof: changes.hello_proof.clone(),
                     });
                 }
                 return Reply {

@@ -70,6 +70,13 @@ impl Bill {
         self.add(Who::Host, category, 1);
     }
 
+    /// A message's buckets: the sender, the channel, the community and the host.
+    fn messages(&mut self, me: Who, community: Option<CommunityId>, channel: Option<ChannelId>) {
+        self.add(me, K::Messages, 1);
+        self.channel((community, channel), K::Messages);
+        self.aggregate(community, K::Messages);
+    }
+
     fn channel(&mut self, target: (Option<CommunityId>, Option<ChannelId>), category: K) {
         if let (Some(c), Some(ch)) = target {
             self.add(Who::Channel(c, ch), category, 1);
@@ -97,13 +104,16 @@ pub fn charges(
     let me = s.who();
     match cmd {
         C::MessageSend(b) => {
-            bill.add(me, K::Messages, 1);
-            bill.channel((community, channel), K::Messages);
-            bill.aggregate(community, K::Messages);
+            bill.messages(me, community, channel);
             bill.add(me, K::Mentions, mention_count(b.mentions.as_ref()));
         }
-        // An edit's new mentions notify like a new message's, so they share its budget.
-        C::MessageEdit(b) => bill.add(me, K::Mentions, mention_count(b.mentions.as_ref())),
+        // An edit or a deletion reaches every reader as a new message does, so it takes the
+        // same budget; an edit's new mentions notify like a new message's.
+        C::MessageEdit(b) => {
+            bill.messages(me, community, channel);
+            bill.add(me, K::Mentions, mention_count(b.mentions.as_ref()));
+        }
+        C::MessageDelete(_) => bill.messages(me, community, channel),
         C::ReactionAdd(_) | C::ReactionRemove(_) => {
             bill.add(me, K::Reactions, 1);
             bill.channel((community, channel), K::Reactions);
@@ -114,7 +124,8 @@ pub fn charges(
             bill.aggregate(community, K::Attachments);
         }
         // Joins, signalling and keys of a mesh: about 2 × (participants − 1) signals per
-        // joiner plus trickled ICE candidates.
+        // joiner plus trickled ICE candidates. Keys fan out to every participant and signals
+        // land on one, so each has a budget of its own besides.
         C::VoiceJoin(_)
         | C::VoiceLeave(_)
         | C::VoiceUpdate(_)
@@ -123,9 +134,45 @@ pub fn charges(
         | C::VoiceModerate(_) => {
             bill.add(me, K::Voice, 1);
             bill.aggregate(community, K::Voice);
+            match (cmd, s.member) {
+                (C::VoiceKeys(_), Some((c, m))) => bill.add(Who::MemberKeys(c, m), K::Voice, 1),
+                (C::VoiceSignal(b), Some((c, m))) => {
+                    bill.add(Who::MemberTarget(c, m, b.to), K::Voice, 1);
+                }
+                _ => {}
+            }
         }
-        C::MessageHistory(_) => bill.add(me, K::History, 1),
-        C::SyncEvents(_) | C::SyncSnapshot(_) | C::SyncResume(_) => bill.add(me, K::Sync, 1),
+        C::MessageHistory(_) => {
+            bill.add(me, K::History, 1);
+            bill.aggregate(community, K::History);
+        }
+        C::SyncEvents(_) | C::SyncSnapshot(_) | C::SyncResume(_) => {
+            bill.add(me, K::Sync, 1);
+            bill.aggregate(community, K::Sync);
+        }
+        C::InteractionCreate(_) => {
+            bill.add(me, K::Interactions, 1);
+            bill.aggregate(community, K::Interactions);
+        }
+        // Every online member is told (`member.updated`, live). A moderator renaming someone
+        // else is not the member's own budget, only the community's.
+        C::MemberStatusSet(_) => {
+            bill.add(me, K::Profile, 1);
+            bill.aggregate(community, K::Profile);
+        }
+        C::MemberUpdate(b) => {
+            if s.member.is_none_or(|(_, m)| m == b.member_id) {
+                bill.add(me, K::Profile, 1);
+            }
+            bill.aggregate(community, K::Profile);
+        }
+        // The welcome carries a signed proof (§6.2); unbound hellos also share a host budget.
+        C::SessionHello(_) => {
+            bill.add(me, K::Hello, 1);
+            if s.member.is_none() {
+                bill.add(Who::Host, K::Hello, 1);
+            }
+        }
         C::InviteRedeem(b) => {
             bill.add(me, K::InviteRedeem, 1);
             bill.add(

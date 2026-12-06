@@ -81,6 +81,10 @@ pub struct OptionValue {
 /// One submitted modal input.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubmittedInput {
+    /// The component's `type`: set by the host on what the bot receives (from the modal it
+    /// opened), ignored from the invoker.
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<u8>,
     /// The component's `id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<u32>,

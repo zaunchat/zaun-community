@@ -11,7 +11,7 @@ mod session;
 #[allow(unused_imports)]
 pub use client::{Client, code, ok};
 #[allow(unused_imports)]
-pub use genesis::{Genesis, genesis, registration};
+pub use genesis::{Genesis, genesis, genesis_with_root, registration};
 #[allow(unused_imports)]
 pub use session::secret_of;
 
@@ -111,6 +111,11 @@ impl Net {
     /// The host's public key.
     pub fn host_public_key(&self) -> zaun_community_protocol::keys::PublicKey {
         self.engine.host_public_key().clone()
+    }
+
+    /// The host's secret key, to forge what only this host could sign.
+    pub fn host_key(&self) -> SecretKey {
+        SecretKey::from_bytes(&self.host_key)
     }
 }
 

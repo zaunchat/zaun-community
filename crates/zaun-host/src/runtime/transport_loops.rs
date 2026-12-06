@@ -1,11 +1,13 @@
 //! The transport side: a reader thread turning client events into engine input and answering
 //! address requests, and a sender thread performing the engine's effects in order.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
-use zaun_community_engine::transport::{Control, Effects, FileRef, Inbound, TransportRef};
+use zaun_community_engine::transport::{
+    Control, Effects, FileRef, Inbound, Outbound, TransportRef,
+};
 use zaun_community_protocol::command::attachment::parse_caption;
 use zaun_community_protocol::command::object::UploadFailure;
 
@@ -20,6 +22,32 @@ fn transport_ref(friend: i64) -> TransportRef {
 
 fn friend_id(to: &TransportRef) -> Option<i64> {
     to.0.parse().ok()
+}
+
+/// A round's texts grouped by connection: each connection's frames in order, connections in
+/// the order of their first text (they are independent of each other). One map lookup per
+/// text, so a round to 1 000 online members is not quadratic.
+fn by_friend(sends: impl IntoIterator<Item = Outbound>, log: Logger) -> Vec<(i64, Vec<String>)> {
+    let mut groups: Vec<(i64, Vec<String>)> = Vec::new();
+    let mut index: HashMap<i64, usize> = HashMap::new();
+    for out in sends {
+        let Some(friend) = friend_id(&out.to) else {
+            log.warn(format_args!("dropping a text to a non-SimpleX connection"));
+            continue;
+        };
+        match index.get(&friend) {
+            Some(&i) => {
+                if let Some((_, texts)) = groups.get_mut(i) {
+                    texts.push(out.text);
+                }
+            }
+            None => {
+                index.insert(friend, groups.len());
+                groups.push((friend, vec![out.text]));
+            }
+        }
+    }
+    groups
 }
 
 /// Accepts `request` while the host holds fewer than `max` connections, else rejects it so it
@@ -182,7 +210,7 @@ pub fn read(
                 None
             }
             TransportEvent::Opened(id, pq) => {
-                log.info(format_args!("connection {id} opened"));
+                log.debug(format_args!("connection {id} opened"));
                 gate.opened(port, id, pq, log)
             }
             TransportEvent::Changed(id, pq) => gate.changed(port, id, pq, log),
@@ -198,7 +226,7 @@ pub fn read(
                 None
             }
             TransportEvent::Closed(id) => {
-                log.info(format_args!("connection {id} closed"));
+                log.debug(format_args!("connection {id} closed"));
                 gate.closed(id).then(|| Inbound::Closed(transport_ref(id)))
             }
             TransportEvent::FileOffered {
@@ -430,19 +458,8 @@ pub fn send<P: Port>(
                 Err(_) => break,
             }
         }
-        // Each connection's frames in order; connections are independent of each other.
-        let mut by_friend: Vec<(i64, Vec<String>)> = Vec::new();
-        for out in round.iter_mut().flat_map(|b| std::mem::take(&mut b.send)) {
-            let Some(friend) = friend_id(&out.to) else {
-                log.warn(format_args!("dropping a text to a non-SimpleX connection"));
-                continue;
-            };
-            match by_friend.iter_mut().find(|(f, _)| *f == friend) {
-                Some((_, texts)) => texts.push(out.text),
-                None => by_friend.push((friend, vec![out.text])),
-            }
-        }
-        for (friend, texts) in by_friend {
+        let sends = round.iter_mut().flat_map(|b| std::mem::take(&mut b.send));
+        for (friend, texts) in by_friend(sends, log) {
             let bytes: usize = texts.iter().map(String::len).sum();
             match port.send_many(friend, &texts) {
                 Ok(handle) => log.debug(format_args!(
@@ -456,7 +473,7 @@ pub fn send<P: Port>(
             match control {
                 Control::Close(to) => match friend_id(&to) {
                     Some(friend) => {
-                        log.info(format_args!("closing connection {friend}"));
+                        log.debug(format_args!("closing connection {friend}"));
                         if let Err(e) = port.remove(friend) {
                             log.warn(format_args!("connection {friend}: close failed: {e}"));
                         }
@@ -500,6 +517,30 @@ mod tests {
         };
         file_control(control, &port, &files, &inbound_tx, Logger::new(Level::Off));
         (calls.try_iter().collect(), inbound.try_iter().collect())
+    }
+
+    #[test]
+    fn a_round_is_grouped_per_connection_in_order() {
+        let text = |to: &str, text: &str| Outbound {
+            to: TransportRef(to.to_owned()),
+            text: text.to_owned(),
+        };
+        let sends = [
+            text("7", "a"),
+            text("3", "b"),
+            text("bot:x", "dropped"),
+            text("7", "c"),
+            text("5", "d"),
+            text("3", "e"),
+            text("7", "f"),
+        ];
+        let groups = by_friend(sends, Logger::new(Level::Off));
+        let want: Vec<(i64, Vec<String>)> = vec![
+            (7, vec!["a".into(), "c".into(), "f".into()]),
+            (3, vec!["b".into(), "e".into()]),
+            (5, vec!["d".into()]),
+        ];
+        assert_eq!(groups, want);
     }
 
     #[test]

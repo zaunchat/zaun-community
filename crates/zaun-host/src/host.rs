@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use simplex_client::{Client, ClientBuilder};
 
-use zaun_community_engine::Engine;
 use zaun_community_engine::clock::{Clock, SystemClock};
+use zaun_community_engine::{Engine, IceCredentialSource};
 use zaun_community_protocol::crypto::host_id;
 use zaun_community_protocol::ids::HostId;
 use zaun_community_protocol::keys::PublicKey;
@@ -18,6 +18,7 @@ use crate::lock::StoreLock;
 use crate::log::Logger;
 use crate::runtime::{Core, LocalLink, Pipeline};
 use crate::transport::SimplexTransport;
+use crate::turn_rest::TurnRest;
 
 /// A running community host: the engine, its SimpleX client and the threads between them.
 /// Embedded and standalone hosts run this same type with the same engine.
@@ -49,18 +50,27 @@ impl Host {
         let engine_config = config.engine_config();
         let engine_clock = Arc::clone(&clock);
         let packages = Files::new(&config.simplex_dir);
-        let ice = match (&config.voice, &config.ice_credentials_file) {
-            (Some(_), Some(path)) => Some(CredentialsFile::open(
+        let ice: Option<Box<dyn IceCredentialSource>> = match (
+            &config.voice,
+            &config.ice_credentials_file,
+            &config.turn_secret_file,
+        ) {
+            (Some(_), Some(path), _) => Some(Box::new(CredentialsFile::open(
                 path.clone(),
                 Logger::new(config.log_level),
-            )?),
+            )?)),
+            (Some(_), None, Some(path)) => Some(Box::new(TurnRest::open(
+                path,
+                config.turn_credential_ttl_s,
+                Arc::clone(&clock),
+            )?)),
             _ => None,
         };
         Self::start_with(config, clock, move || {
             let mut engine = Engine::open(&db, key, engine_config, engine_clock)?;
             engine.set_package_files(Box::new(crate::bots::AttachmentPackages(packages)));
             if let Some(ice) = ice {
-                engine.set_ice_credentials(Box::new(ice));
+                engine.set_ice_credentials(ice);
             }
             Ok(engine)
         })

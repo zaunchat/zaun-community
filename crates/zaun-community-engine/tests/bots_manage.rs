@@ -128,9 +128,20 @@ fn signatures_and_the_ceiling() {
         Some(&key),
         &manifest("org.example.b", "1.0.0", P::BAN_MEMBERS.bits(), json!({})),
     );
-    let resp = install(&mut net, &files, &mut f.owner, ch, &greedy, json!({}));
+    // Grants chosen beyond the ceiling are refused; the defaults stay within it.
+    let chosen = json!({"grants": {"permissions": P::BAN_MEMBERS.bits().to_string()}});
+    let resp = install(&mut net, &files, &mut f.owner, ch, &greedy, chosen);
     assert_eq!(code(&resp), "FORBIDDEN");
     assert_eq!(resp["error"]["reason"], "ceiling");
+    let card = ok(&install(
+        &mut net,
+        &files,
+        &mut f.owner,
+        ch,
+        &greedy,
+        json!({}),
+    ));
+    assert_eq!(card["permissions"], "0");
     let net_bot = package(
         "org.example.c",
         "1.0.0",
@@ -149,19 +160,13 @@ fn signatures_and_the_ceiling() {
             &mut f.owner,
             ch,
             &net_bot,
-            json!({})
+            json!({"grants": {"capabilities": {"network": ["api.example.org"]}}})
         )),
         "FORBIDDEN"
     );
-    let narrowed = install(
-        &mut net,
-        &files,
-        &mut f.owner,
-        ch,
-        &net_bot,
-        json!({"grants": {"capabilities": {}}}),
-    );
+    let narrowed = install(&mut net, &files, &mut f.owner, ch, &net_bot, json!({}));
     let card = ok(&narrowed);
+    assert_eq!(card["capabilities"]["network"], json!([]));
     assert_eq!(card["signed"], true);
     assert!(card["publisher"].is_string());
 }
@@ -406,6 +411,41 @@ fn a_hosted_bot_binds_its_local_connection_and_posts() {
 }
 
 #[test]
+fn an_operator_install_can_grant_nothing() {
+    // `zaun-host bot install --yes` without --grant sends this empty choice.
+    let (mut net, _files) = net(dev_policy());
+    let f = community(&mut net, "bots", 0);
+    let c = f.owner.community.unwrap();
+    let pkg = package(
+        "org.example.op",
+        "1.0.0",
+        None,
+        &manifest(
+            "org.example.op",
+            "1.0.0",
+            SEND,
+            json!({"message_content": true, "timers": true}),
+        ),
+    );
+    let nothing = zaun_community_protocol::command::bot::GrantChoice {
+        permissions: Some(P::empty()),
+        capabilities: Some(Default::default()),
+    };
+    let (card, _) = net.engine.operator_bot(
+        c,
+        OperatorBotOp::Install {
+            package: pkg,
+            grants: Some(nothing),
+            role_position: None,
+        },
+    );
+    let card = card.unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(card["permissions"], "0", "{card}");
+    assert_ne!(card["capabilities"]["message_content"], true, "{card}");
+    assert_ne!(card["capabilities"]["timers"], true, "{card}");
+}
+
+#[test]
 fn the_operator_installs_within_the_ceiling() {
     let (mut net, _files) = net(dev_policy());
     let f = community(&mut net, "bots", 0);
@@ -444,6 +484,17 @@ fn the_operator_installs_within_the_ceiling() {
     );
     let (info, _) = net.engine.operator_bot(c, OperatorBotOp::Info(id));
     assert_eq!(info.unwrap()["state"], "crashed");
+    // The operator's changes are audited with no actor, never as the owner's (§8.13).
+    let mut owner = f.owner;
+    let log = ok(&owner.call(&mut net, "audit.list", None, json!({"limit": 50})));
+    let entries = log["entries"].as_array().unwrap();
+    for action in ["bot.install", "bot.crashed"] {
+        let e = entries
+            .iter()
+            .find(|e| e["action"] == action)
+            .unwrap_or_else(|| panic!("{action} in {log}"));
+        assert_eq!(e["actor_id"], Value::Null, "{e}");
+    }
 }
 
 #[test]

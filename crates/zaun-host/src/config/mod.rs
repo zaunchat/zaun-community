@@ -23,8 +23,8 @@ pub use bots::{BotsConfig, valid_host};
 use creation::CreationMode;
 pub use error::ConfigError;
 pub use servers::render;
-pub use voice::VoiceFile;
 pub(crate) use voice::{IceCredentials, is_turn};
+pub use voice::{TURN_CREDENTIAL_TTL_S, VoiceFile};
 
 use crate::layout::Layout;
 use crate::log::Level;

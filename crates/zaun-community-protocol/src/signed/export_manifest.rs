@@ -33,19 +33,19 @@ pub struct ManifestEntry {
 /// delegation signed by the community's root (ADR-0013).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExportManifest {
-    /// 2: the community.
+    /// 3: the community (field 2 is the fixed `bundle_format`, [`EXPORT_FORMAT`]).
     pub community_id: CommunityId,
-    /// 3: the exporting host's key; the signer.
+    /// 4: the exporting host's key; the signer.
     pub host_public_key: PublicKey,
-    /// 4: the exporter's `host.db` schema version.
+    /// 5: the exporter's `host.db` schema version.
     pub schema_version: u32,
-    /// 5: the descriptor revision the exporter held.
+    /// 6: the descriptor revision the exporter held.
     pub revision: u64,
-    /// 6: the delegation epoch the exporter held.
+    /// 7: the delegation epoch the exporter held.
     pub delegation_epoch: u64,
-    /// 7: ms since the epoch.
+    /// 8: ms since the epoch.
     pub exported_at: u64,
-    /// 8: every chunk, in bundle order.
+    /// 9: every chunk, in bundle order.
     pub entries: Vec<ManifestEntry>,
 }
 
@@ -104,17 +104,31 @@ impl SignedObject for ExportManifest {
 }
 
 impl ExportManifest {
-    /// Verifies a manifest under the host key inside its own bytes. The key is read before
-    /// verification and decides nothing else; the importer must then match it to a delegation
-    /// the community's root signed.
+    /// Verifies a manifest under the host key inside its own bytes (§3.6 exception). Only
+    /// fields 1–4 are read before verification, to reach the key at its fixed offset; the
+    /// rest is decoded once, after the signature verified. The key decides nothing else: the
+    /// importer must then match it to a delegation the community's root signed.
     ///
     /// # Errors
-    /// [`SignedError`] when the bytes do not decode or the signature does not verify.
+    /// [`SignedError`] when the header does not read, the signature does not verify, or the
+    /// verified bytes do not decode.
     pub fn verify_self_signed(
         json: &SignedJson,
         min_suite: u8,
     ) -> Result<Signed<Self>, SignedError> {
-        let claimed = Self::decode_unverified(&json.bytes)?;
-        Signed::<Self>::from_json(json, &claimed.host_public_key, min_suite)
+        let key = claimed_host_key(&json.bytes)?;
+        Signed::<Self>::from_json(json, &key, min_suite)
     }
+}
+
+/// The **claimed** signer: field 4, after `format`, the exact `bundle_format` string and
+/// `community_id`. Read from unverified bytes; nothing past it is decoded.
+fn claimed_host_key(bytes: &[u8]) -> Result<PublicKey, DecodeError> {
+    let mut r = Reader::new(bytes);
+    read_format(&mut r)?;
+    if r.string(EXPORT_FORMAT.len())? != EXPORT_FORMAT {
+        return Err(DecodeError::Invalid("export format"));
+    }
+    let _community: CommunityId = r.get()?;
+    r.get()
 }

@@ -102,10 +102,20 @@ pub enum BuildError {
     /// The member key is not the descriptor's `owner_member_key`.
     #[error("the member key is not the owner binding")]
     OwnerKey,
+    /// The descriptor's `owner_member_key` is its root key: the two roles need two keys.
+    #[error("the owner's member key is the root key")]
+    OwnerIsRoot,
     /// A field breaks its rule, or signing failed.
     #[error(transparent)]
     Signed(#[from] SignedError),
     /// The command body breaks a state-free rule (§12).
     #[error("invalid body: {0}")]
     Body(BodyError),
+    /// The key is not the recovery (next root) key the descriptor's `next_root_hash`
+    /// commits to (§4.6).
+    #[error("the key is not the committed recovery key")]
+    WrongRecoveryKey,
+    /// The OS CSPRNG failed while making a key.
+    #[error("the OS random generator failed")]
+    Rng,
 }

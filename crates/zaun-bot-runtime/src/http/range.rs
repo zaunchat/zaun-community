@@ -36,7 +36,7 @@ pub fn http_source(
 ) -> Result<HttpSource, HttpError> {
     Ok(HttpSource {
         config: config.clone(),
-        target: target(url, caps)?,
+        target: target(url, caps, config.proxy.is_some())?,
         budget: Arc::new(AtomicU64::new(max_bytes)),
         len: None,
         ranges: false,

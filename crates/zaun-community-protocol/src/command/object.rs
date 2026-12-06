@@ -31,13 +31,14 @@ pub use admission::{
     AdmissionPolicy, InviteCreation, JoinRate, PolicyLevel, PolicySummary, PolicyView,
 };
 pub use app_command::{
-    ApplicationCommand, Choice, ChoiceValue, CommandOption, CommandType, OptionType, check_commands,
+    ApplicationCommand, Choice, ChoiceValue, CommandOption, CommandType, OptionType,
+    check_answer_choice, check_commands,
 };
 pub use audit::{AUDIT_ACTIONS, AuditChange, AuditEntry, AuditTarget};
 pub use bot::events as bot_events;
 pub use bot::{
     BotCard, BotKind, BotState, Capabilities, ConfigKey, Grants, Manifest, ManifestLimits,
-    config_key_ok, host_pattern_ok, local_address_ok,
+    config_key_ok, host_covers, host_matches, host_pattern_ok, local_address_ok,
 };
 pub use channel::{Channel, ChannelPosition, Override, OverrideTarget, Retention};
 pub use community::{Binding, CommunityProfile, Empty, NewProfile, SignedRotation};
@@ -45,8 +46,8 @@ pub use component::{
     ActionRow, Button, ButtonStyle, Checkbox, CheckboxGroup, Component, Container, DefaultValue,
     DefaultValueKind, EntitySelect, FileComponent, FileUpload, Label, MediaGallery, MediaItem,
     RadioGroup, Section, SelectOption, Separator, StringSelect, TextDisplay, TextInput,
-    TextInputStyle, Thumbnail, check_message_components, check_modal, component_attachments,
-    find_interactive, modal_inputs,
+    TextInputStyle, Thumbnail, assign_ids, check_message_components, check_modal,
+    component_attachments, find_interactive, modal_inputs,
 };
 pub use embed::{
     Embed, EmbedAuthor, EmbedField, EmbedFooter, check_embeds, check_pictures, message_json_len,

@@ -11,7 +11,7 @@ pub use bot::{
 };
 pub use member::{
     MemberLeft, MemberRemoved, MemberRolesUpdated, MemberTimedOut, MembershipUpdated,
-    PresenceSignal, RemovalReason, TypingSignal,
+    PresenceSignal, PresenceSignals, RemovalReason, TypingSignal,
 };
 pub use message::{
     MessageCreated, MessageDeleted, MessageUpdated, MessagesBulkDeleted, ReactionChanged,

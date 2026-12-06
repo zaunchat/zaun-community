@@ -140,7 +140,9 @@ fn two_members_download_one_attachment_from_a_single_host_upload() {
     };
     let run = run_dir();
     let root = owner::generate_root_key().unwrap();
-    let community = crypto::community_id(&root.public_key());
+    let recovery = owner::generate_recovery_key().unwrap();
+    let next = crypto::next_root_hash(&recovery.public_key());
+    let community = crypto::community_id(&root.public_key(), &next);
     let mut host = HostProc::init_with(&run.join("host"), &smp, Some(&xftp), community);
     let (_, host_key) = host.id();
     let (address, _) = host.start();
@@ -152,7 +154,7 @@ fn two_members_download_one_attachment_from_a_single_host_upload() {
     hello(&mut owner, 90);
     let info = HostInfo::new(host_key, vec![address.clone()]);
     let owner_key = zaun_community_protocol::client::member::generate_member_key().unwrap();
-    let (general, _, _) = create(&mut owner, &root, &owner_key, &info);
+    let (general, _, _) = create(&mut owner, &root, &recovery, &owner_key, &info);
     let link = invite(&mut owner, community);
     let mut members = Vec::new();
     for (name, dir) in [("MemberA", "a"), ("MemberB", "b")] {

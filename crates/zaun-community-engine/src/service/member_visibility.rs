@@ -67,6 +67,7 @@ pub fn apply(ctx: &mut Ctx<'_>, before: Before) -> Result<(), ServiceError> {
                 m,
                 *ch,
                 initial_floor_seq(view.rec.history, head),
+                head,
                 now,
             )?;
             let event = Event::ChannelCreated(Box::new(ChannelCreated {

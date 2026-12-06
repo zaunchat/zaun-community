@@ -5,7 +5,9 @@ use rusqlite::Connection;
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::{ChannelId, CommunityId, RngError};
-use zaun_community_protocol::permissions::{Denial, Party, Refusal, Resolved, required};
+use zaun_community_protocol::permissions::{
+    Access, Denial, Party, Refusal, Requirement, Resolved, required,
+};
 
 use super::{Actor, ChannelView, ServiceError, denial, refusal};
 use super::{EnvelopeInfo, HostInfo, LiveEvent, SessionChanges, SessionInfo};
@@ -150,14 +152,16 @@ impl<'a> Ctx<'a> {
         other: bool,
         conditional: Permissions,
     ) -> Result<Resolved, ServiceError> {
+        let req = row(&self.envelope.kind)?;
+        if !owner_admits(req, self.actor()?.is_owner) {
+            return Err(ErrorBody::forbidden(None, None).into());
+        }
         let resolved = match channel {
             Some(view) => self.chp(view)?,
             None => self.cp()?,
         };
-        if let Some(req) = required(&self.envelope.kind) {
-            req.check(&resolved, other, conditional)
-                .map_err(|d| self.deny(&d))?;
-        }
+        req.check(&resolved, other, conditional)
+            .map_err(|d| self.deny(&d))?;
         Ok(resolved)
     }
 
@@ -181,5 +185,45 @@ impl<'a> Ctx<'a> {
     /// `INTERNAL` when the CSPRNG fails.
     pub fn new_id<T>(&self, random: fn() -> Result<T, RngError>) -> Result<T, ServiceError> {
         Ok(random()?)
+    }
+}
+
+/// The permission-table row of command `kind` (permissions §6). A command without one fails
+/// closed: a handler that checks permissions for an unlisted command is a host bug, never a
+/// grant.
+fn row(kind: &str) -> Result<Requirement, ServiceError> {
+    required(kind).ok_or_else(|| ServiceError::Internal(format!("no permission row for {kind}")))
+}
+
+/// Whether a row's `access` admits the actor: an owner-only row admits only the owner, whatever
+/// its bits (permissions §6); the handlers check it too.
+const fn owner_admits(req: Requirement, is_owner: bool) -> bool {
+    !matches!(req.access, Access::Owner) || is_owner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_without_a_row_fails_closed() {
+        assert!(matches!(
+            row("no.such.command"),
+            Err(ServiceError::Internal(_))
+        ));
+        assert!(row("message.send").is_ok());
+    }
+
+    #[test]
+    fn an_owner_only_row_refuses_everyone_else() {
+        let install = row("bot.install").unwrap();
+        assert!(!owner_admits(install, false));
+        assert!(owner_admits(install, true));
+        // A recovery (§4.6) may come from a member who is not the owner yet; the handler
+        // decides.
+        let publish = row("community.descriptor.publish").unwrap();
+        assert!(owner_admits(publish, false));
+        let send = row("message.send").unwrap();
+        assert!(owner_admits(send, false));
     }
 }

@@ -21,11 +21,17 @@ use zaun_community_protocol::signed::{
 #[test]
 fn genesis_pair_is_valid_for_the_host() {
     let g = make_genesis();
+    // The id commits to the recovery key ROOT2 (pre-rotation, §2).
+    let committed = crypto::next_root_hash(&key(ROOT2).public_key());
     assert_eq!(
         g.community_id(),
-        crypto::community_id(&key(ROOT).public_key())
+        crypto::community_id(&key(ROOT).public_key(), &committed)
     );
     let d = g.descriptor.object();
+    assert_eq!(
+        (d.genesis_next_hash, d.next_root_hash),
+        (committed, committed)
+    );
     assert_eq!(d.revision, 1);
     assert_eq!(d.owner_member_key, key(MEMBER).public_key());
     let pair = validate_pair(
@@ -114,4 +120,39 @@ fn create_body_rejects_a_non_owner_key() {
     let challenge = FakeHost::new().challenge;
     let err = owner::create_body(&g, &key(OTHER), challenge, "Owner", NOW).unwrap_err();
     assert_eq!(err, BuildError::OwnerKey);
+}
+
+/// The root key never doubles as the owner's member key: a member key is used on every
+/// connection, the root key should stay offline (§3.5, one key per role).
+#[test]
+fn the_root_key_cannot_be_the_owner_member_key() {
+    let content = owner::DescriptorContent::new("Zaun Test");
+    let err = owner::genesis(
+        &key(ROOT),
+        &key(ROOT2).public_key(),
+        &key(ROOT).public_key(),
+        content.clone(),
+        &host_info(),
+        NOW,
+    )
+    .unwrap_err();
+    assert_eq!(err, BuildError::OwnerIsRoot);
+    // The recovery key is a third key: neither the root key nor the owner's member key.
+    for recovery in [ROOT, MEMBER] {
+        let err = owner::genesis(
+            &key(ROOT),
+            &key(recovery).public_key(),
+            &key(MEMBER).public_key(),
+            content.clone(),
+            &host_info(),
+            NOW,
+        )
+        .unwrap_err();
+        assert_eq!(err, BuildError::WrongRecoveryKey);
+    }
+    let g = make_genesis();
+    let mut next = owner::next_revision(g.descriptor.object(), NOW + 1);
+    next.owner_member_key = key(ROOT).public_key();
+    let err = owner::publish_body(next, &key(ROOT), None, None).unwrap_err();
+    assert_eq!(err, BuildError::OwnerIsRoot);
 }

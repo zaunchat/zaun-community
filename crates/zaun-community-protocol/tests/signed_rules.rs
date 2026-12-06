@@ -86,9 +86,12 @@ fn delegation_and_rotation_rules() {
     assert_eq!(back.scopes.bits(), 1 << 40 | 1);
     assert!(back.grants(Scopes::OPERATE) && !back.grants(Scopes::V1_HOST));
     let mut r = rotation(1, ROOT0, ROOT1);
-    r.new_suite = 2;
-    assert_eq!(r.to_bytes(), Err(EncodeError::Invalid("new_suite")));
-    r.new_suite = 1;
+    r.next_root_hash = commit(ROOT1);
+    assert_eq!(r.to_bytes(), Err(EncodeError::Invalid("next_root_hash")));
+    r.next_root_hash = commit(ROOT2);
+    r.new_root = r.old_root.clone();
+    assert_eq!(r.to_bytes(), Err(EncodeError::Invalid("new_root")));
+    let mut r = rotation(1, ROOT0, ROOT1);
     r.rotation_seq = 0;
     assert_eq!(r.to_bytes(), Err(EncodeError::Invalid("rotation_seq")));
 }

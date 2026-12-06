@@ -7,8 +7,7 @@ use zaun_community_protocol::ids::CommunityId;
 use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::keys::{PublicKey, Signature};
 use zaun_community_protocol::signed::{
-    CommunityDescriptor, HostDelegation, RootRotation, Signed, SignedObject, ValidPair,
-    validate_pair,
+    HostDelegation, Signed, ValidPair, claimed_embedded_rotation, validate_pair,
 };
 
 use super::checks::{accepted_state, icon, operates, owner_of, record};
@@ -54,12 +53,18 @@ impl From<rusqlite::Error> for AdoptError {
 }
 
 /// What the community runs under after the takeover.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Adopted {
     /// The descriptor revision in force.
     pub revision: u64,
     /// The delegation epoch in force.
     pub epoch: u64,
+    /// The `min_suite` of the descriptor in force: every signature of the community, the
+    /// bundle's manifest and export approval included, must meet it (§3.3).
+    pub min_suite: u8,
+    /// The root key of the descriptor in force: the bundle's export approval must be signed
+    /// by it (§4.10).
+    pub root: PublicKey,
 }
 
 /// Checks the imported rows of `c` and makes this host its operator.
@@ -96,11 +101,11 @@ pub(crate) fn adopt(
     let pair: ValidPair = match authority {
         Some((descriptor, delegation)) => {
             let state = accepted_state(&rec, &current, &links);
-            if let Ok(candidate) = CommunityDescriptor::decode_unverified(&descriptor.bytes)
-                && let Some(link) = candidate.rotations.last()
+            // §3.6: only field 7 is read before verification, to extend the candidate chain.
+            if let Ok(Some(link)) = claimed_embedded_rotation(&descriptor.bytes)
                 && links.last().map(|l| &l.bytes) != Some(&link.bytes)
             {
-                links.push(link.clone());
+                links.push(link);
             }
             validate_pair(&c, descriptor, delegation, &links, Some(&state), now)
                 .map_err(|e| invalid(&e))?
@@ -113,7 +118,7 @@ pub(crate) fn adopt(
     if !operates(host, g) {
         return Err(AdoptError::NotDelegatedHere);
     }
-    if !signed_by_a_delegate(tx, c, &links, &pair, exporter)? {
+    if !signed_by_a_delegate(tx, c, &pair, exporter)? {
         return Err(AdoptError::ExporterNotDelegated);
     }
     let d = pair.descriptor().object();
@@ -127,14 +132,20 @@ pub(crate) fn adopt(
         true,
     );
     store::replace(tx, c, &new)?;
-    if d.revision > rec.revision {
-        communities::insert_history(tx, c, &new, now)?;
-    } else {
+    // A recovery (§4.6) may carry a lower revision than the bundle's row, so "new" is
+    // decided by the bytes, not by the revision order.
+    if pair.descriptor().bytes() == rec.descriptor.as_slice() {
         communities::insert_delegation(tx, c, &new, now)?;
+    } else if store::has_revision(tx, c, d.revision)? {
+        return Err(AdoptError::Mismatch("revision already stored"));
+    } else {
+        communities::insert_history(tx, c, &new, now)?;
     }
     Ok(Adopted {
         revision: d.revision,
         epoch: g.epoch,
+        min_suite: d.min_suite,
+        root: pair.chain().key().clone(),
     })
 }
 
@@ -144,7 +155,6 @@ pub(crate) fn adopt(
 fn signed_by_a_delegate(
     tx: &Connection,
     c: CommunityId,
-    links: &[zaun_community_protocol::signed::SignedRootRotation],
     pair: &ValidPair,
     exporter: &PublicKey,
 ) -> Result<bool, AdoptError> {
@@ -153,18 +163,8 @@ fn signed_by_a_delegate(
         return Ok(true);
     }
     let min_suite = pair.descriptor().object().min_suite;
-    // The chain was verified link by link with the pair, so its keys can be read back.
-    let mut roots = Vec::new();
-    for link in links {
-        let r = RootRotation::decode_unverified(&link.bytes).map_err(|e| invalid_chain(&e))?;
-        if roots.is_empty() {
-            roots.push(r.old_root);
-        }
-        roots.push(r.new_root);
-    }
-    if roots.is_empty() {
-        roots.push(pair.descriptor().object().root_public_key.clone());
-    }
+    // Every root key of the verified chain, genesis to current.
+    let roots = pair.chain().keys();
     for (epoch, bytes, sig) in communities::delegations(tx, c)? {
         if epoch > in_force.epoch {
             continue;
@@ -184,8 +184,4 @@ fn signed_by_a_delegate(
         }
     }
     Ok(false)
-}
-
-fn invalid_chain(e: &dyn std::fmt::Display) -> AdoptError {
-    AdoptError::Invalid(e.to_string())
 }

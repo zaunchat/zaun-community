@@ -276,7 +276,7 @@ fn largest_descriptor_event() -> Box<RawValue> {
     let mut delegation = signed::delegation(signed::genesis_community(), u64::MAX >> 11);
     delegation.host_addresses = vec!["a".repeat(2_048); 4];
     let mut d = signed::descriptor(ROOT1, JSON_SAFE_MAX, Vec::new(), Some(&delegation));
-    d.rotations = vec![sign_rotation(&rotation(1, ROOT0, ROOT1), ROOT0, ROOT1)];
+    d.rotations = vec![sign_rotation(&rotation(1, ROOT0, ROOT1), ROOT1)];
     d.name = wide(100);
     d.description = Some(wide(1_000));
     d.languages = vec!["a".repeat(35); 8];

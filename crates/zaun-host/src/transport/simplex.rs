@@ -46,9 +46,9 @@ fn receive_error(e: &simplex_client::Error) -> ReceiveError {
 
 impl SimplexTransport {
     /// The client the host needs on `store_dir`: Zaun frames taken as application data,
-    /// roster changes as deltas, the passphrase handed over in a buffer the client wipes once
-    /// the store is open, and the client's log lines in the host's log. Relays are the
-    /// caller's to add.
+    /// roster changes as deltas, received plain texts not kept, the passphrase handed over in
+    /// a buffer the client wipes once the store is open, and the client's log lines in the
+    /// host's log. Relays are the caller's to add.
     pub fn builder(
         store_dir: &Path,
         name: &str,
@@ -60,6 +60,9 @@ impl SimplexTransport {
             .key_zeroizing(Zeroizing::new(passphrase.expose().to_owned()))
             .data_tag(wire::DATA_TAG)
             .roster_deltas(true)
+            // The host ignores plain texts sent to its address (`classify`), so it keeps none
+            // of them either; those an older host kept are deleted at start (threat model I1).
+            .keep_received_texts(false)
             .log(SimplexLogSink::new(logger))
     }
 

@@ -74,9 +74,10 @@ fn tampering_with_the_message_or_either_half_fails() {
     let v = vector();
     let mut m = v.m.clone();
     m[0] ^= 1;
+    // Both halves fail; Ed25519 is checked first and stops the check.
     assert_eq!(
         verify_raw(&v.pk, &v.s_with_context, &v.ctx, &m),
-        Err(VerifyError::MlDsa)
+        Err(VerifyError::Ed25519)
     );
     let mut s = v.s_with_context.clone();
     s[100] ^= 1;
@@ -95,14 +96,19 @@ fn tampering_with_the_message_or_either_half_fails() {
 #[test]
 fn identifiers_match_an_independent_sha3_computation() {
     // Expected values computed with Python `hashlib.sha3_256` over the domain, 0x00 and the
-    // vector's public key with the suite byte 0x01 prepended (specification §2).
+    // vector's public key with the suite byte 0x01 prepended (specification §2); for the
+    // community id, followed by a genesis commitment of 32 bytes 0x5a.
     let v = vector();
     let mut encoded = vec![0x01];
     encoded.extend_from_slice(&v.pk);
     let pk = PublicKey::from_bytes(&encoded).unwrap();
     assert_eq!(
-        hex(crypto::community_id(&pk).as_bytes()),
-        "aa6224df92430edeaf1fdf221cb94cc3d40dbc6597d978dca90d0ff975820f0d"
+        hex(crypto::community_id(&pk, &[0x5a; 32]).as_bytes()),
+        "f5305d456c7f4531aaa573dd7bf2108c85be3a6ac60681a889b226a1a9f34dc3"
+    );
+    assert_eq!(
+        hex(&crypto::next_root_hash(&pk)),
+        "972a831d8df7411bf09355e5252af23c2bb1de7ec17a288fc329cdb0755ef77e"
     );
     assert_eq!(
         hex(crypto::host_id(&pk).as_bytes()),

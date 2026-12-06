@@ -9,15 +9,18 @@
 //! [`Engine::import_community`] reads a bundle twice. The first pass checks the manifest's
 //! signature and every chunk's hash before anything is written; the second re-checks each
 //! chunk and loads it in one transaction, then requires a descriptor in force that delegates
-//! the community to this host and a manifest signer the community's root delegated to.
+//! the community to this host, a manifest signer the community's root delegated to, and an
+//! `ExportApproval` of this bundle signed by the root key in force (§4.10).
 //!
 //! The container (where the records are kept, and their encryption at rest) is the caller's:
 //! records go out through a [`RecordSink`] and come back through a [`RecordSource`].
 
 mod codec;
+mod preview;
 mod tables;
 
 pub use codec::{CHUNK_BYTES, RECORD_MAX};
+pub use preview::{ImportPreview, PreviewAdmin, PreviewBot};
 pub use tables::{HOST_LOCAL, TABLES};
 
 use std::collections::{HashMap, HashSet};
@@ -28,7 +31,9 @@ use rusqlite::types::Value;
 use zaun_community_protocol::crypto::{Sha3Hasher, content_hash};
 use zaun_community_protocol::ids::{AttachmentId, CommunityId};
 use zaun_community_protocol::json::SignedJson;
-use zaun_community_protocol::signed::{ExportManifest, ManifestEntry, Signed, SignedObject};
+use zaun_community_protocol::signed::{
+    ExportApproval, ExportManifest, ManifestEntry, Signed, SignedObject,
+};
 
 use codec::{Chunk, FileChunk, TableChunk};
 use tables::Kind;
@@ -140,6 +145,9 @@ pub struct ExportSummary {
     pub attachments: u64,
     /// Stored attachments left out because their file was missing or had another length.
     pub missing_files: u64,
+    /// `SHA3-256` of the signed manifest's canonical bytes: what the owner's
+    /// `ExportApproval` names (§4.10).
+    pub manifest_hash: [u8; 32],
 }
 
 /// What an import loaded.
@@ -191,6 +199,10 @@ pub enum ImportError {
     /// The manifest's signature does not verify.
     #[error("the manifest signature does not verify")]
     Signature,
+    /// The export approval is missing, or is not the current root key's approval of this
+    /// bundle (§4.10).
+    #[error("the bundle has no valid export approval by the community's current root key")]
+    Approval,
     /// A chunk does not match the manifest (named by its manifest entry).
     #[error("chunk {0} does not match the manifest")]
     Chunk(String),
@@ -235,7 +247,9 @@ impl Engine {
     }
 
     /// Imports a bundle (see the [module](self) documentation). `authority` is the owner's
-    /// newer pair when the bundle does not carry the one naming this host.
+    /// newer pair when the bundle does not carry the one naming this host. `approval` is the
+    /// owner's signed `ExportApproval` of this bundle (§4.10): it must verify under the root
+    /// key of the descriptor in force and name the community and the manifest's hash.
     ///
     /// # Errors
     /// [`ImportError`]; nothing is written then, and `files` is discarded.
@@ -244,18 +258,62 @@ impl Engine {
         source: &mut dyn RecordSource,
         files: &mut dyn FileSink,
         authority: Option<&Authority>,
+        approval: &SignedJson,
     ) -> Result<ImportSummary, ImportError> {
         let manifest = verify(source)?;
         source.rewind()?;
         let now = self.clock.now_ms();
         let host = &self.host;
+        let checks = Checks {
+            authority,
+            approval: Some(approval),
+        };
         let result = self
             .db
-            .transaction(|tx| load(tx, host, &manifest, source, files, authority, now));
+            .transaction(|tx| load(tx, host, &manifest, source, files, &checks, now));
         if result.is_err() {
             files.discard();
         }
+        // Rows arrive with bot secrets opened and are sealed in the same transaction, but
+        // the page cache may have spilled them into the WAL first (a bot package is up to
+        // 64 MiB): empty it, committed or not. Best effort: the import's outcome stands
+        // either way, and a later checkpoint empties it too.
+        let _ = self.db.checkpoint();
         result
+    }
+}
+
+impl Engine {
+    /// What [`Engine::import_community`] would load, without keeping any of it: the same two
+    /// passes in a transaction that is rolled back, with no attachment file written
+    /// (`zaun-host import --dry-run`). The export approval is checked when given; without
+    /// one the preview still runs, so an operator can inspect a bundle before the owner
+    /// approves it, but the import itself will require it.
+    ///
+    /// # Errors
+    /// [`ImportError`], as the import itself would fail.
+    pub fn preview_import(
+        &mut self,
+        source: &mut dyn RecordSource,
+        authority: Option<&Authority>,
+        approval: Option<&SignedJson>,
+    ) -> Result<ImportPreview, ImportError> {
+        let manifest = verify(source)?;
+        source.rewind()?;
+        let now = self.clock.now_ms();
+        let host = &self.host;
+        let checks = Checks {
+            authority,
+            approval,
+        };
+        let preview = self.db.rolled_back(|tx| {
+            let mut files = preview::Discard;
+            let summary = load(tx, host, &manifest, source, &mut files, &checks, now)?;
+            Ok(preview::read(tx, summary)?)
+        });
+        // The rolled-back rows (secrets, messages) may have spilled into the WAL.
+        let _ = self.db.checkpoint();
+        preview
     }
 }
 
@@ -270,6 +328,14 @@ struct Out<'a> {
 
 impl Out<'_> {
     fn put(&mut self, name: String, record: &[u8]) -> Result<(), ExportError> {
+        // A reader refuses a record over RECORD_MAX; fail here instead of writing a bundle
+        // that no host can import.
+        if record.len() > RECORD_MAX {
+            return Err(ExportError::Encode(format!(
+                "{name} is {} bytes, over the {RECORD_MAX}-byte record limit",
+                record.len()
+            )));
+        }
         self.sink.chunk(record)?;
         let size = record.len() as u64;
         self.bytes += size;
@@ -320,6 +386,7 @@ fn export(
         messages: 0,
         attachments: 0,
         missing_files: 0,
+        manifest_hash: [0; 32],
     };
     let mut attached: Vec<(AttachmentId, u64, [u8; 32])> = Vec::new();
     for (table, kind) in TABLES {
@@ -388,6 +455,7 @@ fn export(
     for (a, len, sha3) in &attached {
         export_file(&mut out, files, c, *a, *len, sha3)?;
     }
+    export_packages(tx, &mut out, c)?;
     summary.attachments = attached.len() as u64;
     summary.chunks = out.entries.len();
     summary.bytes = out.bytes;
@@ -405,6 +473,7 @@ fn export(
     let record = codec::encode_manifest(manifest.bytes(), manifest.signature().as_bytes())
         .map_err(encoded)?;
     out.sink.manifest(&record)?;
+    summary.manifest_hash = manifest.hash();
     Ok(summary)
 }
 
@@ -474,6 +543,39 @@ fn export_file(
     Ok(())
 }
 
+/// Every bot package's bytes, in chunks of at most [`CHUNK_BYTES`] (at least one each).
+fn export_packages(tx: &Connection, out: &mut Out<'_>, c: CommunityId) -> Result<(), ExportError> {
+    let mut stmt =
+        tx.prepare("SELECT sha3, bytes FROM bot_packages WHERE community_id = ?1 ORDER BY rowid")?;
+    let mut rows = stmt.query([c.as_bytes()])?;
+    while let Some(row) = rows.next()? {
+        let sha3: [u8; 32] = row
+            .get::<_, Vec<u8>>(0)?
+            .try_into()
+            .map_err(|_| ExportError::Encode("a bot package's hash".into()))?;
+        let bytes: Vec<u8> = row.get(1)?;
+        let parts: Vec<&[u8]> = if bytes.is_empty() {
+            vec![&[]]
+        } else {
+            bytes.chunks(CHUNK_BYTES).collect()
+        };
+        let mut offset = 0u64;
+        for (n, data) in parts.into_iter().enumerate() {
+            let chunk = codec::PackageChunk {
+                sha3,
+                offset,
+                data: data.to_vec(),
+            };
+            out.put(
+                codec::package_name(&sha3, n),
+                &codec::encode_package(&chunk).map_err(encoded)?,
+            )?;
+            offset += data.len() as u64;
+        }
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------------------
 // Import
 
@@ -498,6 +600,9 @@ fn verify(source: &mut dyn RecordSource) -> Result<Signed<ExportManifest>, Impor
     }
     let record = manifest.ok_or_else(|| bad("no manifest: the bundle is truncated"))?;
     let (bytes, sig) = codec::decode_manifest(&record).map_err(|e| bad(e.to_string()))?;
+    // SPEC: §3.3 applies the community's `min_suite`, which is unknown until the bundle's
+    // rows are read; the lowest suite is accepted here and `load` checks the manifest's
+    // suite against the `min_suite` in force once the community is adopted.
     let signed = ExportManifest::verify_self_signed(&SignedJson { bytes, sig }, 1)
         .map_err(|_| ImportError::Signature)?;
     let m = signed.object();
@@ -527,6 +632,18 @@ struct Writing {
     hasher: Sha3Hasher,
 }
 
+/// The largest bot package an import reassembles: a component of
+/// [`BOT_COMPONENT_MAX`](zaun_community_protocol::limits::BOT_COMPONENT_MAX) and room for the
+/// header, manifest and signature.
+pub const PACKAGE_MAX: u64 = zaun_community_protocol::limits::BOT_COMPONENT_MAX as u64 + (1 << 20);
+
+/// The bot package being reassembled.
+struct Assembling {
+    sha3: [u8; 32],
+    bytes: Vec<u8>,
+    parts: usize,
+}
+
 /// The second pass's state.
 struct Loader<'a> {
     c: CommunityId,
@@ -537,8 +654,18 @@ struct Loader<'a> {
     attachments: HashMap<AttachmentId, (u64, [u8; 32])>,
     done: HashSet<AttachmentId>,
     writing: Option<Writing>,
+    /// Packages whose rows came without their bytes, and whether they arrived.
+    packages: HashMap<[u8; 32], bool>,
+    assembling: Option<Assembling>,
     members: u64,
     messages: u64,
+}
+
+/// What authorises an import besides the bundle: the owner's newer pair, if any, and the
+/// root key's export approval (required for an import, optional for a preview).
+struct Checks<'a> {
+    authority: Option<&'a Authority>,
+    approval: Option<&'a SignedJson>,
 }
 
 fn load(
@@ -547,7 +674,7 @@ fn load(
     manifest: &Signed<ExportManifest>,
     source: &mut dyn RecordSource,
     files: &mut dyn FileSink,
-    authority: Option<&Authority>,
+    checks: &Checks<'_>,
     now: u64,
 ) -> Result<ImportSummary, ImportError> {
     let m = manifest.object();
@@ -567,6 +694,8 @@ fn load(
         attachments: HashMap::new(),
         done: HashSet::new(),
         writing: None,
+        packages: HashMap::new(),
+        assembling: None,
         members: 0,
         messages: 0,
     };
@@ -582,6 +711,10 @@ fn load(
             return Err(ImportError::Chunk(entry.name.clone()));
         }
         let chunk = codec::decode(&bytes).map_err(|_| ImportError::Chunk(entry.name.clone()))?;
+        if !loader.in_files && !matches!(chunk, Chunk::Table(_)) {
+            // The rows are all in: seal the bot secrets before megabytes of files follow.
+            crate::db::secrets::seal_plaintext(tx)?;
+        }
         loader.load(tx, chunk, &entry.name)?;
         i += 1;
     }
@@ -589,8 +722,41 @@ fn load(
         return Err(bad("fewer chunks than the manifest lists"));
     }
     loader.end_files()?;
-    let authority = authority.map(|a| (&a.descriptor, &a.delegation));
+    loader.end_packages(tx)?;
+    // The signed manifest names the revision and epoch the exporter held: the community row
+    // the bundle carries must be that one, not another the chunks were swapped for.
+    let row = communities::get(tx, c)?.ok_or_else(|| bad("the bundle has no community row"))?;
+    if row.revision != m.revision || row.delegation_epoch != m.delegation_epoch {
+        return Err(bad(
+            "the community row is not the revision and epoch the manifest names",
+        ));
+    }
+    // The bundle carries bot secrets opened; seal them under this host's key.
+    crate::db::secrets::seal_plaintext(tx)?;
+    // SPEC: §8.13 does not say how bots arrive with a migrated community. The bundle's rows
+    // (grants, packages, state) come from the old host and are not this operator's choice:
+    // every bot, hosted or external, arrives disabled, and starts once the owner or the
+    // operator enables it, under this host's ceiling and package checks.
+    crate::repo::bots::disable_all(tx, c)?;
+    let authority = checks.authority.map(|a| (&a.descriptor, &a.delegation));
     let adopted = crate::service::adopt(tx, host, c, &m.host_public_key, authority, now)?;
+    // §3.3: the manifest was verified before the community's `min_suite` was known; a
+    // signature below the `min_suite` in force is refused now.
+    if manifest.signature().suite().byte() < adopted.min_suite {
+        return Err(ImportError::Signature);
+    }
+    // §4.10: a host signature alone does not move a community; the current root key must
+    // have approved this very bundle.
+    if let Some(approval) = checks.approval {
+        ExportApproval::verify_for_import(
+            approval,
+            &adopted.root,
+            &c,
+            &manifest.hash(),
+            adopted.min_suite,
+        )
+        .map_err(|_| ImportError::Approval)?;
+    }
     let broken: i64 = tx.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
         r.get(0)
     })?;
@@ -615,6 +781,7 @@ impl Loader<'_> {
         match chunk {
             Chunk::Table(t) => self.table(tx, t, name),
             Chunk::File(f) => self.file(f, name),
+            Chunk::Package(p) => self.package(tx, p, name),
         }
     }
 
@@ -687,6 +854,25 @@ impl Loader<'_> {
                         .ok_or_else(|| bad("a malformed attachment row"))?;
                     self.attachments.insert(a, (len, hash));
                 }
+                Kind::Packages => {
+                    let (Some(ih), Some(ib)) =
+                        (position(&columns, "sha3"), position(&columns, "bytes"))
+                    else {
+                        return Err(bad("bot_packages without their columns"));
+                    };
+                    let Some(Value::Blob(hash)) = row.get(ih) else {
+                        return Err(bad("a bot package without its hash"));
+                    };
+                    let hash: [u8; 32] = hash
+                        .as_slice()
+                        .try_into()
+                        .map_err(|_| bad("a bot package's hash"))?;
+                    if row.get(ib) != Some(&Value::Blob(Vec::new()))
+                        || self.packages.insert(hash, false).is_some()
+                    {
+                        return Err(bad("a bot package row with its bytes, or twice"));
+                    }
+                }
                 Kind::Plain | Kind::Audit => {}
             }
             stmt.execute(rusqlite::params_from_iter(row.iter()))?;
@@ -749,6 +935,67 @@ impl Loader<'_> {
                 return Err(bad("an attachment's bytes do not match its hash"));
             }
             self.done.insert(w.attachment);
+        }
+        Ok(())
+    }
+
+    fn package(
+        &mut self,
+        tx: &Connection,
+        p: codec::PackageChunk,
+        name: &str,
+    ) -> Result<(), ImportError> {
+        self.in_files = true;
+        if self.assembling.as_ref().is_none_or(|a| a.sha3 != p.sha3) {
+            self.end_package(tx)?;
+            match self.packages.get(&p.sha3) {
+                Some(false) => {}
+                Some(true) => return Err(bad("a bot package's bytes twice")),
+                None => return Err(bad("bytes of a bot package the bundle does not list")),
+            }
+            self.assembling = Some(Assembling {
+                sha3: p.sha3,
+                bytes: Vec::new(),
+                parts: 0,
+            });
+        }
+        let Some(a) = self.assembling.as_mut() else {
+            return Err(bad("no package"));
+        };
+        let end = (a.bytes.len() + p.data.len()) as u64;
+        if name != codec::package_name(&a.sha3, a.parts)
+            || p.offset != a.bytes.len() as u64
+            || end > PACKAGE_MAX
+        {
+            return Err(ImportError::Chunk(name.to_owned()));
+        }
+        a.bytes.extend_from_slice(&p.data);
+        a.parts += 1;
+        Ok(())
+    }
+
+    fn end_package(&mut self, tx: &Connection) -> Result<(), ImportError> {
+        if let Some(a) = self.assembling.take() {
+            if content_hash(&a.bytes) != a.sha3 {
+                return Err(bad("a bot package's bytes do not match its hash"));
+            }
+            tx.prepare_cached(
+                "UPDATE bot_packages SET bytes = ?3 WHERE community_id = ?1 AND sha3 = ?2",
+            )?
+            .execute(rusqlite::params![
+                self.c.as_bytes(),
+                a.sha3.to_vec(),
+                a.bytes
+            ])?;
+            self.packages.insert(a.sha3, true);
+        }
+        Ok(())
+    }
+
+    fn end_packages(&mut self, tx: &Connection) -> Result<(), ImportError> {
+        self.end_package(tx)?;
+        if self.packages.values().any(|done| !done) {
+            return Err(bad("a bot package without its bytes"));
         }
         Ok(())
     }

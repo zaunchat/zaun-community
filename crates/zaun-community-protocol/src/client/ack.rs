@@ -1,11 +1,12 @@
 //! Ack cadence (§10.5): at least every 8 frames received or every 30 s while frames arrive.
 
-/// Counts received frames since the last `sync.ack`.
+/// Counts received frame messages since the last `sync.ack`.
 ///
-/// SPEC: §10.5 says "every 8 frames received". Responses count against the host's in-flight
-/// window too ("responses are covered by the next ack"), so every received frame counts
-/// (a batch is one frame) except the responses to the client's own acks: counting those
-/// would make an idle session ack every 30 s forever.
+/// SPEC: §10.5 says "every 8 frames received", and the host's window counts SMP messages.
+/// So every frame message counts, each fragment of a fragmented frame included, as the
+/// window does: responses too ("responses are covered by the next ack"). Not counted: the
+/// answers to the client's own acks (counting them would make an idle session ack every
+/// 30 s forever) and `signal.*` events, which never consume the window.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct AckClock {
     frames: u32,

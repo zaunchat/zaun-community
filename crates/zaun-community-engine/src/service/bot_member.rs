@@ -27,12 +27,12 @@ pub(super) fn insert_member(
     let secret = SecretKey::generate()?;
     let key = secret.public_key().as_bytes().to_vec();
     let hash = content_hash(&key);
-    let mut rec = MemberRecord::pending(member_id, key, hash, ctx.now_ms);
+    let mut rec = MemberRecord::pending(member_id, hash, ctx.now_ms);
     rec.state = MembershipState::Active;
     rec.joined_at = Some(ctx.now_ms);
     rec.nickname = Some(name.to_owned());
     rec.bot_id = Some(bot);
-    members::insert(ctx.tx, c, &rec)?;
+    members::insert(ctx.tx, c, &rec, &key)?;
     counters::create_member(ctx.tx, c, member_id)?;
     delivery::create(ctx.tx, c, member_id)?;
     Ok((member_id, secret))

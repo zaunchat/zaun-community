@@ -21,6 +21,9 @@ pub enum Kind {
     /// Only stored files (uploads in progress stay behind), and only those whose bytes the
     /// exporter still has; each one's bytes follow the tables.
     Attachments,
+    /// `bytes` (a bot package, up to 64 MiB) travels empty; the package's bytes follow the
+    /// attachments' in package chunks.
+    Packages,
 }
 
 /// The exported tables, parents before children. An import must see them in this order.
@@ -56,7 +59,7 @@ pub const TABLES: &[(&str, Kind)] = &[
     ("report_evidence", Kind::Plain),
     ("audit_log", Kind::Audit),
     // Bots (ADR-0019): packages before the bots that name them, commands after.
-    ("bot_packages", Kind::Plain),
+    ("bot_packages", Kind::Packages),
     ("bots", Kind::Plain),
     ("app_commands", Kind::Plain),
     // Settings' values, secrets included: the bundle is encrypted.
@@ -85,6 +88,30 @@ pub const HOST_LOCAL: &[&str] = &[
     "interactions",
 ];
 
+/// Sealed columns (migration 0015, [`crate::db::secrets`]) as `(table, plaintext column,
+/// sealed column)`. A bundle leaves the sealed column out and carries the opened value in the
+/// plaintext one: sealed under this host's key it would be of no use to the next host, and the
+/// bundle is encrypted. The importer seals it again under its own key before committing.
+const SEALED: &[(&str, &str, &str)] = &[
+    ("bots", "member_secret", "member_secret_sealed"),
+    ("bot_config", "value", "sealed"),
+];
+
+/// The expression reading `column` of `table` for a bundle.
+fn exported(table: &str, column: &str) -> String {
+    let opened = match (table, column) {
+        ("bot_packages", "bytes") => return "X'' AS bytes".to_owned(),
+        ("bots", "member_secret") => {
+            "zaun_unseal('member_secret', community_id, bot_id, '', member_secret_sealed)"
+        }
+        ("bot_config", "value") => {
+            "CAST(zaun_unseal('bot_config', community_id, bot_id, key, sealed) AS TEXT)"
+        }
+        _ => return column.to_owned(),
+    };
+    format!("coalesce({column}, {opened}) AS {column}")
+}
+
 /// The position of `table` in [`TABLES`].
 #[must_use]
 pub fn index(table: &str) -> Option<(usize, Kind)> {
@@ -95,7 +122,7 @@ pub fn index(table: &str) -> Option<(usize, Kind)> {
 }
 
 /// The columns a bundle carries for `table`, in the table's own order: all of them except
-/// `audit_log.seq`.
+/// `audit_log.seq` and the sealed columns.
 ///
 /// # Errors
 /// SQLite errors.
@@ -105,7 +132,8 @@ pub fn columns(conn: &Connection, table: &str, kind: Kind) -> rusqlite::Result<V
     let mut out = Vec::new();
     for name in names {
         let name = name?;
-        if !(kind == Kind::Audit && name == "seq") {
+        let sealed = SEALED.iter().any(|(t, _, col)| *t == table && *col == name);
+        if !(kind == Kind::Audit && name == "seq") && !sealed {
             out.push(name);
         }
     }
@@ -120,9 +148,10 @@ pub fn select(table: &str, kind: Kind, columns: &[String]) -> String {
     } else {
         ""
     };
+    let read: Vec<String> = columns.iter().map(|c| exported(table, c)).collect();
     format!(
         "SELECT {} FROM {table} WHERE community_id = ?1{filter} ORDER BY rowid",
-        columns.join(", ")
+        read.join(", ")
     )
 }
 

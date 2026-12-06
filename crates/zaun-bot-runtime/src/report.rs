@@ -11,6 +11,9 @@ pub enum BotInput {
     Interaction(String),
     /// Something in the bot's voice stay or player (`on-voice-event`, ADR-0020).
     Voice(crate::voice::VoiceNotice),
+    /// An event envelope the bot did not subscribe to that the runtime still follows for its
+    /// own state: `dm.created`, so messages in a new DM say `is-dm`. Never reaches the bot.
+    Track(String),
 }
 
 /// Severity of a log line.

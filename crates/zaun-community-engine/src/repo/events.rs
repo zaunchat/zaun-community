@@ -5,7 +5,7 @@
 //! event is rendered for a member.
 
 use rusqlite::{Connection, params};
-use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
+use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, MessageId};
 
 use super::sql;
 use super::streams::text;
@@ -36,6 +36,23 @@ pub fn insert(
     payload: &str,
     now: u64,
 ) -> rusqlite::Result<i64> {
+    insert_about(conn, c, channel, kind, payload, now, None)
+}
+
+/// [`insert`] for a channel event about message `subject` (`message.created`, `.updated`,
+/// `.deleted`), which [`message_events`](super::message_events) finds again by it.
+///
+/// # Errors
+/// SQLite errors.
+pub fn insert_about(
+    conn: &Connection,
+    c: CommunityId,
+    channel: Option<(ChannelId, u64)>,
+    kind: &str,
+    payload: &str,
+    now: u64,
+    subject: Option<MessageId>,
+) -> rusqlite::Result<i64> {
     let stream = if channel.is_some() {
         "channel"
     } else {
@@ -47,7 +64,7 @@ pub fn insert(
     };
     conn.prepare_cached(
         "INSERT INTO events (community_id, stream, channel_id, channel_seq, type, payload, \
-         created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+         created_at, subject_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
     )?
     .execute(params![
         c.as_bytes(),
@@ -56,7 +73,8 @@ pub fn insert(
         seq,
         kind,
         payload.as_bytes(),
-        sql::int(now)?
+        sql::int(now)?,
+        subject.as_ref().map(MessageId::as_bytes),
     ])?;
     let id = conn.last_insert_rowid();
     conn.prepare_cached(

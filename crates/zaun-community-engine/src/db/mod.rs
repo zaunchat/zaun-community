@@ -5,9 +5,11 @@
 //! [`MIGRATIONS`] in one transaction. The [`Writer`] is the single owner of the write
 //! connection (ADR-0002).
 
+mod backfill;
 mod error;
 mod file;
 mod migrate;
+pub mod secrets;
 mod writer;
 
 pub use error::DbError;

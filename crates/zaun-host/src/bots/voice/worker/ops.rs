@@ -43,10 +43,14 @@ impl Worker {
             }
             VoiceOp::Play(track) => {
                 let entry = self.entry(track)?;
+                // It replaces the playing track.
+                let replaced = self.queue.current.as_ref().map_or(0, |(_, e)| e.ogg_len());
+                self.within_budget(replaced, &entry)?;
                 self.start(entry).map(|()| VoiceReply::Done)
             }
             VoiceOp::Enqueue(track) => {
                 let entry = self.entry(track)?;
+                self.within_budget(0, &entry)?;
                 if self.queue.current.is_none() && self.stream.is_none() {
                     // Nothing plays: it starts at once, and the queue stays empty.
                     return self.start(entry).map(|()| count(0));
@@ -200,6 +204,16 @@ impl Worker {
             },
             participants: self.participants.iter().map(|m| m.to_b64()).collect(),
         }
+    }
+
+    /// `entry` fits the bot's Ogg budget once `freed` bytes are let go, else
+    /// `CONFLICT{limit_reached}`.
+    fn within_budget(&self, freed: usize, entry: &Entry) -> Result<(), String> {
+        let held = self.queue.ogg_bytes().saturating_sub(freed);
+        if held.saturating_add(entry.ogg_len()) > self.setup.ogg_budget {
+            return Err(refuse("CONFLICT", Some("limit_reached")));
+        }
+        Ok(())
     }
 
     /// The track as a queue entry; only while in a voice channel.

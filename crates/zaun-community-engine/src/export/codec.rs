@@ -4,6 +4,7 @@
 //! table chunk := 0x01 ‖ string table ‖ list<string> columns ‖ u32 rows ‖ rows × columns × value
 //! value       := 0x00 (NULL) | 0x01 i64 | 0x02 f64 bits | 0x03 string | 0x04 bytes
 //! file chunk  := 0x02 ‖ bytes[16] attachment_id ‖ u64 offset ‖ bytes data
+//! package     := 0x03 ‖ bytes[32] sha3 ‖ u64 offset ‖ bytes data
 //! manifest    := bytes canonical ExportManifest ‖ bytes signature
 //! ```
 //!
@@ -20,6 +21,7 @@ pub const RECORD_MAX: usize = 16 << 20;
 
 const TABLE: u8 = 0x01;
 const FILE: u8 = 0x02;
+const PACKAGE: u8 = 0x03;
 const NAME_MAX: usize = 64;
 const COLUMNS_MAX: usize = 64;
 
@@ -45,6 +47,18 @@ pub struct FileChunk {
     pub data: Vec<u8>,
 }
 
+/// Part of one bot package's bytes (`bot_packages.bytes`, up to 64 MiB: more than a record
+/// holds, so its row travels without them).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageChunk {
+    /// The package's `SHA3-256`, its key in `bot_packages`.
+    pub sha3: [u8; 32],
+    /// Where these bytes start in the package.
+    pub offset: u64,
+    /// The bytes.
+    pub data: Vec<u8>,
+}
+
 /// A decoded chunk.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Chunk {
@@ -52,6 +66,8 @@ pub enum Chunk {
     Table(TableChunk),
     /// File bytes.
     File(FileChunk),
+    /// Bot package bytes.
+    Package(PackageChunk),
 }
 
 /// The manifest name of the `n`-th chunk of `table`.
@@ -64,6 +80,12 @@ pub fn table_name(table: &str, n: usize) -> String {
 #[must_use]
 pub fn file_name(a: AttachmentId, n: usize) -> String {
     format!("file/{}/{n}", a.to_b64())
+}
+
+/// The manifest name of the `n`-th chunk of the bot package `sha3`.
+#[must_use]
+pub fn package_name(sha3: &[u8; 32], n: usize) -> String {
+    format!("package/{}/{n}", zaun_community_protocol::b64::encode(sha3))
 }
 
 fn put_value(w: &mut Writer, v: &Value) -> Result<(), EncodeError> {
@@ -135,6 +157,19 @@ pub fn encode_file(chunk: &FileChunk) -> Result<Vec<u8>, EncodeError> {
     Ok(w.into_bytes())
 }
 
+/// Encodes a package chunk.
+///
+/// # Errors
+/// [`EncodeError::OverLimit`] for more than [`RECORD_MAX`] bytes.
+pub fn encode_package(chunk: &PackageChunk) -> Result<Vec<u8>, EncodeError> {
+    let mut w = Writer::new();
+    w.u8(PACKAGE);
+    w.fixed(&chunk.sha3);
+    w.u64(chunk.offset);
+    w.bytes(&chunk.data, RECORD_MAX)?;
+    Ok(w.into_bytes())
+}
+
 /// Decodes a chunk (canonical: no trailing bytes).
 ///
 /// # Errors
@@ -165,6 +200,11 @@ pub fn decode(bytes: &[u8]) -> Result<Chunk, DecodeError> {
         }
         FILE => Chunk::File(FileChunk {
             attachment: AttachmentId::from_bytes(r.array()?),
+            offset: r.u64()?,
+            data: r.bytes(RECORD_MAX)?.to_vec(),
+        }),
+        PACKAGE => Chunk::Package(PackageChunk {
+            sha3: r.array()?,
             offset: r.u64()?,
             data: r.bytes(RECORD_MAX)?.to_vec(),
         }),
@@ -227,6 +267,15 @@ mod tests {
         assert_eq!(
             decode(&encode_file(&f).unwrap()).unwrap(),
             Chunk::File(f.clone())
+        );
+        let p = PackageChunk {
+            sha3: [7; 32],
+            offset: 1 << 20,
+            data: vec![4, 5],
+        };
+        assert_eq!(
+            decode(&encode_package(&p).unwrap()).unwrap(),
+            Chunk::Package(p)
         );
         let mut wide = t;
         wide.rows[0].push(Value::Null);

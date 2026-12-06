@@ -10,6 +10,19 @@ use support::*;
 use zaun_community_protocol::bits::Permissions;
 
 #[test]
+fn owner_only_commands_refuse_other_members_before_anything_else() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "OwnerOnly", 1);
+    // Refused for who sends it, before the body is even read (permissions §6).
+    // `community.descriptor.publish` is not here: a recovery (§4.6) may come from a member
+    // who is not the owner yet, so its handler decides (see `publish_is_owner_only…`).
+    for kind in ["bot.install", "bot.remove"] {
+        let resp = f.members[0].call(&mut net, kind, None, json!({ "nonsense": true }));
+        assert_eq!(code(&resp), "FORBIDDEN", "{kind}: {resp}");
+    }
+}
+
+#[test]
 fn publish_is_owner_only_and_needs_a_newer_revision() {
     let mut net = Net::new();
     let mut f = community(&mut net, "Publish", 2);
@@ -98,4 +111,23 @@ fn a_bad_signature_is_invalid_signature() {
         body(&foreign),
     );
     assert_eq!(code(&resp), "INVALID_SIGNATURE");
+}
+
+/// A stored descriptor that no longer decodes is a corrupt row: commands that need its
+/// `min_suite` answer `INTERNAL`, never fall back to suite 1 (§3.3).
+#[test]
+fn a_stored_descriptor_that_does_not_decode_is_internal() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Corrupt", 0);
+    let c = f.genesis.community_id;
+    let link = invite(&mut net, &mut f.owner);
+    raw(&net)
+        .execute(
+            "UPDATE communities SET descriptor = x'01' WHERE community_id = ?1",
+            [c.as_bytes()],
+        )
+        .unwrap();
+    let mut joiner = net.connect("joiner");
+    let resp = joiner.redeem(&mut net, c, &link, "Joiner");
+    assert_eq!(code(&resp), "INTERNAL");
 }

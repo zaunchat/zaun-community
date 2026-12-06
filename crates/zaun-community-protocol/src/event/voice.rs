@@ -66,7 +66,7 @@ pub struct VoiceSignal {
     pub from: MemberId,
     /// The sender's stay.
     pub voice_session: VoiceSessionId,
-    /// SDP or ICE, opaque.
+    /// SDP or ICE sealed to this participant (`crypto::voice::SignalRoute`), opaque.
     pub data: Opaque,
 }
 
@@ -78,8 +78,8 @@ pub struct VoiceKeys {
     pub from: MemberId,
     /// The sender's stay.
     pub voice_session: VoiceSessionId,
-    /// The sender's key epoch.
-    pub epoch: u64,
+    /// The sender's key epoch (`u32`, as in `voice.keys`).
+    pub epoch: u32,
     /// The sender's signed message for this epoch, opaque.
     pub sender_keys: Opaque,
     /// The key, wrapped for the recipient, opaque.

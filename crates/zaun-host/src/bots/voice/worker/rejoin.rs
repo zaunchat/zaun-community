@@ -28,11 +28,15 @@ impl Worker {
             community: self.setup.community,
             channel,
             me: self.setup.me,
-            // A music bot listens to nobody: incoming audio is never decrypted.
+            // A music bot listens to nobody, and the host it runs in must hold no member's
+            // media keys: members wrap it none, and it installs none (ADR-0020).
             options: VoiceOptions {
                 self_deaf: true,
+                never_listen: true,
                 allow_direct: self.setup.direct,
                 end_when_stranded: Some(STRANDED),
+                // A peer's candidates must not make the host probe its own network.
+                direct_peers: Some(zaun_bot_runtime::http::addr::is_public),
                 ..VoiceOptions::default()
             },
             pins: Box::new(TrustHost::default()),
@@ -48,8 +52,20 @@ impl Worker {
     }
 
     /// The stay ended (the host said why, or not): join again when nobody asked for the end,
-    /// else stop and tell the bot.
-    pub(super) fn stay_ended(&mut self, reason: Option<VoiceLeftReason>) {
+    /// join `moved_to` when a moderator moved the bot, else stop and tell the bot.
+    pub(super) fn stay_ended(
+        &mut self,
+        reason: Option<VoiceLeftReason>,
+        moved_to: Option<ChannelId>,
+    ) {
+        if let (Some(VoiceLeftReason::Moved), Some(to)) = (reason, moved_to)
+            && self.channel.is_some()
+        {
+            let members = self.drop_stay();
+            self.channel = Some(to);
+            self.recovery.moved(to, members, self.setup.clock.now_ms());
+            return;
+        }
         let Some(channel) = self.channel.filter(|_| recover::recoverable(reason)) else {
             return self.give_up(reason);
         };

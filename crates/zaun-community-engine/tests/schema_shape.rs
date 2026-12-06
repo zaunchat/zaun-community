@@ -146,3 +146,53 @@ fn every_foreign_key_resolves_to_a_unique_parent_key() {
     let err = fk_check(&bad).unwrap_err();
     assert!(err.to_string().contains("foreign key mismatch"), "{err}");
 }
+
+/// Whether some index of `table` starts with `columns` (in any order).
+fn indexed(c: &Connection, table: &str, columns: &[&str]) -> bool {
+    let mut stmt = c.prepare("SELECT name FROM pragma_index_list(?1)").unwrap();
+    let names: Vec<String> = stmt
+        .query_map([table], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let want: BTreeSet<&str> = columns.iter().copied().collect();
+    names.iter().any(|name| {
+        let mut stmt = c
+            .prepare("SELECT name FROM pragma_index_info(?1) ORDER BY seqno")
+            .unwrap();
+        let cols: Vec<String> = stmt
+            .query_map([name], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        cols.len() >= columns.len()
+            && cols[..columns.len()]
+                .iter()
+                .map(String::as_str)
+                .collect::<BTreeSet<_>>()
+                == want
+    })
+}
+
+#[test]
+fn foreign_keys_to_members_and_channels_have_child_indexes() {
+    // Deleting a member or a channel looks up every child row through these columns: without
+    // an index, each lookup scans the whole child table (migration 0015).
+    let (_dir, w) = common::writer();
+    let children: [(&str, &[&str]); 9] = [
+        ("messages", &["community_id", "author_member_id"]),
+        ("reactions", &["community_id", "member_id"]),
+        ("audit_log", &["community_id", "actor_member_id"]),
+        ("attachments", &["community_id", "uploader_id"]),
+        ("attachments", &["community_id", "channel_id"]),
+        ("member_channel_floor", &["community_id", "channel_id"]),
+        ("invites", &["community_id", "created_by"]),
+        ("slowmode_state", &["community_id", "member_id"]),
+        ("reports", &["community_id", "target_member_id"]),
+    ];
+    let missing: Vec<_> = children
+        .iter()
+        .filter(|(t, cols)| !indexed(w.conn(), t, cols))
+        .collect();
+    assert!(missing.is_empty(), "{missing:?}");
+}

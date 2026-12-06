@@ -83,3 +83,26 @@ fn not_wired_refuses_and_a_plain_file_is_never_replaced() {
     assert_eq!(std::fs::read(&path).unwrap(), b"keep");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn only_the_hosts_user_or_root_may_connect() {
+    use super::server::peer_allowed;
+    assert!(peer_allowed(1000, 1000));
+    assert!(peer_allowed(0, 1000));
+    assert!(!peer_allowed(1001, 1000));
+    assert!(peer_allowed(0, 0));
+}
+
+#[test]
+fn no_staging_directory_is_left_behind() {
+    let dir = temp_dir();
+    let path = dir.join("control.sock");
+    let server =
+        ControlServer::start(&path, Arc::new(Echo::default()), Logger::new(Level::Off)).unwrap();
+    let names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["control.sock"]);
+    drop(server);
+}

@@ -3,6 +3,7 @@
 use rusqlite::{Connection, TransactionBehavior};
 
 use super::DbError;
+use super::backfill::BACKFILLS;
 
 /// One schema migration. `version` is the `user_version` after it is applied.
 #[derive(Debug, Clone, Copy)]
@@ -87,6 +88,36 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0014_connection_removed",
         sql: include_str!("../../migrations/0014_connection_removed.sql"),
     },
+    Migration {
+        version: 15,
+        name: "0015_storage_privacy",
+        sql: include_str!("../../migrations/0015_storage_privacy.sql"),
+    },
+    Migration {
+        version: 16,
+        name: "0016_access_control",
+        sql: include_str!("../../migrations/0016_access_control.sql"),
+    },
+    Migration {
+        version: 17,
+        name: "0017_delegation_expiry",
+        sql: include_str!("../../migrations/0017_delegation_expiry.sql"),
+    },
+    Migration {
+        version: 18,
+        name: "0018_secrets_at_rest",
+        sql: include_str!("../../migrations/0018_secrets_at_rest.sql"),
+    },
+    Migration {
+        version: 19,
+        name: "0019_bot_operator_audit",
+        sql: include_str!("../../migrations/0019_bot_operator_audit.sql"),
+    },
+    Migration {
+        version: 20,
+        name: "0020_member_state_index",
+        sql: include_str!("../../migrations/0020_member_state_index.sql"),
+    },
 ];
 
 /// The newest schema version this binary knows.
@@ -107,7 +138,8 @@ pub(super) fn check_supported(found: i64, supported: u32) -> Result<(), DbError>
 }
 
 /// Applies every migration above the current `user_version` in one `BEGIN IMMEDIATE`
-/// transaction, so either all of them apply or none does. Returns the resulting version.
+/// transaction, each followed by its backfill if it has one, so either all of them apply or
+/// none does. Returns the resulting version.
 pub(super) fn apply(conn: &mut Connection, migrations: &[Migration]) -> Result<u32, DbError> {
     let supported = migrations.last().map_or(0, |m| m.version);
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -115,11 +147,14 @@ pub(super) fn apply(conn: &mut Connection, migrations: &[Migration]) -> Result<u
     let current = user_version(&tx)?;
     check_supported(current, supported)?;
     for m in migrations.iter().filter(|m| i64::from(m.version) > current) {
-        tx.execute_batch(m.sql)
-            .map_err(|source| DbError::Migration {
-                version: m.version,
-                source,
-            })?;
+        let failed = |source| DbError::Migration {
+            version: m.version,
+            source,
+        };
+        tx.execute_batch(m.sql).map_err(failed)?;
+        for (_, backfill) in BACKFILLS.iter().filter(|(v, _)| *v == m.version) {
+            backfill(&tx).map_err(failed)?;
+        }
         tx.pragma_update(None, "user_version", m.version)?;
     }
     tx.commit()?;

@@ -48,11 +48,13 @@ fn override_bits() {
         set(bits(Permissions::ADMINISTRATOR), "0".into()),
         "set",
     );
-    bad(
+    // An unknown bit passes the body check: the host rejects only newly set ones, as
+    // stored unknown bits pass through unchanged (permissions §1.2, §2.2).
+    parse(
         "channel.permissions.update",
-        set("0".into(), (1u64 << 60).to_string()),
-        "set",
-    );
+        &set("0".into(), (1u64 << 60).to_string()),
+    )
+    .unwrap();
     let twice = json!({"set": [{"target": {"t": "member", "c": A}, "allow": "1", "deny": "0"}], "remove": [{"t": "member", "c": A}]});
     bad("channel.permissions.update", twice, "remove");
     bad(
@@ -237,8 +239,8 @@ fn voice_rules() {
     bad("voice.join", json!({"key_package": ""}), "key_package");
     bad("voice.update", json!({}), "body");
     let signal = |n: usize| json!({"to": A, "voice_session": B, "data": blob(n)});
-    parse("voice.signal", &signal(8_192)).unwrap();
-    too_large("voice.signal", signal(8_193), "data");
+    parse("voice.signal", &signal(12_712)).unwrap();
+    too_large("voice.signal", signal(12_713), "data");
     let entry = |to: &str| json!({"to": to, "wrapped": blob(1_168)});
     let keys = |sender: usize, list: Vec<Value>| json!({"epoch": 1, "sender_keys": blob(sender), "keys": list});
     parse("voice.keys", &keys(5_468, vec![entry(A), entry(B)])).unwrap();
@@ -252,6 +254,10 @@ fn voice_rules() {
     let wrapped =
         json!({"epoch": 1, "sender_keys": blob(10), "keys": [{"to": A, "wrapped": blob(1_537)}]});
     too_large("voice.keys", wrapped, "keys");
+    // The epoch is the media layer's u32: 2^32 and above are refused.
+    let epoch = |e: u64| json!({"epoch": e, "sender_keys": blob(10), "keys": [entry(A)]});
+    parse("voice.keys", &epoch(u64::from(u32::MAX))).unwrap();
+    assert!(parse("voice.keys", &epoch(1 << 32)).is_err());
     bad(
         "voice.moderate",
         json!({"member_id": A, "move_to": B, "disconnect": true}),
