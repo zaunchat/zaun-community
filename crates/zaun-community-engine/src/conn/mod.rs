@@ -9,6 +9,8 @@ mod flow;
 mod fragments;
 mod state;
 mod table;
+mod timers;
+mod touched;
 
 pub use digest::{DIGEST_MIN_MS, Digest, Viewing, digest_ms};
 pub use flow::{

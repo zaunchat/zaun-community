@@ -6,7 +6,7 @@
 //! members viewing the channel (and bots that asked for typing), with the community-wide
 //! permission inputs read once per flush.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use zaun_community_protocol::event::{Event, PresenceSignal, PresenceSignals, TypingSignal};
 use zaun_community_protocol::framing::{WHOLE_PREFIX, escaped_len};
@@ -16,7 +16,7 @@ use zaun_community_protocol::model::TypingMode;
 
 use crate::Engine;
 use crate::bot_policy::BOT_REF_PREFIX;
-use crate::conn::{ACTIVE_MS, ConnState, SIGNALS_UNACKED_MAX};
+use crate::conn::{ConnState, SIGNALS_UNACKED_MAX};
 use crate::pipeline::apply::frame;
 use crate::repo::members::state as member_state;
 use crate::service::presence::state::presence_ms;
@@ -42,56 +42,6 @@ impl Engine {
         if let Some((c, m)) = self.conns.get(tref).and_then(|s| s.binding) {
             self.host.presences.borrow_mut().remove(c, m, now);
         }
-    }
-
-    /// Whether each member with a bound connection has a live one (a member with several
-    /// connections is live while any of them is).
-    fn live_members(&self, now: u64) -> HashMap<(CommunityId, MemberId), bool> {
-        let mut live: HashMap<(CommunityId, MemberId), bool> = HashMap::new();
-        for s in self.conns.iter() {
-            if let Some(key) = s.binding {
-                *live.entry(key).or_default() |= presence_live(s, now);
-            }
-        }
-        live
-    }
-
-    /// Notes which members' connections stopped or started being live (inactive, stalled,
-    /// closing, gone; §10.5), then sends the lists that are due.
-    pub(crate) fn presence_timers(&mut self, now: u64, out: &mut Effects) {
-        if !self.host.presences.borrow().is_empty() {
-            let live = self.live_members(now);
-            // A member whose connections are all gone (removed without `on_closed`) is
-            // forgotten.
-            self.host
-                .presences
-                .borrow_mut()
-                .reconcile(|c, m| live.get(&(c, m)).copied(), now);
-        }
-        self.flush_presence(now, out);
-    }
-
-    /// When presence next needs the timers: now when a member's connections stopped or
-    /// started being live since the last pass (a kick closes one, a command revives one), a
-    /// list due, or a live connection of a member others see present becoming inactive.
-    /// Never a time already past once the timers ran.
-    pub(crate) fn next_presence_deadline(&self, now: u64) -> Option<u64> {
-        let presences = self.host.presences.borrow();
-        if presences.is_empty() {
-            return presences.next_due();
-        }
-        let live = self.live_members(now);
-        if presences.stale(|c, m| live.get(&(c, m)).copied().unwrap_or(false)) {
-            return Some(now);
-        }
-        let inactive = self
-            .conns
-            .iter()
-            .filter(|s| !s.tref.0.starts_with(BOT_REF_PREFIX) && presence_live(s, now))
-            .filter_map(|s| s.binding.map(|(c, m)| (s, c, m)))
-            .filter(|(_, c, m)| presences.visible(*c, *m))
-            .map(|(s, _, _)| s.flow.last_active_ms.saturating_add(ACTIVE_MS + 1));
-        inactive.chain(presences.next_due()).min()
     }
 
     /// Sends the `signal.presence` lists that are due: per community one list per admitted,

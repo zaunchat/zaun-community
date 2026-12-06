@@ -36,6 +36,7 @@ pub fn run(
         sim.nodes[i].messages = 0;
         sim.nodes[i].digests = 0;
     }
+    let work0 = sim.engine.work();
     let cpu0 = process::usage().cpu_ns;
     let sw = Stopwatch::start();
     for p in 0..posts {
@@ -47,6 +48,7 @@ pub fn run(
     let wall = sw.ns();
     let cpu = process::usage().cpu_ns.saturating_sub(cpu0);
     let m = sim.take_meter();
+    let work = sim.engine.work();
     let send = m.of("message.send");
     let ack = m.of("sync.ack");
     let n = posts as u64;
@@ -65,6 +67,16 @@ pub fn run(
         us(cpu / n.max(1)),
     );
     report.row(phase, "phase wall time", secs(wall));
+    report.row(
+        phase,
+        "connections visited / queues flushed / timers run, per post",
+        format!(
+            "{} / {} / {}",
+            per(work.visits - work0.visits, n),
+            per(work.flushes - work0.flushes, n),
+            per(work.timers - work0.timers, n)
+        ),
+    );
     report.row(
         phase,
         "msgs emitted per post by message.send",

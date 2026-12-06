@@ -4,7 +4,7 @@
 //! bound member. A message stays in flight until an ack covers every event in it; responses
 //! and live events carry no sequence and are covered by the next ack.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use zaun_community_protocol::ids::ChannelId;
 
@@ -192,8 +192,9 @@ impl Flow {
     /// lift a stall: what was left out meanwhile is only caught up by `sync.resume`.
     pub fn ack(&mut self, member: u64, channels: &[(ChannelId, u64)], now: u64) {
         self.acked_member = self.acked_member.max(member);
+        let carried = self.carried();
         for (ch, seq) in channels {
-            if self.acked_channels.contains_key(ch) || self.carries(*ch) {
+            if self.acked_channels.contains_key(ch) || carried.contains(ch) {
                 let e = self.acked_channels.entry(*ch).or_insert(0);
                 *e = (*e).max(*seq);
             }
@@ -218,11 +219,8 @@ impl Flow {
         self.last_active_ms = now;
         self.signals_unacked = 0;
         self.note_lost(now);
-        let acked = std::mem::take(&mut self.acked_channels);
-        self.acked_channels = acked
-            .into_iter()
-            .filter(|(ch, _)| self.carries(*ch))
-            .collect();
+        let carried = self.carried();
+        self.acked_channels.retain(|ch, _| carried.contains(ch));
     }
 
     /// Owes a `sync.resume_hint` at once when the oldest frame still in flight went more
@@ -240,15 +238,15 @@ impl Flow {
         }
     }
 
-    /// Whether an event of channel `ch` is in flight or queued.
-    fn carries(&self, ch: ChannelId) -> bool {
-        self.entries
+    /// The channels with an event in flight or queued: one pass over both, whatever the
+    /// number of channels acked.
+    fn carried(&self) -> BTreeSet<ChannelId> {
+        let in_flight = self
+            .entries
             .iter()
-            .any(|f| f.channels.iter().any(|(c, _)| *c == ch))
-            || self
-                .queue
-                .iter()
-                .any(|q| q.channel.is_some_and(|(c, _)| c == ch))
+            .flat_map(|f| f.channels.iter().map(|c| c.0));
+        let queued = self.queue.iter().filter_map(|q| q.channel.map(|c| c.0));
+        in_flight.chain(queued).collect()
     }
 
     /// The acknowledged member cursor, if it moved past what was written and the last write
@@ -260,6 +258,18 @@ impl Flow {
             self.persisted = (self.acked_member, now);
             self.acked_member
         })
+    }
+
+    /// When the acknowledged member cursor is next due to be written while the connection
+    /// lasts ([`Flow::ack_to_persist`]): `None` when nothing new was acked.
+    #[must_use]
+    pub const fn persist_due(&self) -> Option<u64> {
+        let (written, at) = self.persisted;
+        if self.acked_member > written {
+            Some(at.saturating_add(PERSIST_ACK_MS))
+        } else {
+            None
+        }
     }
 
     /// `sync.resume`: the member re-read its streams from its cursors, so nothing sent before
