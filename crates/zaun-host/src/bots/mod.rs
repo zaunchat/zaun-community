@@ -16,6 +16,7 @@ mod logs;
 mod packages;
 mod upload;
 mod voice;
+pub(crate) mod wx;
 
 use std::sync::Arc;
 use std::thread::JoinHandle;

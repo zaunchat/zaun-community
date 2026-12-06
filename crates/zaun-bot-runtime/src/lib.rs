@@ -32,6 +32,7 @@ mod state;
 mod supervisor;
 mod v1;
 pub mod voice;
+pub mod wx;
 
 pub use grants::{Capabilities, Grants};
 pub use http::HttpConfig;
