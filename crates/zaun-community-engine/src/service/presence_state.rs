@@ -4,7 +4,7 @@
 //! `offline` too.
 //!
 //! Changes are collected per community and sent as one `signal.presence` list at most every
-//! [`SIGNAL_MS`]: a list carries only members whose public view differs from the one last
+//! `SIGNAL_MS`: a list carries only members whose public view differs from the one last
 //! sent, so a change and its undoing inside one window (a flap) send nothing, and an
 //! `invisible` member's updates never repeat `offline`. A list goes out at once when the
 //! community's previous one is older than the window; a member going offline waits one
@@ -242,7 +242,7 @@ impl Presences {
     }
 
     /// Drops the windows of communities with nothing collected and no list in the last
-    /// [`SIGNAL_MS`].
+    /// `SIGNAL_MS`.
     pub fn sweep(&mut self, now: u64) {
         self.windows.retain(|_, w| {
             !w.dirty.is_empty()
