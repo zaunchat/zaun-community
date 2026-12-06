@@ -18,12 +18,15 @@ fn assigning_lower_role_with_unheld_bits_is_rejected() {
     let (a, me) = (party(1, 5), party(1, 5));
     let low = role(3, P::BAN_MEMBERS, 2);
     let cp = P::MANAGE_ROLES | P::KICK_MEMBERS;
-    let err = roles::member_role_change(&a, cp, &me, &low, true).unwrap_err();
+    let err = roles::member_role_change(&a, cp, &me, &low.into(), true).unwrap_err();
     assert_eq!(err, Refusal::Forbidden(Denial::missing(P::BAN_MEMBERS)));
     // Removal does not need it; the owner is exempt.
-    assert_eq!(roles::member_role_change(&a, cp, &me, &low, false), Ok(()));
     assert_eq!(
-        roles::member_role_change(&owner_party(9), P::empty(), &me, &low, true),
+        roles::member_role_change(&a, cp, &me, &low.into(), false),
+        Ok(())
+    );
+    assert_eq!(
+        roles::member_role_change(&owner_party(9), P::empty(), &me, &low.into(), true),
         Ok(())
     );
 }

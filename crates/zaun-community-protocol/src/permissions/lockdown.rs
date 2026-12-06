@@ -15,6 +15,11 @@ pub const EXPENSIVE_HISTORY_DEPTH: u64 = 100;
 /// member, who gets only the first page (specification §8.10, §12).
 pub const EXPENSIVE_MEMBER_PAGE: u32 = 50;
 
+/// Holders of any of these bits are not bound by `restrict_expensive` (specification §8.10,
+/// S11): they need member lists and history to clean up after a raid.
+pub const EXPENSIVE_EXEMPT: Permissions =
+    Permissions::BAN_MEMBERS.union(Permissions::MANAGE_SAFETY);
+
 /// The community's lockdown row (specification §8.10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Lockdown {
@@ -33,11 +38,13 @@ impl Lockdown {
         now_ms < self.expires_at_ms
     }
 
-    /// Whether `restrict_expensive` binds a member at `now_ms`: the lockdown is in force,
-    /// names it, and the member is not the owner (the only exemption, ADR-0016).
+    /// Whether `restrict_expensive` binds a member whose community permissions are `cp` at
+    /// `now_ms`: the lockdown is in force and names it, and the member is neither the owner
+    /// nor a holder of [`EXPENSIVE_EXEMPT`] (the moderators who triage the raid).
     #[must_use]
-    pub const fn limits_expensive(&self, is_owner: bool, now_ms: u64) -> bool {
+    pub const fn limits_expensive(&self, is_owner: bool, cp: Permissions, now_ms: u64) -> bool {
         !is_owner
+            && !cp.intersects(EXPENSIVE_EXEMPT)
             && self.is_active(now_ms)
             && self
                 .restrictions

@@ -5,8 +5,8 @@
 //! restrictions are already applied by the resolver, and the forced slowmode by
 //! `message.send` through [`super::Actor::forced_slowmode_s`].
 //!
-//! `restrict_expensive` (specification §8.10) binds every member but the owner,
-//! administrators and `MANAGE_SAFETY` holders included:
+//! `restrict_expensive` (specification §8.10) binds every member but the owner and the
+//! holders of `BAN_MEMBERS` or `MANAGE_SAFETY` (S11), administrators without them included:
 //! - `message.history` serves only sequences above `head − EXPENSIVE_HISTORY_DEPTH`, and
 //!   refuses a request that starts beyond that line with `FORBIDDEN{reason:"lockdown"}`;
 //! - the channel streams of `sync.events` and `sync.resume` treat that line as the end of the
@@ -24,12 +24,14 @@ use zaun_community_protocol::permissions::{
 use super::Actor;
 use crate::repo::audit::active_lockdown;
 
-/// Whether `restrict_expensive` binds `actor` at `now` (owner exempt).
+/// Whether `restrict_expensive` binds `actor` at `now` (owner, `BAN_MEMBERS` and
+/// `MANAGE_SAFETY` holders exempt).
 #[must_use]
 fn binds(actor: &Actor, now: u64) -> bool {
-    actor
-        .lockdown
-        .is_some_and(|l| l.limits_expensive(actor.is_owner, now))
+    actor.lockdown.is_some_and(|l| {
+        let cp = actor.resolver(now).community().effective;
+        l.limits_expensive(actor.is_owner, cp, now)
+    })
 }
 
 /// The channel sequence at or below which `restrict_expensive` hides history from `actor`

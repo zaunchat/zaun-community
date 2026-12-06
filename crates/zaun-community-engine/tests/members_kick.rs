@@ -208,6 +208,10 @@ fn at_most_a_hundred_removed_connections_wait() {
         }
         f.members.push(m);
     }
+    // Above the `moderation` budget (60 per minute): this test is about the removals.
+    net.engine
+        .set_rate_limit("member.moderation", 1_000, 60_000);
+    net.engine.set_rate_limit("host.moderation", 1_000, 1_000);
     for i in 0..101 {
         let body = json!({ "member_id": f.members[i].member, "reason": "raid" });
         ok(&f.owner.call(&mut net, "member.kick", None, body));

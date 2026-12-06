@@ -8,7 +8,9 @@ use zaun_community_protocol::envelope::RateCategory as K;
 use zaun_community_protocol::ids::InviteSecret;
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 
+use super::rl_bill::Bill;
 use super::rl_limiter::{Charge, Who};
+use super::rl_standing::{Standing, is_moderation};
 
 /// Who sent a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,44 +46,12 @@ pub fn invite_hash(secret: &InviteSecret) -> [u8; 32] {
 /// connection's `sync.ack` is charged like any other command.
 #[must_use]
 pub fn commands(s: Sender, kind: &str) -> Vec<Charge> {
-    let mut bill = Bill(Vec::new());
+    let mut bill = Bill::new(Standing::default());
     bill.add(s.who(), K::Commands, 1);
     if !(kind == sync::Ack::NAME && s.member.is_some()) {
         bill.add(Who::Host, K::Commands, 1);
     }
     bill.0
-}
-
-struct Bill(Vec<Charge>);
-
-impl Bill {
-    fn add(&mut self, who: Who, category: K, n: usize) {
-        if n > 0 {
-            let n = u32::try_from(n).unwrap_or(u32::MAX);
-            self.0.push(Charge { who, category, n });
-        }
-    }
-
-    /// The community (if known) and host aggregates.
-    fn aggregate(&mut self, community: Option<CommunityId>, category: K) {
-        if let Some(c) = community {
-            self.add(Who::Community(c), category, 1);
-        }
-        self.add(Who::Host, category, 1);
-    }
-
-    /// A message's buckets: the sender, the channel, the community and the host.
-    fn messages(&mut self, me: Who, community: Option<CommunityId>, channel: Option<ChannelId>) {
-        self.add(me, K::Messages, 1);
-        self.channel((community, channel), K::Messages);
-        self.aggregate(community, K::Messages);
-    }
-
-    fn channel(&mut self, target: (Option<CommunityId>, Option<ChannelId>), category: K) {
-        if let (Some(c), Some(ch)) = target {
-            self.add(Who::Channel(c, ch), category, 1);
-        }
-    }
 }
 
 /// Mentions a command asks for: each member, each role, and `@everyone`.
@@ -92,16 +62,21 @@ fn mention_count(m: Option<&zaun_community_protocol::command::object::Mentions>)
 }
 
 /// The category charges of a parsed command. `community` and `channel` are the target
-/// (binding or envelope) and the channel (envelope or body).
+/// (binding or envelope) and the channel (envelope or body); `standing` is the sender's.
 #[must_use]
 pub fn charges(
     cmd: &C,
     s: Sender,
+    standing: Standing,
     community: Option<CommunityId>,
     channel: Option<ChannelId>,
 ) -> Vec<Charge> {
-    let mut bill = Bill(Vec::new());
+    let mut bill = Bill::new(standing);
     let me = s.who();
+    if is_moderation(cmd, standing) {
+        bill.moderation(me);
+        return bill.0;
+    }
     match cmd {
         C::MessageSend(b) => {
             bill.messages(me, community, channel);
@@ -154,16 +129,10 @@ pub fn charges(
             bill.add(me, K::Interactions, 1);
             bill.aggregate(community, K::Interactions);
         }
-        // Every online member is told (`member.updated`, live). A moderator renaming someone
-        // else is not the member's own budget, only the community's.
-        C::MemberStatusSet(_) => {
+        // Every online member is told (`member.updated`, live). Renaming someone else costs
+        // `moderation` instead (above).
+        C::MemberStatusSet(_) | C::MemberUpdate(_) => {
             bill.add(me, K::Profile, 1);
-            bill.aggregate(community, K::Profile);
-        }
-        C::MemberUpdate(b) => {
-            if s.member.is_none_or(|(_, m)| m == b.member_id) {
-                bill.add(me, K::Profile, 1);
-            }
             bill.aggregate(community, K::Profile);
         }
         // The welcome carries a signed proof (§6.2); unbound hellos also share a host budget.

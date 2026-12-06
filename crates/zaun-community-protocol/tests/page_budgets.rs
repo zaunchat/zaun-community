@@ -251,7 +251,7 @@ fn largest_report() -> Report {
         target: ReportTarget::Message(MessageId::from_bytes([5; 16])),
         evidence,
         evidence_next: Some(u32::MAX),
-        reporter_id: MemberId::from_bytes([5; 16]),
+        reporter_id: Some(MemberId::from_bytes([5; 16])),
         status: ReportStatus::Reviewing,
         resolution: Some(Resolution {
             outcome: Outcome::ActionTaken,

@@ -158,11 +158,12 @@ fn unbound_hellos_are_limited_per_connection_and_host() {
 #[test]
 fn history_and_sync_have_community_and_host_aggregates() {
     let mut net = Net::new();
-    let mut f = community(&mut net, "Agg", 1);
+    let mut f = community(&mut net, "Agg", 2);
     net.engine.set_rate_limit("community.sync", 3, 60_000);
     let page = json!({"stream": "member", "after": 0, "limit": 10});
+    // Plain members: a moderator (the owner) is not charged this aggregate (F6).
     for _ in 0..2 {
-        ok(&f.owner.call(&mut net, "sync.events", None, page.clone()));
+        ok(&f.members[1].call(&mut net, "sync.events", None, page.clone()));
     }
     ok(&f.members[0].call(&mut net, "sync.events", None, page.clone()));
     let r = f.members[0].call(&mut net, "sync.events", None, page);

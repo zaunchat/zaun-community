@@ -44,6 +44,8 @@ mod report_flow;
 mod report_read;
 #[path = "report_view.rs"]
 mod report_view;
+#[path = "report_who.rs"]
+mod report_who;
 
 use zaun_community_protocol::command::Command;
 

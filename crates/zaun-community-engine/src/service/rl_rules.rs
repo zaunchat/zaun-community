@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use zaun_community_protocol::envelope::RateCategory as K;
 
 use super::rl_bucket::Rule;
+use super::rl_standing::PROBATION_SHARE;
 
 const SECOND: u64 = 1_000;
 const MINUTE: u64 = 60 * SECOND;
@@ -29,6 +30,7 @@ pub const CATEGORIES: &[(&str, K)] = &[
     ("interactions", K::Interactions),
     ("hello", K::Hello),
     ("profile", K::Profile),
+    ("moderation", K::Moderation),
 ];
 
 /// The default in-memory rules: `(scope, category, burst, window_ms)`.
@@ -80,6 +82,10 @@ pub const DEFAULTS: &[(&str, K, u32, u64)] = &[
     ("community", K::Interactions, 1_200, MINUTE),
     ("member", K::Profile, 5, MINUTE),
     ("community", K::Profile, 300, MINUTE),
+    // F6: a moderator's own budget, with no community aggregate a raid could drain; the
+    // host bound is charged to holders of a moderation bit only.
+    ("member", K::Moderation, 60, MINUTE),
+    ("host", K::Moderation, 100, SECOND),
 ];
 
 /// The persisted quotas (`rate_counters`): `(scope, limit, fixed window)`. The community
@@ -121,14 +127,24 @@ const SCOPES: &[&str] = &[
     "invite",
     "channel",
     "community",
+    "probation",
     "host",
 ];
 
 impl Rules {
-    /// The rule of `scope` for `category`, if limited.
+    /// The rule of `scope` for `category`, if limited. Unless set itself, `probation` is
+    /// [`PROBATION_SHARE`]'s slice of the `community` rule: a quarter of its burst (at least
+    /// one) over the same window.
     #[must_use]
     pub fn get(&self, scope: &'static str, category: K) -> Option<Rule> {
-        self.rules.get(&(scope, category)).copied()
+        let own = self.rules.get(&(scope, category)).copied();
+        if own.is_some() || scope != "probation" {
+            return own;
+        }
+        self.rules.get(&("community", category)).map(|r| {
+            let burst = (r.burst / PROBATION_SHARE).max(1);
+            Rule::new(burst, r.window_ms)
+        })
     }
 
     /// The persisted quota `scope`.

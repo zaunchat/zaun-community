@@ -2,7 +2,7 @@
 //! and the restrictions that affect one viewer (the public form, specification §8.10).
 
 use zaun_community_protocol::command::object::Restriction as R;
-use zaun_community_protocol::permissions::LockdownRestrictions as L;
+use zaun_community_protocol::permissions::{EXPENSIVE_EXEMPT, LockdownRestrictions as L};
 
 use super::Actor;
 use super::mod_lockdowns::LockdownRow;
@@ -51,7 +51,8 @@ pub(super) fn wire(flags: L) -> Vec<R> {
 
 /// The restrictions of `row` that apply to `viewer` at `now` (§8.10 public form).
 // SPEC: "only the restrictions that apply to the viewer" is read as: none for the owner
-// (exempt); for everyone else the permission-bit restrictions and `restrict_expensive`, plus
+// (exempt); for everyone else the permission-bit restrictions and `restrict_expensive`
+// (unless the viewer holds `BAN_MEMBERS` or `MANAGE_SAFETY`), plus
 // `restrict_newcomers` while the viewer is within the newcomer window. The admission controls
 // (`pause_joins`, `disable_invite_redeem`, `require_approval`) bind joiners, not members.
 #[must_use]
@@ -60,6 +61,11 @@ pub(super) fn affecting(row: &LockdownRow, viewer: &Actor, now: u64) -> Vec<R> {
         return Vec::new();
     }
     let mut on = row.flags & ON_MEMBERS;
+    // S11: `restrict_expensive` spares `BAN_MEMBERS` and `MANAGE_SAFETY` holders.
+    let cp = viewer.resolver(now).community().effective;
+    if cp.intersects(EXPENSIVE_EXEMPT) {
+        on -= L::RESTRICT_EXPENSIVE;
+    }
     let admitted = viewer
         .member
         .joined_at

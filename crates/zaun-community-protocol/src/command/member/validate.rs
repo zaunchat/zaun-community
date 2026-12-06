@@ -1,6 +1,8 @@
 //! State-free checks of the member commands.
 
-use super::{BanMember, Bans, Get, Kick, List, RolesUpdate, Timeout, Unban, Update};
+use super::{
+    BAN_TARGETS_MAX, BanMember, Bans, Get, Kick, List, RolesUpdate, Timeout, Unban, Update,
+};
 use crate::command::{BodyError, Validate, check};
 use crate::limits::{
     BAN_DELETE_WINDOW_MAX_MS, DISPLAY_NAME, PAGE_LARGE, PAGE_SMALL, REASON_MAX, ROLES_PER_MEMBER,
@@ -8,7 +10,9 @@ use crate::limits::{
 
 impl Validate for List {
     fn validate(&self) -> Result<(), BodyError> {
-        check::page(self.limit, PAGE_LARGE)
+        check::page(self.limit, PAGE_LARGE)?;
+        self.joined_after
+            .map_or(Ok(()), |t| check::json_safe("joined_after", t))
     }
 }
 
@@ -46,7 +50,24 @@ impl Validate for Kick {
 }
 
 impl Validate for BanMember {
+    /// Exactly one of `member_id` and `member_ids`; `member_ids` holds 1–100 distinct ids.
     fn validate(&self) -> Result<(), BodyError> {
+        match (&self.member_id, &self.member_ids) {
+            (Some(_), None) => {}
+            (None, Some(ids)) => {
+                if ids.is_empty() {
+                    return Err(BodyError::bad("member_ids", "at least one member"));
+                }
+                check::count("member_ids", ids.len(), BAN_TARGETS_MAX)?;
+                check::unique("member_ids", ids)?;
+            }
+            _ => {
+                return Err(BodyError::bad(
+                    "member_id",
+                    "exactly one of member_id and member_ids",
+                ));
+            }
+        }
         check::opt_text("reason", self.reason.as_deref(), (0, REASON_MAX))?;
         check::range(
             "delete_messages_s",

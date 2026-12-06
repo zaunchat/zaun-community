@@ -6,30 +6,6 @@ use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, RoleId};
 
 use super::mr_sql::{id, int, opt_int};
 
-/// Up to `limit` members of `c` after `after`, by id: `probation`, `active` and `suspended`
-/// members, plus `pending` ones when `with_pending`.
-///
-/// # Errors
-/// SQLite errors.
-pub fn page(
-    conn: &Connection,
-    c: CommunityId,
-    after: Option<MemberId>,
-    limit: u32,
-    with_pending: bool,
-) -> rusqlite::Result<Vec<MemberId>> {
-    let mut stmt = conn.prepare(
-        "SELECT member_id FROM members WHERE community_id = ?1 AND member_id > ?2 \
-         AND (state IN ('probation', 'active', 'suspended') OR (?3 AND state = 'pending')) \
-         ORDER BY member_id LIMIT ?4",
-    )?;
-    let after = after.map_or([0u8; 16], |a| *a.as_bytes());
-    stmt.query_map(params![c.as_bytes(), after, with_pending, limit], |row| {
-        id(row, 0, MemberId::from_slice)
-    })?
-    .collect()
-}
-
 /// Sets the display name.
 ///
 /// # Errors

@@ -26,6 +26,7 @@ mod resolved;
 mod restrict;
 mod table;
 
+pub mod grants;
 pub mod invites;
 pub mod members;
 pub mod overrides;
@@ -37,10 +38,12 @@ pub use gate::{
     GateDenial, PENDING_ALLOWED, SUSPENDED_ALLOWED, UNBOUND_ALLOWED, UNBOUND_ONLY, gate,
     gate_unbound,
 };
+pub use grants::{ChannelOverride, Grant};
 pub use hierarchy::{Party, Top, act_on, h1, h2, h3, h3_owner_only, h4, no_new_unknown};
 pub use input::{Channel, Context, Override, OverrideTarget, Role, Subject};
 pub use lockdown::{
-    EXPENSIVE_HISTORY_DEPTH, EXPENSIVE_MEMBER_PAGE, Lockdown, LockdownRestrictions,
+    EXPENSIVE_EXEMPT, EXPENSIVE_HISTORY_DEPTH, EXPENSIVE_MEMBER_PAGE, Lockdown,
+    LockdownRestrictions,
 };
 pub use requirement::{Access, Requirement, Scope};
 pub use resolve::{
