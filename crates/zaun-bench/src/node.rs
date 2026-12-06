@@ -28,6 +28,8 @@ pub struct Node {
     pub resume_on_welcome: bool,
     /// `message.created` events applied.
     pub messages: u64,
+    /// `channel.activity` digests received.
+    pub digests: u64,
     /// Gaps detected and resyncs required.
     pub gaps: u64,
     /// Give-ups, protocol errors and error responses.
@@ -53,6 +55,7 @@ impl Node {
             responses: Vec::new(),
             resume_on_welcome: false,
             messages: 0,
+            digests: 0,
             gaps: 0,
             anomalies: 0,
             retries: 0,
@@ -81,11 +84,11 @@ impl Node {
                         self.responses.push(r);
                     }
                 }
-                ClientEvent::Event(r) => {
-                    if matches!(r.event, Event::MessageCreated(_)) {
-                        self.messages += 1;
-                    }
-                }
+                ClientEvent::Event(r) => match r.event {
+                    Event::MessageCreated(_) => self.messages += 1,
+                    Event::ChannelActivity(_) => self.digests += 1,
+                    _ => {}
+                },
                 ClientEvent::Gap(_) | ClientEvent::ResyncRequired { .. } => self.gaps += 1,
                 ClientEvent::Retrying { retry_at_ms, .. } => {
                     self.retries += 1;

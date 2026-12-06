@@ -23,7 +23,9 @@ pub(super) const ROWS: &[(&str, R)] = &[
     ("community.icon.get", BOUND),
     ("community.rotations", R::access(Access::Any)),
     ("community.update", co(P::MANAGE_COMMUNITY)),
-    ("community.descriptor.publish", R::access(Access::Owner)),
+    // The owner, or (recovery, §4.6) the member a rotated descriptor names as owner; the
+    // handler decides which.
+    ("community.descriptor.publish", MEMBER),
     ("community.leave", BOUND),
     ("member.list", MEMBER),
     ("member.get", MEMBER),

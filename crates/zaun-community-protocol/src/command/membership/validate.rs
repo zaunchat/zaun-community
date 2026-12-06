@@ -1,6 +1,9 @@
 //! State-free checks of the membership and admission commands.
 
-use super::{Approve, Pending, PolicyGet, PolicyUpdate, Reject, Request, Restore, Suspend};
+use super::{
+    Approve, Pending, PolicyGet, PolicyUpdate, REJECT_COOLDOWN_MAX_S, Reject, Request, Restore,
+    Suspend,
+};
 use crate::command::object::admission_mask;
 use crate::command::{BodyError, Validate, check};
 use crate::limits::{PAGE_SMALL, PENDING_EXPIRY_MAX_MS, REASON_MAX, REQUEST_NOTE_MAX};
@@ -20,7 +23,10 @@ impl Validate for Approve {
 
 impl Validate for Reject {
     fn validate(&self) -> Result<(), BodyError> {
-        check::opt_text("reason", self.reason.as_deref(), (0, REASON_MAX))
+        check::opt_text("reason", self.reason.as_deref(), (0, REASON_MAX))?;
+        self.cooldown_s.map_or(Ok(()), |s| {
+            check::range("cooldown_s", s, 0, REJECT_COOLDOWN_MAX_S)
+        })
     }
 }
 

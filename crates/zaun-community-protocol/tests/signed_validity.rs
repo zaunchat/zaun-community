@@ -33,7 +33,7 @@ impl Setup {
     }
 
     fn rotated() -> Self {
-        let link = sign_rotation(&rotation(1, ROOT0, ROOT1), ROOT0, ROOT1);
+        let link = sign_rotation(&rotation(1, ROOT0, ROOT1), ROOT1);
         let delegation = delegation(genesis_community(), 1);
         let descriptor = descriptor(ROOT1, 2, vec![link.clone()], Some(&delegation));
         Self {
@@ -106,11 +106,12 @@ fn a_rotated_chain_is_followed() {
     let setup = Setup::rotated();
     let state = setup.check(None, NOW).unwrap();
     assert_eq!(state.rotation_seq, 1);
-    // The genesis key is read from the chain's first rotation.
+    // The genesis key is read from the chain's first rotation, the genesis commitment from
+    // the descriptor.
     let (d, _) = setup.json();
     assert_eq!(
         claimed_genesis(&d.bytes, &setup.chain).unwrap(),
-        key(ROOT0).public_key()
+        (key(ROOT0).public_key(), commit(ROOT1))
     );
     // Without the chain the descriptor's root key does not derive the community id.
     let (d, g) = setup.json();
@@ -152,6 +153,17 @@ fn rule_one_failures() {
     let mut s = Setup::rotated();
     s.descriptor.root_public_key = key(ROOT0).public_key();
     assert_eq!(s.check(None, NOW), Err(ValidityError::RootKey));
+    // next_root_hash must be the chain's commitment in force, not the genesis one.
+    let mut s = Setup::rotated();
+    s.descriptor.next_root_hash = commit(ROOT1);
+    assert_eq!(s.check(None, NOW), Err(ValidityError::NextRootHash));
+    // genesis_next_hash is part of the id: another one derives another community.
+    let mut s = Setup::plain();
+    s.descriptor.genesis_next_hash = commit(ROOT2);
+    assert_eq!(
+        s.check(None, NOW),
+        Err(ValidityError::Chain(RotationError::Genesis))
+    );
     // A malformed descriptor that still carries a valid signature fails to decode.
     let sk = key(ROOT0);
     let mut bytes = setup.descriptor.to_bytes().unwrap();
@@ -309,9 +321,10 @@ fn rule_five_anti_rollback() {
 
 #[test]
 fn a_retired_root_key_cannot_fork_the_chain() {
-    // Accepted: ROOT0 → ROOT1. Then the retired ROOT0 signs another first rotation ROOT0 → X.
+    // Accepted: ROOT0 → ROOT1. The retired ROOT0 signs another first rotation ROOT0 → X: it
+    // is not the key the genesis committed to, so no verifier takes it.
     let accepted = Setup::rotated().check(None, NOW).unwrap();
-    let fork = sign_rotation(&rotation(1, ROOT0, 0x40), ROOT0, 0x40);
+    let fork = sign_rotation(&rotation(1, ROOT0, 0x40), 0x40);
     let delegation = delegation(genesis_community(), 1);
     let forked = Setup {
         descriptor: descriptor(0x40, 3, vec![fork.clone()], Some(&delegation)),
@@ -319,11 +332,9 @@ fn a_retired_root_key_cannot_fork_the_chain() {
         chain: vec![fork],
         signer: 0x40,
     };
-    assert!(forked.check(None, NOW).is_ok());
-    assert_eq!(
-        forked.check(Some(&accepted), NOW),
-        Err(ValidityError::RootKeyFork)
-    );
+    let refused = Err(ValidityError::Chain(RotationError::Commitment(1)));
+    assert_eq!(forked.check(None, NOW), refused);
+    assert_eq!(forked.check(Some(&accepted), NOW), refused);
 }
 
 #[test]
@@ -332,30 +343,44 @@ fn the_embedded_rotation_is_matched_by_canonical_bytes_not_signatures() {
     // (hedged) signatures over the same bytes: still the same rotation (§3.2).
     let mut s = Setup::rotated();
     let rotation = rotation(1, ROOT0, ROOT1);
-    let hedged = SignedRootRotation::sign(&rotation, &key(ROOT0), &key(ROOT1)).unwrap();
+    let hedged = SignedRootRotation::sign(&rotation, &key(ROOT1)).unwrap();
     assert_ne!(hedged, s.chain[0]);
     s.descriptor.rotations = vec![hedged];
     assert!(s.check(None, NOW).is_ok());
 }
 
-/// §3.6: the embedded rotation (field 5) is read at its fixed offset, and a rotation's
-/// `rotation_seq` at its own, so nothing else of the unverified bytes is decoded to choose
-/// the chain.
+/// §3.6: the embedded rotation (field 7, byte offset 2 090) is read at its fixed offset, the
+/// genesis commitment at 2 026, and a rotation's `rotation_seq` (33) and `new_root` (2 026)
+/// at their own, so nothing else of the unverified bytes is decoded to choose the chain.
 #[test]
 fn the_embedded_rotation_is_read_without_decoding_the_rest() {
-    let link = sign_rotation(&rotation(1, ROOT0, ROOT1), ROOT0, ROOT1);
+    let link = sign_rotation(&rotation(1, ROOT0, ROOT1), ROOT1);
     let mut bytes = descriptor(ROOT1, 2, vec![link.clone()], None)
         .to_bytes()
         .unwrap();
-    // format, community_id, revision, root key, then the list: count, bytes, two signatures.
-    let field5_end = 1 + 32 + 8 + 1_985 + 4 + (4 + link.bytes.len()) + 2 * (4 + 3_374);
-    bytes.truncate(field5_end + 1);
+    // format, community_id, revision, root key, genesis_next_hash, next_root_hash, then the
+    // list: count, bytes, signature.
+    assert_eq!(&bytes[41..2_026], key(ROOT1).public_key().as_bytes());
+    assert_eq!(&bytes[2_026..2_058], &commit(ROOT1));
+    assert_eq!(&bytes[2_058..2_090], &commit(ROOT2));
+    assert_eq!(&bytes[2_090..2_094], &1u32.to_be_bytes());
+    let field7_end = 2_090 + 4 + (4 + link.bytes.len()) + (4 + 3_374);
+    bytes.truncate(field7_end + 1);
     assert!(CommunityDescriptor::decode_unverified(&bytes).is_err());
     assert_eq!(
         claimed_embedded_rotation(&bytes).unwrap(),
         Some(link.clone())
     );
     assert_eq!(link.claimed_seq().unwrap(), 1);
+    assert_eq!(&link.bytes[33..41], &1u64.to_be_bytes());
+    assert_eq!(&link.bytes[41..2_026], key(ROOT0).public_key().as_bytes());
+    assert_eq!(
+        &link.bytes[2_026..4_011],
+        key(ROOT1).public_key().as_bytes()
+    );
+    assert_eq!(link.claimed_new_root().unwrap(), key(ROOT1).public_key());
+    assert_eq!(&link.bytes[4_011..4_043], &commit(ROOT2));
+    assert_eq!(link.bytes.len(), 4_043 + 8);
     let plain = descriptor(ROOT0, 1, vec![], None).to_bytes().unwrap();
     assert_eq!(claimed_embedded_rotation(&plain).unwrap(), None);
     assert!(claimed_embedded_rotation(&plain[..100]).is_err());

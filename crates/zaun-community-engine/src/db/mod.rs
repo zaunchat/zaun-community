@@ -8,6 +8,7 @@
 mod backfill;
 mod error;
 mod file;
+pub mod incarnation;
 mod migrate;
 pub mod secrets;
 mod writer;

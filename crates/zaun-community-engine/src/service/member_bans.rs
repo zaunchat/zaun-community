@@ -7,20 +7,25 @@ use zaun_community_protocol::command::object::Empty;
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::limits::PAGE_BYTES;
 use zaun_community_protocol::model::MembershipState as S;
+use zaun_community_protocol::permissions::{Top, members};
 
 use super::mr_bans;
 use crate::service::budget::{fit, json_len};
 use crate::service::{Ctx, Handled, ok};
 
-/// `member.unban`: `BAN_MEMBERS`, no hierarchy. Deletes the ban only; the member moves to
+/// `member.unban`: `BAN_MEMBERS`, and a top position strictly above the banning actor's at
+/// ban time (owner exempt; permissions §4.3, S4). Deletes the ban only; the member moves to
 /// `left` and must pass admission again (governance.md §3). Audited.
 ///
 /// # Errors
-/// `FORBIDDEN`, `TIMED_OUT`, `NOT_FOUND`, `INTERNAL`.
+/// `FORBIDDEN` (`hierarchy`), `TIMED_OUT`, `NOT_FOUND`, `INTERNAL`.
 pub fn unban(ctx: &mut Ctx<'_>, body: &Unban) -> Handled {
     ctx.require(None, false, Permissions::empty())?;
     let c = ctx.community()?;
-    let m = mr_bans::member_of(ctx.tx, c, body.ban_id)?.ok_or_else(ErrorBody::not_found)?;
+    let (m, position) =
+        mr_bans::member_of(ctx.tx, c, body.ban_id)?.ok_or_else(ErrorBody::not_found)?;
+    let banned_by = position.map_or(Top::Owner, Top::Position);
+    members::unban(&ctx.party()?, banned_by).map_err(|r| ctx.refuse(&r))?;
     mr_bans::unban(ctx.tx, c, body.ban_id, m)?;
     // SPEC: §8.8 lists a `ban` target kind, but `audit_log.target_kind` (schema.md) has no
     // `ban`; the unbanned member is the target.

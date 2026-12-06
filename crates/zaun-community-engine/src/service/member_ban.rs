@@ -1,40 +1,94 @@
 //! `member.ban` (specification §8.3, governance.md §8; `schema.md` "A ban is one
-//! transaction").
+//! transaction"): one member, or up to 100 in one transaction (`member_ids`, S11).
 
 use serde_json::json;
 use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::command::member::{BanMember, Banned};
+use zaun_community_protocol::command::member::{
+    BanDone, BanMember, BanRefusal, BanRefused, Banned,
+};
+use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{Event, MessagesBulkDeleted};
-use zaun_community_protocol::ids::{BanId, ChannelId, MessageId};
+use zaun_community_protocol::ids::{BanId, ChannelId, MemberId, MessageId};
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::members as checks;
-use zaun_community_protocol::permissions::{ConflictReason, Refusal};
+use zaun_community_protocol::permissions::{ConflictReason, Refusal, Top};
 
+use super::end;
 use super::mr_bans::{self, NewBan};
-use super::{end, view};
 use crate::repo::messages;
-use crate::service::{Ctx, Handled, ServiceError, ok};
+use crate::service::{Actor, Ctx, Handled, ServiceError, ok};
 
 /// Most message ids in one `messages.bulk_deleted` event (§9.2).
 const BULK_MAX: usize = 1_000;
 
-/// `member.ban`: `BAN_MEMBERS`, not self, H1, H2; any state but `banned` (a member that left
-/// can be banned so it cannot return). Records the ban under the member-key hash, ends the
-/// membership like a kick (state `banned`, `BANNED` to the live session), deletes the
-/// member's recent messages and revokes its invitations when asked; audited.
+/// `member.ban`: `BAN_MEMBERS`; per target not self, H1, H2, any state but `banned` (a member
+/// that left can be banned so it cannot return). Records the ban under the member-key hash
+/// with the actor's top position (S4), ends the membership like a kick (state `banned`,
+/// `BANNED` to the live session), deletes the member's recent messages and revokes its
+/// invitations when asked, stops it if it is a hosted bot; audited per member. With
+/// `member_id` a refusal is the command's error; with `member_ids` it is listed in `refused`.
 ///
 /// # Errors
 /// `FORBIDDEN`, `TIMED_OUT`, `NOT_FOUND`, `CONFLICT`, `INTERNAL`.
 pub fn ban(ctx: &mut Ctx<'_>, body: &BanMember) -> Handled {
     ctx.require(None, false, Permissions::empty())?;
     let actor = ctx.actor()?.clone();
-    let now = ctx.now_ms;
-    let target = view::load(ctx, body.member_id)?;
-    checks::kick_or_ban(&actor.party(now), &target.party(now)).map_err(|r| ctx.refuse(&r))?;
-    if target.state() == S::Banned {
-        return Err(ctx.refuse(&Refusal::Conflict(ConflictReason::WrongState)));
+    let mut out = Banned {
+        banned: Vec::new(),
+        refused: Vec::new(),
+    };
+    for &m in body.targets() {
+        match check(ctx, &actor, m)? {
+            Ok(target) => {
+                let ban_id = apply(ctx, &actor, &target, body)?;
+                out.banned.push(BanDone {
+                    member_id: m,
+                    ban_id,
+                });
+            }
+            Err((reason, _)) if body.is_bulk() => {
+                out.refused.push(BanRefused {
+                    member_id: m,
+                    reason,
+                });
+            }
+            Err((_, refusal)) => return Err(refusal),
+        }
     }
-    let (c, m) = (actor.community, target.id());
+    ok(&out)
+}
+
+type Checked = Result<Actor, (BanRefusal, ServiceError)>;
+
+/// Loads target `m` and checks it: exists, not self, H1, H2, not already banned.
+fn check(ctx: &Ctx<'_>, actor: &Actor, m: MemberId) -> Result<Checked, ServiceError> {
+    let now = ctx.now_ms;
+    let Some(target) = Actor::load(ctx.tx, actor.community, m, now)? else {
+        return Ok(Err((BanRefusal::NotFound, ErrorBody::not_found().into())));
+    };
+    if let Err(r) = checks::kick_or_ban(&actor.party(now), &target.party(now)) {
+        let reason = if m == actor.id() {
+            BanRefusal::Myself
+        } else {
+            BanRefusal::Hierarchy
+        };
+        return Ok(Err((reason, ctx.refuse(&r))));
+    }
+    if target.state() == S::Banned {
+        let r = Refusal::Conflict(ConflictReason::WrongState);
+        return Ok(Err((BanRefusal::AlreadyBanned, ctx.refuse(&r))));
+    }
+    Ok(Ok(target))
+}
+
+/// Bans one checked target.
+fn apply(
+    ctx: &mut Ctx<'_>,
+    actor: &Actor,
+    target: &Actor,
+    body: &BanMember,
+) -> Result<BanId, ServiceError> {
+    let (c, m, now) = (actor.community, target.id(), ctx.now_ms);
     let ban_id = ctx.new_id(BanId::random)?;
     let record = NewBan {
         ban_id,
@@ -42,6 +96,10 @@ pub fn ban(ctx: &mut Ctx<'_>, body: &BanMember) -> Handled {
         member: m,
         actor: actor.id(),
         reason: body.reason.clone(),
+        actor_position: match actor.party(now).top {
+            Top::Owner => None,
+            Top::Position(p) => Some(p),
+        },
     };
     mr_bans::insert(ctx.tx, c, &record, now)?;
     if body.delete_messages_s > 0 {
@@ -53,7 +111,7 @@ pub fn ban(ctx: &mut Ctx<'_>, body: &BanMember) -> Handled {
     if body.revoke_invites {
         mr_bans::revoke_invites(ctx.tx, c, m, now)?;
     }
-    end::end(ctx, &target, true)?;
+    end::end(ctx, target, true)?;
     ctx.audit(
         "member.ban",
         ("member", Some(m.as_bytes().to_vec())),
@@ -61,7 +119,9 @@ pub fn ban(ctx: &mut Ctx<'_>, body: &BanMember) -> Handled {
         body.reason.clone(),
         &json!({ "state": [target.state(), S::Banned] }),
     )?;
-    ok(&Banned { ban_id })
+    // A banned hosted bot is disabled and stopped (§8.13).
+    crate::service::bot::member_removed(ctx, c, m)?;
+    Ok(ban_id)
 }
 
 /// Tombstones `found` (sorted by channel) and appends one `messages.bulk_deleted` per channel

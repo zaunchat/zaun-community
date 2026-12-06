@@ -27,6 +27,13 @@ impl Layout {
         self.dir.join("host.key")
     }
 
+    /// `secret.key`: the host secret (32 bytes, mode 0600) invitation secrets and the sealing
+    /// key of secrets at rest derive from.
+    #[must_use]
+    pub fn secret_key(&self) -> PathBuf {
+        self.dir.join("secret.key")
+    }
+
     /// `host.db`: the engine's SQLite database.
     #[must_use]
     pub fn host_db(&self) -> PathBuf {

@@ -62,20 +62,26 @@ fn rendered(
 }
 
 /// Where the member stream's page starts, or `None` when `after` is older than its retained
-/// range (`RESYNC_REQUIRED`).
+/// range, or ahead of its head (`RESYNC_REQUIRED`).
 pub(super) fn member_start(
     ctx: &Ctx<'_>,
     actor: &Actor,
     after: u64,
 ) -> Result<Option<Start>, ServiceError> {
     let counter = counters::member(ctx.tx, actor.community, actor.id())?;
-    if after.saturating_add(1) < counter.low {
+    if after.saturating_add(1) < counter.low || ahead(after, counter.head) {
         return Ok(None);
     }
     Ok(Some(Start {
         after,
         head: counter.head,
     }))
+}
+
+/// Whether a client cursor is past what the stream ever held: it read that stream from
+/// another incarnation of this database (a hand-copied restore, §6.3), and resyncs.
+const fn ahead(after: u64, head: u64) -> bool {
+    after > head
 }
 
 /// The member stream's events after `start`, at most `limit`, within `budget`.
@@ -98,8 +104,8 @@ pub(super) fn member_read(
 
 /// Where the channel page starts, above `max(after, floor)`, and the floor reported with it
 /// (the stream floor of `history_rule`, which also withholds history a policy change must not
-/// expose). The start is `None` when the cursor is older than the retained range, and when a
-/// lockdown's `restrict_expensive` hides the cursor's range from `actor`.
+/// expose). The start is `None` when the cursor is older than the retained range or ahead of
+/// the head, and when a lockdown's `restrict_expensive` hides the cursor's range from `actor`.
 pub(super) fn channel_start(
     ctx: &Ctx<'_>,
     actor: &Actor,
@@ -109,7 +115,7 @@ pub(super) fn channel_start(
     let counter = counters::channel(ctx.tx, actor.community, view.id())?;
     let floor = Window::load(ctx.tx, actor, view)?.stream_floor(ctx.tx, actor, view)?;
     let start = after.max(floor);
-    if start.saturating_add(1) < counter.low {
+    if start.saturating_add(1) < counter.low || ahead(after, counter.head) {
         return Ok((None, floor));
     }
     // `restrict_expensive` (§8.10): the newest `EXPENSIVE_HISTORY_DEPTH` sequences are the

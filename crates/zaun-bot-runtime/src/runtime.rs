@@ -16,9 +16,12 @@ use crate::instance::{Busy, Parts, linker};
 use crate::limits::Limits;
 use crate::link::HostLink;
 use crate::report::{BotInput, RuntimeReport};
-use crate::state::State;
-use crate::supervisor::{self, Msg};
+use crate::state::{Guards, State};
+use crate::supervisor::{self, Msg, Watch, watchdog};
 use crate::v1::World;
+
+/// Wake-ups queued for a bot's watchdog; more are not needed, one wakes it to look at all.
+const WATCH_QUEUE: usize = 16;
 
 /// Host-wide settings.
 #[derive(Debug, Clone, Default)]
@@ -50,6 +53,9 @@ pub enum RuntimeError {
 
 struct Loaded {
     tx: Sender<Msg>,
+    /// Its interactions not yet handled, and the watchdog that defers them.
+    guards: Guards,
+    watch: Sender<Watch>,
     busy: Busy,
     /// Set by [`Runtime::unload`]: the bot's thread handles nothing more.
     stop: Arc<AtomicBool>,
@@ -159,10 +165,14 @@ impl Runtime {
             reports: self.reports_tx.clone(),
             config,
             busy: Busy::default(),
+            guards: Guards::default(),
         };
         let stop = Arc::new(AtomicBool::new(false));
         let busy = Arc::clone(&start.busy);
+        let guards = Arc::clone(&start.guards);
         let (tx, rx) = crossbeam_channel::bounded(limits.queue_len.max(1));
+        let (watch, watch_rx) = crossbeam_channel::bounded(WATCH_QUEUE);
+        let watcher = (watch.clone(), watch_rx);
         let thread = {
             let stop = Arc::clone(&stop);
             std::thread::Builder::new()
@@ -172,7 +182,7 @@ impl Runtime {
                     if let Some(previous) = previous {
                         let _ = previous.join();
                     }
-                    supervisor::run(parts, &rx, &stop);
+                    supervisor::run(parts, &rx, &stop, watcher);
                 })
                 .map_err(|e| RuntimeError::Engine(format!("thread: {e}")))?
         };
@@ -180,6 +190,8 @@ impl Runtime {
             bot_id.to_owned(),
             Loaded {
                 tx,
+                guards,
+                watch,
                 busy,
                 stop,
                 thread: Some(thread),
@@ -198,10 +210,25 @@ impl Runtime {
             .lock()
             .map_err(|_| RuntimeError::Engine("poisoned".to_owned()))?;
         let bot = bots.get(bot_id).ok_or(RuntimeError::NotLoaded)?;
-        bot.tx.try_send(Msg::Input(input)).map_err(|e| match e {
+        // An interaction's auto-defer clock starts now, as it arrives, not when its handler
+        // starts (specification §8.14).
+        let watched = match &input {
+            BotInput::Interaction(json) => serde_json::from_str(json)
+                .ok()
+                .and_then(|v| watchdog::arrive(&bot.guards, &v, crate::clock::now())),
+            _ => None,
+        };
+        let queued = bot.tx.try_send(Msg::Input(input)).map_err(|e| match e {
             TrySendError::Full(_) => RuntimeError::Busy,
             TrySendError::Disconnected(_) => RuntimeError::NotLoaded,
-        })
+        });
+        if let Some(id) = watched {
+            match queued {
+                Ok(()) => drop(bot.watch.try_send(Watch::Wake)),
+                Err(_) => watchdog::done(&bot.guards, &id),
+            }
+        }
+        queued
     }
 
     /// Hands the bot new configuration values (every declared key, as for `init`): a 0.2.0
@@ -233,6 +260,11 @@ impl Runtime {
         let loaded = self.bots.lock().ok().and_then(|mut b| b.remove(bot_id));
         let Some(mut bot) = loaded else { return };
         bot.stop.store(true, Ordering::SeqCst);
+        // Its queued interactions are dropped unhandled: the watchdog defers none of them. One
+        // already deferred stays, so the call still running can answer it late.
+        if let Ok(mut all) = bot.guards.map.lock() {
+            all.retain(|_, g| g.responded);
+        }
         // Dropping the sender wakes a thread waiting for input.
         drop(bot.tx);
         if let (Some(t), Ok(mut retiring)) = (bot.thread.take(), self.retiring.lock()) {
@@ -361,6 +393,7 @@ struct Start {
     reports: Sender<RuntimeReport>,
     config: Vec<(String, String)>,
     busy: Busy,
+    guards: Guards,
 }
 
 impl Start {
@@ -391,7 +424,7 @@ impl Start {
             limits: self.limits,
             kv_path: self.kv_path,
             reports: self.reports,
-            guard: Arc::default(),
+            guards: self.guards,
             config: self.config,
             world,
             busy: self.busy,

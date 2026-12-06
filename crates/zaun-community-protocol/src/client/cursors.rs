@@ -2,9 +2,11 @@
 
 mod bodies;
 mod cursor;
+mod view;
 
 pub use cursor::Cursor;
 pub(super) use cursor::Held;
+pub use view::Viewing;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -43,6 +45,10 @@ pub struct CursorTable {
     member: Cursor,
     channels: BTreeMap<ChannelId, Cursor>,
     dirty: BTreeSet<ChannelId>,
+    /// Heads the host reported above the cursors (`channel.activity`, §10.5).
+    remote: BTreeMap<ChannelId, u64>,
+    /// What the client last said it views.
+    viewing: Viewing,
 }
 
 impl CursorTable {
@@ -80,6 +86,7 @@ impl CursorTable {
     pub fn remove_channel(&mut self, id: &ChannelId) {
         self.channels.remove(id);
         self.dirty.remove(id);
+        self.remote.remove(id);
     }
 
     /// Raises cursors to the given ones (binding responses); never lowers them.

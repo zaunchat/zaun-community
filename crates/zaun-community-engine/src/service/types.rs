@@ -4,7 +4,7 @@
 use zaun_community_protocol::crypto::SecretKey;
 use zaun_community_protocol::event::RemovalReason;
 use zaun_community_protocol::ids::{
-    Challenge, ChannelId, CommunityId, DescriptorHash, HostId, MemberId, RequestId,
+    Challenge, ChannelId, CommunityId, DescriptorHash, HostId, Incarnation, MemberId, RequestId,
 };
 use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::keys::PublicKey;
@@ -16,6 +16,10 @@ use super::Audience;
 pub struct HostInfo {
     /// The host signing key.
     pub key: SecretKey,
+    /// The host secret (`secret.key`): invitation secrets (§8.6) and secrets at rest.
+    pub secret: crate::HostSecret,
+    /// The host database's incarnation (§6.3), sent in every welcome.
+    pub incarnation: Incarnation,
     /// Its public key.
     pub public: PublicKey,
     /// Its id.
@@ -102,6 +106,9 @@ pub struct SessionChanges {
     pub consume_challenge: bool,
     /// The connection is now bound (the `connections` row is already updated).
     pub bind: Option<(CommunityId, MemberId)>,
+    /// `migration.reauth` replaced this stale connection of the member (its row is already
+    /// deleted): it is dropped and closed.
+    pub replaced: Option<i64>,
     /// The binding ended (leave); the connection closes after a grace period.
     pub end_binding: bool,
     /// This host stopped operating the community (`community.descriptor.publish` naming

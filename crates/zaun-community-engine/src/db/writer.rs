@@ -84,19 +84,29 @@ impl Writer {
         value
     }
 
-    /// Registers the secrets-at-rest functions under `host`'s key ([`super::secrets`]) and
-    /// seals what is still in the clear (after migration 0015). When it sealed anything, the
-    /// WAL is checkpointed and truncated, so no page with the plaintext stays in
-    /// `host.db-wal` (`secure_delete` already overwrites it in `host.db`).
+    /// Registers the secrets-at-rest functions under the host secret's key
+    /// ([`super::secrets`]), re-seals once what the signing key's old derivation sealed
+    /// ([`super::secrets::rekey`]) and seals what is still in the clear (after migration
+    /// 0015). When it changed anything, the WAL is checkpointed and truncated, so no page with
+    /// the plaintext or the old sealing stays in `host.db-wal` (`secure_delete` already
+    /// overwrites it in `host.db`).
     ///
     /// # Errors
-    /// SQLite errors.
+    /// [`DbError::SecretKeyMismatch`] for another `secret.key` than the one `host.db` was
+    /// sealed under; SQLite errors.
     pub fn seal_secrets(
         &mut self,
         host: &zaun_community_protocol::crypto::SecretKey,
+        secret: &crate::HostSecret,
     ) -> Result<(), DbError> {
-        super::secrets::install(&self.conn, host)?;
-        let sealed = self.transaction(|tx| super::secrets::seal_plaintext(tx))?;
+        super::secrets::install(&self.conn, secret)?;
+        let sealed = self.transaction(|tx| {
+            let rekeyed = super::secrets::rekey(tx, host, secret).map_err(|e| match e {
+                super::secrets::RekeyError::Mismatch => DbError::SecretKeyMismatch,
+                super::secrets::RekeyError::Sqlite(e) => DbError::Sqlite(e),
+            })?;
+            Ok::<_, DbError>(rekeyed + super::secrets::seal_plaintext(tx)?)
+        })?;
         if sealed > 0 {
             // Best effort: a reader (`zaun-host doctor`) may hold the WAL for a moment; the
             // frames are overwritten once the WAL restarts anyway.

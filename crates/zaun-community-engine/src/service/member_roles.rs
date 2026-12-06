@@ -6,9 +6,10 @@ use zaun_community_protocol::command::member::RolesUpdate;
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{Event, MemberRolesUpdated};
 use zaun_community_protocol::ids::RoleId;
-use zaun_community_protocol::permissions::Role;
 use zaun_community_protocol::permissions::roles::member_role_change;
+use zaun_community_protocol::permissions::{Grant, Role};
 
+use super::super::role_grants::Grants;
 use super::view::{self, Viewer};
 use super::visibility;
 use crate::repo::{member_roles, members, roles};
@@ -27,8 +28,8 @@ pub fn role(ctx: &Ctx<'_>, id: RoleId) -> Result<Role, ServiceError> {
     })
 }
 
-/// `member.roles.update`: `MANAGE_ROLES`; per role H1, H2 (unless self), H4, and H3 when
-/// assigning. Visibility changes reach the member (§9.3); the member gets
+/// `member.roles.update`: `MANAGE_ROLES`; per role H1, H2 (unless self), H4, and H3 and the
+/// role's channel overrides held when assigning. Visibility changes reach the member (§9.3); the member gets
 /// `member.roles_updated` on its stream, the others live. Audited.
 ///
 /// # Errors
@@ -40,14 +41,21 @@ pub fn update(ctx: &mut Ctx<'_>, body: &RolesUpdate) -> Handled {
     let target = view::target(ctx, body.member_id)?;
     view::require_member(ctx, &target)?;
     let (party, subject) = (actor.party(now), target.party(now));
-    for (list, assign) in [(&body.add, true), (&body.remove, false)] {
-        for id in list {
-            let r = role(ctx, *id)?;
-            member_role_change(&party, cp.effective, &subject, &r, assign)
-                .map_err(|e| ctx.refuse(&e))?;
-        }
-    }
     let (c, m) = (actor.community, target.id());
+    let mut added = Vec::with_capacity(body.add.len());
+    for id in &body.add {
+        added.push(role(ctx, *id)?);
+    }
+    // F2: the assigned roles' channel overrides must be held too (permissions §4.2).
+    let grants = Grants::load(ctx.tx, c, &actor, added, now)?;
+    for g in grants.list() {
+        member_role_change(&party, cp.effective, &subject, &g, true).map_err(|e| ctx.refuse(&e))?;
+    }
+    for id in &body.remove {
+        let g = Grant::from(role(ctx, *id)?);
+        member_role_change(&party, cp.effective, &subject, &g, false)
+            .map_err(|e| ctx.refuse(&e))?;
+    }
     let before = visibility::before(ctx, &[m])?;
     let old = member_roles::list(ctx.tx, c, m)?;
     for id in &body.add {

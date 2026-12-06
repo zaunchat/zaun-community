@@ -92,6 +92,8 @@ fn custom_status_is_kept_shown_and_expires() {
         json!({ "text": "Out for lunch", "emoji": "🍔", "expires_at": 5_000_000_000_000u64 }),
     ));
     assert_eq!(set["status_text"], "Out for lunch");
+    // Member events go in the community's next batch (§10.5), at most every 3 s.
+    net.advance(3_000);
     f.owner.pull(&mut net);
     let updated = f.owner.events_of("member.updated");
     assert_eq!(updated.last().unwrap()["body"]["status_emoji"], "🍔");
@@ -113,7 +115,9 @@ fn custom_status_is_kept_shown_and_expires() {
     net.advance(3_000);
     f.owner.pull(&mut net);
     let updates = f.owner.events_of("member.updated");
-    assert_eq!(updates.len(), before + 1);
+    // The set and its expiry came within one batch window: both, in order.
+    assert_eq!(updates.len(), before + 2);
+    assert_eq!(updates[before]["body"]["status_text"], "brb");
     assert!(updates.last().unwrap()["body"].get("status_text").is_none());
     let seen = ok(&f
         .owner

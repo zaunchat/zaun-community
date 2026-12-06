@@ -119,7 +119,7 @@ macro_rules! random_id {
 }
 
 byte_id!(
-    /// `SHA3-256("zaun/community-id/v1" ‖ 0x00 ‖ genesis root public key)`.
+    /// `SHA3-256("zaun/community-id/v2" ‖ 0x00 ‖ genesis root public key ‖ genesis_next_hash)`.
     CommunityId, 32
 );
 byte_id!(
@@ -202,6 +202,12 @@ random_id!(
 random_id!(
     /// A host-issued challenge that a signed proof must echo.
     Challenge, 32
+);
+random_id!(
+    /// One life of a host database (`host_meta` `incarnation`): new on first start, after
+    /// `zaun-host restore` and after `zaun-host import`. A client whose stored incarnation
+    /// differs drops its cursors and resyncs (specification §6.3).
+    Incarnation, 16
 );
 
 impl RoleId {

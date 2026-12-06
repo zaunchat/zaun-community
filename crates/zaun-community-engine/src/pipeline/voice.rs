@@ -49,6 +49,7 @@ const NO_ACCESS_CHANGE: &[&str] = &[
     "invite.uses",
     "voice.signal",
     "voice.keys",
+    "voice.keys.request",
 ];
 
 impl Engine {

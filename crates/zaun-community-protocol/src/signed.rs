@@ -1,4 +1,4 @@
-//! Signed objects (specification §4.1–4.6).
+//! Signed objects (specification §4.1–4.10).
 //!
 //! Each object has a canonical encoding (§3.1) starting with its `format` byte (`0x01`), a
 //! fixed signature context (§3.5) and per-field rules checked on both encode and decode, so an
@@ -14,6 +14,7 @@ mod bot_package;
 mod delegation;
 mod descriptor;
 mod error;
+mod export_approval;
 mod export_manifest;
 mod fields;
 mod member_key;
@@ -34,7 +35,10 @@ pub use descriptor::{
     AdmissionMode, AdmissionSummary, CommunityDescriptor, DelegationRef, Discovery,
     VerificationLevel, claimed_embedded_rotation,
 };
-pub use error::{RegistrationError, RotationError, SessionProofError, SignedError, ValidityError};
+pub use error::{
+    ApprovalError, RegistrationError, RotationError, SessionProofError, SignedError, ValidityError,
+};
+pub use export_approval::ExportApproval;
 pub use export_manifest::{
     ENTRY_NAME_MAX, EXPORT_FORMAT, ExportManifest, MANIFEST_ENTRIES_MAX, ManifestEntry,
 };

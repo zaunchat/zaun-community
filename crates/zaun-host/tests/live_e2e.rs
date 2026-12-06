@@ -28,7 +28,7 @@ use e2e::posts::{self, Community};
 use e2e::report::{Report, assert_no_presets};
 use e2e::{local_smp, restart, run_dir};
 use zaun_community_protocol::client::owner::{self, HostInfo};
-use zaun_community_protocol::client::{ExpectedHost, SessionConfig, member};
+use zaun_community_protocol::client::{Dialled, ExpectedHost, SessionConfig, member};
 use zaun_community_protocol::crypto;
 
 #[test]
@@ -44,7 +44,9 @@ fn an_owner_and_two_members_talk_through_a_restarted_host_over_a_local_relay() {
 
     // 2. The host process, creation allow-listed to the community about to be made.
     let root = owner::generate_root_key().unwrap();
-    let community = crypto::community_id(&root.public_key());
+    let recovery = owner::generate_recovery_key().unwrap();
+    let next = crypto::next_root_hash(&recovery.public_key());
+    let community = crypto::community_id(&root.public_key(), &next);
     let mut host = HostProc::init(&run.join("host"), &smp, community);
     let (host_id, host_key) = host.id();
     let (address, start_ms) = host.start();
@@ -54,7 +56,8 @@ fn an_owner_and_two_members_talk_through_a_restarted_host_over_a_local_relay() {
     ));
 
     // 3–4. The owner: connect, hello, genesis + delegation for the host key, create.
-    let expected = SessionConfig::new(ExpectedHost::Key(host_key.clone()), None);
+    let mut expected = SessionConfig::new(ExpectedHost::Key(host_key.clone()), None);
+    expected.dialled = Dialled::Address(address.clone());
     let mut owner = Peer::start("Owner", run.join("owner"), &smp, session(expected));
     let connect_ms = owner.connect(&address);
     let hello_ms = hello(&mut owner, 90);
@@ -66,7 +69,8 @@ fn an_owner_and_two_members_talk_through_a_restarted_host_over_a_local_relay() {
         "`zaun-host id` is inconsistent"
     );
     let owner_key = member::generate_member_key().unwrap();
-    let (general, create_ms, create_texts) = create(&mut owner, &root, &owner_key, &info);
+    let (general, create_ms, create_texts) =
+        create(&mut owner, &root, &recovery, &owner_key, &info);
     report.line(format!(
         "owner: connect {connect_ms} ms, hello {hello_ms} ms (welcome in {welcome_texts} \
          text(s)), community.create {create_ms} ms (sent as {create_texts} text(s))"

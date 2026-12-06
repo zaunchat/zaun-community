@@ -12,7 +12,7 @@ use zaun_community_protocol::signed::SignedRootRotation;
 
 #[test]
 fn both_rotation_types_share_the_json_form() {
-    let signed = sign_rotation(&rotation(1, ROOT0, ROOT1), ROOT0, ROOT1);
+    let signed = sign_rotation(&rotation(1, ROOT0, ROOT1), ROOT1);
     let text = serde_json::to_string(&signed).unwrap();
     let loose: SignedRotation = serde_json::from_str(&text).unwrap();
     assert_eq!(serde_json::to_string(&loose).unwrap(), text);
@@ -22,7 +22,7 @@ fn both_rotation_types_share_the_json_form() {
 
 #[test]
 fn only_the_signed_type_rejects_bad_signature_encodings() {
-    let bad = json!({"bytes": "AA", "sig_old": "AA", "sig_new": "AA"});
+    let bad = json!({"bytes": "AA", "sig": "AA"});
     assert!(serde_json::from_value::<SignedRotation>(bad.clone()).is_ok());
     assert!(serde_json::from_value::<SignedRootRotation>(bad).is_err());
 }

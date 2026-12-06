@@ -86,6 +86,11 @@ impl PendingTable {
         self.entries.retain(|(_, p)| !pred(&p.origin));
     }
 
+    /// Removes every request `pred` matches.
+    pub(super) fn remove_matching(&mut self, pred: impl Fn(&Pending) -> bool) {
+        self.entries.retain(|(_, p)| !pred(p));
+    }
+
     /// Number of unanswered requests.
     pub(super) fn len(&self) -> usize {
         self.entries.len()

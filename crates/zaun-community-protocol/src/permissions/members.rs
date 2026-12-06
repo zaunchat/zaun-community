@@ -6,8 +6,8 @@ use crate::limits::TIMEOUT_MAX_MS;
 use crate::model::MembershipState;
 
 use super::denial::{ConflictReason, Denial, Invalid, Refusal};
-use super::hierarchy::{Party, act_on, h1};
-use super::input::Role;
+use super::grants::Grant;
+use super::hierarchy::{Party, Top, act_on, h1};
 use super::roles::can_grant;
 
 /// `CONFLICT{already_member}` for an admitted target, else a reason-less `CONFLICT`.
@@ -98,7 +98,7 @@ pub fn approve(
     cp: Permissions,
     target: &Party,
     state: MembershipState,
-    default_roles: &[Role],
+    default_roles: &[Grant<'_>],
 ) -> Result<(), Refusal> {
     match state {
         MembershipState::Pending => {
@@ -118,5 +118,17 @@ pub fn reject(state: MembershipState) -> Result<(), Refusal> {
         Ok(())
     } else {
         Err(wrong_state(state))
+    }
+}
+
+/// `member.unban`: `top(A) > banned_by`, the banning actor's top position recorded with the
+/// ban (owner exempt; a ban the owner made is lifted only by the owner). Strict, so a
+/// moderator cannot lift a ban made by a peer at the same position, its own included.
+// permissions §4.3 (S4): before, any `BAN_MEMBERS` holder could lift a higher one's ban.
+pub fn unban(actor: &Party, banned_by: Top) -> Result<(), Refusal> {
+    if actor.is_owner || actor.top > banned_by {
+        Ok(())
+    } else {
+        Err(Denial::hierarchy().into())
     }
 }

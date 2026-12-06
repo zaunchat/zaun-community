@@ -5,14 +5,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use zaun_community_engine::Engine;
 use zaun_community_engine::clock::SystemClock;
+use zaun_community_engine::{Engine, HostKeys};
 
 use crate::config::{FileConfig, render};
 use crate::error::HostError;
 use crate::layout::Layout;
-use crate::passphrase::{PASSPHRASE_ENV, Passphrase};
-use crate::{keyfile, private_file};
+use crate::passphrase::{Passphrase, PassphraseSource};
+use crate::{keyfile, private_file, secret_file};
 
 fn io(path: &Path) -> impl FnOnce(std::io::Error) -> HostError + '_ {
     move |source| HostError::Io {
@@ -66,7 +66,12 @@ pub(super) fn init(
     // Validate the servers before touching the disk.
     let text = render(data_dir, smp, xftp);
     FileConfig::parse(&text)?;
-    for existing in [layout.host_key(), layout.host_db(), config_path.clone()] {
+    for existing in [
+        layout.host_key(),
+        layout.secret_key(),
+        layout.host_db(),
+        config_path.clone(),
+    ] {
         if existing.exists() {
             return Err(HostError::Io {
                 path: existing,
@@ -88,6 +93,10 @@ pub(super) fn init(
     };
     say!("initialized {}", data_dir.display());
     say!("  host key:   {} (mode 0600)", layout.host_key().display());
+    say!(
+        "  secret key: {} (mode 0600)",
+        layout.secret_key().display()
+    );
     say!("  {passphrase_note}");
     say!("  database:   {}", layout.host_db().display());
     say!("  config:     {}", config_path.display());
@@ -109,9 +118,15 @@ fn write_all(
 ) -> Result<(String, String), HostError> {
     let key = keyfile::create(&layout.host_key())?;
     created.0.push(layout.host_key());
+    let secret = secret_file::create(&layout.secret_key())?;
+    created.0.push(layout.secret_key());
     let passphrase_file = layout.passphrase_file();
-    let passphrase_note = if std::env::var_os(PASSPHRASE_ENV).is_some() {
-        format!("store passphrase: from ${PASSPHRASE_ENV} (no file written)")
+    let source = PassphraseSource::current(None, &passphrase_file);
+    let passphrase_note = if source.external() {
+        format!(
+            "store passphrase: from {} (no file written)",
+            source.describe()
+        )
     } else if passphrase_file.exists() {
         // Left by an earlier init that failed later, or put there by hand: it may already
         // seal a store, so it is kept, never replaced, and must be a valid passphrase file.
@@ -134,7 +149,8 @@ fn write_all(
         db.with_extension("db-wal"),
         db.with_extension("db-shm"),
     ]);
-    let engine = Engine::open(&db, key, Default::default(), Arc::new(SystemClock))?;
+    let keys = HostKeys { host: key, secret };
+    let engine = Engine::open(&db, keys, Default::default(), Arc::new(SystemClock))?;
     let host_id = engine.host_id().to_b64();
     drop(engine);
     if let Some(parent) = config_path.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -165,6 +181,7 @@ mod tests {
         let layout = Layout::new(&dir);
         for left in [
             layout.host_key(),
+            layout.secret_key(),
             layout.passphrase_file(),
             layout.host_db(),
         ] {

@@ -18,7 +18,9 @@ pub fn genesis(
     let (host, now) = (net.host_public_key(), net.clock_now());
     let root = SecretKey::generate().unwrap();
     let root_pk = root.public_key();
-    let community_id = crypto::community_id(&root_pk);
+    let recovery = SecretKey::generate().unwrap();
+    let genesis_next_hash = crypto::next_root_hash(&recovery.public_key());
+    let community_id = crypto::community_id(&root_pk, &genesis_next_hash);
     let delegation = HostDelegation {
         community_id,
         host_id: crypto::host_id(&host),
@@ -36,6 +38,8 @@ pub fn genesis(
         community_id,
         revision: 1,
         root_public_key: root_pk,
+        genesis_next_hash,
+        next_root_hash: genesis_next_hash,
         rotations: Vec::new(),
         min_suite: 1,
         name: "Open".to_owned(),
@@ -63,6 +67,7 @@ pub fn genesis(
     .unwrap();
     Genesis {
         root,
+        recovery,
         community_id,
         descriptor: descriptor.to_json(),
         delegation: delegation.to_json(),

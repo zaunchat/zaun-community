@@ -11,6 +11,7 @@ use zaun_community_protocol::limits::REPORT_SNAPSHOT_BYTES;
 use super::lock_emit::Groups;
 use super::mod_evidence::{self, EvidenceRow};
 use super::mod_reports::ReportRow;
+use super::report_who::reporter_for;
 use super::{Actor, Audience, ChannelView, ServiceError, resolve_audience};
 use crate::service::budget::Budget;
 
@@ -104,7 +105,7 @@ pub(super) fn render(
         target: row.target,
         evidence: items,
         evidence_next,
-        reporter_id: row.reporter,
+        reporter_id: reporter_for(tx, c, row, viewer.0, now)?,
         status: row.status,
         resolution,
         created_at: row.created_at,
@@ -134,6 +135,9 @@ pub(super) fn announce(
             groups.add(m, render(tx, c, row, (&viewer, Viewer::Moderator), now, 0)?)?;
         }
     }
+    // The envelope's `actor_id` of `report.created` is the reporter: shown only where
+    // `reporter_id` is (S12).
+    let by = |r: &Report| if created { r.reporter_id } else { Some(actor) };
     let make = |r: Report| {
         if created {
             Event::ReportCreated(Box::new(r))
@@ -141,5 +145,5 @@ pub(super) fn announce(
             Event::ReportUpdated(Box::new(r))
         }
     };
-    groups.emit(tx, c, now, |_| Some(actor), make)
+    groups.emit(tx, c, now, by, make)
 }

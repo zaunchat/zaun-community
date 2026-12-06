@@ -34,6 +34,8 @@ pub use engine::{
     IceCredentialSource, VoiceConfig,
 };
 mod files;
+mod host_keys;
+pub use host_keys::{HOST_SECRET_LEN, HostKeys, HostSecret};
 mod pipeline;
 mod purge;
 pub use purge::{PurgeError, PurgeSummary};

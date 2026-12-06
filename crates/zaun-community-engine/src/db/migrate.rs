@@ -120,8 +120,13 @@ pub const MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 21,
-        name: "0021_bot_source",
-        sql: include_str!("../../migrations/0021_bot_source.sql"),
+        name: "0021_governance",
+        sql: include_str!("../../migrations/0021_governance.sql"),
+    },
+    Migration {
+        version: 22,
+        name: "0022_bot_source",
+        sql: include_str!("../../migrations/0022_bot_source.sql"),
     },
 ];
 

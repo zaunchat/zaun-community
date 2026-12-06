@@ -4,7 +4,8 @@ use serde_json::Value;
 
 use super::{Read, kind_in};
 use crate::bindings::zaun::bot::types::{
-    Attachment, Channel, Embed, EmbedAuthor, EmbedField, EmbedFooter, Member, Mentions, Role,
+    Attachment, Channel, Embed, EmbedAuthor, EmbedField, EmbedFooter, Member, Mentions, Retention,
+    Role,
 };
 
 pub(crate) fn ids(v: &Value, key: &str) -> Vec<String> {
@@ -49,7 +50,19 @@ pub(crate) fn channel(v: &Value) -> Channel {
         parent_id: v.opt_str("parent_id"),
         position: u32_of(v, "position").unwrap_or_default(),
         participants: ids(v, "participants"),
+        retention: retention(v.get("retention")),
     }
+}
+
+/// A channel's `retention`, when it has a limit.
+fn retention(v: Option<&Value>) -> Option<Retention> {
+    let v = v.filter(|r| r.is_object())?;
+    let limit = |k: &str| v.get(k).and_then(Value::as_u64);
+    let r = Retention {
+        max_age_s: limit("max_age_s"),
+        max_count: limit("max_count"),
+    };
+    (r.max_age_s.is_some() || r.max_count.is_some()).then_some(r)
 }
 
 pub(crate) fn attachment(v: &Value) -> Attachment {

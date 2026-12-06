@@ -21,7 +21,7 @@ use serde_json::json;
 use simplex_client::types::{self, model::ChatRef};
 use zaun_community_protocol::b64;
 use zaun_community_protocol::client::owner::{self, HostInfo};
-use zaun_community_protocol::client::{ClientEvent, ExpectedHost, SessionConfig};
+use zaun_community_protocol::client::{ClientEvent, Dialled, ExpectedHost, SessionConfig};
 use zaun_community_protocol::command::attachment::{self, Download, Upload};
 use zaun_community_protocol::command::message;
 use zaun_community_protocol::command::object::Availability;
@@ -140,19 +140,22 @@ fn two_members_download_one_attachment_from_a_single_host_upload() {
     };
     let run = run_dir();
     let root = owner::generate_root_key().unwrap();
-    let community = crypto::community_id(&root.public_key());
+    let recovery = owner::generate_recovery_key().unwrap();
+    let next = crypto::next_root_hash(&recovery.public_key());
+    let community = crypto::community_id(&root.public_key(), &next);
     let mut host = HostProc::init_with(&run.join("host"), &smp, Some(&xftp), community);
     let (_, host_key) = host.id();
     let (address, _) = host.start();
 
-    let expected = SessionConfig::new(ExpectedHost::Key(host_key.clone()), None);
+    let mut expected = SessionConfig::new(ExpectedHost::Key(host_key.clone()), None);
+    expected.dialled = Dialled::Address(address.clone());
     let x = Some(xftp.as_str());
     let mut owner = Peer::start_with("Owner", run.join("owner"), &smp, x, session(expected));
     owner.connect(&address);
     hello(&mut owner, 90);
     let info = HostInfo::new(host_key, vec![address.clone()]);
     let owner_key = zaun_community_protocol::client::member::generate_member_key().unwrap();
-    let (general, _, _) = create(&mut owner, &root, &owner_key, &info);
+    let (general, _, _) = create(&mut owner, &root, &recovery, &owner_key, &info);
     let link = invite(&mut owner, community);
     let mut members = Vec::new();
     for (name, dir) in [("MemberA", "a"), ("MemberB", "b")] {

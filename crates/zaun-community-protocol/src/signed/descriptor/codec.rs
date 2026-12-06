@@ -1,4 +1,4 @@
-//! Canonical encoding of the descriptor (fields 1–23 in table order).
+//! Canonical encoding of the descriptor (fields 1–25 in table order).
 
 use super::CommunityDescriptor;
 use super::rules::{
@@ -19,6 +19,8 @@ impl Encode for CommunityDescriptor {
         w.put(&self.community_id)?;
         w.u64(self.revision);
         w.put(&self.root_public_key)?;
+        w.put(&self.genesis_next_hash)?;
+        w.put(&self.next_root_hash)?;
         w.list(&self.rotations, ROTATIONS_MAX, Writer::put)?;
         w.u8(self.min_suite);
         w.string(&self.name, NAME_BYTES)?;
@@ -49,6 +51,8 @@ impl Decode for CommunityDescriptor {
             community_id: r.get()?,
             revision: r.u64()?,
             root_public_key: r.get()?,
+            genesis_next_hash: r.get()?,
+            next_root_hash: r.get()?,
             rotations: r.list(ROTATIONS_MAX, Reader::get)?,
             min_suite: r.u8()?,
             name: r.string(NAME_BYTES)?.to_owned(),

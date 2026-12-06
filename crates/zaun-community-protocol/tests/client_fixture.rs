@@ -5,7 +5,7 @@
 
 use serde_json::{Value, json};
 use zaun_community_protocol::client::owner::{self, DescriptorContent, Genesis, HostInfo};
-use zaun_community_protocol::client::{ClientEvent, ExpectedHost, Session, SessionConfig};
+use zaun_community_protocol::client::{ClientEvent, Dialled, ExpectedHost, Session, SessionConfig};
 use zaun_community_protocol::command::message;
 use zaun_community_protocol::crypto::{SECRET_KEY_LEN, SecretKey};
 use zaun_community_protocol::framing::{self, FragId};
@@ -19,22 +19,22 @@ pub const HOST: u8 = 0x20;
 pub const MEMBER: u8 = 0x30;
 pub const OTHER: u8 = 0x40;
 pub const BUDGET: usize = 12_000;
+/// The host's address in the fixture delegation.
+pub const ADDRESS: &str = "simplex:/contact#/?v=2-7&smp=test";
 
 pub fn key(fill: u8) -> SecretKey {
     SecretKey::from_bytes(&[fill; SECRET_KEY_LEN])
 }
 
 pub fn host_info() -> HostInfo {
-    HostInfo::new(
-        key(HOST).public_key(),
-        vec!["simplex:/contact#/?v=2-7&smp=test".into()],
-    )
+    HostInfo::new(key(HOST).public_key(), vec![ADDRESS.into()])
 }
 
 pub fn make_genesis() -> Genesis {
     let content = DescriptorContent::new("Zaun Test");
     owner::genesis(
         &key(ROOT),
+        &key(ROOT2).public_key(),
         &key(MEMBER).public_key(),
         content,
         &host_info(),
@@ -47,12 +47,16 @@ pub fn member_id() -> MemberId {
     MemberId::from_bytes([7; 16])
 }
 
-/// A session expecting the fixture host, targeting `community`.
+/// A session expecting the fixture host, targeting `community`, dialled at its address.
 pub fn session(community: Option<CommunityId>) -> Session {
-    Session::new(SessionConfig::new(
-        ExpectedHost::Key(key(HOST).public_key()),
-        community,
-    ))
+    Session::new(config(community))
+}
+
+/// The configuration of [`session`].
+pub fn config(community: Option<CommunityId>) -> SessionConfig {
+    let mut config = SessionConfig::new(ExpectedHost::Key(key(HOST).public_key()), community);
+    config.dialled = Dialled::Address(ADDRESS.into());
+    config
 }
 
 /// Frames an envelope as the host would.

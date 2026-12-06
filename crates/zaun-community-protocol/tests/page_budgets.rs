@@ -251,7 +251,7 @@ fn largest_report() -> Report {
         target: ReportTarget::Message(MessageId::from_bytes([5; 16])),
         evidence,
         evidence_next: Some(u32::MAX),
-        reporter_id: MemberId::from_bytes([5; 16]),
+        reporter_id: Some(MemberId::from_bytes([5; 16])),
         status: ReportStatus::Reviewing,
         resolution: Some(Resolution {
             outcome: Outcome::ActionTaken,
@@ -276,7 +276,7 @@ fn largest_descriptor_event() -> Box<RawValue> {
     let mut delegation = signed::delegation(signed::genesis_community(), u64::MAX >> 11);
     delegation.host_addresses = vec!["a".repeat(2_048); 4];
     let mut d = signed::descriptor(ROOT1, JSON_SAFE_MAX, Vec::new(), Some(&delegation));
-    d.rotations = vec![sign_rotation(&rotation(1, ROOT0, ROOT1), ROOT0, ROOT1)];
+    d.rotations = vec![sign_rotation(&rotation(1, ROOT0, ROOT1), ROOT1)];
     d.name = wide(100);
     d.description = Some(wide(1_000));
     d.languages = vec!["a".repeat(35); 8];

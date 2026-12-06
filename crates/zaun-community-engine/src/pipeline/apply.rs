@@ -54,6 +54,23 @@ impl Engine {
         }
     }
 
+    /// Drops the stale connection `id` a `migration.reauth` replaced (its row is gone with
+    /// the new binding) and closes it, so nothing more goes to it.
+    fn drop_replaced(&mut self, id: i64, now: u64, out: &mut Effects) {
+        let Some(tref) = self
+            .conns
+            .iter()
+            .find(|c| c.conn_id == id)
+            .map(|c| c.tref.clone())
+        else {
+            return;
+        };
+        if let Some(mut state) = self.conns.remove(&tref) {
+            self.persist_ack_of(&mut state, now);
+        }
+        out.control.push(Control::Close(tref));
+    }
+
     /// After the welcome on a removed member's connection: `member.removed` again, now that
     /// the client applies events (the one sent at the removal reached a client that was away
     /// before this welcome, and was dropped), then the grace period before the connection
@@ -98,6 +115,9 @@ impl Engine {
         // nothing and cost it a message and a window slot.
         let ack = reply.changes.ack.take();
         let quiet = ack.is_some();
+        if let Some(old) = reply.changes.replaced.take() {
+            self.drop_replaced(old, now, out);
+        }
         if let Some(binding) = reply.changes.bind {
             self.conns.bind(tref, binding);
         }

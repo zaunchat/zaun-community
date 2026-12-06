@@ -124,6 +124,8 @@ fn own_nickname_needs_no_hierarchy_and_list_pages() {
     let other = json!({ "member_id": f.members[1].member, "display_name": "no" });
     let denied = f.members[0].call(&mut net, "member.update", None, other);
     assert_eq!(code(&denied), "FORBIDDEN");
+    // Member events go in the community's next batch (§10.5), at most every 3 s.
+    net.advance(3_000);
     f.members[1].pull(&mut net);
     assert_eq!(f.members[1].events_of("member.updated").len(), 1);
     let m = &mut f.members[2];

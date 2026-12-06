@@ -137,6 +137,7 @@ pub(super) const ROWS: &[(&str, R)] = &[
     // Relayed only between participants of the same channel (checked by the engine).
     ("voice.signal", MEMBER),
     ("voice.keys", MEMBER),
+    ("voice.keys.request", MEMBER),
     // Evaluated in the target's voice channel (and `move_to`); the engine passes the bits the
     // body needs: MUTE_MEMBERS, DEAFEN_MEMBERS, MOVE_MEMBERS (move and disconnect). H1, H2.
     (

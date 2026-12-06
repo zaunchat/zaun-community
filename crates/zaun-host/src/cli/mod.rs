@@ -1,5 +1,5 @@
 //! The `zaun-host` command line: `init`, `run`, `address`, `id`, `status`, `doctor`,
-//! `export`, `import`, `purge`, `compact`, `bot`, `help`.
+//! `backup`, `restore`, `export`, `import`, `purge`, `compact`, `bot`, `help`.
 //!
 //! Output never contains keys, passphrases or message content. `address` prints the SimpleX
 //! address on purpose (it is how owners and members connect); logs never do.
@@ -16,6 +16,7 @@ macro_rules! say {
 pub mod args;
 #[cfg(test)]
 mod args_tests;
+mod backup;
 mod bot;
 mod bot_args;
 #[cfg(test)]
@@ -82,14 +83,29 @@ pub fn main_with(args: &[String]) -> ExitCode {
             smp,
             xftp,
         } => init::init(&data_dir, config, &smp, &xftp),
-        Command::Run(source) => load(&source).and_then(|(_, c)| run::run(&c)),
+        Command::Run {
+            source,
+            passphrase_file,
+        } => load(&source).and_then(|(_, mut c)| {
+            c.passphrase_flag = passphrase_file;
+            run::run(&c)
+        }),
         Command::Address(source) => load(&source).and_then(|(_, c)| info::address(&c)),
         Command::Id(source) => load(&source).and_then(|(_, c)| info::id(&c)),
-        Command::Status(source) => {
-            let path = config_path(&source);
-            info::status(&path)
+        Command::Status {
+            source,
+            passphrase_file,
+        } => info::status(&config_path(&source), passphrase_file),
+        Command::Doctor {
+            source,
+            passphrase_file,
+        } => doctor::doctor(&config_path(&source), passphrase_file),
+        Command::Backup { source, dir } => {
+            load(&source).and_then(|(_, c)| backup::backup(&c, &dir))
         }
-        Command::Doctor(source) => doctor::doctor(&config_path(&source)),
+        Command::Restore { source, dir } => {
+            load(&source).and_then(|(_, c)| backup::restore(&c, &dir))
+        }
         Command::Export {
             source,
             community,
@@ -103,6 +119,7 @@ pub fn main_with(args: &[String]) -> ExitCode {
             bundle,
             passphrase_file,
             descriptor,
+            approval,
             dry_run,
         } => load(&source).and_then(|(_, c)| {
             migrate::import(
@@ -110,6 +127,7 @@ pub fn main_with(args: &[String]) -> ExitCode {
                 &bundle,
                 &passphrase_file,
                 descriptor.as_deref(),
+                approval.as_deref(),
                 dry_run,
             )
         }),

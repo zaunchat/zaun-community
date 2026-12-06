@@ -27,6 +27,7 @@ use zaun_community_engine::{AttachmentLimits, CreationPolicy, EngineConfig, Voic
 use zaun_community_protocol::client::owner::{self, delegate, next_revision, publish_body};
 use zaun_community_protocol::crypto::content_hash;
 use zaun_community_protocol::ids::BotId;
+use zaun_community_protocol::json::SignedJson;
 
 const TOKEN: &str = "s3cret-token-of-the-music-bot";
 const VOICE_BITS: u64 = 1 | 1 << 16 | 1 << 32 | 1 << 33;
@@ -234,8 +235,9 @@ impl FileSink for NoFiles {
     fn discard(&mut self) {}
 }
 
-/// Hands community `f` over from `old` to a fresh host and exports it there-bound.
-fn hand_off_and_export(old: &mut Net, f: &mut support::Fixture) -> (Net, Bundle) {
+/// Hands community `f` over from `old` to a fresh host and exports it there-bound; with the
+/// owner's export approval of the bundle (§4.10).
+fn hand_off_and_export(old: &mut Net, f: &mut support::Fixture) -> (Net, Bundle, SignedJson) {
     let c = f.genesis.community_id;
     let (new, _) = net();
     // The owner delegates the community to the new host and says so on the old one.
@@ -254,10 +256,14 @@ fn hand_off_and_export(old: &mut Net, f: &mut support::Fixture) -> (Net, Bundle)
         .owner
         .call(old, "community.descriptor.publish", None, body));
     let mut bundle = Bundle::default();
-    old.engine
+    let summary = old
+        .engine
         .export_community(c, &mut NoFiles::default(), &mut bundle)
         .unwrap();
-    (new, bundle)
+    let approval = owner::approve_export(&root.key, c, summary.manifest_hash, old.clock_now())
+        .unwrap()
+        .to_json();
+    (new, bundle, approval)
 }
 
 fn flat(bundle: &Bundle) -> Vec<u8> {
@@ -274,12 +280,12 @@ fn flat(bundle: &Bundle) -> Vec<u8> {
 fn a_bundle_carries_the_secrets_to_a_host_with_another_key() {
     let (mut old, mut f, bot) = with_bot();
     let secret = *load(&mut old, bot).voice_key.unwrap().0.expose_secret();
-    let (mut new, mut bundle) = hand_off_and_export(&mut old, &mut f);
+    let (mut new, mut bundle, approval) = hand_off_and_export(&mut old, &mut f);
     // Inside the (encrypted) bundle the values are opened, so the next host can use them.
     assert!(contains(&flat(&bundle), TOKEN.as_bytes()));
 
     new.engine
-        .import_community(&mut bundle, &mut NoFiles::default(), None)
+        .import_community(&mut bundle, &mut NoFiles::default(), None, &approval)
         .unwrap();
     assert_eq!(columns(&raw(&new)), (None, Some(105), 0, 2));
     assert!(!contains(&disk_bytes(&new.path), TOKEN.as_bytes()));
@@ -312,7 +318,7 @@ fn a_bot_package_larger_than_a_record_moves_in_chunks() {
             rusqlite::params![c.as_bytes(), sha3.to_vec(), big],
         )
         .unwrap();
-    let (mut new, mut bundle) = hand_off_and_export(&mut old, &mut f);
+    let (mut new, mut bundle, approval) = hand_off_and_export(&mut old, &mut f);
     let largest = bundle
         .0
         .iter()
@@ -328,10 +334,10 @@ fn a_bot_package_larger_than_a_record_moves_in_chunks() {
         let disk = disk_bytes(&net.path);
         !contains(&disk, TOKEN.as_bytes()) && !contains(&disk, &secret)
     };
-    new.engine.preview_import(&mut bundle, None).unwrap();
+    new.engine.preview_import(&mut bundle, None, None).unwrap();
     assert!(clear(&new), "after a dry run");
     new.engine
-        .import_community(&mut bundle, &mut NoFiles::default(), None)
+        .import_community(&mut bundle, &mut NoFiles::default(), None, &approval)
         .unwrap();
     assert!(clear(&new), "after the import");
     let moved: Vec<u8> = raw(&new)
@@ -357,8 +363,11 @@ fn a_bot_package_larger_than_a_record_moves_in_chunks() {
 fn a_dry_run_shows_the_admins_and_bots_and_keeps_nothing() {
     let (mut old, mut f, bot) = with_bot();
     let owner = f.owner.member.unwrap();
-    let (mut new, mut bundle) = hand_off_and_export(&mut old, &mut f);
-    let preview = new.engine.preview_import(&mut bundle, None).unwrap();
+    let (mut new, mut bundle, approval) = hand_off_and_export(&mut old, &mut f);
+    let preview = new
+        .engine
+        .preview_import(&mut bundle, None, Some(&approval))
+        .unwrap();
     assert_eq!(preview.admins.len(), 1);
     assert_eq!(preview.admins[0].member_id, owner);
     assert!(preview.admins[0].owner);
@@ -375,7 +384,7 @@ fn a_dry_run_shows_the_admins_and_bots_and_keeps_nothing() {
     assert_eq!(rows, 0);
     let summary = new
         .engine
-        .import_community(&mut bundle, &mut NoFiles::default(), None)
+        .import_community(&mut bundle, &mut NoFiles::default(), None, &approval)
         .unwrap();
     assert_eq!(summary, preview.summary);
 }

@@ -30,7 +30,7 @@ macro_rules! byte_enum {
 }
 
 byte_enum!(
-    /// `discovery` (field 17).
+    /// `discovery` (field 19).
     Discovery, "discovery" {
         /// `0x00`: invitation only.
         Private = 0,

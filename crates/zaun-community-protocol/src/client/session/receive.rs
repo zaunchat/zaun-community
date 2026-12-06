@@ -46,6 +46,8 @@ impl Session {
         out.extend(errors.into_iter().map(ClientEvent::ProtocolError));
         if !fragment && self.in_window(&envelope) {
             self.ack.frame(now_ms);
+        } else if !fragment && signal_only(&envelope) {
+            self.ack.signal();
         }
         match envelope {
             Envelope::Response(response) => self.on_response(response, now_ms, &mut out),
@@ -109,12 +111,20 @@ impl Session {
                 None
             }
         };
+        if let Some(activity) = super::view::activity(event.as_ref()) {
+            self.on_activity(activity);
+        }
         let (key, seq) = match (envelope.stream, envelope.sequence, envelope.channel_id) {
             (WireStream::Member, Some(seq), _) => (Key::Member, seq),
             (WireStream::Channel, Some(seq), Some(id)) => (Key::Channel(id), seq),
             // Live events (validated: no sequence) are delivered as they come.
             _ => return deliver(Held { envelope, event }, out),
         };
+        if let Key::Channel(id) = key
+            && self.ahead_in_background(id, seq)
+        {
+            return deliver(Held { envelope, event }, out);
+        }
         match self.cursors.offer(key, seq, Held { envelope, event }) {
             Offer::Duplicate => {}
             Offer::Ready(ready) => ready.into_iter().for_each(|h| deliver(h, out)),
@@ -166,6 +176,13 @@ impl Session {
             }
         }
     }
+}
+
+/// Whether a whole frame carries only `signal.*` events: it counts toward the separate
+/// signal ack (§10.5).
+fn signal_only(envelope: &Envelope) -> bool {
+    matches!(envelope, Envelope::Events(events)
+        if events.iter().all(|e| e.kind.starts_with("signal.")))
 }
 
 /// Reports an applied event; unknown or malformed ones only moved the cursor.

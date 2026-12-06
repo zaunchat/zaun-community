@@ -7,9 +7,7 @@ mod fixture;
 
 use fixture::*;
 use zaun_community_protocol::client::owner::{self, Genesis};
-use zaun_community_protocol::client::{
-    ClientEvent, ExpectedHost, Session, SessionConfig, WelcomeError,
-};
+use zaun_community_protocol::client::{ClientEvent, Session, WelcomeError};
 use zaun_community_protocol::command::object::Binding;
 use zaun_community_protocol::crypto;
 use zaun_community_protocol::ids::DescriptorHash;
@@ -23,7 +21,7 @@ fn binding(g: &Genesis) -> Binding {
 
 /// A restarted session for `g`'s community that holds `held`.
 fn restarted(g: &Genesis, held: Option<&Genesis>) -> Session {
-    let mut config = SessionConfig::new(ExpectedHost::Key(key(HOST).public_key()), None);
+    let mut config = config(None);
     config.binding = Some(binding(g));
     config.held_pair = held.map(|h| (h.descriptor.to_json(), h.delegation.to_json()));
     Session::new(config)
@@ -83,6 +81,7 @@ fn the_proof_must_match_the_held_pair() {
     let content = owner::DescriptorContent::new("Elsewhere");
     let other = owner::genesis(
         &key(ROOT2),
+        &key(OTHER).public_key(),
         &key(MEMBER).public_key(),
         content,
         &host_info(),

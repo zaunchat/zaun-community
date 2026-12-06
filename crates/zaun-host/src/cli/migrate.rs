@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 use zaun_community_engine::clock::SystemClock;
 use zaun_community_engine::export::{Authority, ImportPreview};
-use zaun_community_engine::{Engine, EngineConfig};
+use zaun_community_engine::{Engine, EngineConfig, HostKeys};
 use zaun_community_protocol::ids::CommunityId;
 use zaun_community_protocol::json::SignedJson;
 use zeroize::Zeroizing;
@@ -19,7 +19,7 @@ use crate::error::HostError;
 use crate::files::Store;
 use crate::keyfile;
 use crate::lock::StoreLock;
-use crate::private_file;
+use crate::{private_file, secret_file};
 
 /// Longest bundle passphrase file, in bytes.
 const PASSPHRASE_FILE_MAX: usize = 1024;
@@ -38,14 +38,19 @@ fn passphrase(path: &Path) -> Result<Zeroizing<Vec<u8>>, HostError> {
     Ok(bytes)
 }
 
-/// The store lock (so `run` is not serving) and the engine on `host.db`.
+/// The store lock (so `run` is not serving) and the engine on `host.db`, as this host: its
+/// key files are where `[keys]` says (`secret.key` is made when a host from before it has
+/// none, as `run` would).
 pub(super) fn engine(config: &FileConfig) -> Result<(StoreLock, Engine), HostError> {
     let layout = config.layout();
     let lock = StoreLock::acquire(&layout.simplex_dir())?;
-    let key = keyfile::load(&layout.host_key())?;
+    let keys = HostKeys {
+        host: keyfile::load(&config.host_key_file)?,
+        secret: secret_file::load_or_create(&config.secret_key_file)?,
+    };
     let engine = Engine::open(
         &layout.host_db(),
-        key,
+        keys,
         EngineConfig::default(),
         Arc::new(SystemClock),
     )?;
@@ -88,7 +93,27 @@ pub(super) fn export(
         summary.bytes,
         out.display()
     );
+    say!(
+        "  manifest hash {} (the owner approves it with the root key; the importer needs that approval)",
+        zaun_community_protocol::b64::encode(&summary.manifest_hash)
+    );
     Ok(())
+}
+
+/// Reads a JSON file of at most [`DESCRIPTOR_FILE_MAX`] bytes; `what` names it in errors.
+fn json_file<T: serde::de::DeserializeOwned>(
+    path: &Path,
+    what: &'static str,
+) -> Result<T, HostError> {
+    let io = |source| HostError::Io {
+        path: path.to_owned(),
+        source,
+    };
+    let text = std::fs::read(path).map_err(io)?;
+    if text.len() > DESCRIPTOR_FILE_MAX {
+        return Err(HostError::Invalid(what));
+    }
+    serde_json::from_slice(&text).map_err(|_| HostError::Invalid(what))
 }
 
 #[derive(Deserialize)]
@@ -99,27 +124,22 @@ struct DescriptorFile {
 }
 
 /// `zaun-host import`: loads the bundle `bundle`, with the owner's newer pair from
-/// `descriptor` when the bundle does not carry the one naming this host.
+/// `descriptor` when the bundle does not carry the one naming this host, and the owner's
+/// export approval from `approval` (required unless `dry_run`).
 pub(super) fn import(
     config: &FileConfig,
     bundle: &Path,
     passphrase_file: &Path,
     descriptor: Option<&Path>,
+    approval: Option<&Path>,
     dry_run: bool,
 ) -> Result<(), HostError> {
     let authority = match descriptor {
         Some(path) => {
-            let io = |source| HostError::Io {
-                path: path.to_owned(),
-                source,
-            };
-            let text = std::fs::read(path).map_err(io)?;
-            if text.len() > DESCRIPTOR_FILE_MAX {
-                return Err(HostError::Invalid("--descriptor file is too large"));
-            }
-            let d: DescriptorFile = serde_json::from_slice(&text).map_err(|_| {
-                HostError::Invalid("--descriptor must be {\"descriptor\": …, \"delegation\": …}")
-            })?;
+            let d: DescriptorFile = json_file(
+                path,
+                "--descriptor must be {\"descriptor\": …, \"delegation\": …} (≤ 1 MiB)",
+            )?;
             Some(Authority {
                 descriptor: d.descriptor,
                 delegation: d.delegation,
@@ -127,16 +147,31 @@ pub(super) fn import(
         }
         None => None,
     };
+    let approval: Option<SignedJson> = match approval {
+        Some(path) => Some(json_file(
+            path,
+            "--approval must be {\"bytes\": …, \"sig\": …} (≤ 1 MiB)",
+        )?),
+        None => None,
+    };
     let pass = passphrase(passphrase_file)?;
     let mut opener = Opener::open(bundle, &pass)?;
     let (_lock, mut engine) = engine(config)?;
     if dry_run {
-        let preview = engine.preview_import(&mut opener, authority.as_ref())?;
+        let preview = engine.preview_import(&mut opener, authority.as_ref(), approval.as_ref())?;
         print_preview(&preview);
+        if approval.is_none() {
+            say!("  export approval: not given, not checked (the import requires --approval)");
+        }
         return Ok(());
     }
+    let approval = approval.ok_or(HostError::Invalid("import needs --approval"))?;
     let mut store = Store::new(&config.layout().simplex_dir());
-    let summary = engine.import_community(&mut opener, &mut store, authority.as_ref())?;
+    let summary =
+        engine.import_community(&mut opener, &mut store, authority.as_ref(), &approval)?;
+    // Streams this host numbered before mean nothing to the imported community's members,
+    // and the other way round: every client resyncs (§6.3).
+    engine.regenerate_incarnation()?;
     say!(
         "imported community {} (descriptor revision {}, delegation epoch {})",
         summary.community_id.to_b64(),

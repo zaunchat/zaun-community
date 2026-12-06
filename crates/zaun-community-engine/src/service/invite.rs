@@ -13,6 +13,7 @@ use zaun_community_protocol::permissions::Role;
 use zaun_community_protocol::permissions::invites::{InviteCreation, InviteRequest, invite_create};
 
 use super::invite_link::{derive_secret, link, secret_hash, stricter};
+use super::role_grants::Grants;
 use super::{Ctx, Handled, ok};
 use crate::repo::invites::{self, InviteRecord};
 use crate::repo::roles;
@@ -46,6 +47,9 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
             position: u32::try_from(r.position).unwrap_or(0),
         });
     }
+    // F2: each default role's channel overrides must be held by the issuer too.
+    let grants = Grants::load(ctx.tx, c, &actor, default_roles, ctx.now_ms)?;
+    let default_roles = grants.list();
     // An override that requires approval makes the invitation require it (§8.6); with
     // `pre_approved` that is the same conflict as `requires_approval: true`.
     let requires_approval = body.requires_approval.unwrap_or(false)
@@ -72,7 +76,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
     let invite_id = ctx.new_id(InviteId::random)?;
     // A bound command always has a `request_id`; without one nothing can be replayed.
     let secret = match ctx.envelope.request_id {
-        Some(request) => derive_secret(&ctx.host.key, c, invite_id, request),
+        Some(request) => derive_secret(&ctx.host.secret, c, invite_id, request),
         None => ctx.new_id(InviteSecret::random)?,
     };
     let expires_at = body

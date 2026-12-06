@@ -1,10 +1,14 @@
 //! A hosted bot's voice stay talks to the engine over the bot's own session: each call is a
-//! [`Request::Command`] to the bridge, answered once the engine has.
+//! [`Request::Command`] to the bridge, answered once the engine has. The stay answers members'
+//! `voice.keys.request`s itself (`zaun_voice`): the bot's sealing epoch goes out again as
+//! `voice.keys` through [`VoiceLink::keys`]. A hosted bot never listens, so it never asks.
 
 use std::time::Duration;
 
 use crossbeam_channel::{Sender, bounded};
-use zaun_community_protocol::command::voice::{Join, Joined, Keys, Leave, Signal, Update};
+use zaun_community_protocol::command::voice::{
+    Join, Joined, Keys, KeysRequest, Leave, Signal, Update,
+};
 use zaun_community_protocol::ids::BotId;
 use zaun_voice::VoiceLink;
 
@@ -60,6 +64,10 @@ impl VoiceLink for SessionLink {
 
     fn keys(&self, body: Keys) -> Result<(), String> {
         self.command("voice.keys", None, &body).map(|_| ())
+    }
+
+    fn keys_request(&self, body: KeysRequest) -> Result<(), String> {
+        self.command("voice.keys.request", None, &body).map(|_| ())
     }
 
     fn update(&self, body: Update) -> Result<(), String> {

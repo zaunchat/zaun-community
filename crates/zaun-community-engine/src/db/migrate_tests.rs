@@ -213,7 +213,7 @@ fn migration_0017_fills_in_each_communitys_delegation_expiry() {
     let host = SecretKey::generate().unwrap().public_key();
     let delegation = |expires_at| {
         HostDelegation {
-            community_id: crypto::community_id(&host),
+            community_id: crypto::community_id(&host, &[1; 32]),
             host_id: crypto::host_id(&host),
             host_public_key: host.clone(),
             host_addresses: vec!["simplex:/contact#/?v=2&smp=test".to_owned()],

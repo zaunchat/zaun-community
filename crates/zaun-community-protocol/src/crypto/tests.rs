@@ -43,7 +43,7 @@ fn contexts_are_distinct_short_and_classified() {
     let v1 = Context::ALL
         .iter()
         .filter(|c| c.status() == ContextStatus::V1);
-    assert_eq!(v1.count(), 8);
+    assert_eq!(v1.count(), 9);
     assert_eq!(Context::Checkpoint.status(), ContextStatus::Experimental);
     assert_eq!(
         Context::RegistryCatalog.status(),

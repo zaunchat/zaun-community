@@ -6,14 +6,18 @@ use zaun_community_protocol::crypto::{self, SECRET_KEY_LEN, SecretKey};
 use zaun_community_protocol::ids::{Challenge, CommunityId, Nonce};
 use zaun_community_protocol::signed::{
     AdmissionMode, AdmissionSummary, BotPackage, CommunityDescriptor, DelegationRef, Discovery,
-    ExportManifest, HostDelegation, HostSessionProof, ManifestEntry, MemberKeyRegistration,
-    MemberReauth, Purpose, RootRotation, Scopes, SignedObject, SignedRootRotation,
-    VerificationLevel,
+    ExportApproval, ExportManifest, HostDelegation, HostSessionProof, ManifestEntry,
+    MemberKeyRegistration, MemberReauth, Purpose, RootRotation, Scopes, SignedObject,
+    SignedRootRotation, VerificationLevel,
 };
 
-/// Fixed test seeds (published test keys, not secrets).
+/// Fixed test seeds (published test keys, not secrets). `ROOT0` is the genesis root key;
+/// each `ROOTn+1` is the recovery (next) key `ROOTn` commits to, so the chain of fixtures is
+/// `ROOT0 → ROOT1 → ROOT2 → ROOT3`.
 pub const ROOT0: u8 = 0x10;
 pub const ROOT1: u8 = 0x11;
+pub const ROOT2: u8 = 0x12;
+pub const ROOT3: u8 = 0x13;
 pub const HOST: u8 = 0x20;
 pub const MEMBER: u8 = 0x30;
 
@@ -36,8 +40,14 @@ pub fn unhex(text: &str) -> Vec<u8> {
         .collect()
 }
 
+/// `next_root_hash` of the key with seed `seed`: the commitment to it.
+pub fn commit(seed: u8) -> [u8; 32] {
+    crypto::next_root_hash(&key(seed).public_key())
+}
+
+/// The id of the fixture community: genesis key `ROOT0`, committing to `ROOT1`.
 pub fn genesis_community() -> CommunityId {
-    crypto::community_id(&key(ROOT0).public_key())
+    crypto::community_id(&key(ROOT0).public_key(), &commit(ROOT1))
 }
 
 pub fn delegation(community_id: CommunityId, epoch: u64) -> HostDelegation {
@@ -69,6 +79,9 @@ pub fn descriptor(
         community_id: genesis_community(),
         revision,
         root_public_key: key(root).public_key(),
+        genesis_next_hash: commit(ROOT1),
+        // The fixture chain is ROOTn → ROOTn+1, so the key in force commits to the next seed.
+        next_root_hash: commit(root + 1),
         rotations,
         min_suite: 1,
         name: "Zaun Test".into(),
@@ -94,20 +107,30 @@ pub fn descriptor(
     }
 }
 
+/// Rotation `seq` from `old` to `new`, committing to the seed after `new`.
 pub fn rotation(seq: u64, old: u8, new: u8) -> RootRotation {
     RootRotation {
         community_id: genesis_community(),
         rotation_seq: seq,
         old_root: key(old).public_key(),
         new_root: key(new).public_key(),
-        new_suite: 1,
+        next_root_hash: commit(new + 1),
         issued_at: NOW - 1_000,
     }
 }
 
-/// Signs `rotation` with `old` and `new` (deterministically, for stable fixtures).
-pub fn sign_rotation(rotation: &RootRotation, old: u8, new: u8) -> SignedRootRotation {
-    SignedRootRotation::sign_deterministic(rotation, &key(old), &key(new)).unwrap()
+/// Signs `rotation` with the key of seed `new` (deterministically, for stable fixtures).
+pub fn sign_rotation(rotation: &RootRotation, new: u8) -> SignedRootRotation {
+    SignedRootRotation::sign_deterministic(rotation, &key(new)).unwrap()
+}
+
+/// The fixture `ExportApproval` of `manifest(2)`.
+pub fn approval() -> ExportApproval {
+    ExportApproval {
+        community_id: genesis_community(),
+        manifest_hash: crypto::content_hash(&manifest(2).to_bytes().unwrap()),
+        issued_at: NOW,
+    }
 }
 
 pub fn registration(challenge: [u8; 32]) -> MemberKeyRegistration {

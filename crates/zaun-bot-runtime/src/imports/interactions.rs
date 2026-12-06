@@ -50,11 +50,20 @@ impl interactions::Host for State {
         interaction_id: String,
         r: Response,
     ) -> Result<Option<String>, HostError> {
-        let guard = std::sync::Arc::clone(&self.guard);
-        let mut current = guard.lock().map_err(|_| host_error("INTERNAL", None))?;
-        let this = current.as_mut().filter(|g| g.id == interaction_id);
-        if let Some(g) = this.as_ref().filter(|g| g.deferred) {
-            let component = g.component;
+        let guards = std::sync::Arc::clone(&self.guards);
+        // Held across the answer, so the watchdog cannot defer while it is on its way.
+        let _answering = guards
+            .answering
+            .lock()
+            .map_err(|_| host_error("INTERNAL", None))?;
+        let deferred = guards
+            .map
+            .lock()
+            .map_err(|_| host_error("INTERNAL", None))?
+            .get(&interaction_id)
+            .filter(|g| g.deferred)
+            .map(|g| g.component);
+        if let Some(component) = deferred {
             return match &r {
                 Response::Message(b) if component => {
                     let answer =
@@ -93,7 +102,9 @@ impl interactions::Host for State {
             request["data"] = d;
         }
         let answer = self.send("interaction.respond", None, &request)?;
-        if let Some(g) = this {
+        if let Ok(mut all) = guards.map.lock()
+            && let Some(g) = all.get_mut(&interaction_id)
+        {
             g.responded = true;
         }
         Ok(message_id(&answer))

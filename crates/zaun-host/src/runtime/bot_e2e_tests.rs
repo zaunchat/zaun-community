@@ -116,7 +116,13 @@ impl Host {
         let db = dir.path().join("host.db");
         let engine_clock = Arc::clone(&clock);
         let mut pipeline = Pipeline::start_engine(
-            move || Ok(Engine::open(&db, host_key, config, engine_clock)?),
+            move || {
+                let keys = zaun_community_engine::HostKeys {
+                    host: host_key,
+                    secret: zaun_community_engine::HostSecret::generate().unwrap(),
+                };
+                Ok(Engine::open(&db, keys, config, engine_clock)?)
+            },
             Arc::clone(&clock),
             log,
         )
@@ -175,6 +181,7 @@ impl Host {
         let host = HostInfo::new(host_pk, vec!["simplex:/contact#/?v=2&smp=test".to_owned()]);
         let g = genesis(
             &SecretKey::generate().unwrap(),
+            &SecretKey::generate().unwrap().public_key(),
             &owner_key.public_key(),
             DescriptorContent::new("Bots"),
             &host,

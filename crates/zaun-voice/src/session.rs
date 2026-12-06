@@ -10,7 +10,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
-use zaun_community_protocol::command::voice::{Join, Joined, Keys, Signal, Update};
+use zaun_community_protocol::command::voice::{Join, Joined, Keys, KeysRequest, Signal, Update};
 use zaun_community_protocol::crypto::SecretKey;
 use zaun_community_protocol::event::Event as Catalogue;
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, VoiceSessionId};
@@ -40,6 +40,11 @@ pub trait VoiceLink: Send + Sync + 'static {
     /// # Errors
     /// The host's refusal.
     fn keys(&self, body: Keys) -> std::result::Result<(), String>;
+    /// `voice.keys.request`: ask a participant to send its keys again.
+    ///
+    /// # Errors
+    /// The host's refusal.
+    fn keys_request(&self, body: KeysRequest) -> std::result::Result<(), String>;
     /// `voice.update`.
     ///
     /// # Errors
@@ -168,7 +173,7 @@ impl VoiceSession {
     }
 
     /// Hands the stay a host event. Returns whether it was the stay's alone (`voice.signal`,
-    /// `voice.keys`), so nothing else needs it. Another channel's `voice.joined`,
+    /// `voice.keys`, `voice.keys.request`), so nothing else needs it. Another channel's `voice.joined`,
     /// `voice.updated` and `voice.left` (its viewers hear them too) are not the stay's.
     pub fn host_event(&self, event: &Catalogue) -> bool {
         let channel = match event {
@@ -187,9 +192,13 @@ impl VoiceSession {
             Catalogue::VoiceLeft(l) => Input::Left(*l),
             Catalogue::VoiceSignal(s) => Input::Signal(s.clone()),
             Catalogue::VoiceKeys(k) => Input::Keys(k.clone()),
+            Catalogue::VoiceKeysRequest(r) => Input::KeysRequest(*r),
             _ => return false,
         };
-        let private = matches!(input, Input::Signal(_) | Input::Keys(_));
+        let private = matches!(
+            input,
+            Input::Signal(_) | Input::Keys(_) | Input::KeysRequest(_)
+        );
         let _ = self.input.send(input);
         private
     }

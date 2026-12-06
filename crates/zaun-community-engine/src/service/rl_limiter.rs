@@ -25,12 +25,17 @@ pub enum Who {
     MemberKeys(CommunityId, MemberId),
     /// One member's `voice.signal`s to one other participant.
     MemberTarget(CommunityId, MemberId, MemberId),
+    /// One member's `voice.keys.request`s to one other participant (each makes it resend).
+    MemberKeysRequest(CommunityId, MemberId, MemberId),
     /// One invitation, by its secret hash.
     Invite([u8; 32]),
     /// One channel.
     Channel(CommunityId, ChannelId),
     /// One community.
     Community(CommunityId),
+    /// One community's probation members together: a slice of each community aggregate
+    /// ([`Rules::get`] derives it), so a probation raid leaves the rest intact (F6).
+    Probation(CommunityId),
     /// The whole host.
     Host,
 }
@@ -44,9 +49,11 @@ impl Who {
             Self::Member(..) => "member",
             Self::MemberKeys(..) => "member_keys",
             Self::MemberTarget(..) => "member_target",
+            Self::MemberKeysRequest(..) => "member_keys_request",
             Self::Invite(_) => "invite",
             Self::Channel(..) => "channel",
             Self::Community(_) => "community",
+            Self::Probation(_) => "probation",
             Self::Host => "host",
         }
     }
@@ -56,10 +63,13 @@ impl Who {
     pub const fn scope(self) -> RateScope {
         match self {
             Self::Connection(_) => RateScope::Connection,
-            Self::Member(..) | Self::MemberKeys(..) | Self::MemberTarget(..) => RateScope::Member,
+            Self::Member(..)
+            | Self::MemberKeys(..)
+            | Self::MemberTarget(..)
+            | Self::MemberKeysRequest(..) => RateScope::Member,
             Self::Invite(_) => RateScope::Invite,
             Self::Channel(..) => RateScope::Channel,
-            Self::Community(_) => RateScope::Community,
+            Self::Community(_) | Self::Probation(_) => RateScope::Community,
             Self::Host => RateScope::Host,
         }
     }

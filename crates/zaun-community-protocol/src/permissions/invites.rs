@@ -5,8 +5,8 @@ use crate::ids::RoleId;
 use crate::model::MembershipState;
 
 use super::denial::{Denial, DenialReason, Invalid, Refusal};
+use super::grants::Grant;
 use super::hierarchy::Party;
-use super::input::Role;
 use super::roles::can_assign;
 
 /// The admission policy's `invite_creation` rule (specification §8.9).
@@ -39,8 +39,9 @@ impl InviteCreation {
 pub struct InviteRequest<'a> {
     /// The policy's `invite_creation` rule.
     pub rule: InviteCreation,
-    /// The roles named by `default_role_ids`, joined from the role table.
-    pub default_roles: &'a [Role],
+    /// The roles named by `default_role_ids`, joined from the role table, with their
+    /// channel overrides.
+    pub default_roles: &'a [Grant<'a>],
     /// `requires_approval`.
     pub requires_approval: bool,
     /// `pre_approved`.
@@ -87,26 +88,27 @@ pub fn invite_create(
     if req.pre_approved && !actor.is_owner && !cp.contains(Permissions::APPROVE_MEMBERS) {
         return Err(Denial::missing(Permissions::APPROVE_MEMBERS).into());
     }
-    for role in req.default_roles {
-        if role.id.is_everyone() {
+    for grant in req.default_roles {
+        if grant.role.id.is_everyone() {
             return Err(Invalid::Everyone.into());
         }
-        can_assign(actor, cp, role)?;
+        can_assign(actor, cp, grant)?;
     }
     Ok(())
 }
 
-/// At redemption, the default roles the issuer could still assign now; the rest are
+/// At redemption, the default roles the issuer could still assign now (bits and channel
+/// overrides, both against the issuer's permissions now); the rest are
 /// dropped, never granted (permissions §4.7, specification §8.6). A deleted role is simply
 /// absent from `roles`. An issuer who left or was banned resolves to an empty `cp`.
 // The invitation itself stays valid (permissions §4.7, governance.md §6).
 pub fn redeemable_roles<'r>(
     issuer: &'r Party,
     issuer_cp: Permissions,
-    roles: &'r [Role],
+    roles: &'r [Grant<'r>],
 ) -> impl Iterator<Item = RoleId> + 'r {
     roles
         .iter()
-        .filter(move |r| can_assign(issuer, issuer_cp, r).is_ok())
-        .map(|r| r.id)
+        .filter(move |g| can_assign(issuer, issuer_cp, g).is_ok())
+        .map(|g| g.role.id)
 }

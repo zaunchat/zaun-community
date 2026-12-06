@@ -20,7 +20,7 @@ fn migrations_apply_on_a_fresh_database() {
     // 0006 the bot tables; 0007 and 0009 add columns; 0008 direct messages;
     // 0010 custom member status; 0011 changes data only; 0012 bot settings; 0013 and 0014
     // add a column; 0015, 0016 and 0017 add columns and indexes; 0018 adds one and rebuilds bot settings;
-    // 0019 rebuilds `audit_log`; 0020 adds an index; 0021 adds columns.
+    // 0019 rebuilds `audit_log`; 0020 and 0021 add columns and indexes; 0022 adds columns.
     assert_eq!(
         &tables[tables.len() - 15..],
         [

@@ -76,6 +76,10 @@ pub enum WelcomeError {
     /// The delegation does not name this host or lacks `OPERATE` (§4.2).
     #[error("the delegation does not authorise this host")]
     Delegation,
+    /// The address the client dialled is not one of the delegation's `host_addresses`
+    /// (§4.2 field 5): another party relays the host, so no secret may go to it.
+    #[error("the dialled address is not delegated to this host")]
+    HostAddressNotDelegated,
     /// The rotation chain is longer than the client knows; fetch `community.rotations`.
     #[error("the rotation chain is incomplete")]
     ChainIncomplete,
@@ -111,4 +115,11 @@ pub enum BuildError {
     /// The command body breaks a state-free rule (§12).
     #[error("invalid body: {0}")]
     Body(BodyError),
+    /// The key is not the recovery (next root) key the descriptor's `next_root_hash`
+    /// commits to (§4.6).
+    #[error("the key is not the committed recovery key")]
+    WrongRecoveryKey,
+    /// The OS CSPRNG failed while making a key.
+    #[error("the OS random generator failed")]
+    Rng,
 }

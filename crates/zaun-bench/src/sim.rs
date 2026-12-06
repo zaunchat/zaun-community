@@ -42,8 +42,8 @@ pub struct Sim {
     pub budget: usize,
     /// The host key, as the owner learns it out of band.
     pub host_key: PublicKey,
-    /// The host's secret key and configuration, to reopen the engine ([`Sim::restart`]).
-    secret: SecretKey,
+    /// The host's keys and configuration, to reopen the engine ([`Sim::restart`]).
+    secret: zaun_community_engine::HostKeys,
     config: EngineConfig,
     /// Index 0 is the owner.
     pub nodes: Vec<Node>,
@@ -67,8 +67,11 @@ impl Sim {
     pub fn new() -> Result<Self> {
         let dir = tempfile::tempdir()?;
         let db_path = dir.path().join("host.db");
-        let key = SecretKey::generate()?;
-        let host_key = key.public_key();
+        let key = zaun_community_engine::HostKeys {
+            host: SecretKey::generate()?,
+            secret: zaun_community_engine::HostSecret::generate()?,
+        };
+        let host_key = key.host.public_key();
         let config = EngineConfig {
             creation: CreationPolicy::Open,
             ..EngineConfig::default()

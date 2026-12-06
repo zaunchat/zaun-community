@@ -138,6 +138,8 @@ fn snapshot_parts_and_leaving() {
     ok(&m.call(&mut net, "community.leave", None, json!({})));
     let after = m.call(&mut net, "community.get", None, json!({}));
     assert_eq!(code(&after), "NOT_BOUND");
+    // Member events go in the community's next batch (§10.5), at most every 3 s.
+    net.advance(3_000);
     f.members[1].pull(&mut net);
     assert_eq!(f.members[1].events_of("member.left").len(), 1);
     net.advance(60_000);

@@ -1,5 +1,7 @@
-//! The interaction timers (§8.14): an interaction still waiting 3 s after it arrived fails
-//! (`interaction.failed{reason: "timeout"}` to the invoker); rows past their 15 minutes go.
+//! The interaction timers (§8.14): an external bot's interaction still waiting 2.5 s after
+//! it arrived is deferred for it (`auto_defer`); any other still waiting 3 s after it arrived
+//! fails (`interaction.failed{reason: "timeout"}` to the invoker); rows past their 15 minutes
+//! go.
 
 use rusqlite::Connection;
 use zaun_community_protocol::event::{Event, FailReason, InteractionFailed};
@@ -8,7 +10,8 @@ use super::super::event_json::envelope;
 use super::super::{Audience, LiveEvent, ServiceError};
 use crate::repo::interactions;
 
-/// Fails overdue interactions and deletes expired ones; returns the live events to push.
+/// Defers external bots' interactions, fails overdue ones and deletes expired ones;
+/// returns the live events to push.
 ///
 /// # Errors
 /// SQLite and serialisation errors.
@@ -16,7 +19,7 @@ pub(crate) fn interaction_timers(
     tx: &Connection,
     now: u64,
 ) -> Result<Vec<LiveEvent>, ServiceError> {
-    let mut out = Vec::new();
+    let mut out = super::auto_defer::auto_defer(tx, now)?;
     for (c, mut row) in interactions::overdue(tx, now)? {
         row.state = "failed".to_owned();
         interactions::save(tx, c, &row)?;

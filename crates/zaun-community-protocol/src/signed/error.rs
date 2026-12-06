@@ -27,9 +27,14 @@ pub enum SignedError {
 /// The rotation chain does not verify (specification §4.6). `index` is 1-based.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum RotationError {
-    /// The genesis key does not derive the community id.
-    #[error("the genesis key does not derive the community id")]
+    /// The genesis key and commitment do not derive the community id, or the genesis key
+    /// commits to itself.
+    #[error("the genesis key and commitment do not derive the community id")]
     Genesis,
+    /// A rotation's `new_root` is not the key the commitment in force names (pre-rotation):
+    /// whoever signed it does not hold the recovery key.
+    #[error("rotation {0}: new_root does not match the commitment in force")]
+    Commitment(u64),
     /// A rotation's encoding or one of its signatures is invalid.
     #[error("rotation {index}: {error}")]
     Signed {
@@ -47,7 +52,7 @@ pub enum RotationError {
     /// `old_root` is not the previous key of the chain.
     #[error("rotation {0} does not continue the chain")]
     OldRoot(u64),
-    /// `new_suite` is below the previous suite.
+    /// `new_root`'s suite is below the previous key's.
     #[error("rotation {0} downgrades the suite")]
     SuiteDowngrade(u64),
     /// `new_root` is a key the chain already had.
@@ -76,6 +81,9 @@ pub enum ValidityError {
     /// Rule 1: the descriptor's latest rotation is not the chain's last rotation.
     #[error("descriptor rotation does not match the chain")]
     EmbeddedRotation,
+    /// Rule 1: the descriptor's `next_root_hash` is not the chain's commitment in force.
+    #[error("descriptor next_root_hash is not the commitment in force")]
+    NextRootHash,
     /// §3.3: the root key's suite is below the descriptor's `min_suite`.
     #[error("root key suite below min_suite")]
     SuiteBelowMinimum,
@@ -118,9 +126,27 @@ pub enum ValidityError {
     /// Rule 5 (extended): the chain does not pass through the accepted root key.
     #[error("rotation chain forks from the accepted root key")]
     RootKeyFork,
+    /// Rule 5 (extended): the chain's commitment at the accepted `rotation_seq` is not the
+    /// accepted one: the key in force re-signed its rotation to commit to another key.
+    #[error("rotation chain forks from the accepted commitment")]
+    CommitmentFork,
     /// Rule 5: a lower `min_suite` than accepted.
     #[error("min_suite rollback")]
     MinSuiteRollback,
+}
+
+/// An `ExportApproval` does not approve this import (specification §4.10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ApprovalError {
+    /// It does not verify under the current root key, or does not decode.
+    #[error(transparent)]
+    Signed(#[from] SignedError),
+    /// It names another community.
+    #[error("the approval names another community")]
+    Community,
+    /// It approves another bundle (another manifest hash).
+    #[error("the approval is for another bundle")]
+    Manifest,
 }
 
 /// A `MemberKeyRegistration` is not acceptable to the host (specification §4.4).

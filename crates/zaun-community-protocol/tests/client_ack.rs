@@ -25,30 +25,30 @@ fn acks(host: &mut FakeHost, s: &mut Session) -> Vec<(CommandEnvelope, sync::Ack
 }
 
 #[test]
-fn ack_after_eight_frames() {
+fn ack_after_sixteen_frames() {
     let (mut host, mut s, c) = bound_setup();
     // The welcome response was frame 1: responses occupy the host's window too.
-    for seq in 1..=6 {
+    for seq in 1..=14 {
         feed(&mut s, whole(&member_event(c, seq)), NOW);
     }
     assert!(acks(&mut host, &mut s).is_empty());
-    feed(&mut s, whole(&member_event(c, 7)), NOW);
+    feed(&mut s, whole(&member_event(c, 15)), NOW);
     // Due now, it waits a moment for a command to go with.
     assert!(acks(&mut host, &mut s).is_empty());
     s.poll_timeouts(NOW + ACK_LINGER_MS);
     let sent = acks(&mut host, &mut s);
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].1.member, 7);
-    // The next ack comes after eight more frames.
+    assert_eq!(sent[0].1.member, 15);
+    // The next ack comes after sixteen more frames.
     let t = NOW + 1_000;
-    for seq in 8..=14 {
+    for seq in 16..=30 {
         feed(&mut s, whole(&member_event(c, seq)), t);
     }
     assert!(acks(&mut host, &mut s).is_empty());
-    feed(&mut s, whole(&member_event(c, 15)), t);
+    feed(&mut s, whole(&member_event(c, 31)), t);
     s.poll_timeouts(t + ACK_LINGER_MS);
     let sent = acks(&mut host, &mut s);
-    assert_eq!(sent[0].1.member, 15);
+    assert_eq!(sent[0].1.member, 31);
     assert_eq!(sent[0].0.community_id, Some(c));
     // The ack's own response is not a frame to ack.
     let id = sent[0].0.request_id.unwrap();
@@ -58,23 +58,24 @@ fn ack_after_eight_frames() {
 }
 
 #[test]
-fn ack_after_thirty_seconds_while_frames_arrive() {
+fn ack_fifteen_seconds_after_the_first_unacked_frame() {
     let (mut host, mut s, c) = bound_setup();
-    feed(&mut s, whole(&member_event(c, 1)), NOW);
-    s.poll_timeouts(NOW + 29_999);
+    // The welcome (frame 1, at NOW) starts the 15 s; later frames do not move it.
+    feed(&mut s, whole(&member_event(c, 1)), NOW + 10_000);
+    s.poll_timeouts(NOW + 14_999);
     assert!(acks(&mut host, &mut s).is_empty());
-    s.poll_timeouts(NOW + 30_000);
+    s.poll_timeouts(NOW + 15_000);
     assert!(acks(&mut host, &mut s).is_empty());
-    s.poll_timeouts(NOW + 30_000 + ACK_LINGER_MS);
+    s.poll_timeouts(NOW + 15_000 + ACK_LINGER_MS);
     let sent = acks(&mut host, &mut s);
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].1.member, 1);
 }
 
 /// A lone live event (the host's voice probe, specification §8.12) is acked like any frame,
-/// within 30 s: the host takes a stay's connection that never acks it as gone.
+/// within 15 s: the host takes a stay's connection that never acks it as gone.
 #[test]
-fn a_lone_live_event_is_acked_within_thirty_seconds() {
+fn a_lone_live_event_is_acked_within_fifteen_seconds() {
     let (mut host, mut s, c) = bound_setup();
     s.poll_timeouts(NOW + 60_000);
     assert!(acks(&mut host, &mut s).is_empty(), "nothing to ack");
@@ -85,7 +86,7 @@ fn a_lone_live_event_is_acked_within_thirty_seconds() {
     let probe = event_value(c, "live", None, None, "voice.updated", body);
     let events = feed(&mut s, whole(&probe), t);
     assert!(matches!(events[..], [ClientEvent::Event(_)]), "{events:?}");
-    s.poll_timeouts(t + 30_000 + ACK_LINGER_MS);
+    s.poll_timeouts(t + 15_000 + ACK_LINGER_MS);
     assert_eq!(acks(&mut host, &mut s).len(), 1);
 }
 
@@ -93,7 +94,7 @@ fn a_lone_live_event_is_acked_within_thirty_seconds() {
 #[test]
 fn a_due_ack_rides_with_the_next_command() {
     let (mut host, mut s, c) = bound_setup();
-    for seq in 1..=7 {
+    for seq in 1..=15 {
         feed(&mut s, whole(&member_event(c, seq)), NOW);
     }
     assert!(acks(&mut host, &mut s).is_empty());
@@ -108,9 +109,9 @@ fn a_due_ack_rides_with_the_next_command() {
 #[test]
 fn resume_request_chunks_channels() {
     let (mut host, mut s, _) = bound_setup();
-    for i in 0..150u8 {
+    for i in 0..650u16 {
         let mut bytes = [1u8; 16];
-        bytes[0] = i;
+        bytes[..2].copy_from_slice(&i.to_be_bytes());
         s.cursors_mut().set_channel(ChannelId::from_bytes(bytes), 1);
     }
     assert_eq!(s.resume_request(NOW).unwrap().len(), 2);
@@ -122,7 +123,7 @@ fn resume_request_chunks_channels() {
             _ => 0,
         })
         .collect();
-    assert_eq!(counts, [100, 50]);
+    assert_eq!(counts, [500, 150]);
 }
 
 /// The member-scope `commands` refusal (the only one a bound member's ack can still get).
@@ -163,9 +164,9 @@ fn channel_event(c: CommunityId, channel: ChannelId, seq: u64) -> serde_json::Va
 fn a_rate_limited_ack_is_resent_after_retry_after_with_the_latest_cursors() {
     let (mut host, mut s, c) = bound_setup();
     let ch = ChannelId::from_bytes([7; 16]);
-    // Frames 2–8 (the welcome was 1): one channel event, then six member events.
+    // Frames 2–16 (the welcome was 1): one channel event, then 14 member events.
     feed(&mut s, whole(&channel_event(c, ch, 1)), NOW);
-    for seq in 1..=6 {
+    for seq in 1..=14 {
         feed(&mut s, whole(&member_event(c, seq)), NOW);
     }
     s.poll_timeouts(NOW + ACK_LINGER_MS);
@@ -177,20 +178,20 @@ fn a_rate_limited_ack_is_resent_after_retry_after_with_the_latest_cursors() {
     };
     assert_eq!(
         (sent[0].1.member, &sent[0].1.channels[..]),
-        (6, &[at_1][..])
+        (14, &[at_1][..])
     );
     let id = sent[0].0.request_id.unwrap();
     let events = feed(&mut s, refused(&host, id, 5_000), NOW + 10);
     assert_eq!(ack_retry_at(&events, id), NOW + 5_010);
     // The member cursor moves on meanwhile (one frame: no cadence ack is due).
-    feed(&mut s, whole(&member_event(c, 7)), NOW + 20);
+    feed(&mut s, whole(&member_event(c, 15)), NOW + 20);
     s.poll_timeouts(NOW + 5_009);
     assert!(acks(&mut host, &mut s).is_empty());
     s.poll_timeouts(NOW + 5_010);
     let retry = acks(&mut host, &mut s);
     assert_eq!(retry.len(), 1);
     // The latest member cursor, and the refused ack's channel again.
-    assert_eq!(retry[0].1.member, 7);
+    assert_eq!(retry[0].1.member, 15);
     assert_eq!(retry[0].1.channels, [at_1]);
     assert_ne!(retry[0].0.request_id, Some(id));
     // Accepted: nothing more is due.
@@ -203,7 +204,7 @@ fn a_rate_limited_ack_is_resent_after_retry_after_with_the_latest_cursors() {
 #[test]
 fn a_refused_ack_is_retried_without_new_frames_and_only_one_retry_is_pending() {
     let (mut host, mut s, c) = bound_setup();
-    for seq in 1..=7 {
+    for seq in 1..=15 {
         feed(&mut s, whole(&member_event(c, seq)), NOW);
     }
     s.poll_timeouts(NOW + ACK_LINGER_MS);
@@ -214,12 +215,12 @@ fn a_refused_ack_is_retried_without_new_frames_and_only_one_retry_is_pending() {
     s.poll_timeouts(NOW + 2_000);
     let second = acks(&mut host, &mut s);
     assert_eq!(second.len(), 1);
-    assert_eq!(second[0].1.member, 7);
+    assert_eq!(second[0].1.member, 15);
     let second = second[0].0.request_id.unwrap();
     let events = feed(&mut s, refused(&host, second, 3_000), NOW + 2_000);
     assert_eq!(ack_retry_at(&events, second), NOW + 5_000);
-    // Eight more frames would make an ack due, but the pending retry holds it back.
-    for seq in 8..=15 {
+    // Sixteen more frames would make an ack due, but the pending retry holds it back.
+    for seq in 16..=31 {
         feed(&mut s, whole(&member_event(c, seq)), NOW + 2_001);
     }
     s.poll_timeouts(NOW + 4_999);
@@ -227,5 +228,5 @@ fn a_refused_ack_is_retried_without_new_frames_and_only_one_retry_is_pending() {
     s.poll_timeouts(NOW + 5_000);
     let third = acks(&mut host, &mut s);
     assert_eq!(third.len(), 1);
-    assert_eq!(third[0].1.member, 15);
+    assert_eq!(third[0].1.member, 31);
 }

@@ -133,16 +133,16 @@ fn resync_required_is_reported() {
 #[test]
 fn split_resume_skips_only_the_channels_each_request_named() {
     let (mut host, mut s, c) = bound_setup();
-    let channel = |i: u8| {
+    let channel = |i: u16| {
         let mut bytes = [9u8; 16];
-        bytes[0] = i;
+        bytes[..2].copy_from_slice(&i.to_be_bytes());
         zaun_community_protocol::ids::ChannelId::from_bytes(bytes)
     };
-    for i in 0..150u8 {
+    for i in 0..650u16 {
         s.cursors_mut().set_channel(channel(i), 1);
     }
     // A gap in the channel listed last (in the second request).
-    let last = channel(149).to_b64();
+    let last = channel(649).to_b64();
     let body = json!({ "message_id": "BQUFBQUFBQUFBQUFBQUFBQ" });
     let ev = event_value(c, "channel", Some(3), Some(&last), "message.deleted", body);
     feed(&mut s, whole(&ev), NOW);

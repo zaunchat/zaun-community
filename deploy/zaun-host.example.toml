@@ -72,11 +72,13 @@ ice_servers = []          # e.g. ["stun:stun.example.net:3478", "turn:turn.examp
 # turn_credential_ttl_s = 21600
 
 # Bots (ADR-0019): WebAssembly packages this host runs for its communities, installed only by
-# you (`zaun-host bot install`) or a community's owner. Every value is a ceiling: an owner can
-# grant a bot less, never more.
+# you (`zaun-host bot install`) or, with allow_remote_install, a community's owner. Every value
+# is a ceiling: an owner can grant a bot less, never more. Bots need executable memory for
+# their compiled code: under systemd, install deploy/zaun-host-bots.conf (deploy/README.md),
+# or the host logs an error and runs with bots off.
 [bots]
 enabled = true              # false: no bot runs; bot.* over the protocol is refused
-allow_remote_install = true # owners may install bots over the protocol
+allow_remote_install = false # true: owners may also install and update bots over the protocol
 allow_unsigned = false      # development only: packages without a publisher signature
 max_bots = 20               # per community, 1..=50
 allow_network = false       # may any bot be granted internet access (it reveals this host's IP)

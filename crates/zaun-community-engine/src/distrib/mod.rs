@@ -18,7 +18,22 @@
 //! (cached statements). Nothing is written between those reads and `mark_done`.
 
 mod flush;
+mod members;
 pub(crate) mod strip;
+mod tier;
+
+pub(crate) use members::MemberBatches;
+
+/// The distributor's own state between inputs: member-event batches, and the earliest time
+/// a digest may be due ([`Engine::send_digests`] scans the connections only from then on).
+#[derive(Debug, Default)]
+pub struct Pushes {
+    /// `member.*` events waiting for their community's batch.
+    pub batches: MemberBatches,
+    /// No connection's digest is due before this; `None` when none has marks. A lower
+    /// bound: a scan before a digest is really due finds nothing and sets it again.
+    pub digest_at: Option<u64>,
+}
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -36,6 +51,8 @@ use crate::service::{
     resolve_audience_among,
 };
 use crate::transport::Effects;
+use tier::{Push, mentions_of, push_for};
+use zaun_community_protocol::bits::Permissions;
 
 /// Outbox rows read per batch.
 const BATCH: u32 = 256;
@@ -53,11 +70,14 @@ struct Cache {
 }
 
 impl Engine {
-    /// Drains the outbox into connection queues, then flushes every queue.
+    /// Drains the outbox into connection queues, adds the due member-event batches and
+    /// digests, then flushes every queue.
     pub(crate) fn distribute(&mut self, now: u64, out: &mut Effects) {
         if let Err(e) = self.drain(now) {
             self.note(format!("distributor: {e:?}"));
         }
+        self.flush_member_batches(now);
+        self.send_digests(now);
         self.flush_all(now, out);
     }
 
@@ -66,7 +86,13 @@ impl Engine {
     /// Only members with a pushable connection can get it, so the audience is resolved
     /// among those alone (the same members as resolving it whole and then skipping the
     /// others), not over every member of the community.
+    ///
+    /// `member.joined`, `member.left` and `member.updated` wait for the community's next
+    /// batch instead ([`MemberBatches`]).
     pub(crate) fn push_live(&mut self, live: &LiveEvent, now: u64) {
+        if members::batched(&live.json) {
+            return self.pushes.batches.add(live.clone());
+        }
         let c = live.community;
         // A member whose live connection is pushable has a pushable connection, so the
         // others are left out before the per-member check.
@@ -123,8 +149,8 @@ impl Engine {
             self.note_missed(&pending, now);
             let mut cache = Cache::default();
             for p in &pending {
-                for (c, m, item) in self.recipients(p, now, &mut cache)? {
-                    self.enqueue(c, m, now, item);
+                for (c, m, item, push) in self.recipients(p, now, &mut cache)? {
+                    self.deliver(c, m, now, item, push);
                 }
             }
             let ids: Vec<i64> = pending.iter().map(|p| p.event_id).collect();
@@ -154,13 +180,13 @@ impl Engine {
         }
     }
 
-    /// Who gets `p` now, with the rendered envelope.
+    /// Who gets `p` now, with the rendered envelope and how (§10.5 tiers).
     fn recipients(
         &self,
         p: &Pending,
         now: u64,
         cache: &mut Cache,
-    ) -> Result<Vec<(CommunityId, MemberId, Queued)>, ServiceError> {
+    ) -> Result<Vec<(CommunityId, MemberId, Queued, Push)>, ServiceError> {
         let conn = self.db.conn();
         let c = p.community;
         let mut out = Vec::new();
@@ -171,7 +197,7 @@ impl Engine {
                     member_seq: Some(mseq),
                     channel: None,
                 };
-                out.push((c, m, item));
+                out.push((c, m, item, Push::Full));
             }
             return Ok(out);
         };
@@ -192,12 +218,16 @@ impl Engine {
         let Some(Some(view)) = cache.channels.get(&(c, ch)) else {
             return Ok(out);
         };
+        let mentions = mentions_of(&p.payload);
         let heads = &mut cache.heads;
         for m in targets {
             let actor = load_actor(conn, &mut cache.scopes, &mut cache.actors, c, m, now)?;
-            if let Some(actor) = actor
-                && actor.state().is_admitted()
-                && view.visible_to(actor, now)
+            let Some(actor) = actor.filter(|a| a.state().is_admitted()) else {
+                continue;
+            };
+            // One resolution answers both visibility and the push tier.
+            let perms = actor.resolver(now).channel(&view.input());
+            if perms.has(Permissions::VIEW_CHANNEL)
                 && seq > floor_or_head(conn, actor, ch, || head(conn, heads, c, ch))?
             {
                 let strip = match actor.member.bot_id {
@@ -212,6 +242,7 @@ impl Engine {
                 } else {
                     Arc::clone(&json)
                 };
+                let push = push_for(actor, view, &perms, mentions.as_ref());
                 out.push((
                     c,
                     m,
@@ -220,6 +251,7 @@ impl Engine {
                         member_seq: None,
                         channel: Some((ch, seq)),
                     },
+                    push,
                 ));
             }
         }

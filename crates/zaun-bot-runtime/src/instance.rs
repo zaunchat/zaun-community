@@ -22,7 +22,7 @@ use crate::kv::Kv;
 use crate::limits::Limits;
 use crate::link::HostLink;
 use crate::report::{LogLevel, RuntimeReport};
-use crate::state::{Guard, LogSink, State, TimerCmd};
+use crate::state::{Guards, LogSink, State, TimerCmd};
 use crate::v1::World;
 
 /// Bytes of stderr one instance may write in its lifetime; writing more traps it.
@@ -47,7 +47,7 @@ pub(crate) struct Parts {
     pub(crate) limits: Limits,
     pub(crate) kv_path: Option<PathBuf>,
     pub(crate) reports: Sender<RuntimeReport>,
-    pub(crate) guard: Arc<Mutex<Option<Guard>>>,
+    pub(crate) guards: Guards,
     pub(crate) config: Vec<(String, String)>,
     /// The contract the component was built against.
     pub(crate) world: World,
@@ -64,12 +64,14 @@ pub(crate) fn linker(engine: &wasmtime::Engine) -> wasmtime::Result<Linker<State
     wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
     Bot::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)?;
     crate::v1::add_to_linker(&mut linker)?;
+    crate::v2::add_to_linker(&mut linker)?;
     Ok(linker)
 }
 
 /// A live instance's exports, by contract version.
 enum Exports {
-    V2(Bot),
+    V3(Bot),
+    V2(crate::v2::Exports),
     V1(crate::v1::Exports),
 }
 
@@ -108,7 +110,7 @@ impl Instance {
             log: LogSink::new(parts.bot_id.clone(), parts.reports.clone()),
             timers: Vec::new(),
             next_timer: 0,
-            guard: Arc::clone(&parts.guard),
+            guards: Arc::clone(&parts.guards),
             call_started: crate::clock::now(),
             waited: std::cell::Cell::default(),
         };
@@ -134,7 +136,12 @@ impl Instance {
             Ok(UpdateDeadline::Continue(ticks_for(left.min(wall_left))))
         });
         let bot = match parts.world {
-            World::V2 => Exports::V2(Bot::instantiate(
+            World::V3 => Exports::V3(Bot::instantiate(
+                &mut store,
+                &parts.component,
+                &parts.linker,
+            )?),
+            World::V2 => Exports::V2(crate::v2::Exports::instantiate(
                 &mut store,
                 &parts.component,
                 &parts.linker,
@@ -154,7 +161,8 @@ impl Instance {
         };
         let config = parts.config.clone();
         let registration = me.call(|bot, store| match bot {
-            Exports::V2(b) => b.call_init(store, &config),
+            Exports::V3(b) => b.call_init(store, &config),
+            Exports::V2(b) => b.init(store, &config),
             Exports::V1(b) => b.init(store, &config),
         })?;
         Ok((me, registration))
@@ -188,35 +196,40 @@ impl Instance {
 
     pub(crate) fn on_event(&mut self, e: &Event) -> wasmtime::Result<()> {
         self.call(|bot, store| match bot {
-            Exports::V2(b) => b.call_on_event(store, e),
+            Exports::V3(b) => b.call_on_event(store, e),
+            Exports::V2(b) => b.on_event(store, e),
             Exports::V1(b) => b.on_event(store, e),
         })
     }
 
     pub(crate) fn on_interaction(&mut self, i: &Interaction) -> wasmtime::Result<()> {
         self.call(|bot, store| match bot {
-            Exports::V2(b) => b.call_on_interaction(store, i),
+            Exports::V3(b) => b.call_on_interaction(store, i),
+            Exports::V2(b) => b.on_interaction(store, i),
             Exports::V1(b) => b.on_interaction(store, i),
         })
     }
 
     pub(crate) fn on_autocomplete(&mut self, i: &Interaction) -> wasmtime::Result<Vec<Choice>> {
         self.call(|bot, store| match bot {
-            Exports::V2(b) => b.call_on_autocomplete(store, i),
+            Exports::V3(b) => b.call_on_autocomplete(store, i),
+            Exports::V2(b) => b.on_autocomplete(store, i),
             Exports::V1(b) => b.on_autocomplete(store, i),
         })
     }
 
     pub(crate) fn on_timer(&mut self, id: u64, tag: &str) -> wasmtime::Result<()> {
         self.call(|bot, store| match bot {
-            Exports::V2(b) => b.call_on_timer(store, id, tag),
+            Exports::V3(b) => b.call_on_timer(store, id, tag),
+            Exports::V2(b) => b.on_timer(store, id, tag),
             Exports::V1(b) => b.on_timer(store, id, tag),
         })
     }
 
     pub(crate) fn on_voice_event(&mut self, e: &VoiceEvent) -> wasmtime::Result<()> {
         self.call(|bot, store| match bot {
-            Exports::V2(b) => b.call_on_voice_event(store, e),
+            Exports::V3(b) => b.call_on_voice_event(store, e),
+            Exports::V2(b) => b.on_voice_event(store, e),
             Exports::V1(b) => b.on_voice_event(store, e),
         })
     }
@@ -228,7 +241,8 @@ impl Instance {
         config: &[(String, String)],
     ) -> wasmtime::Result<bool> {
         self.call(|bot, store| match bot {
-            Exports::V2(b) => b.call_on_config_change(store, config).map(|()| true),
+            Exports::V3(b) => b.call_on_config_change(store, config).map(|()| true),
+            Exports::V2(b) => b.on_config_change(store, config).map(|()| true),
             Exports::V1(_) => Ok(false),
         })
     }

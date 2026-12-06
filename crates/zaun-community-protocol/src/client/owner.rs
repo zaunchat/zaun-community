@@ -1,26 +1,43 @@
 //! Helpers for a community owner, the holder of the root key (§4, ADR-0005, ADR-0011): the
-//! genesis descriptor and host delegation, `community.create`, root rotation and descriptor
-//! revisions. The root key never leaves the owner's device; only signed objects do.
+//! genesis descriptor and host delegation, `community.create`, root rotation and recovery
+//! with the pre-committed recovery key, descriptor revisions and export approvals. The root
+//! and recovery keys never leave the owner's devices; only signed objects do.
 
+mod approve;
 mod content;
+mod create;
 mod genesis;
 mod revise;
+mod rotate;
 
+pub use approve::approve_export;
 pub use content::DescriptorContent;
-pub use genesis::{Genesis, create_body, delegate, genesis};
-pub use revise::{next_revision, publish_body, resign_delegation, rotate_root, rotated_revision};
+pub use create::create_body;
+pub use genesis::{Genesis, delegate, genesis};
+pub use revise::{next_revision, publish_body, resign_delegation};
+pub use rotate::{Rotated, rotate_root, rotated_revision};
 
 use super::BuildError;
 use crate::crypto::{self, SecretKey};
 use crate::ids::{HostId, RngError};
 use crate::keys::PublicKey;
 
-/// Generates a fresh root key (§3.2): the community's identity. Store it sealed; it cannot
-/// be recovered (ADR-0011).
+/// Generates a fresh root key (§3.2): the community's identity. Store it sealed.
 ///
 /// # Errors
 /// [`RngError`] when the OS CSPRNG fails.
 pub fn generate_root_key() -> Result<SecretKey, RngError> {
+    SecretKey::generate()
+}
+
+/// Generates a fresh recovery key: the next root key, committed to by
+/// `next_root_hash` (§4.6) and, at genesis, by the community id. Export it to offline
+/// storage and keep it apart from the root key: rotating with it is the only way to replace
+/// a lost or stolen root key.
+///
+/// # Errors
+/// [`RngError`] when the OS CSPRNG fails.
+pub fn generate_recovery_key() -> Result<SecretKey, RngError> {
     SecretKey::generate()
 }
 

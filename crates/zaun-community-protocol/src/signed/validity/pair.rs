@@ -120,6 +120,7 @@ impl ValidDescriptor {
         let Self {
             descriptor,
             chain: chain_head,
+            rotated,
         } = self;
         let d = descriptor.object();
         let reference = d.delegation.ok_or(ValidityError::NoDelegation)?;
@@ -137,7 +138,10 @@ impl ValidDescriptor {
             return Err(ValidityError::DelegationCommunity);
         }
         check_window(g, now_ms)?;
-        check_epoch(reference, accepted)?;
+        // A longer chain supersedes the epochs of the shorter one (recovery, §4.6).
+        if !rotated {
+            check_epoch(reference, accepted)?;
+        }
         state.delegation = Some(reference);
         Ok(ValidPair {
             descriptor,

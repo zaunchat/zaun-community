@@ -26,6 +26,8 @@ fn kick_ends_the_binding_and_closes_the_connection() {
         "NOT_BOUND"
     );
     let m1 = &mut f.members[1];
+    // Member events go in the community's next batch (§10.5), at most every 3 s.
+    net.advance(3_000);
     m1.pull(&mut net);
     assert_eq!(
         m1.events_of("member.left")[0]["body"]["member_id"],
@@ -208,6 +210,10 @@ fn at_most_a_hundred_removed_connections_wait() {
         }
         f.members.push(m);
     }
+    // Above the `moderation` budget (60 per minute): this test is about the removals.
+    net.engine
+        .set_rate_limit("member.moderation", 1_000, 60_000);
+    net.engine.set_rate_limit("host.moderation", 1_000, 1_000);
     for i in 0..101 {
         let body = json!({ "member_id": f.members[i].member, "reason": "raid" });
         ok(&f.owner.call(&mut net, "member.kick", None, body));

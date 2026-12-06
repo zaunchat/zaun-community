@@ -24,8 +24,10 @@ pub fn create(sim: &mut Sim) -> Result<InvitePayload> {
         sim.host_key.clone(),
         vec!["simplex:/contact#/?v=2-7&smp=bench.invalid".to_owned()],
     );
+    let recovery = owner::generate_recovery_key()?;
     let genesis = owner::genesis(
         &root,
+        &recovery.public_key(),
         &key.public_key(),
         DescriptorContent::new("Bench"),
         &host,

@@ -40,16 +40,47 @@ pub enum Command {
         /// Chosen XFTP servers.
         xftp: Vec<String>,
     },
-    /// `run`: serve until killed or the SimpleX client stops.
-    Run(ConfigSource),
+    /// `run [--passphrase-file P]`: serve until killed or the SimpleX client stops.
+    Run {
+        /// The host's configuration.
+        source: ConfigSource,
+        /// `--passphrase-file P`: the store passphrase file, ahead of every other source.
+        passphrase_file: Option<PathBuf>,
+    },
     /// `address`: print the host's SimpleX address.
     Address(ConfigSource),
     /// `id`: print the host id and public key.
     Id(ConfigSource),
-    /// `status`: check the installation; never prints secrets.
-    Status(ConfigSource),
-    /// `doctor`: offline, read-only checks reported as ok / warn / FAIL; never prints secrets.
-    Doctor(ConfigSource),
+    /// `status [--passphrase-file P]`: check the installation; never prints secrets.
+    Status {
+        /// The host's configuration.
+        source: ConfigSource,
+        /// `--passphrase-file P`, as for `run`.
+        passphrase_file: Option<PathBuf>,
+    },
+    /// `doctor [--passphrase-file P]`: offline, read-only checks reported as ok / warn /
+    /// FAIL; never prints secrets.
+    Doctor {
+        /// The host's configuration.
+        source: ConfigSource,
+        /// `--passphrase-file P`, as for `run`.
+        passphrase_file: Option<PathBuf>,
+    },
+    /// `backup DIR`: a consistent copy of the host's state into the new directory `DIR`,
+    /// while `run` serves or not.
+    Backup {
+        /// The host's configuration.
+        source: ConfigSource,
+        /// The new backup directory.
+        dir: PathBuf,
+    },
+    /// `restore DIR`: puts a backup back, with the host stopped, under a new incarnation.
+    Restore {
+        /// The host's configuration.
+        source: ConfigSource,
+        /// The backup directory.
+        dir: PathBuf,
+    },
     /// `export --community ID --out FILE --passphrase-file P`: one community to a bundle.
     Export {
         /// The host's configuration.
@@ -61,7 +92,8 @@ pub enum Command {
         /// The file holding the bundle passphrase (mode 0600).
         passphrase_file: PathBuf,
     },
-    /// `import --passphrase-file P [--descriptor F] [--dry-run] FILE`: a bundle into this host.
+    /// `import --passphrase-file P --approval A [--descriptor F] [--dry-run] FILE`: a bundle
+    /// into this host.
     Import {
         /// The host's configuration.
         source: ConfigSource,
@@ -72,6 +104,9 @@ pub enum Command {
         /// The owner's descriptor and delegation naming this host, when the bundle predates
         /// them.
         descriptor: Option<PathBuf>,
+        /// The owner's `ExportApproval` of this bundle (JSON `{bytes, sig}`); required
+        /// unless `dry_run`.
+        approval: Option<PathBuf>,
         /// `--dry-run`: verify the bundle and print what it would bring in, keeping nothing.
         dry_run: bool,
     },
@@ -152,28 +187,44 @@ pub fn parse(args: &[String]) -> Result<Command, ArgError> {
                 set_once(&mut opts.community, value()?.into(), flag)?;
             }
             "--out" if command == "export" => set_once(&mut opts.out, value()?.into(), flag)?,
-            "--passphrase-file" if command == "export" || command == "import" => {
+            "--passphrase-file" if PASSPHRASE_COMMANDS.contains(&command.as_str()) => {
                 set_once(&mut opts.passphrase_file, value()?.into(), flag)?;
             }
             "--descriptor" if command == "import" => {
                 set_once(&mut opts.descriptor, value()?.into(), flag)?;
             }
             "--dry-run" if command == "import" => opts.dry_run = true,
+            "--approval" if command == "import" => {
+                set_once(&mut opts.approval, value()?.into(), flag)?;
+            }
             "--yes" | "-y" if command == "purge" => opts.yes = true,
             "-h" | "--help" => return Ok(Command::Help),
             other if command == "import" && !other.starts_with('-') => {
                 set_once(&mut opts.bundle, other.into(), "the bundle file")?;
+            }
+            other if (command == "backup" || command == "restore") && !other.starts_with('-') => {
+                set_once(&mut opts.dir, other.into(), "the backup directory")?;
             }
             other => return err(format!("unknown option {other:?} for {command}")),
         }
     }
     match command.as_str() {
         "init" => opts.init(),
-        "run" | "serve" => Ok(Command::Run(opts.source()?)),
+        "run" | "serve" => opts.store(|source, passphrase_file| Command::Run {
+            source,
+            passphrase_file,
+        }),
         "address" => Ok(Command::Address(opts.source()?)),
         "id" => Ok(Command::Id(opts.source()?)),
-        "status" => Ok(Command::Status(opts.source()?)),
-        "doctor" => Ok(Command::Doctor(opts.source()?)),
+        "status" => opts.store(|source, passphrase_file| Command::Status {
+            source,
+            passphrase_file,
+        }),
+        "doctor" => opts.store(|source, passphrase_file| Command::Doctor {
+            source,
+            passphrase_file,
+        }),
+        "backup" | "restore" => opts.backup(command == "backup"),
         "export" => opts.export(),
         "import" => opts.import(),
         "purge" => opts.purge(),
@@ -183,6 +234,10 @@ pub fn parse(args: &[String]) -> Result<Command, ArgError> {
         other => err(format!("unknown command {other:?}")),
     }
 }
+
+/// Commands that take `--passphrase-file`: the bundle passphrase for `export` and `import`,
+/// the store passphrase for the others.
+const PASSPHRASE_COMMANDS: &[&str] = &["export", "import", "run", "serve", "status", "doctor"];
 
 fn set_once(slot: &mut Option<PathBuf>, value: PathBuf, flag: &str) -> Result<(), ArgError> {
     if slot.replace(value).is_some() {
@@ -202,8 +257,10 @@ struct Options {
     passphrase_file: Option<PathBuf>,
     descriptor: Option<PathBuf>,
     bundle: Option<PathBuf>,
+    dir: Option<PathBuf>,
     dry_run: bool,
     yes: bool,
+    approval: Option<PathBuf>,
 }
 
 impl Options {
@@ -214,6 +271,27 @@ impl Options {
             (None, Some(d)) => Ok(ConfigSource::DataDir(d)),
             (None, None) => Ok(ConfigSource::Default),
         }
+    }
+
+    /// `run`, `status`, `doctor`: the source and the store `--passphrase-file`.
+    fn store(
+        mut self,
+        make: impl FnOnce(ConfigSource, Option<PathBuf>) -> Command,
+    ) -> Result<Command, ArgError> {
+        let passphrase_file = self.passphrase_file.take();
+        Ok(make(self.source()?, passphrase_file))
+    }
+
+    fn backup(mut self, backup: bool) -> Result<Command, ArgError> {
+        let Some(dir) = self.dir.take() else {
+            return err("backup and restore need the backup directory");
+        };
+        let source = self.source()?;
+        Ok(if backup {
+            Command::Backup { source, dir }
+        } else {
+            Command::Restore { source, dir }
+        })
     }
 
     fn export(mut self) -> Result<Command, ArgError> {
@@ -257,12 +335,17 @@ impl Options {
             return err("import needs --passphrase-file and the bundle file");
         };
         let descriptor = self.descriptor.take();
+        let approval = self.approval.take();
         let dry_run = self.dry_run;
+        if approval.is_none() && !dry_run {
+            return err("import needs --approval (the owner's signed export approval)");
+        }
         Ok(Command::Import {
             source: self.source()?,
             bundle,
             passphrase_file,
             descriptor,
+            approval,
             dry_run,
         })
     }
@@ -290,28 +373,40 @@ zaun-host: the Zaun community host over SimpleX (AGPL-3.0-only)
 
 USAGE:
   zaun-host init --data-dir D [--smp smp://FP@HOST[:PORT]]... [--xftp xftp://...]... [--config F]
-      Create D (host.key and simplex.key mode 0600, host.db) and a config (default
-      D/zaun-host.toml). Refuses to overwrite. Without --smp the host uses the official
-      SimpleX servers (simplex-client's presets). D defaults to $ZAUN_HOST_DATA_DIR.
-  zaun-host run     [--config F | --data-dir D]   Serve until killed (alias: serve)
+      Create D (host.key, secret.key and simplex.key mode 0600, host.db) and a config
+      (default D/zaun-host.toml). Refuses to overwrite. Without --smp the host uses the
+      official SimpleX servers (simplex-client's presets). D defaults to $ZAUN_HOST_DATA_DIR.
+  zaun-host run     [--config F | --data-dir D] [--passphrase-file P]   Serve until killed
+                                                                        (alias: serve)
   zaun-host address [--config F | --data-dir D]   Print the SimpleX address (after one run)
   zaun-host id      [--config F | --data-dir D]   Print the host id and public key
-  zaun-host status  [--config F | --data-dir D]   Check config, files and permissions
-  zaun-host doctor  [--config F | --data-dir D]
+  zaun-host status  [--config F | --data-dir D] [--passphrase-file P]
+      Check config, files and permissions
+  zaun-host doctor  [--config F | --data-dir D] [--passphrase-file P]
       Offline, read-only checks (config, data directory modes, keys, lock, host.db
-      schema and integrity, SimpleX store, relays, memory), each ok / warn / FAIL; exits
-      non-zero on any FAIL. Connects to nothing; safe while `run` is serving.
+      schema and integrity, SimpleX store, relays, memory, disk encryption), each ok /
+      warn / FAIL; exits non-zero on any FAIL. Connects to nothing; safe while `run` is
+      serving.
+  zaun-host backup  [--config F | --data-dir D] DIR
+      Copy host.db and the SimpleX store (SQLite online backups), stored attachment
+      files, bot storage and the key files into the new directory DIR (mode 0700). Safe
+      while `run` is serving. The copy holds every secret: keep it encrypted.
+  zaun-host restore [--config F | --data-dir D] DIR
+      Put a backup back into the data directory, replacing what is there, and give
+      host.db a new incarnation so clients resync. Stop `run` first.
   zaun-host export [--config F | --data-dir D] --community ID --out FILE --passphrase-file P
       Write one community (its members, roles, channels, bans, admission policy, history,
       audit log and stored attachment files) to a new bundle FILE, signed by this host and
       encrypted with the passphrase in P (mode 0600, at least 16 bytes). Invitation secrets
-      never leave. Stop `run` first.
-  zaun-host import [--config F | --data-dir D] --passphrase-file P [--descriptor F] [--dry-run] FILE
-      Load a bundle. The owner's descriptor in force must delegate the community to this
+      never leave. Prints the manifest hash for the owner to approve. Stop `run` first.
+  zaun-host import [--config F | --data-dir D] --passphrase-file P --approval A [--descriptor F] [--dry-run] FILE
+      Load a bundle. A is the owner's export approval of this bundle (JSON `bytes`/`sig`,
+      signed by the community's current root key over the manifest hash export printed).
+      The owner's descriptor in force must delegate the community to this
       host: it is in the bundle when the owner published it on the old host before the
       export, else give it as F (JSON with `descriptor` and `delegation`). Stop `run` first.
-      --dry-run checks everything and prints who could run the community and which bots
-      come with what grants, then keeps nothing.
+      --dry-run checks everything (the approval only when given) and prints who could run
+      the community and which bots come with what grants, then keeps nothing.
   zaun-host purge [--config F | --data-dir D] --community ID --yes
       Delete a community for good: every row (history, members, bans, audit log, bots),
       its attachment files and its bots' storage, then compact host.db. Stop `run` first.
@@ -348,6 +443,8 @@ USAGE:
   zaun-host help | version
 
 The config defaults to $ZAUN_HOST_CONFIG, else /etc/zaun-host/zaun-host.toml.
-The store passphrase comes from $ZAUN_HOST_PASSPHRASE or the passphrase file, never the
-config. Nothing here prints keys, passphrases or message content.
+The store passphrase comes from --passphrase-file, else $ZAUN_HOST_PASSPHRASE, else
+$CREDENTIALS_DIRECTORY/zaun-host-passphrase (systemd), else passphrase_file (default
+<data_dir>/simplex.key), never the config itself. Nothing here prints keys, passphrases
+or message content.
 ";

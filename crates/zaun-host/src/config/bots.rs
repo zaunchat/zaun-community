@@ -69,7 +69,9 @@ impl Default for RawBots {
 pub struct BotsConfig {
     /// False: no bot runs, and `bot.*` over the protocol is `UNSUPPORTED_FEATURE`.
     pub enabled: bool,
-    /// The community owner may install bots over the protocol (not only the operator).
+    /// The community owner may install and update bots over the protocol (not only the
+    /// operator). Off by default: a bot is code this host runs, beside every community it
+    /// serves, so the operator opts in.
     pub allow_remote_install: bool,
     /// Development only: accept packages without a publisher signature.
     pub allow_unsigned: bool,
@@ -118,7 +120,7 @@ impl Default for BotsConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            allow_remote_install: true,
+            allow_remote_install: false,
             allow_unsigned: false,
             max_bots: 20,
             allow_network: false,

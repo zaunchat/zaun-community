@@ -151,6 +151,7 @@ fn samples() -> Vec<(&'static str, Value)> {
             "voice.keys",
             json!({"epoch": 1, "sender_keys": "BAUG", "keys": [{"to": A, "wrapped": "AQID"}]}),
         ),
+        ("voice.keys.request", json!({"to": A})),
         (
             "voice.moderate",
             json!({"member_id": A, "server_mute": true}),
@@ -304,6 +305,7 @@ fn reserialize(command: &Command) -> Value {
         VoiceUpdate,
         VoiceSignal,
         VoiceKeys,
+        VoiceKeysRequest,
         VoiceModerate,
         MigrationReauth,
         BotInstall,

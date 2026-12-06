@@ -89,7 +89,7 @@ pub fn moved(
     current_host: HostId,
     now_ms: u64,
 ) -> Result<Option<Moved>, ValidityError> {
-    // §3.6: only field 5 is read before verification, to extend the candidate chain;
+    // §3.6: only field 7 is read before verification, to extend the candidate chain;
     // `validate_pair` then verifies it link by link with the descriptor.
     let mut links = chain.to_vec();
     if let Ok(Some(link)) = claimed_embedded_rotation(&event.descriptor.bytes)

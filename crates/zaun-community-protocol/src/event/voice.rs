@@ -85,3 +85,13 @@ pub struct VoiceKeys {
     /// The key, wrapped for the recipient, opaque.
     pub wrapped: Opaque,
 }
+
+/// `voice.keys.request`: another participant has no key for this member's current epoch and
+/// asks for it again. The client answers with a `voice.keys` naming `from` only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoiceKeysRequest {
+    /// The participant asking.
+    pub from: MemberId,
+    /// Its stay.
+    pub voice_session: VoiceSessionId,
+}

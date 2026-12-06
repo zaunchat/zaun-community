@@ -124,6 +124,7 @@ fn samples() -> Vec<(&'static str, Value)> {
             json!({"from": A, "voice_session": A, "epoch": 3, "sender_keys": "BAUG",
                 "wrapped": "AQID"}),
         ),
+        ("voice.keys.request", json!({"from": A, "voice_session": A})),
         ("signal.typing", json!({"channel_id": A, "member_ids": [A]})),
         (
             "signal.presence",
@@ -174,6 +175,10 @@ fn samples() -> Vec<(&'static str, Value)> {
         }),
         ("dm.closed", json!({"channel_id": A})),
         ("sync.resume_hint", json!({})),
+        (
+            "channel.activity",
+            json!({"channels": [{"channel_id": A, "head_seq": 7}]}),
+        ),
     ]
 }
 

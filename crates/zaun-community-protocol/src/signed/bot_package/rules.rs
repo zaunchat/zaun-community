@@ -54,7 +54,11 @@ pub fn valid_version(version: &str) -> bool {
 
 /// The `zaun:bot` worlds a host built from this crate runs; a package for any other is
 /// refused at install and update (it could never load). Kept equal to the bot runtime's list.
-pub const SUPPORTED_WORLDS: &[&str] = &["zaun:bot/bot@0.1.0", "zaun:bot/bot@0.2.0"];
+pub const SUPPORTED_WORLDS: &[&str] = &[
+    "zaun:bot/bot@0.1.0",
+    "zaun:bot/bot@0.2.0",
+    "zaun:bot/bot@0.3.0",
+];
 
 /// `zaun:bot/bot@<semver>`, ≤ 64 bytes.
 #[must_use]
