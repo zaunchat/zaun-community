@@ -1,0 +1,23 @@
+//! Member commands (specification §8.3). Most respond with a
+//! [`Member`] or `{}`. Paged lists answer with `next?`, the `after`
+//! of the next page, absent on the last page (§8.3).
+
+mod ban;
+mod bans;
+mod get;
+mod kick;
+mod list;
+mod roles;
+mod timeout;
+mod unban;
+mod update;
+
+pub use ban::{BAN_TARGETS_MAX, BanDone, BanMember, BanRefusal, BanRefused, Banned};
+pub use bans::{BanPage, Bans};
+pub use get::Get;
+pub use kick::Kick;
+pub use list::{List, MemberOrder, Page};
+pub use roles::RolesUpdate;
+pub use timeout::Timeout;
+pub use unban::Unban;
+pub use update::Update;
