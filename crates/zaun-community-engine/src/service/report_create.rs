@@ -9,10 +9,10 @@ use zaun_community_protocol::model::MembershipState as S;
 
 use crate::repo::members;
 use crate::repo::messages::{self, MessageRecord};
+use crate::repo::moderation::evidence::{self as mod_evidence, EvidenceRow};
+use crate::repo::moderation::report_status as mod_report_ops;
+use crate::repo::moderation::reports::{self as mod_reports, ReportRow};
 use crate::service::message_history::readable as readable_message;
-use crate::service::moderation::mod_evidence::{self, EvidenceRow};
-use crate::service::moderation::mod_report_ops;
-use crate::service::moderation::mod_reports::{self, ReportRow};
 use crate::service::moderation::report_view::announce;
 use crate::service::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
 

@@ -7,11 +7,11 @@ use zaun_community_protocol::ids::{BotId, CommunityId};
 
 use crate::bot_policy::BotEffect;
 use crate::repo::bots::{self, BotRow};
-use crate::repo::member_state;
+use crate::repo::members::state as member_state;
+use crate::repo::roles::admin as mr_roles;
 use crate::service::bot::card::unload_effects;
 use crate::service::bot::events::{announce_commands, announce_removed};
 use crate::service::bot::{found, owner_community};
-use crate::service::member::mr_roles;
 use crate::service::{Audience, Ctx, Handled, ServiceError, ok};
 
 /// `bot.remove`: the member leaves (its messages stay), the managed role and commands go, and

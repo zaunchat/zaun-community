@@ -13,8 +13,11 @@ use zaun_community_protocol::model::ChannelKind;
 
 use crate::repo::channels::ChannelRecord;
 use crate::service::channel_admin::visibility::{Change, Viewers, settle};
-use crate::service::channel_admin::{audit, store, sync};
 use crate::service::{Audience, ChannelView, Ctx, Handled, ServiceError, ok};
+use crate::{
+    repo::channels::admin as store,
+    service::channel_admin::{audit, sync},
+};
 
 /// `channel.reorder`: `VIEW_CHANNEL` on every listed channel (else `NOT_FOUND`), and
 /// `VIEW_CHANNEL` + `MANAGE_CHANNELS` on each one whose position or parent changes (and in

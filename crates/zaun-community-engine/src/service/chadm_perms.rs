@@ -13,8 +13,11 @@ use zaun_community_protocol::permissions::overrides::{
 use zaun_community_protocol::permissions::{Override, OverrideTarget};
 
 use crate::service::channel_admin::visibility::{Viewers, settle};
-use crate::service::channel_admin::{announce, audit, object, reload, store, sync, target};
 use crate::service::{ChannelView, Ctx, Handled, ServiceError, ok, views};
+use crate::{
+    repo::channels::admin as store,
+    service::channel_admin::{announce, audit, object, reload, sync, target},
+};
 
 /// `channel.permissions.update`: `VIEW_CHANNEL` + `MANAGE_ROLES` in the channel; each edit is
 /// validated (§2.2) and checked against the hierarchy and the actor's bits in the channel

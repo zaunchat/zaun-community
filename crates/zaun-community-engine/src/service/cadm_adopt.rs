@@ -12,8 +12,8 @@ use zaun_community_protocol::signed::{
 
 use crate::repo::communities;
 use crate::service::community_admin::checks::{accepted_state, icon, operates, owner_of, record};
-use crate::service::community_admin::{chain, store};
 use crate::service::{HostInfo, ServiceError};
+use crate::{repo::communities::admin as store, service::community_admin::chain};
 
 /// Why an imported community cannot be taken over.
 #[derive(Debug, thiserror::Error)]

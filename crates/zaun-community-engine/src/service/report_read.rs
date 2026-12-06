@@ -6,8 +6,8 @@ use zaun_community_protocol::command::report::{Get, List, Page};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::ReportId;
 
+use crate::repo::moderation::reports::{self as mod_reports, ReportRow};
 use crate::service::budget::{Budget, json_len};
-use crate::service::moderation::mod_reports::{self, ReportRow};
 use crate::service::moderation::report_view::{Viewer, render};
 use crate::service::{Ctx, Handled, ServiceError, ok};
 use zaun_community_protocol::limits::PAGE_BYTES;

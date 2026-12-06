@@ -9,9 +9,9 @@ use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::permissions::LockdownRestrictions as L;
 
+use crate::repo::moderation::lockdowns::LockdownRow;
 use crate::service::moderation::lock_emit::{Groups, to_members};
 use crate::service::moderation::lock_map::{affecting, wire};
-use crate::service::moderation::mod_lockdowns::LockdownRow;
 use crate::service::{Actor, Audience, ServiceError, resolve_audience};
 
 /// The full form.

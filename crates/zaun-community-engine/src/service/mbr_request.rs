@@ -18,7 +18,9 @@ use zaun_community_protocol::signed::{
 
 use crate::repo::communities;
 use crate::repo::members::MemberRecord;
-use crate::repo::{admission, connections, counters, delivery, member_state, members, rejections};
+use crate::repo::{
+    admission, connections, counters, delivery, members, members::state as member_state, rejections,
+};
 use crate::service::chan::grant_floors;
 use crate::service::invite_join::cursors;
 use crate::service::membership::{mbr_queue, mbr_view};

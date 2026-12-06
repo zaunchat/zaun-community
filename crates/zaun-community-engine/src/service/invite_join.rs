@@ -6,7 +6,7 @@ use zaun_community_protocol::permissions::Role;
 use zaun_community_protocol::permissions::invites::redeemable_roles;
 
 use crate::repo::invites::{self, InviteRecord};
-use crate::repo::{counters, member_roles, roles};
+use crate::repo::{counters, members::roles as member_roles, roles};
 use crate::service::chan::floor_of;
 use crate::service::role_grants::Grants;
 use crate::service::{Actor, ChannelView, Ctx, ServiceError};

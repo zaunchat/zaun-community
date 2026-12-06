@@ -9,7 +9,7 @@ use zaun_community_protocol::ids::RoleId;
 use zaun_community_protocol::permissions::roles::member_role_change;
 use zaun_community_protocol::permissions::{Grant, Role};
 
-use crate::repo::{member_roles, members, roles};
+use crate::repo::{members, members::roles as member_roles, roles};
 use crate::service::member::view::{self, Viewer};
 use crate::service::member::visibility;
 use crate::service::role_grants::Grants;

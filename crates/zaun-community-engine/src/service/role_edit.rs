@@ -10,9 +10,12 @@ use zaun_community_protocol::json::Patch;
 use zaun_community_protocol::permissions::roles::{role_delete, role_update};
 
 use crate::repo::roles::{self, RoleRecord};
-use crate::service::member::{mr_members, mr_roles, visibility};
 use crate::service::role::{announce_moves, broadcast, hierarchy_role, moved};
 use crate::service::{Audience, Ctx, Handled, ServiceError, ok, resolve_audience, views};
+use crate::{
+    repo::{members::admin as mr_members, roles::admin as mr_roles},
+    service::member::visibility,
+};
 
 /// Loads role `id` of the bound community; `NOT_FOUND` when missing.
 fn load(

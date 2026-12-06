@@ -1,8 +1,5 @@
 //! `invite.uses` (specification §8.6).
 
-#[path = "../repo/rx_invite_uses.rs"]
-mod rx_invite_uses;
-
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::Command;
 use zaun_community_protocol::command::invite::{UsePage, Uses};
@@ -40,7 +37,7 @@ pub fn uses(ctx: &mut Ctx<'_>, body: &Uses) -> Handled {
     if let Some(ch) = invite.channel_id {
         ctx.visible_channel(ch)?;
     }
-    let mut rows = rx_invite_uses::page(ctx.tx, c, body.invite_id, body.after, body.limit + 1)?;
+    let mut rows = invites::admitted::page(ctx.tx, c, body.invite_id, body.after, body.limit + 1)?;
     let more = rows.len() > body.limit as usize;
     rows.truncate(body.limit as usize);
     let next = rows.last().filter(|_| more).map(|r| r.0);

@@ -10,7 +10,7 @@ use zaun_community_protocol::ids::{CommunityId, InviteId};
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::{ConflictReason, Refusal, Role, members};
 
-use crate::repo::{admission, connections, invites, member_roles, rejections};
+use crate::repo::{admission, connections, invites, members::roles as member_roles, rejections};
 use crate::service::chan::grant_floors;
 use crate::service::invite_join::redeemable_defaults;
 use crate::service::membership::{mbr_queue, mbr_sql, mbr_view};

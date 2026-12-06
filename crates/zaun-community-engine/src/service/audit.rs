@@ -1,8 +1,6 @@
 //! `audit.list` (specification §8.8). Routed by [`route`]. Entries are written by
 //! [`crate::service::Ctx::audit`].
 
-#[path = "../repo/rx_audit.rs"]
-mod rx_audit;
 #[path = "rx_audit_view.rs"]
 mod rx_audit_view;
 
@@ -55,7 +53,9 @@ pub fn list(ctx: &mut Ctx<'_>, body: &List) -> Handled {
     ctx.require(None, false, Permissions::empty())?;
     let c = ctx.community()?;
     let mut below = match body.before {
-        Some(id) => rx_audit::seq_of(ctx.tx, c, id)?.ok_or_else(ErrorBody::not_found)?,
+        Some(id) => {
+            crate::repo::audit::read::seq_of(ctx.tx, c, id)?.ok_or_else(ErrorBody::not_found)?
+        }
         None => i64::MAX,
     };
     let want = body.limit as usize + 1;
@@ -63,7 +63,8 @@ pub fn list(ctx: &mut Ctx<'_>, body: &List) -> Handled {
     let mut seen: HashMap<ChannelId, bool> = HashMap::new();
     let mut entries = Vec::with_capacity(want);
     while entries.len() < want {
-        let rows = rx_audit::below(ctx.tx, c, below, body.action.as_deref(), batch)?;
+        let rows =
+            crate::repo::audit::read::below(ctx.tx, c, below, body.action.as_deref(), batch)?;
         let done = rows.len() < batch as usize;
         for row in rows {
             below = row.seq;

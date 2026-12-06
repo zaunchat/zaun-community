@@ -7,7 +7,7 @@ use zaun_community_protocol::command::presence::{Presences, StatusSet};
 use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 
-use crate::repo::{member_status, members};
+use crate::repo::{members, members::status as member_status};
 use crate::service::member::view::{self, Viewer};
 use crate::service::{Audience, Ctx, Handled, LiveEvent, ServiceError, event_envelope, ok};
 

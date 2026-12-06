@@ -2,8 +2,6 @@
 //!
 //! This file also mounts the §7.1 channel agreement check that `dispatch` runs first.
 
-#[path = "../repo/rx_reactions.rs"]
-mod reactions;
 #[path = "rx_react_msg.rs"]
 mod rx_react_msg;
 #[path = "rx_scope.rs"]
@@ -46,7 +44,7 @@ fn add(ctx: &mut Ctx<'_>, body: &ReactionAdd) -> Handled {
         return Err(ErrorBody::not_found().into());
     }
     let c = actor.community;
-    let state = reactions::state(ctx.tx, c, msg.message_id, actor.id(), &body.emoji)?;
+    let state = crate::repo::reactions::state(ctx.tx, c, msg.message_id, actor.id(), &body.emoji)?;
     if !state.present {
         ctx.require(Some(&view), false, Permissions::ADD_REACTIONS)?;
         // SPEC: §8.5/§12 do not name the error for a 21st distinct emoji; it is state, not a
@@ -60,7 +58,7 @@ fn add(ctx: &mut Ctx<'_>, body: &ReactionAdd) -> Handled {
     if state.mine {
         return ok(&Empty {});
     }
-    reactions::insert(
+    crate::repo::reactions::insert(
         ctx.tx,
         c,
         msg.message_id,
@@ -98,10 +96,10 @@ fn remove(ctx: &mut Ctx<'_>, body: &ReactionRemove) -> Handled {
     }
     // SPEC: removing a reaction that does not exist is not specified; it is `NOT_FOUND`,
     // checked after the permission and hierarchy checks so it reveals nothing more.
-    if !reactions::exists(ctx.tx, c, msg.message_id, target, &body.emoji)? {
+    if !crate::repo::reactions::exists(ctx.tx, c, msg.message_id, target, &body.emoji)? {
         return Err(ErrorBody::not_found().into());
     }
-    reactions::delete(ctx.tx, c, msg.message_id, target, &body.emoji)?;
+    crate::repo::reactions::delete(ctx.tx, c, msg.message_id, target, &body.emoji)?;
     let event = Event::ReactionRemoved(ReactionChanged {
         message_id: msg.message_id,
         emoji: body.emoji.clone(),

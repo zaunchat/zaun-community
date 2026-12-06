@@ -9,9 +9,12 @@ use zaun_community_protocol::model::ChannelKind;
 
 use crate::repo::channels;
 use crate::service::channel_admin::visibility::{Viewers, settle};
-use crate::service::channel_admin::{announce, audit, object, reload, store, sync, target};
 use crate::service::community_admin::clear_system_channel;
 use crate::service::{Audience, ChannelView, Ctx, Handled, ok};
+use crate::{
+    repo::channels::admin as store,
+    service::channel_admin::{announce, audit, object, reload, sync, target},
+};
 
 /// `channel.delete`: `VIEW_CHANNEL` + `MANAGE_CHANNELS` in the channel. Its viewers get
 /// `channel.deleted`; a category's children move to the top level with copies of their

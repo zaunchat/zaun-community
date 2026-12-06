@@ -10,9 +10,9 @@ use zaun_community_protocol::signed::{
     SignedRootRotation, ValidityError,
 };
 
+use crate::repo::communities::admin as store;
 use crate::repo::communities::{CommunityRecord, CommunityState};
-use crate::repo::{member_state, members};
-use crate::service::community_admin::store;
+use crate::repo::{members, members::state as member_state};
 use crate::service::{HostInfo, ServiceError};
 
 /// The stored anti-rollback state (§4.3 rule 5) of the accepted descriptor `current`.

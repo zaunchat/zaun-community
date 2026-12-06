@@ -13,7 +13,7 @@ use zaun_community_protocol::signed::{
 };
 
 use crate::repo::communities;
-use crate::repo::{connections, delivery, member_state, members};
+use crate::repo::{connections, delivery, members, members::state as member_state};
 use crate::service::invite_join::cursors;
 use crate::service::{Ctx, Handled, ServiceError, ok, views};
 

@@ -15,7 +15,7 @@ use zaun_community_protocol::event::{ChannelCreated, ChannelDeleted, Event, Visi
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 use zaun_community_protocol::model::MembershipState;
 
-use crate::repo::{counters, delivery, member_state};
+use crate::repo::{counters, delivery, members::state as member_state};
 use crate::service::chan::initial_floor_seq;
 use crate::service::{Actor, Audience, ChannelView, CommunityScope, Ctx, ServiceError, views};
 

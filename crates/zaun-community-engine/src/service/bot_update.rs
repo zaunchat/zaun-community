@@ -12,11 +12,11 @@ use zaun_community_protocol::signed::compare_versions;
 use crate::bot_policy::BotPolicy;
 use crate::repo::bots::{self, BotRow};
 use crate::repo::{members, roles};
+use crate::repo::{members::admin as mr_members, roles::admin as mr_roles};
 use crate::service::bot::card::{card_for, load_effect};
 use crate::service::bot::events::announce;
 use crate::service::bot::pkg::from_attachment;
 use crate::service::bot::{found, owner_community};
-use crate::service::member::{mr_members, mr_roles};
 use crate::service::{Audience, Ctx, Handled, ServiceError, ok, views};
 
 pub(super) fn hosted(ctx: &Ctx<'_>, c: CommunityId, bot: BotId) -> Result<BotRow, ServiceError> {

@@ -9,8 +9,6 @@ mod delete;
 mod perms;
 #[path = "chadm_reorder.rs"]
 mod reorder;
-#[path = "../repo/chadm_store.rs"]
-mod store;
 #[path = "chadm_sync.rs"]
 mod sync;
 #[path = "chadm_update.rs"]

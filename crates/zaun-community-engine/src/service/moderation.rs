@@ -6,21 +6,6 @@
 //! - [`lock_query::active_restrictions`]: the command-checked lockdown restrictions;
 //! - [`lock_expire::moderation_tick`]: lockdown expiry and report retention, for `tick.rs`.
 
-#[path = "../repo/mod_codec.rs"]
-mod mod_codec;
-#[path = "../repo/mod_evidence.rs"]
-mod mod_evidence;
-#[path = "../repo/mod_lockdown_ops.rs"]
-mod mod_lockdown_ops;
-#[path = "../repo/mod_lockdowns.rs"]
-mod mod_lockdowns;
-#[path = "../repo/mod_report_ops.rs"]
-mod mod_report_ops;
-#[path = "../repo/mod_report_text.rs"]
-mod mod_report_text;
-#[path = "../repo/mod_reports.rs"]
-mod mod_reports;
-
 #[path = "lock_cmd.rs"]
 mod lock_cmd;
 #[path = "lock_emit.rs"]

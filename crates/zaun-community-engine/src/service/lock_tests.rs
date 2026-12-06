@@ -6,9 +6,9 @@ use zaun_community_protocol::ids::{CommunityId, LockdownId, MemberId};
 use zaun_community_protocol::permissions::LockdownRestrictions as L;
 
 use crate::repo::audit::active_lockdown;
+use crate::repo::moderation::lockdown_expiry as mod_lockdown_ops;
+use crate::repo::moderation::lockdowns::{self as mod_lockdowns, LockdownRow};
 use crate::service::moderation::lock_expire::moderation_tick;
-use crate::service::moderation::mod_lockdown_ops;
-use crate::service::moderation::mod_lockdowns::{self, LockdownRow};
 
 const DAY: u64 = 86_400_000;
 

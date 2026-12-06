@@ -5,8 +5,8 @@ use zaun_community_protocol::command::member::{Get, List, Page};
 use zaun_community_protocol::limits::PAGE_BYTES;
 
 use crate::repo::members;
+use crate::repo::members::pages::{self as mr_list, PageQuery};
 use crate::service::budget::{fit, json_len};
-use crate::service::member::mr_list::{self, PageQuery};
 use crate::service::member::view::{self, Viewer};
 use crate::service::moderation::lock_query::member_page_limit;
 use crate::service::{Ctx, Handled, ok, views};

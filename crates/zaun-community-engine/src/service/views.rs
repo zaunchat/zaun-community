@@ -13,7 +13,7 @@ use crate::repo::communities::CommunityRecord;
 use crate::repo::members::MemberRecord;
 use crate::repo::messages::MessageRecord;
 use crate::repo::roles::RoleRecord;
-use crate::repo::{member_roles, messages};
+use crate::repo::{members::roles as member_roles, messages};
 use crate::service::ChannelView;
 
 /// A wire override from a stored one.

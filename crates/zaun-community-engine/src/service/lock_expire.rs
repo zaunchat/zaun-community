@@ -6,9 +6,12 @@ use rusqlite::Connection;
 use zaun_community_protocol::ids::{AuditId, CommunityId};
 
 use crate::repo::audit::{self, AuditRecord};
+use crate::repo::moderation::{
+    lockdown_expiry as mod_lockdown_ops, lockdowns as mod_lockdowns,
+    report_status as mod_report_ops,
+};
 use crate::service::ServiceError;
 use crate::service::moderation::lock_view::announce;
-use crate::service::moderation::{mod_lockdown_ops, mod_lockdowns, mod_report_ops};
 
 /// One day, ms.
 const DAY_MS: u64 = 24 * 3_600_000;

@@ -8,10 +8,10 @@ use zaun_community_protocol::ids::{BotId, CommunityId, MemberId, RoleId};
 use zaun_community_protocol::model::MembershipState;
 
 use crate::repo::members::{self, MemberRecord};
+use crate::repo::roles::admin as mr_roles;
 use crate::repo::roles::{self, RoleRecord};
-use crate::repo::{counters, delivery, member_roles};
+use crate::repo::{counters, delivery, members::roles as member_roles};
 use crate::service::chan::grant_floors;
-use crate::service::member::mr_roles;
 use crate::service::{Actor, Audience, Ctx, ServiceError, views};
 
 /// Inserts an active bot member named `name` with a fresh key. A hosted bot binds through its

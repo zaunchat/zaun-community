@@ -13,9 +13,12 @@ use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::members as checks;
 
 use crate::repo::connections;
-use crate::service::member::{mr_members, view, visibility};
 use crate::service::{
     Actor, Audience, Ctx, END_GRACE_MS, Handled, REMOVED_KEEP_MS, ServiceError, event_envelope, ok,
+};
+use crate::{
+    repo::members::admin as mr_members,
+    service::member::{view, visibility},
 };
 
 /// Ends `target`'s membership (`banned`, or `left` by a kick) in this transaction: the rows

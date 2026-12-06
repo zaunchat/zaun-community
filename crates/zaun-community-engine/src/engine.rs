@@ -251,7 +251,7 @@ impl Engine {
         let mut db = crate::db::Writer::open(db_path)?;
         // Migration 0015: redact the stored events of messages deleted or edited before it.
         let skipped = db
-            .transaction(|tx| crate::repo::message_events::backfill(tx))
+            .transaction(|tx| crate::repo::messages::events::backfill(tx))
             .map_err(|e| EngineError::Db(e.into()))?;
         let diagnostics = match skipped {
             Some(n) if n > 0 => vec![format!(

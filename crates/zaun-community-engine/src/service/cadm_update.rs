@@ -11,8 +11,8 @@ use zaun_community_protocol::json::Patch;
 use zaun_community_protocol::model::ChannelKind;
 
 use crate::repo::communities;
-use crate::service::community_admin::{operated, store};
 use crate::service::{Audience, Ctx, Handled, ServiceError, ok, views};
+use crate::{repo::communities::admin as store, service::community_admin::operated};
 
 /// `community.update`: `MANAGE_COMMUNITY`; `system_channel_id` must name a non-category
 /// channel the actor can view (`null` clears it). Emits `community.updated` and audits.

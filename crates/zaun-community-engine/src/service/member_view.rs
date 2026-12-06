@@ -9,8 +9,8 @@ use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::{ConflictReason, Refusal};
 
-use crate::repo::member_roles;
 use crate::repo::members::MemberRecord;
+use crate::repo::members::roles as member_roles;
 use crate::service::{Actor, Audience, Ctx, ServiceError, resolve_audience};
 
 /// What a viewer may see of other members (§8.3).

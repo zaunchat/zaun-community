@@ -5,7 +5,7 @@ use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 use zaun_community_protocol::model::MembershipState as S;
 
-use crate::repo::member_state;
+use crate::repo::members::state as member_state;
 use crate::service::{Actor, ChannelView, CommunityScope};
 
 /// A set of members, resolved against current state when the event is journaled (member

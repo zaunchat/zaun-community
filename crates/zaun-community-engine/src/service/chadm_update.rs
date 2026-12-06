@@ -11,10 +11,11 @@ use zaun_community_protocol::permissions::Resolved;
 use crate::repo::channels::ChannelRecord;
 use crate::repo::{counters, delivery, overrides};
 use crate::service::channel_admin::visibility::{Viewers, settle};
-use crate::service::channel_admin::{
-    announce, audit, changes, object, reload, store, sync, target,
-};
 use crate::service::{ChannelView, Ctx, Handled, ServiceError, ok};
+use crate::{
+    repo::channels::admin as store,
+    service::channel_admin::{announce, audit, changes, object, reload, sync, target},
+};
 
 /// `channel.update`: `VIEW_CHANNEL` + `MANAGE_CHANNELS` in the channel; a new parent must be
 /// a category where the actor has `MANAGE_CHANNELS`; `sync_with_parent: true` follows §2.4;

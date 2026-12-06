@@ -8,10 +8,10 @@ use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::limits::REPORT_SNAPSHOT_BYTES;
 
+use crate::repo::moderation::evidence::{self as mod_evidence, EvidenceRow};
+use crate::repo::moderation::reports::ReportRow;
 use crate::service::budget::Budget;
 use crate::service::moderation::lock_emit::Groups;
-use crate::service::moderation::mod_evidence::{self, EvidenceRow};
-use crate::service::moderation::mod_reports::ReportRow;
 use crate::service::moderation::report_who::reporter_for;
 use crate::service::{Actor, Audience, ChannelView, ServiceError, resolve_audience};
 

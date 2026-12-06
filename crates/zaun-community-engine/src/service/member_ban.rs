@@ -13,9 +13,9 @@ use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::members as checks;
 use zaun_community_protocol::permissions::{ConflictReason, Refusal, Top};
 
+use crate::repo::bans::{self as mr_bans, NewBan};
 use crate::repo::messages;
 use crate::service::member::end;
-use crate::service::member::mr_bans::{self, NewBan};
 use crate::service::{Actor, Ctx, Handled, ServiceError, ok};
 
 /// Most message ids in one `messages.bulk_deleted` event (§9.2).

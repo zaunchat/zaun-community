@@ -18,7 +18,8 @@ use crate::repo::communities;
 use crate::repo::invites::{self, InviteRecord};
 use crate::repo::members::{AdmissionOverride, MemberRecord};
 use crate::repo::{
-    admission, audit, connections, counters, delivery, member_state, members, rejections,
+    admission, audit, connections, counters, delivery, members, members::state as member_state,
+    rejections,
 };
 use crate::service::chan::grant_floors;
 use crate::service::invite_join::{apply_default_roles, cursors};

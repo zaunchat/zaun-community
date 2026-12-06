@@ -10,11 +10,11 @@ use zaun_community_protocol::permissions::{ActiveLockdown, Lockdown, LockdownRes
 use zaun_community_protocol::permissions::{Top, safety};
 
 use crate::repo::admission;
+use crate::repo::moderation::lockdown_expiry as mod_lockdown_ops;
+use crate::repo::moderation::lockdowns::{self as mod_lockdowns, LockdownRow};
 use crate::service::moderation::lock_expire::end_if_due;
 use crate::service::moderation::lock_map::{flags, wire};
 use crate::service::moderation::lock_view::{announce, full, view_for};
-use crate::service::moderation::mod_lockdown_ops;
-use crate::service::moderation::mod_lockdowns::{self, LockdownRow};
 use crate::service::{Ctx, Handled, ok};
 
 /// `restrict_newcomers` window when the body gives none: one day.

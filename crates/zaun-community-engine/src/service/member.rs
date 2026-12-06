@@ -14,16 +14,6 @@ mod bans;
 mod edit;
 #[path = "member_end.rs"]
 mod end;
-#[path = "../repo/mr_bans.rs"]
-mod mr_bans;
-#[path = "../repo/mr_list.rs"]
-mod mr_list;
-#[path = "../repo/mr_members.rs"]
-pub(super) mod mr_members;
-#[path = "../repo/mr_roles.rs"]
-pub(super) mod mr_roles;
-#[path = "../repo/mr_sql.rs"]
-mod mr_sql;
 #[path = "member_read.rs"]
 mod read;
 #[path = "member_roles.rs"]

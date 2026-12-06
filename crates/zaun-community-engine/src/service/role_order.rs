@@ -9,7 +9,7 @@ use zaun_community_protocol::permissions::Role;
 use zaun_community_protocol::permissions::roles::role_reorder;
 
 use crate::repo::roles;
-use crate::service::member::mr_roles;
+use crate::repo::roles::admin as mr_roles;
 use crate::service::role::{announce_moves, hierarchy_role};
 use crate::service::{Ctx, Handled, ok};
 

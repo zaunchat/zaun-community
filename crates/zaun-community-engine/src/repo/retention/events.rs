@@ -10,7 +10,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 use zaun_community_protocol::limits::{MEMBER_STREAM_EVENTS, MEMBER_STREAM_RETENTION_MS};
 
-use crate::repo::retention::{BATCH, CHANNEL_STREAM_MS, limit};
+use crate::repo::retention::sweep::limit;
+use crate::repo::retention::{BATCH, CHANNEL_STREAM_MS};
 use crate::repo::sql;
 
 /// Channel-stream events past their retention: the oldest host-wide past

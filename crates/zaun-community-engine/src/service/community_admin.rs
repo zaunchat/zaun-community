@@ -10,8 +10,6 @@ mod chain;
 mod checks;
 #[path = "cadm_publish.rs"]
 mod publish;
-#[path = "../repo/cadm_store.rs"]
-mod store;
 #[path = "cadm_update.rs"]
 mod update;
 
@@ -77,7 +75,7 @@ fn icon_get(ctx: &Ctx<'_>) -> Handled {
     let wanted = chain::decode(&rec.descriptor)?
         .icon
         .ok_or_else(ErrorBody::not_found)?;
-    match store::icon(ctx.tx, c)? {
+    match communities::admin::icon(ctx.tx, c)? {
         Some((hash, icon)) if hash == wanted => ok(&Icon { icon }),
         _ => Err(ErrorBody::not_found().into()),
     }

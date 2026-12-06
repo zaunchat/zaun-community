@@ -12,8 +12,11 @@ use crate::repo::communities::{self, CommunityRecord};
 use crate::service::community_admin::checks::{
     accepted_state, icon, operates, owner_of, record, refusal,
 };
-use crate::service::community_admin::{chain, operated, store};
 use crate::service::{Audience, Ctx, END_GRACE_MS, Handled, ServiceError, ok};
+use crate::{
+    repo::communities::admin as store,
+    service::community_admin::{chain, operated},
+};
 
 /// `community.descriptor.publish`: the owner, or (recovery) the member whose key a
 /// descriptor that extends the rotation chain names as owner. The new descriptor (and the
