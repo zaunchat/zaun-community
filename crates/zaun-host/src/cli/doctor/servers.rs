@@ -172,7 +172,7 @@ fn bot_voice(config: &FileConfig, report: &mut Report) {
 mod tests {
     use super::*;
 
-    fn voice_check(text: &str) -> Option<(super::super::Level, String)> {
+    fn voice_check(text: &str) -> Option<(crate::cli::doctor::Level, String)> {
         let config = FileConfig::parse(&format!("data_dir = \"/d\"\n{text}")).unwrap();
         let mut report = Report::default();
         bot_voice(&config, &mut report);
@@ -183,7 +183,7 @@ mod tests {
 
     #[test]
     fn bots_in_voice_without_turn_warn() {
-        use super::super::Level;
+        use crate::cli::doctor::Level;
         assert!(
             voice_check("[voice]\nenabled = false\n").is_none(),
             "voice off"

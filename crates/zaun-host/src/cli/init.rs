@@ -8,6 +8,7 @@ use std::sync::Arc;
 use zaun_community_engine::clock::SystemClock;
 use zaun_community_engine::{Engine, HostKeys};
 
+use crate::cli::say::say;
 use crate::config::{FileConfig, render};
 use crate::error::HostError;
 use crate::keys::passphrase::{Passphrase, PassphraseSource};

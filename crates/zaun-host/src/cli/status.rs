@@ -4,40 +4,15 @@
 use std::path::{Path, PathBuf};
 
 use zaun_community_engine::CreationPolicy;
-use zaun_community_protocol::b64;
 use zaun_community_protocol::crypto::host_id;
 
+use crate::cli::say::say;
 use crate::config::FileConfig;
 use crate::error::HostError;
 use crate::keys::keyfile;
 use crate::keys::passphrase::PassphraseSource;
 use crate::keys::secret_file;
 use crate::lock::StoreLock;
-
-/// Prints the address the last `run` wrote.
-pub(super) fn address(config: &FileConfig) -> Result<(), HostError> {
-    let path = config.layout().address_file();
-    match std::fs::read_to_string(&path) {
-        Ok(text) => {
-            say!("{}", text.trim());
-            Ok(())
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(HostError::Invalid(
-            "no address yet: start the host once with `zaun-host run`",
-        )),
-        Err(source) => Err(HostError::Io { path, source }),
-    }
-}
-
-/// Prints the host id and public key (base64url), for owners creating a delegation.
-pub(super) fn id(config: &FileConfig) -> Result<(), HostError> {
-    let key = keyfile::load(&config.host_key_file)?;
-    let public = key.public_key();
-    drop(key);
-    say!("host_id: {}", host_id(&public).to_b64());
-    say!("public_key: {}", b64::encode(public.as_bytes()));
-    Ok(())
-}
 
 /// The host part of a server address, without its fingerprint.
 fn server_host(address: &str) -> &str {

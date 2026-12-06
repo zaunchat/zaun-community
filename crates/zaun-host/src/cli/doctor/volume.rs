@@ -147,8 +147,8 @@ pub(super) fn check(dir: &Path, mountinfo: Option<&str>, sys: &Path, report: &mu
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use super::super::Level;
     use super::*;
+    use crate::cli::doctor::Level;
 
     const MOUNTINFO: &str = "\
 22 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw

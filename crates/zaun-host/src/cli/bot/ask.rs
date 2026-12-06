@@ -1,10 +1,11 @@
-//! `zaun-host bot …`: asks the running host over its control socket and prints the answer.
+//! One `bot` request to the running host, its answer printed; `install` asks first.
 
 use std::io::BufRead;
 use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::cli::say::say;
 use crate::config::FileConfig;
 use crate::control::{BotRequest, grants, refusal, request};
 use crate::error::HostError;
@@ -13,7 +14,7 @@ use crate::error::HostError;
 const FOLLOW_EVERY: Duration = Duration::from_secs(1);
 
 /// Runs one `bot` subcommand against the host configured by `config`.
-pub(super) fn bot(
+pub(in crate::cli) fn bot(
     config: &FileConfig,
     req: BotRequest,
     yes: bool,
@@ -81,50 +82,6 @@ fn answered(answer: Value) -> Result<Value, HostError> {
         Some(why) => Err(HostError::Control(why.to_owned())),
         None => Ok(answer),
     }
-}
-
-/// `bot config`'s request with each `--value-file KEY=FILE` read into a `KEY=VALUE` setting:
-/// at most [`BOT_CONFIG_VALUE_MAX`] bytes of UTF-8, one trailing newline dropped, `-` read from
-/// stdin.
-///
-/// [`BOT_CONFIG_VALUE_MAX`]: zaun_community_protocol::limits::BOT_CONFIG_VALUE_MAX
-pub(super) fn with_value_files(
-    mut req: BotRequest,
-    files: &[(String, std::path::PathBuf)],
-) -> Result<BotRequest, HostError> {
-    use std::io::Read as _;
-    let BotRequest::Config { set, .. } = &mut req else {
-        return Ok(req);
-    };
-    let max = zaun_community_protocol::limits::BOT_CONFIG_VALUE_MAX;
-    for (key, path) in files {
-        let io = |source| HostError::Io {
-            path: path.clone(),
-            source,
-        };
-        let mut bytes = zeroize::Zeroizing::new(Vec::with_capacity(max + 3));
-        let limit = (max + 2) as u64;
-        if path.as_os_str() == "-" {
-            std::io::stdin().lock().take(limit).read_to_end(&mut bytes)
-        } else {
-            std::fs::File::open(path)
-                .map_err(io)?
-                .take(limit)
-                .read_to_end(&mut bytes)
-        }
-        .map_err(io)?;
-        let text = std::str::from_utf8(&bytes)
-            .map_err(|_| HostError::Invalid("a --value-file is not UTF-8 text"))?;
-        let text = text.strip_suffix('\n').unwrap_or(text);
-        let text = text.strip_suffix('\r').unwrap_or(text);
-        if text.len() > max {
-            return Err(HostError::Invalid(
-                "a --value-file holds more than 4096 bytes",
-            ));
-        }
-        set.push(format!("{key}={text}"));
-    }
-    Ok(req)
 }
 
 fn confirm(prompt: &str) -> bool {
