@@ -11,17 +11,19 @@
 //! keys, passphrases, server fingerprints or the host's address.
 
 mod files;
+mod keys;
 mod memory;
 mod servers;
-mod sqlite;
+pub(super) mod sqlite;
 #[cfg(test)]
 mod tests;
+mod volume;
 
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::error::HostError;
-use crate::passphrase::PASSPHRASE_ENV;
+use crate::passphrase::{CREDENTIAL_NAME, CREDENTIALS_DIR_ENV, PASSPHRASE_ENV, PassphraseSource};
 
 /// How one check came out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,14 +110,38 @@ pub(crate) struct Env {
     pub(crate) passphrase_env: bool,
     /// The text of `/proc/meminfo`, when it could be read.
     pub(crate) meminfo: Option<String>,
+    /// `$CREDENTIALS_DIRECTORY/zaun-host-passphrase`, when it is set and there.
+    pub(crate) credential: Option<PathBuf>,
+    /// `--passphrase-file`.
+    pub(crate) passphrase_flag: Option<PathBuf>,
+    /// The text of `/proc/self/mountinfo`, when it could be read.
+    pub(crate) mountinfo: Option<String>,
+    /// Where sysfs is mounted (`/sys`).
+    pub(crate) sys: PathBuf,
 }
 
 impl Env {
-    fn current() -> Self {
+    fn current(passphrase_flag: Option<PathBuf>) -> Self {
         Self {
             passphrase_env: std::env::var_os(PASSPHRASE_ENV).is_some(),
             meminfo: std::fs::read_to_string("/proc/meminfo").ok(),
+            credential: std::env::var_os(CREDENTIALS_DIR_ENV)
+                .map(|d| PathBuf::from(d).join(CREDENTIAL_NAME))
+                .filter(|p| p.is_file()),
+            passphrase_flag,
+            mountinfo: std::fs::read_to_string("/proc/self/mountinfo").ok(),
+            sys: PathBuf::from("/sys"),
         }
+    }
+
+    /// Where the store passphrase comes from, as `run` would pick it.
+    fn passphrase(&self, configured: &Path) -> PassphraseSource {
+        PassphraseSource::pick(
+            self.passphrase_flag.as_deref(),
+            self.passphrase_env,
+            self.credential.clone(),
+            configured,
+        )
     }
 }
 
@@ -124,7 +150,9 @@ const NEED_CONFIG: &[&str] = &["smp_servers", "xftp_servers", "data_dir"];
 /// Checks that need the data directory.
 const NEED_DATA_DIR: &[&str] = &[
     "host.key",
+    "secret.key",
     "store passphrase",
+    volume::LABEL,
     "lock",
     "host.db",
     "simplex/",
@@ -139,7 +167,17 @@ pub(crate) fn checks(config_path: &Path, env: &Env) -> Report {
             servers::check(&config, &mut report);
             let layout = config.layout();
             if files::data_dir(layout.dir(), &mut report) {
-                files::secrets(&config, env.passphrase_env, &mut report);
+                keys::secrets(
+                    &config,
+                    &env.passphrase(&config.passphrase_file),
+                    &mut report,
+                );
+                volume::check(
+                    layout.dir(),
+                    env.mountinfo.as_deref(),
+                    &env.sys,
+                    &mut report,
+                );
                 let in_use = files::locks(&layout, &mut report);
                 sqlite::host_db(&layout.host_db(), in_use, &mut report);
                 files::simplex_store(&layout, in_use, &mut report);
@@ -179,9 +217,13 @@ pub(crate) fn render(config_path: &Path, report: &Report) -> String {
     out
 }
 
-/// Runs `doctor`: prints the report and fails when any check failed.
-pub(super) fn doctor(config_path: &Path) -> Result<(), HostError> {
-    let report = checks(config_path, &Env::current());
+/// Runs `doctor` (`passphrase_flag`: `--passphrase-file`): prints the report and fails when
+/// any check failed.
+pub(super) fn doctor(
+    config_path: &Path,
+    passphrase_flag: Option<PathBuf>,
+) -> Result<(), HostError> {
+    let report = checks(config_path, &Env::current(passphrase_flag));
     say!("{}", render(config_path, &report));
     if report.count(Level::Fail) == 0 {
         Ok(())

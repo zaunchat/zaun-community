@@ -39,6 +39,7 @@ pub mod log;
 pub mod passphrase;
 pub mod private_file;
 pub mod runtime;
+pub mod secret_file;
 pub mod transport;
 mod turn_rest;
 

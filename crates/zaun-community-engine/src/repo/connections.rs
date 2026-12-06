@@ -92,6 +92,35 @@ pub fn end_member(
     Ok(())
 }
 
+/// Marks connection `id` seen at `now` (`last_seen_at`): its client said hello.
+///
+/// # Errors
+/// SQLite errors.
+pub fn touch(conn: &Connection, id: i64, now: u64) -> rusqlite::Result<()> {
+    conn.prepare_cached("UPDATE connections SET last_seen_at = ?2 WHERE conn_id = ?1")?
+        .execute(params![id, sql::int(now)?])?;
+    Ok(())
+}
+
+/// When the connection bound to `(c, m)` was last seen, with its id, if there is one.
+///
+/// # Errors
+/// SQLite errors.
+pub fn bound_seen(
+    conn: &Connection,
+    c: CommunityId,
+    m: MemberId,
+) -> rusqlite::Result<Option<(i64, u64)>> {
+    use rusqlite::OptionalExtension;
+    conn.prepare_cached(
+        "SELECT conn_id, last_seen_at FROM connections WHERE community_id = ?1 AND member_id = ?2",
+    )?
+    .query_row(params![c.as_bytes(), m.as_bytes()], |r| {
+        Ok((r.get(0)?, u64::try_from(r.get::<_, i64>(1)?).unwrap_or(0)))
+    })
+    .optional()
+}
+
 /// Deletes connection `id`.
 ///
 /// # Errors

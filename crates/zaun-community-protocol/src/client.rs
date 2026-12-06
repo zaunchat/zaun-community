@@ -41,7 +41,7 @@ pub use error::{BuildError, ClientError, WelcomeError};
 pub use event::{ClientEvent, Gap, ProtocolError, ReceivedEvent, Response};
 pub use retry::RetryPolicy;
 pub use session::{ACK_LINGER_MS, KEEP_ALIVE_MS, RESUME_AFTER_SILENCE_MS, Session, SessionState};
-pub use welcome::VerifiedWelcome;
+pub use welcome::{Dialled, VerifiedWelcome};
 
 /// Default per-message text budget (§5.1): 13 124, the largest frame text one SimpleX
 /// message carries uncompressed to a post-quantum connection with `simplex-client`'s limits.

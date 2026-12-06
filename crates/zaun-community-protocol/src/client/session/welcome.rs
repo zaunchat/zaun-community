@@ -37,8 +37,10 @@ impl Session {
                     self.config.held_pair =
                         Some((pair.descriptor().to_json(), pair.delegation().to_json()));
                 }
+                let incarnation = verified.incarnation;
                 out.push(ClientEvent::Welcome(Box::new(verified.clone())));
                 self.welcome = Some(verified);
+                self.on_incarnation(incarnation, out);
                 for command in self.pending.commands() {
                     if let Err(e) = self.resend(&command, now_ms) {
                         out.push(ClientEvent::ProtocolError(ProtocolError::AutoSend(e)));
@@ -75,6 +77,7 @@ impl Session {
                     nonce,
                     offered: self.config.versions,
                     host: &self.config.host,
+                    dialled: &self.config.dialled,
                     community: self.community_id(),
                     accepted: self.config.accepted.as_ref(),
                     rotations: &self.config.rotations,

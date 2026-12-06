@@ -53,11 +53,22 @@ struct RawConfig {
     #[serde(default)]
     passphrase_file: Option<PathBuf>,
     #[serde(default)]
+    keys: RawKeys,
+    #[serde(default)]
     attachments: RawAttachments,
     #[serde(default)]
     voice: voice::RawVoice,
     #[serde(default)]
     bots: bots::RawBots,
+}
+
+/// `[keys]`: where the host's key files are, when not in the data directory (a separate,
+/// encrypted or read-only volume; `hosting.md`, "Data directory layout").
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawKeys {
+    host_key_file: Option<PathBuf>,
+    secret_key_file: Option<PathBuf>,
 }
 
 /// `[attachments]`: what members may upload (`hosting.md`, "Attachments").
@@ -114,6 +125,13 @@ pub struct FileConfig {
     /// The store passphrase file (default `<data_dir>/simplex.key`); `ZAUN_HOST_PASSPHRASE`
     /// overrides it.
     pub passphrase_file: PathBuf,
+    /// `[keys] host_key_file`: the signing key (default `<data_dir>/host.key`).
+    pub host_key_file: PathBuf,
+    /// `[keys] secret_key_file`: the host secret (default `<data_dir>/secret.key`).
+    pub secret_key_file: PathBuf,
+    /// `--passphrase-file` on the command line: the store passphrase file, ahead of every
+    /// other source ([`crate::passphrase::Passphrase::resolve`]). Never read from the file.
+    pub passphrase_flag: Option<PathBuf>,
     /// Attachment limits (`[attachments]`); `None` when `enabled = false`.
     pub attachments: Option<AttachmentLimits>,
     /// Voice channels (`[voice]`); `None` when `enabled = false`.
@@ -165,6 +183,12 @@ impl FileConfig {
             passphrase_file: raw
                 .passphrase_file
                 .unwrap_or_else(|| layout.passphrase_file()),
+            host_key_file: raw.keys.host_key_file.unwrap_or_else(|| layout.host_key()),
+            secret_key_file: raw
+                .keys
+                .secret_key_file
+                .unwrap_or_else(|| layout.secret_key()),
+            passphrase_flag: None,
             data_dir: raw.data_dir,
             smp_servers: raw.smp_servers,
             xftp_servers: raw.xftp_servers,

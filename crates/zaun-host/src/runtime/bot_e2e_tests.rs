@@ -206,7 +206,13 @@ impl Host {
         let db = dir.path().join("host.db");
         let engine_clock = Arc::clone(&clock);
         let mut pipeline = Pipeline::start_engine(
-            move || Ok(Engine::open(&db, host_key, config, engine_clock)?),
+            move || {
+                let keys = zaun_community_engine::HostKeys {
+                    host: host_key,
+                    secret: zaun_community_engine::HostSecret::generate().unwrap(),
+                };
+                Ok(Engine::open(&db, keys, config, engine_clock)?)
+            },
             Arc::clone(&clock),
             log,
         )

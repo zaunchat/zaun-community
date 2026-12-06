@@ -21,7 +21,7 @@ use e2e::{local_smp, run_dir, wait};
 use serde_json::json;
 use zaun_community_protocol::b64;
 use zaun_community_protocol::client::owner::{self, HostInfo};
-use zaun_community_protocol::client::{ClientEvent, ExpectedHost, SessionConfig, member};
+use zaun_community_protocol::client::{ClientEvent, Dialled, ExpectedHost, SessionConfig, member};
 use zaun_community_protocol::command::{channel, voice};
 use zaun_community_protocol::crypto;
 use zaun_community_protocol::event::Event;
@@ -65,7 +65,8 @@ fn two_participants_join_and_relay_signalling_and_keys_over_a_local_relay() {
     let (_, host_key) = host.id();
     let (address, _) = host.start();
 
-    let expected = SessionConfig::new(ExpectedHost::Key(host_key.clone()), None);
+    let mut expected = SessionConfig::new(ExpectedHost::Key(host_key.clone()), None);
+    expected.dialled = Dialled::Address(address.clone());
     let mut owner = Peer::start("Owner", run.join("owner"), &smp, session(expected));
     owner.connect(&address);
     hello(&mut owner, 90);

@@ -72,7 +72,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
     let invite_id = ctx.new_id(InviteId::random)?;
     // A bound command always has a `request_id`; without one nothing can be replayed.
     let secret = match ctx.envelope.request_id {
-        Some(request) => derive_secret(&ctx.host.key, c, invite_id, request),
+        Some(request) => derive_secret(&ctx.host.secret, c, invite_id, request),
         None => ctx.new_id(InviteSecret::random)?,
     };
     let expires_at = body

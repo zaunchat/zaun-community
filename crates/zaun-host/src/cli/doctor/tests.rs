@@ -59,6 +59,7 @@ fn env() -> Env {
     Env {
         passphrase_env: false,
         meminfo: Some("MemTotal: 4000000 kB\nMemAvailable: 2097152 kB\n".to_owned()),
+        ..Env::default()
     }
 }
 
@@ -194,7 +195,7 @@ fn a_bad_config_fails_without_echoing_values_and_skips_the_rest() {
     let missing = checks(&tmp.path().join("absent.toml"), &env());
     assert_eq!(level(&missing, "config"), Level::Fail);
     // `doctor` itself turns a failure into a non-zero exit.
-    assert!(super::doctor(&tmp.path().join("absent.toml")).is_err());
+    assert!(super::doctor(&tmp.path().join("absent.toml"), None).is_err());
 }
 
 #[test]
@@ -469,7 +470,10 @@ fn a_real_host_on_the_in_memory_server_passes_while_running_and_after() {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let (db, key, engine_config, engine_clock) = (
         f.layout.host_db(),
-        config.host_key.clone(),
+        zaun_community_engine::HostKeys {
+            host: config.host_key.clone(),
+            secret: crate::secret_file::load(&config.secret_key_file).unwrap(),
+        },
         config.engine_config(),
         Arc::clone(&clock),
     );

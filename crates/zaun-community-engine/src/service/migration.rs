@@ -2,7 +2,7 @@
 //! re-authenticating at the new host"): a member of a community this host took over binds a
 //! new connection to its existing `MemberId` by proving its member key.
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 use zaun_community_protocol::command::invite::Admitted;
 use zaun_community_protocol::command::migration::Reauth;
 use zaun_community_protocol::crypto::content_hash;
@@ -17,16 +17,23 @@ use super::{Ctx, Handled, ServiceError, ok, views};
 use crate::repo::communities;
 use crate::repo::{connections, delivery, member_state, members};
 
+/// How long a bound connection must have gone unseen (no hello) before `migration.reauth`
+/// replaces it: 30 days. A member whose old connection died without the host noticing (a
+/// reinstalled client, a lost device) is otherwise refused for good (§8.9).
+pub const REAUTH_STALE_MS: u64 = 30 * 24 * 3_600_000;
+
 /// Verifies the `MemberReauth` under the command's member key for this host, the epoch it
 /// operates the community under and the connection's challenge; refuses banned and departed
-/// keys and a member that already has a connection here; binds the connection.
+/// keys and a member whose connection here was seen within [`REAUTH_STALE_MS`]; binds the
+/// connection, unbinding and closing a staler one.
 ///
 /// The response's `cursors` are the member's acknowledged member-stream position and its
 /// channel floors: the client keeps its own cursors and resumes from them (§10.3).
 ///
 /// # Errors
 /// `BAD_REQUEST{community_id}`, `NOT_FOUND` (not operated here, unknown key, or a member that
-/// left), `INVALID_SIGNATURE{reauth}`, `BANNED`, `CONFLICT{already_bound}`, `INTERNAL`.
+/// left), `INVALID_SIGNATURE{reauth}`, `BANNED`, `CONFLICT{already_bound}` (a connection seen
+/// within 30 days), `INTERNAL`.
 pub fn reauth(ctx: &mut Ctx<'_>, body: &Reauth) -> Handled {
     let c = ctx
         .envelope
@@ -64,16 +71,12 @@ pub fn reauth(ctx: &mut Ctx<'_>, body: &Reauth) -> Handled {
         S::Left => return Err(ErrorBody::not_found().into()),
         S::Pending | S::Probation | S::Active | S::Suspended => {}
     }
-    let bound: Option<i64> = ctx
-        .tx
-        .query_row(
-            "SELECT conn_id FROM connections WHERE community_id = ?1 AND member_id = ?2",
-            params![c.as_bytes(), m.as_bytes()],
-            |r| r.get(0),
-        )
-        .optional()?;
-    if bound.is_some() {
-        return Err(ErrorBody::conflict(Reason::AlreadyBound).into());
+    if let Some((old, seen)) = connections::bound_seen(ctx.tx, c, m)? {
+        if old == ctx.session.conn_id || now.saturating_sub(seen) <= REAUTH_STALE_MS {
+            return Err(ErrorBody::conflict(Reason::AlreadyBound).into());
+        }
+        // `connections::bind` deletes its row; the connection itself closes after commit.
+        ctx.changes.replaced = Some(old);
     }
     delivery::create(ctx.tx, c, m)?;
     connections::bind(ctx.tx, ctx.session.conn_id, c, m, now)?;

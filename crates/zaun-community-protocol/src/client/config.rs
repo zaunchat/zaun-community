@@ -1,7 +1,7 @@
 //! Session configuration: who the host must be, which community it must prove, and the
 //! caller's persisted verifier state.
 
-use super::{CLIENT_CAPABILITIES, DEFAULT_TEXT_BUDGET, RetryPolicy};
+use super::{CLIENT_CAPABILITIES, DEFAULT_TEXT_BUDGET, Dialled, RetryPolicy};
 use crate::command::object::Binding;
 use crate::crypto;
 use crate::envelope::VersionRange;
@@ -38,6 +38,9 @@ pub struct SessionConfig {
     /// The community the host must prove (invitation target, or the bound community).
     /// `None` only for an unbound connection with no target (before `community.create`).
     pub community_id: Option<CommunityId>,
+    /// The address this connection was made to (§4.2 field 5). [`Dialled::Unknown`] (the
+    /// default) refuses every welcome that proves a community.
+    pub dialled: Dialled,
     /// The connection's binding from an earlier session, if any (restart persistence).
     pub binding: Option<Binding>,
     /// The caller's stored anti-rollback state for the community (§4.3 rule 5).
@@ -77,6 +80,7 @@ impl SessionConfig {
         Self {
             host,
             community_id,
+            dialled: Dialled::Unknown,
             binding: None,
             accepted: None,
             rotations: Vec::new(),

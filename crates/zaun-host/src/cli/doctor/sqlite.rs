@@ -31,7 +31,7 @@ fn uri(path: &Path, query: &str) -> String {
 /// connection would leave new `-wal` and `-shm` files behind; when `in_use` is false and
 /// there is no `-wal`, the file is opened `immutable` instead, which creates nothing. While
 /// the database is in use its `-wal` and `-shm` exist already and are shared as usual.
-pub(super) fn open_read_only(path: &Path, in_use: bool) -> Result<Connection, String> {
+pub(in crate::cli) fn open_read_only(path: &Path, in_use: bool) -> Result<Connection, String> {
     let mut wal = path.as_os_str().to_owned();
     wal.push("-wal");
     let query = if in_use || Path::new(&wal).exists() {

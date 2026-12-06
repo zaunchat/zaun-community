@@ -9,11 +9,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use zaun_community_protocol::command::object::{IcePolicy, IceServer};
-use zaun_community_protocol::crypto::SecretKey;
-use zaun_community_protocol::ids::HostId;
+use zaun_community_protocol::ids::{HostId, Incarnation};
 use zaun_community_protocol::keys::PublicKey;
 use zaun_community_protocol::limits;
 
+use crate::HostKeys;
 use crate::clock::Clock;
 use crate::conn::ConnTable;
 use crate::db::DbError;
@@ -235,13 +235,15 @@ impl std::fmt::Debug for Engine {
 }
 
 impl Engine {
-    /// Opens (or creates) the host database at `db_path` and restores state.
+    /// Opens (or creates) the host database at `db_path` and restores state, as the host
+    /// `keys` name (the signing key and the host secret, `secret.key`).
     ///
     /// # Errors
-    /// [`EngineError`] when the database cannot be opened or holds invalid state.
+    /// [`EngineError`] when the database cannot be opened or holds invalid state, also
+    /// [`DbError::SecretKeyMismatch`] for a host secret other than the one `host.db` knows.
     pub fn open(
         db_path: &Path,
-        host_key: SecretKey,
+        keys: HostKeys,
         config: EngineConfig,
         clock: Arc<dyn Clock>,
     ) -> Result<Self, EngineError> {
@@ -256,7 +258,12 @@ impl Engine {
             )],
             _ => Vec::new(),
         };
-        db.seal_secrets(&host_key)?;
+        let HostKeys {
+            host: host_key,
+            secret,
+        } = keys;
+        db.seal_secrets(&host_key, &secret)?;
+        let incarnation = db.transaction(|tx| crate::db::incarnation::load_or_create(tx))?;
         let public = host_key.public_key();
         let id = zaun_community_protocol::crypto::host_id(&public);
         let window = config
@@ -264,6 +271,8 @@ impl Engine {
             .clamp(limits::IN_FLIGHT_MIN, limits::IN_FLIGHT_MAX);
         let host = HostInfo {
             key: host_key,
+            secret,
+            incarnation,
             public,
             id,
             text_budget: config.text_budget,
@@ -318,6 +327,25 @@ impl Engine {
     #[must_use]
     pub fn host_public_key(&self) -> &PublicKey {
         &self.host.public
+    }
+
+    /// The host database's incarnation, sent in every welcome (§6.3).
+    #[must_use]
+    pub const fn incarnation(&self) -> Incarnation {
+        self.host.incarnation
+    }
+
+    /// Makes and stores a new incarnation (after `zaun-host import`): every client drops its
+    /// cursors at its next welcome and resyncs.
+    ///
+    /// # Errors
+    /// [`DbError`] when it cannot be stored.
+    pub fn regenerate_incarnation(&mut self) -> Result<Incarnation, DbError> {
+        let fresh = self
+            .db
+            .transaction(|tx| crate::db::incarnation::regenerate(tx))?;
+        self.host.incarnation = fresh;
+        Ok(fresh)
     }
 
     /// Processes one transport event.

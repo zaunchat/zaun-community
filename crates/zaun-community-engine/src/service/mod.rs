@@ -67,6 +67,7 @@ pub use error::{ServiceError, body_error, denial, refusal};
 pub use event_json::{envelope as event_envelope, render as render_event};
 pub(crate) use invite_link::{redact_response, restore_response};
 pub(crate) use ix::timers::interaction_timers;
+pub use migration::REAUTH_STALE_MS;
 pub(crate) use moderation::lock_expire::moderation_tick;
 pub(crate) use presence::status_timers;
 pub use types::{EnvelopeInfo, HelloProof, HostInfo, LiveEvent, SessionChanges, SessionInfo};

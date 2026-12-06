@@ -63,10 +63,10 @@ fn init_needs_a_data_dir_and_takes_servers_optionally() {
 
 #[test]
 fn the_other_commands_take_a_config_source() {
-    assert_eq!(p(&["run"]).unwrap(), Command::Run(ConfigSource::Default));
+    assert_eq!(p(&["run"]).unwrap(), run(ConfigSource::Default, None));
     assert_eq!(
         p(&["serve", "--config", "/c.toml"]).unwrap(),
-        Command::Run(ConfigSource::File("/c.toml".into()))
+        run(ConfigSource::File("/c.toml".into()), None)
     );
     assert_eq!(
         p(&["address", "--data-dir", "/d"]).unwrap(),
@@ -78,16 +78,77 @@ fn the_other_commands_take_a_config_source() {
     );
     assert_eq!(
         p(&["status"]).unwrap(),
-        Command::Status(ConfigSource::Default)
+        Command::Status {
+            source: ConfigSource::Default,
+            passphrase_file: None
+        }
     );
     assert_eq!(
         p(&["doctor"]).unwrap(),
-        Command::Doctor(ConfigSource::Default)
+        Command::Doctor {
+            source: ConfigSource::Default,
+            passphrase_file: None
+        }
     );
     assert_eq!(
         p(&["doctor", "-d", "/d"]).unwrap(),
-        Command::Doctor(ConfigSource::DataDir("/d".into()))
+        Command::Doctor {
+            source: ConfigSource::DataDir("/d".into()),
+            passphrase_file: None
+        }
     );
+}
+
+fn run(source: ConfigSource, passphrase_file: Option<&str>) -> Command {
+    Command::Run {
+        source,
+        passphrase_file: passphrase_file.map(PathBuf::from),
+    }
+}
+
+#[test]
+fn run_status_and_doctor_take_the_store_passphrase_file() {
+    assert_eq!(
+        p(&["run", "--passphrase-file", "/run/p"]).unwrap(),
+        run(ConfigSource::Default, Some("/run/p"))
+    );
+    assert_eq!(
+        p(&["status", "-d", "/d", "--passphrase-file", "/run/p"]).unwrap(),
+        Command::Status {
+            source: ConfigSource::DataDir("/d".into()),
+            passphrase_file: Some("/run/p".into())
+        }
+    );
+    assert!(matches!(
+        p(&["doctor", "--passphrase-file", "/run/p"]).unwrap(),
+        Command::Doctor {
+            passphrase_file: Some(_),
+            ..
+        }
+    ));
+    assert!(p(&["run", "--passphrase-file"]).is_err());
+    assert!(p(&["run", "--passphrase-file", "/a", "--passphrase-file", "/b"]).is_err());
+    assert!(p(&["address", "--passphrase-file", "/a"]).is_err());
+}
+
+#[test]
+fn backup_and_restore_take_a_directory() {
+    assert_eq!(
+        p(&["backup", "-d", "/d", "/backups/today"]).unwrap(),
+        Command::Backup {
+            source: ConfigSource::DataDir("/d".into()),
+            dir: "/backups/today".into()
+        }
+    );
+    assert_eq!(
+        p(&["restore", "/backups/today"]).unwrap(),
+        Command::Restore {
+            source: ConfigSource::Default,
+            dir: "/backups/today".into()
+        }
+    );
+    assert!(p(&["backup"]).is_err());
+    assert!(p(&["restore", "/a", "/b"]).is_err());
 }
 
 #[test]
