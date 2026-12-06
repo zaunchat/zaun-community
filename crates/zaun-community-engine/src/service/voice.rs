@@ -1,6 +1,7 @@
 //! Voice channels (specification §8.12): `voice.join`, `voice.leave`, `voice.update`,
-//! `voice.signal`, `voice.keys`, `voice.moderate`, and [`reconcile`], which ends the stays of
-//! members who lost access or their connection.
+//! `voice.signal`, `voice.keys`, `voice.moderate` (`voice.keys.request` is
+//! `voice_keys_request`), and [`reconcile`], which ends the stays of members who lost access
+//! or their connection.
 //!
 //! The host never handles media. It keeps who is in which voice channel, relays signalling
 //! and wrapped keys to the one participant they name (live, never stored), and announces
@@ -348,7 +349,7 @@ pub fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
 }
 
 /// The actor's stay, and `to`'s stay when it is in the same channel (and not the actor).
-fn peer(
+pub(super) fn peer(
     ctx: &Ctx<'_>,
     to: MemberId,
 ) -> Result<(ParticipantRecord, Option<ParticipantRecord>), ServiceError> {

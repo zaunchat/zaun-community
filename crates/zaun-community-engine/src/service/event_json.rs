@@ -42,6 +42,7 @@ pub fn body(event: &Event) -> serde_json::Result<Value> {
         E::VoiceUpdated(b) => v(b),
         E::VoiceSignal(b) => v(b),
         E::VoiceKeys(b) => v(b),
+        E::VoiceKeysRequest(b) => v(b),
         E::SignalTyping(b) => v(b),
         E::BotUpdated(b) => v(b),
         E::BotRemoved(b) => v(b),

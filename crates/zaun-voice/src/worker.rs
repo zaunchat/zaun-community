@@ -1,11 +1,12 @@
-//! The thread that sends a voice session's commands (`voice.signal`, `voice.keys`) through its
-//! [`VoiceLink`], so the media thread never waits for the host.
+//! The thread that sends a voice session's commands (`voice.signal`, `voice.keys`,
+//! `voice.keys.request`) through its [`VoiceLink`], so the media thread never waits for the
+//! host.
 
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use crossbeam_channel::{Receiver, Sender, TrySendError};
-use zaun_community_protocol::command::voice::{Keys, Signal};
+use zaun_community_protocol::command::voice::{Keys, KeysRequest, Signal};
 
 use super::VoiceEvent;
 use super::session::VoiceLink;
@@ -14,6 +15,7 @@ use super::session::VoiceLink;
 pub(crate) enum Cmd {
     Signal(Signal),
     Keys(Keys),
+    KeysRequest(KeysRequest),
 }
 
 /// Runs until the media thread drops its sender.
@@ -35,6 +37,10 @@ pub(crate) fn spawn(
                         .keys(body)
                         .err()
                         .map(|e| format!("the keys were not relayed: {e}")),
+                    Cmd::KeysRequest(body) => link
+                        .keys_request(body)
+                        .err()
+                        .map(|e| format!("a request for keys was not relayed: {e}")),
                 };
                 if let Some(text) = refused
                     && let Err(TrySendError::Disconnected(_)) =

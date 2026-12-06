@@ -131,6 +131,7 @@ pub fn charges(
         | C::VoiceUpdate(_)
         | C::VoiceSignal(_)
         | C::VoiceKeys(_)
+        | C::VoiceKeysRequest(_)
         | C::VoiceModerate(_) => {
             bill.add(me, K::Voice, 1);
             bill.aggregate(community, K::Voice);
@@ -138,6 +139,9 @@ pub fn charges(
                 (C::VoiceKeys(_), Some((c, m))) => bill.add(Who::MemberKeys(c, m), K::Voice, 1),
                 (C::VoiceSignal(b), Some((c, m))) => {
                     bill.add(Who::MemberTarget(c, m, b.to), K::Voice, 1);
+                }
+                (C::VoiceKeysRequest(b), Some((c, m))) => {
+                    bill.add(Who::MemberKeysRequest(c, m, b.to), K::Voice, 1);
                 }
                 _ => {}
             }
