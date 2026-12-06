@@ -187,7 +187,7 @@ fn watchers_order(mut out: Vec<MemberId>, except: &[MemberId]) -> Vec<MemberId> 
     out
 }
 
-/// [`filter`] over `candidates` only, appending to `out`.
+/// [`filter`] over `candidates` only, appending to `out`; their rows are read at once.
 fn filter_among(
     conn: &Connection,
     c: CommunityId,
@@ -201,12 +201,13 @@ fn filter_among(
         return Ok(());
     }
     let scope = CommunityScope::load(conn, c, now)?;
-    for &m in candidates {
-        if let Some(actor) = scope.actor(conn, m)?
+    let actors = scope.actors(conn, candidates)?;
+    for m in candidates {
+        if let Some(actor) = actors.get(m)
             && states.contains(&actor.state())
-            && keep(&actor)
+            && keep(actor)
         {
-            out.push(m);
+            out.push(*m);
         }
     }
     Ok(())
@@ -219,14 +220,13 @@ fn filter(
     now: u64,
     keep: impl Fn(&Actor) -> bool,
 ) -> rusqlite::Result<Vec<MemberId>> {
-    let mut out = Vec::new();
     let scope = CommunityScope::load(conn, c, now)?;
-    for m in member_state::ids_in(conn, c, states)? {
-        if let Some(actor) = scope.actor(conn, m)?
-            && keep(&actor)
-        {
-            out.push(m);
-        }
+    let ids = member_state::ids_in(conn, c, states)?;
+    let mut out = Vec::new();
+    // A thousand members' rows at a time, so a large community is never all in memory.
+    for chunk in ids.chunks(1024) {
+        let actors = scope.actors(conn, chunk)?;
+        out.extend(chunk.iter().filter(|m| actors.get(m).is_some_and(&keep)));
     }
     Ok(out)
 }

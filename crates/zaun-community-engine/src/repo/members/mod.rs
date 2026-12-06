@@ -9,4 +9,4 @@ pub mod status;
 mod table;
 
 pub use record::{AdmissionOverride, ExitReason, MemberRecord};
-pub use table::{get, insert, key};
+pub use table::{get, get_many, insert, key};

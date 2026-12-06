@@ -1,0 +1,111 @@
+//! Who gets one pending outbox row now (§10.5 tiers): a member-stream event its recorded
+//! recipients; a channel event every pushable connection of the community whose member is
+//! admitted, can view the channel and whose floor is below the event.
+
+use std::collections::hash_map::Entry;
+use std::sync::Arc;
+
+use zaun_community_protocol::permissions::Resolved;
+
+use crate::Engine;
+use crate::conn::Queued;
+use crate::distrib::cache::Cache;
+use crate::distrib::strip;
+use crate::distrib::tier::{Push, mentions_of, push_for};
+use crate::prelude::*;
+use crate::repo::events::{self, Pending};
+use crate::service::render_event;
+
+/// One delivery: the member of a community, the queued item and how it is pushed.
+pub(super) type Delivery = (CommunityId, MemberId, Queued, Push);
+
+impl Engine {
+    /// Who gets `p` now, with the rendered envelope and how (§10.5 tiers).
+    ///
+    /// For a channel event the recipients' rows are read for all of them at once, and their
+    /// permissions resolved once per class of equal inputs ([`crate::service::SharedResolutions`]).
+    pub(super) fn recipients(
+        &self,
+        p: &Pending,
+        now: u64,
+        cache: &mut Cache,
+    ) -> Result<Vec<Delivery>, ServiceError> {
+        let conn = self.db.conn();
+        let c = p.community;
+        let mut out = Vec::new();
+        let Some((ch, seq)) = p.channel else {
+            for (m, mseq) in events::recipients(conn, p.event_id)? {
+                let item = Queued {
+                    json: render_event(&p.payload, Some(mseq))?.into(),
+                    member_seq: Some(mseq),
+                    channel: None,
+                };
+                out.push((c, m, item, Push::Full));
+            }
+            return Ok(out);
+        };
+        let targets: Vec<MemberId> = self
+            .conns
+            .iter()
+            .filter(|s| s.pushable(now))
+            .filter_map(|s| s.binding.filter(|(bc, _)| *bc == c).map(|(_, m)| m))
+            .collect();
+        if targets.is_empty() {
+            return Ok(out);
+        }
+
+        cache.load_channel(conn, c, ch, now)?;
+        cache.load_actors(conn, c, &targets, now)?;
+        let Some(Some(shared)) = cache.channels.get_mut(&(c, ch)) else {
+            return Ok(out);
+        };
+        // One resolution answers both visibility and the push tier.
+        let mut viewers: Vec<(MemberId, Resolved)> = Vec::new();
+        for m in targets {
+            let actor = cache.actors.get(&(c, m)).and_then(Option::as_ref);
+            let Some(actor) = actor.filter(|a| a.state().is_admitted()) else {
+                continue;
+            };
+            let perms = shared.of(actor);
+            if perms.has(Permissions::VIEW_CHANNEL) {
+                viewers.push((m, perms));
+            }
+        }
+        let ids: Vec<MemberId> = viewers.iter().map(|(m, _)| *m).collect();
+        let floors = cache.floors(conn, c, ch, &ids)?;
+
+        // Rendered once; every recipient but a bot without `message_content` shares it.
+        let json: Arc<str> = render_event(&p.payload, Some(seq))?.into();
+        let mentions = mentions_of(&p.payload);
+        for ((m, perms), floor) in viewers.into_iter().zip(floors) {
+            let (Some(Some(actor)), Some(Some(shared))) =
+                (cache.actors.get(&(c, m)), cache.channels.get(&(c, ch)))
+            else {
+                continue;
+            };
+            if seq <= floor {
+                continue;
+            }
+            let strip = match actor.member.bot_id {
+                None => false,
+                Some(_) => match cache.stripped.entry((c, m)) {
+                    Entry::Occupied(e) => *e.get(),
+                    Entry::Vacant(e) => *e.insert(strip::needs_stripping(conn, c, m)?),
+                },
+            };
+            let json = if strip {
+                strip::for_bot(conn, c, m, &json)?.into()
+            } else {
+                Arc::clone(&json)
+            };
+            let push = push_for(actor, shared.view(), &perms, mentions.as_ref());
+            let item = Queued {
+                json,
+                member_seq: None,
+                channel: Some((ch, seq)),
+            };
+            out.push((c, m, item, push));
+        }
+        Ok(out)
+    }
+}

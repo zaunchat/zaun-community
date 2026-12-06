@@ -33,11 +33,13 @@ pub(crate) mod voice;
 pub use presence::state as presence_state;
 
 pub use attachments::upload::{UploadOutcome, notify_uploader};
+pub use channels::resolutions::SharedResolutions;
 pub use channels::view::{ChannelView, floor_of, floor_or_head};
-pub use common::actor::{Actor, CommunityScope};
+pub use common::actor::Actor;
 pub use common::audience::{
     Audience, resolve as resolve_audience, resolve_among as resolve_audience_among,
 };
+pub use common::community_scope::CommunityScope;
 pub use common::ctx::Ctx;
 pub use common::error::{ServiceError, body_error, denial, refusal};
 pub use common::event_json::{envelope as event_envelope, render as render_event};
