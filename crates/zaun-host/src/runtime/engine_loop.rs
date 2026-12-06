@@ -112,7 +112,8 @@ fn log_silence(notice: Option<super::silence::Notice>, log: Logger) {
         Some(super::silence::Notice::Silent { for_ms }) => log.warn(format_args!(
             "no frame from any member for {} min. A quiet community looks the same, but if \
              members are online the host is not hearing them: look above for `another client \
-             took its queue` or `relays unreachable`. A restart subscribes every queue again",
+             took its queue` (simplex-client subscribes again after an END, up to 3 times in \
+             10 minutes) or `relays unreachable`. A restart subscribes every queue again",
             for_ms / 60_000
         )),
         Some(super::silence::Notice::Back) => {

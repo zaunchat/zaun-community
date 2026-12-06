@@ -136,10 +136,8 @@ impl Bridge {
                 .busy_for
                 .is_some_and(|d| d.as_millis() >= u128::from(watch::BUSY_MS));
             if long && self.busy_warned.due(bot, now) {
-                self.log.warn(format_args!(
-                    "bot {key}: {}",
-                    watch::stage(Some(status))
-                ));
+                self.log
+                    .warn(format_args!("bot {key}: {}", watch::stage(Some(status))));
             }
         }
     }
