@@ -1,15 +1,9 @@
-//! Descriptor and delegation validity (specification §4.3). Pure: the verifier's stored
-//! state and `now_ms` are parameters, and the updated state is returned.
+//! Descriptor validity and the anti-rollback state (specification §4.3).
 
-mod pair;
-mod rollback;
-
-pub use pair::{ValidPair, delegation_expired, validate_pair};
-
-use super::descriptor::{CommunityDescriptor, DelegationRef};
-use super::error::{SignedError, ValidityError};
-use super::object::Signed;
-use super::rotation::{ChainHead, SignedRootRotation, claimed_genesis, verify_chain};
+use crate::signed::descriptor::{CommunityDescriptor, DelegationRef};
+use crate::signed::error::{SignedError, ValidityError};
+use crate::signed::object::Signed;
+use crate::signed::rotation::{ChainHead, SignedRootRotation, claimed_genesis, verify_chain};
 use crate::crypto::content_hash;
 use crate::ids::CommunityId;
 use crate::json::SignedJson;
@@ -42,10 +36,10 @@ pub struct AcceptedState {
 /// A descriptor that passed rule 1 and the descriptor parts of rule 5.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidDescriptor {
-    descriptor: Signed<CommunityDescriptor>,
-    chain: ChainHead,
+    pub(super) descriptor: Signed<CommunityDescriptor>,
+    pub(super) chain: ChainHead,
     /// Its chain is longer than the accepted one: the revision and epoch floors were reset.
-    rotated: bool,
+    pub(super) rotated: bool,
 }
 
 impl ValidDescriptor {
@@ -128,7 +122,7 @@ pub fn validate_descriptor(
         return Err(ValidityError::SuiteBelowMinimum);
     }
     let rotated = match accepted {
-        Some(a) => rollback::check(a, &chain_head, &signed)?,
+        Some(a) => super::rollback::check(a, &chain_head, &signed)?,
         None => false,
     };
     Ok(ValidDescriptor {

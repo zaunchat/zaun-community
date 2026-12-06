@@ -1,13 +1,8 @@
-//! `CommunityDescriptor` (specification §4.1, ctx `zaun/v1/descriptor`).
+//! The `CommunityDescriptor` object and its claimed embedded rotation (specification §4.1).
 
-mod codec;
-mod parts;
-mod rules;
-
-pub use parts::{AdmissionMode, AdmissionSummary, DelegationRef, Discovery, VerificationLevel};
-
-use super::object::{SignedObject, read_format};
-use super::rotation::SignedRootRotation;
+use super::{AdmissionSummary, DelegationRef, Discovery};
+use crate::signed::object::{SignedObject, read_format};
+use crate::signed::rotation::SignedRootRotation;
 use crate::crypto::Context;
 use crate::encoding::{DecodeError, Reader};
 use crate::ids::CommunityId;
@@ -78,7 +73,7 @@ impl SignedObject for CommunityDescriptor {
 /// `genesis_next_hash` and `next_root_hash`); nothing after field 7 is decoded.
 ///
 /// It only chooses the candidate rotation chain. That chain and the descriptor are then
-/// authenticated by [`super::verify_chain`] and the descriptor's signature, before the
+/// authenticated by [`crate::signed::verify_chain`] and the descriptor's signature, before the
 /// descriptor is decoded (§3.6).
 ///
 /// # Errors
@@ -92,5 +87,5 @@ pub fn claimed_embedded_rotation(
     let _revision = r.u64()?;
     let _root: PublicKey = r.get()?;
     let _commitments = r.fixed(64)?;
-    Ok(r.list(rules::ROTATIONS_MAX, Reader::get)?.pop())
+    Ok(r.list(super::rules::ROTATIONS_MAX, Reader::get)?.pop())
 }

@@ -1,21 +1,10 @@
-//! `BotPackage` (ctx `zaun/v1/bot-package`, specification §4.9, ADR-0019): the signed header
-//! of a bot package. It names the bot, its version and publisher, the WIT world it targets,
-//! and the `SHA3-256` of the manifest and the component, so the publisher's signature covers
-//! the whole `.zbot` file.
+//! The signed header of a bot package and its canonical encoding (specification §4.9).
 
-mod container;
-mod rules;
-
-pub use container::{
-    PACKAGE_MAGIC, PACKAGE_VERSION, PackageError, ParsedPackage, VerifiedPackage, parse_package,
-    verify_package, write_package, write_unsigned_package,
-};
-pub use rules::{SUPPORTED_WORLDS, compare_versions, valid_app_id, valid_version, valid_world};
-
-use super::object::{FORMAT_V1, SignedObject, read_format};
+use super::{valid_app_id, valid_version, valid_world};
 use crate::crypto::Context;
 use crate::encoding::{Decode, DecodeError, Encode, EncodeError, Reader, Writer};
 use crate::keys::{PUBLIC_KEY_LEN, PublicKey};
+use crate::signed::object::{FORMAT_V1, SignedObject, read_format};
 
 /// The package format this header describes.
 pub const PACKAGE_FORMAT: &str = "zaun-bot/v1";

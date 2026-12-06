@@ -1,21 +1,7 @@
-//! `RootRotation` and `SignedRootRotation` (specification §4.6, ctx `zaun/v1/root-rotation`).
-//!
-//! Pre-rotation (KERI style): every root key commits to the next one with
-//! `next_root_hash(k)`; the genesis commitment is part of the `CommunityId`. A rotation
-//! reveals the committed key, is signed by it **alone**, and carries the next commitment. A
-//! thief holding only the current root key therefore cannot rotate, and the owner recovers by
-//! rotating with the pre-committed (recovery) key.
+//! The `RootRotation` object and its field rules (specification §4.6).
 
-mod chain;
-mod head;
-mod link;
-
-pub use chain::{claimed_genesis, verify_chain};
-pub use head::ChainHead;
-pub use link::SignedRootRotation;
-
-use super::fields::{Rule, decode_checked, encode_checked, ensure};
-use super::object::{FORMAT_V1, SignedObject, read_format};
+use crate::signed::fields::{Rule, decode_checked, encode_checked, ensure};
+use crate::signed::object::{FORMAT_V1, SignedObject, read_format};
 use crate::crypto::{self, Context};
 use crate::encoding::{Decode, DecodeError, Encode, EncodeError, Reader, Writer};
 use crate::ids::CommunityId;
