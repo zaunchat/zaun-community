@@ -51,7 +51,12 @@ pub(crate) struct Parts {
     pub(crate) config: Vec<(String, String)>,
     /// The contract the component was built against.
     pub(crate) world: World,
+    /// When the export call (or the start) running now began; `None` while idle.
+    pub(crate) busy: Busy,
 }
+
+/// When the bot's thread entered the call it is in, for [`Runtime::status`](crate::Runtime::status).
+pub(crate) type Busy = Arc<Mutex<Option<std::time::Instant>>>;
 
 /// The linker for every bot: minimal WASI 0.2 plus the `zaun:bot` imports.
 pub(crate) fn linker(engine: &wasmtime::Engine) -> wasmtime::Result<Linker<State>> {

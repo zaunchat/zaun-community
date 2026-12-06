@@ -49,6 +49,27 @@ struct Supervisor {
     ready: Option<Value>,
 }
 
+/// Marks the bot's thread busy for as long as it lives (one call).
+struct BusyCall<'a>(&'a crate::instance::Busy);
+
+impl<'a> BusyCall<'a> {
+    fn enter(busy: &'a crate::instance::Busy) -> Self {
+        *busy
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(crate::clock::now());
+        Self(busy)
+    }
+}
+
+impl Drop for BusyCall<'_> {
+    fn drop(&mut self) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+}
+
 /// Runs a bot until it is stopped (`stop`, or the sender dropped) or disabled. Once `stop`
 /// is set, queued inputs are dropped unhandled.
 pub(crate) fn run(parts: Parts, rx: &Receiver<Msg>, stop: &AtomicBool) {
@@ -147,7 +168,11 @@ impl Supervisor {
         if self.retry_at.is_some_and(|at| crate::clock::now() < at) {
             return false;
         }
-        match Instance::start(&self.parts) {
+        let started = {
+            let _busy = BusyCall::enter(&self.parts.busy);
+            Instance::start(&self.parts)
+        };
+        match started {
             Ok((instance, registration)) => {
                 let registered = match registration.commands.as_slice() {
                     [] => Ok(Vec::new()),
@@ -215,7 +240,10 @@ impl Supervisor {
         if !self.ensure() {
             return None;
         }
-        let result = f(self.instance.as_mut()?);
+        let result = {
+            let _busy = BusyCall::enter(&self.parts.busy);
+            f(self.instance.as_mut()?)
+        };
         match result {
             Ok(r) => {
                 self.collect_timers();

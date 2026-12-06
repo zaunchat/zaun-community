@@ -12,7 +12,7 @@ use wasmtime::component::Linker;
 use crate::engine::Shared;
 use crate::grants::Grants;
 use crate::http::HttpConfig;
-use crate::instance::{Parts, linker};
+use crate::instance::{Busy, Parts, linker};
 use crate::limits::Limits;
 use crate::link::HostLink;
 use crate::report::{BotInput, RuntimeReport};
@@ -50,9 +50,20 @@ pub enum RuntimeError {
 
 struct Loaded {
     tx: Sender<Msg>,
+    busy: Busy,
     /// Set by [`Runtime::unload`]: the bot's thread handles nothing more.
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+}
+
+/// What a loaded bot's thread is doing, for a host's watchdog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BotStatus {
+    /// Inputs waiting in its queue.
+    pub queued: usize,
+    /// How long the call it is in has run (an export call, or starting the instance); `None`
+    /// while it waits for input.
+    pub busy_for: Option<std::time::Duration>,
 }
 
 /// The hosted-bot runtime.
@@ -147,8 +158,10 @@ impl Runtime {
             kv_path,
             reports: self.reports_tx.clone(),
             config,
+            busy: Busy::default(),
         };
         let stop = Arc::new(AtomicBool::new(false));
+        let busy = Arc::clone(&start.busy);
         let (tx, rx) = crossbeam_channel::bounded(limits.queue_len.max(1));
         let thread = {
             let stop = Arc::clone(&stop);
@@ -167,6 +180,7 @@ impl Runtime {
             bot_id.to_owned(),
             Loaded {
                 tx,
+                busy,
                 stop,
                 thread: Some(thread),
             },
@@ -263,6 +277,22 @@ impl Runtime {
             .map_err(|e| RuntimeError::Engine(format!("thread: {e}")))
     }
 
+    /// What the bot's thread is doing: its queue and the call it is in. `None` when it is
+    /// not loaded.
+    #[must_use]
+    pub fn status(&self, bot_id: &str) -> Option<BotStatus> {
+        let bots = self.bots.lock().ok()?;
+        let bot = bots.get(bot_id)?;
+        let since = *bot
+            .busy
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Some(BotStatus {
+            queued: bot.tx.len(),
+            busy_for: since.map(|t| crate::clock::now().saturating_duration_since(t)),
+        })
+    }
+
     /// The ids of the loaded bots.
     #[must_use]
     pub fn loaded(&self) -> Vec<String> {
@@ -330,6 +360,7 @@ struct Start {
     kv_path: Option<PathBuf>,
     reports: Sender<RuntimeReport>,
     config: Vec<(String, String)>,
+    busy: Busy,
 }
 
 impl Start {
@@ -363,6 +394,7 @@ impl Start {
             guard: Arc::default(),
             config: self.config,
             world,
+            busy: self.busy,
         })
     }
 }

@@ -54,8 +54,22 @@ impl Bridge {
     }
 
     fn frame(&mut self, to: &TransportRef, text: &str) {
-        let Some(bot) = self.bot_of(to) else { return };
         let now = self.setup.clock.now_ms();
+        let Some(bot) = self.bot_of(to) else {
+            // The engine believes in a bot connection the bridge does not have: whatever it
+            // sends there (interactions included) is lost.
+            if self
+                .unknown_warned_ms
+                .is_none_or(|t| now.saturating_sub(t) >= 60_000)
+            {
+                self.unknown_warned_ms = Some(now);
+                self.log.warn(format_args!(
+                    "bots: engine output for {}, which no loaded bot has; dropped",
+                    to.0
+                ));
+            }
+            return;
+        };
         let events = match self.conns.get_mut(&bot) {
             Some(conn) => conn.session.receive(text, now),
             None => return,
@@ -163,6 +177,7 @@ impl Bridge {
 
     pub(super) fn stop(&mut self, bot: BotId) {
         self.runtime.unload(&bot.to_b64());
+        self.watch.forget_bot(bot);
         if let Some(mut conn) = self.conns.remove(&bot) {
             conn.fail_all("bot stopped");
             drop(self.setup.link.inbound().send(Inbound::Closed(conn.tref)));

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/zaun-community-protocol", "crates/zaun-community-engine", "crates/zaun-host", "crates/zaun-bench", "crates/zaun-bot-runtime", "crates/zaun-voice"]
 
 [workspace.package]
-version = "0.4.2"
+version = "0.4.3"
 edition = "2024"
 rust-version = "1.95"
 repository = "https://github.com/zaunchat/zaun-community"
@@ -51,7 +51,7 @@ zaun-voice = { path = "crates/zaun-voice" }
 # (a file put up once for many members). Pinned to a pushed revision so in-progress edits never
 # break the host build. For local co-development, override with
 # `[patch."https://github.com/zaunchat/zaun-client"]`.
-simplex-client = { git = "https://github.com/zaunchat/zaun-client", rev = "feea700f814468042e8a34488a6f438a3ee9f216", default-features = false, features = ["native"] }
+simplex-client = { git = "https://github.com/zaunchat/zaun-client", rev = "bf61f0df33cc0e39c3d003c25974a64abcbf4875", default-features = false, features = ["native"] }
 toml = "0.9"
 # Bundle encryption at rest (ADR-0013): the versions and features simplex-client already
 # builds, so no crate is compiled twice.
@@ -96,8 +96,3 @@ debug = "line-tables-only"
 debug = false
 opt-level = 3
 
-
-# TEMP local patch: the fork's fix/host-privacy branch (received texts not kept, quieter
-# logs) until it is pushed; then bump `simplex-client`'s rev above and drop this block.
-[patch."https://github.com/zaunchat/zaun-client"]
-simplex-client = { path = "/home/abdulrahman/projects/zaun-client-privacy" }
