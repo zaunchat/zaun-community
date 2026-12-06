@@ -118,14 +118,14 @@ pub(super) fn open_community(
     clock: Arc<dyn Clock>,
     setup: impl FnOnce(&mut Engine) + Send + 'static,
 ) -> (Pipeline, Owner, CommunityId, String) {
-    let host_key = SecretKey::generate().unwrap();
-    let host_pk = host_key.public_key();
+    let keys = zaun_community_engine::HostKeys::generate().unwrap();
+    let host_pk = keys.host.public_key();
     let log = Logger::new(Level::Off);
     let db = dir.join("host.db");
     let engine_clock = Arc::clone(&clock);
     let mut pipeline = Pipeline::start_engine(
         move || {
-            let mut engine = Engine::open(&db, host_key, config, engine_clock)?;
+            let mut engine = Engine::open(&db, keys, config, engine_clock)?;
             setup(&mut engine);
             Ok(engine)
         },
@@ -168,6 +168,7 @@ pub(super) fn open_community(
     let host = HostInfo::new(host_pk, vec!["simplex:/contact#/?v=2&smp=test".to_owned()]);
     let g = genesis(
         &SecretKey::generate().unwrap(),
+        &SecretKey::generate().unwrap().public_key(),
         &owner_key.public_key(),
         DescriptorContent::new("Bots"),
         &host,
