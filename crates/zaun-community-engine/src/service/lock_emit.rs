@@ -9,9 +9,9 @@ use serde::Serialize;
 use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 
-use super::ServiceError;
-use super::event_json::envelope;
 use crate::repo::{counters, events};
+use crate::service::ServiceError;
+use crate::service::event_json::envelope;
 
 /// Appends `event` to the member stream of each of `members` (already resolved): one
 /// `events` + `outbox` row and one journal row per member with its next `member_seq`.

@@ -7,9 +7,9 @@ use zaun_community_protocol::command::object::Empty;
 use zaun_community_protocol::event::{ChannelDeleted, Event};
 use zaun_community_protocol::model::ChannelKind;
 
-use super::visibility::{Viewers, settle};
-use super::{announce, audit, object, reload, store, sync, target};
 use crate::repo::channels;
+use crate::service::channel_admin::visibility::{Viewers, settle};
+use crate::service::channel_admin::{announce, audit, object, reload, store, sync, target};
 use crate::service::community_admin::clear_system_channel;
 use crate::service::{Audience, ChannelView, Ctx, Handled, ok};
 

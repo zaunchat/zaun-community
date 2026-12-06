@@ -23,7 +23,7 @@ pub enum DbError {
         mode: u32,
     },
     /// The database was written by a newer binary (`PRAGMA user_version` above
-    /// [`SCHEMA_VERSION`](super::SCHEMA_VERSION)), or holds a version no binary writes.
+    /// [`SCHEMA_VERSION`](crate::db::SCHEMA_VERSION)), or holds a version no binary writes.
     #[error(
         "database schema version {found} is not supported (this binary knows up to {supported})"
     )]

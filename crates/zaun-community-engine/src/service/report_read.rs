@@ -6,10 +6,10 @@ use zaun_community_protocol::command::report::{Get, List, Page};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::ReportId;
 
-use super::mod_reports::{self, ReportRow};
-use super::report_view::{Viewer, render};
-use super::{Ctx, Handled, ServiceError, ok};
 use crate::service::budget::{Budget, json_len};
+use crate::service::moderation::mod_reports::{self, ReportRow};
+use crate::service::moderation::report_view::{Viewer, render};
+use crate::service::{Ctx, Handled, ServiceError, ok};
 use zaun_community_protocol::limits::PAGE_BYTES;
 
 /// Report `id` as a moderator may act on it: `NOT_FOUND` when missing or about the actor.

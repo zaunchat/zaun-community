@@ -1,14 +1,14 @@
-//! Unit tests of [`super::lock_expire::moderation_tick`] and the lockdown row codec on a bare
+//! Unit tests of [`crate::service::moderation::lock_expire::moderation_tick`] and the lockdown row codec on a bare
 //! schema (foreign keys off, so no community fixture is needed).
 
 use rusqlite::{Connection, params};
 use zaun_community_protocol::ids::{CommunityId, LockdownId, MemberId};
 use zaun_community_protocol::permissions::LockdownRestrictions as L;
 
-use super::lock_expire::moderation_tick;
-use super::mod_lockdown_ops;
-use super::mod_lockdowns::{self, LockdownRow};
 use crate::repo::audit::active_lockdown;
+use crate::service::moderation::lock_expire::moderation_tick;
+use crate::service::moderation::mod_lockdown_ops;
+use crate::service::moderation::mod_lockdowns::{self, LockdownRow};
 
 const DAY: u64 = 86_400_000;
 

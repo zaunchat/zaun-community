@@ -3,7 +3,7 @@
 use rusqlite::{Connection, params};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 
-use super::sql;
+use crate::repo::sql;
 
 /// One stored event in a stream read: its sequence and its payload text.
 #[derive(Debug, Clone, PartialEq, Eq)]

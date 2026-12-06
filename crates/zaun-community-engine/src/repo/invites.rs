@@ -4,8 +4,8 @@
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, InviteId, MemberId, RoleId};
 
-pub use super::invite_ops::{add_use, list, revoke, roles};
-use super::sql;
+pub use crate::repo::invite_ops::{add_use, list, revoke, roles};
+use crate::repo::sql;
 
 /// An `invites` row, without its community.
 #[derive(Debug, Clone, PartialEq, Eq)]

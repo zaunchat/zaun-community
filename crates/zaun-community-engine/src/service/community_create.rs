@@ -10,13 +10,15 @@ use zaun_community_protocol::signed::{
     MemberKeyRegistration, Purpose, RegistrationExpectation, Scopes, ValidPair, validate_pair,
 };
 
-use super::community_setup::{creation_allowed, everyone, general_channel, validity_object};
-use super::{Ctx, Handled, ServiceError, defaults, ok};
 use crate::repo::communities::{CommunityRecord, CommunityState};
 use crate::repo::members::MemberRecord;
 use crate::repo::{
     admission, channels, communities, connections, counters, delivery, members, roles,
 };
+use crate::service::community_setup::{
+    creation_allowed, everyone, general_channel, validity_object,
+};
+use crate::service::{Ctx, Handled, ServiceError, defaults, ok};
 
 /// Verifies the owner's signed pair for this host, applies the creation policy and creates the
 /// community: owner member, `@everyone`, a `general` text channel, counters, and the binding.

@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use zaun_community_protocol::envelope::{ErrorBody, RateCategory, RateScope};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 
-use super::rl_bucket::{Bucket, Rule};
-use super::rl_rules::Rules;
+use crate::pipeline::guard::rl_bucket::{Bucket, Rule};
+use crate::pipeline::guard::rl_rules::Rules;
 
 /// Buckets kept before idle ones are dropped.
 const SWEEP_AT: usize = 50_000;

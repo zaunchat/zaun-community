@@ -38,9 +38,9 @@ use zaun_community_protocol::command::Command;
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::ids::{CommunityId, RoleId};
 
-use super::{Ctx, Handled, ServiceError, not_yet, ok};
 use crate::bot_policy::BotPolicy;
 use crate::repo::{bots, roles};
+use crate::service::{Ctx, Handled, ServiceError, not_yet, ok};
 
 /// Routes `bot.*` (§8.13).
 ///

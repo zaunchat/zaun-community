@@ -9,8 +9,8 @@ use zaun_community_protocol::command::invite::{UsePage, Uses};
 use zaun_community_protocol::command::object::InviteUse;
 use zaun_community_protocol::envelope::ErrorBody;
 
-use super::{Ctx, Handled, ok};
 use crate::repo::invites;
+use crate::service::{Ctx, Handled, ok};
 
 /// Routes this group's commands.
 ///
@@ -19,7 +19,7 @@ use crate::repo::invites;
 pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
     match command {
         Command::InviteUses(b) => uses(ctx, b),
-        _ => super::not_yet(),
+        _ => crate::service::not_yet(),
     }
 }
 

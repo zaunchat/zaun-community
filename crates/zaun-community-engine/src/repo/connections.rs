@@ -4,7 +4,7 @@
 use rusqlite::{Connection, params};
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 
-use super::sql;
+use crate::repo::sql;
 
 /// The `connections.transport` value the engine writes; the adapter's own name for the
 /// connection is `transport_ref`.

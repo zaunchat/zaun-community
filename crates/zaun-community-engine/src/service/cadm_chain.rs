@@ -14,8 +14,8 @@ use zaun_community_protocol::signed::{
     CommunityDescriptor, RootRotation, SignedError, SignedObject, SignedRootRotation,
 };
 
-use super::store;
 use crate::service::ServiceError;
+use crate::service::community_admin::store;
 
 /// Decodes stored descriptor bytes. They were verified when accepted (ADR-0006), so a
 /// failure here is a corrupt row.

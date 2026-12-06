@@ -3,7 +3,7 @@
 use rusqlite::{Connection, params};
 use zaun_community_protocol::ids::{CommunityId, MemberId, RoleId};
 
-use super::sql;
+use crate::repo::sql;
 
 /// Assigns `role` to `member`, both in `community`. Assigning a held role again is a no-op.
 ///

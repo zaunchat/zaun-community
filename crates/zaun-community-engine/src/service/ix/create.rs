@@ -6,11 +6,11 @@ use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::{InteractionId, MessageId};
 use zaun_community_protocol::model::ChannelKind;
 
-use super::super::message::channel_of;
-use super::super::{Ctx, Handled, ok};
-use super::{deliver, options, select, submit};
 use crate::repo::interactions::BotRow;
 use crate::repo::messages::MessageRecord;
+use crate::service::ix::{deliver, options, select, submit};
+use crate::service::message::channel_of;
+use crate::service::{Ctx, Handled, ok};
 
 /// A checked interaction, ready to deliver.
 pub(super) struct Prepared {

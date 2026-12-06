@@ -9,10 +9,10 @@ use zaun_community_protocol::signed::{
     AdmissionMode, AdmissionSummary, CommunityDescriptor, SignedObject, VerificationLevel,
 };
 
-use super::super::{ServiceError, defaults};
-use super::mbr_sql::int;
 use crate::repo::admission::{self, PolicyRecord};
 use crate::repo::communities;
+use crate::service::membership::mbr_sql::int;
+use crate::service::{ServiceError, defaults};
 use crate::tick::default_activity;
 
 fn level_of(preset: &str) -> PolicyLevel {

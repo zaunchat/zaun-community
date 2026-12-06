@@ -5,8 +5,8 @@ use rusqlite::{Connection, params};
 use zaun_community_protocol::command::object::Embed;
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, MessageId, ReportId};
 
-use super::mod_codec as sql;
 use crate::repo::messages::{embeds_column, embeds_of};
+use crate::service::moderation::mod_codec as sql;
 
 /// One evidence item: a host snapshot of a message the reporter selected.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -6,8 +6,8 @@ use zaun_community_protocol::envelope::{VersionRange, negotiate};
 use zaun_community_protocol::ids::Challenge;
 use zaun_community_protocol::signed::{HostSessionProof, SignedObject};
 
-use super::{Ctx, Handled, HelloProof, defaults, ok, views};
 use crate::repo::{communities, connections, delivery};
+use crate::service::{Ctx, Handled, HelloProof, defaults, ok, views};
 
 /// Negotiates the version, issues a fresh challenge and proves the host key over the client's
 /// nonce. A retry of the same hello (same `request_id` and body) keeps the challenge it was

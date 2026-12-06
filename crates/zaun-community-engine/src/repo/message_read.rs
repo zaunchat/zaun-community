@@ -3,8 +3,8 @@
 use rusqlite::{Connection, params};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, MessageId};
 
-use super::messages::{COLUMNS, MessageRecord, decode};
-use super::sql;
+use crate::repo::messages::{COLUMNS, MessageRecord, decode};
+use crate::repo::sql;
 
 /// A page of live messages of `ch` with `low < created_seq < high`, at most `limit`;
 /// ascending from `low` when `ascending`, else descending from `high`.

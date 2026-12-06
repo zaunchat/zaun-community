@@ -5,10 +5,10 @@
 use rusqlite::Connection;
 use zaun_community_protocol::ids::{AuditId, CommunityId};
 
-use super::ServiceError;
-use super::lock_view::announce;
-use super::{mod_lockdown_ops, mod_lockdowns, mod_report_ops};
 use crate::repo::audit::{self, AuditRecord};
+use crate::service::ServiceError;
+use crate::service::moderation::lock_view::announce;
+use crate::service::moderation::{mod_lockdown_ops, mod_lockdowns, mod_report_ops};
 
 /// One day, ms.
 const DAY_MS: u64 = 24 * 3_600_000;

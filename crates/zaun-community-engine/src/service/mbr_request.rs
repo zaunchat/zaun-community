@@ -16,14 +16,14 @@ use zaun_community_protocol::signed::{
     SignedObject,
 };
 
-use super::super::chan::grant_floors;
-use super::super::invite_join::cursors;
-use super::super::moderation::lock_query::active_restrictions;
-use super::super::{Actor, Audience, Ctx, Handled, ServiceError, ok, views};
-use super::{mbr_queue, mbr_view};
 use crate::repo::communities;
 use crate::repo::members::MemberRecord;
 use crate::repo::{admission, connections, counters, delivery, member_state, members, rejections};
+use crate::service::chan::grant_floors;
+use crate::service::invite_join::cursors;
+use crate::service::membership::{mbr_queue, mbr_view};
+use crate::service::moderation::lock_query::active_restrictions;
+use crate::service::{Actor, Audience, Ctx, Handled, ServiceError, ok, views};
 
 /// Admits the requester: verifies the purpose-3 registration, refuses closed admission,
 /// banned keys and paused joins with one code (`ADMISSION_CLOSED`, §11), decides the state

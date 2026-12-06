@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::command::object::Ban;
 use zaun_community_protocol::ids::{BanId, ChannelId, CommunityId, MemberId, MessageId};
 
-use super::mr_sql::{id, int, uint};
+use crate::service::member::mr_sql::{id, int, uint};
 
 /// A new ban, keyed by the member-key hash.
 #[derive(Debug, Clone)]

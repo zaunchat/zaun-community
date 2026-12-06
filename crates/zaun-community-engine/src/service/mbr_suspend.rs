@@ -7,10 +7,10 @@ use zaun_community_protocol::limits::PAGE_BYTES;
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::members;
 
-use super::super::budget::{fit, json_len};
-use super::super::{Ctx, Handled, ServiceError, ok};
-use super::{mbr_queue, mbr_sql, mbr_view};
 use crate::repo::members as member_rows;
+use crate::service::budget::{fit, json_len};
+use crate::service::membership::{mbr_queue, mbr_sql, mbr_view};
+use crate::service::{Ctx, Handled, ServiceError, ok};
 
 /// Suspends a `probation` or `active` member until `until` (absent = until restored). The
 /// binding stays (§6.4: a suspended member may issue what a pending one may); it holds no

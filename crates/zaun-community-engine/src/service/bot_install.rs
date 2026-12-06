@@ -7,13 +7,13 @@ use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::ids::{BotId, CommunityId};
 use zaun_community_protocol::limits::BOTS_PER_COMMUNITY;
 
-use super::card::{card, load_effect};
-use super::events::{announce, check_grants};
-use super::member::{insert_member, managed_role, welcome};
-use super::owner_community;
-use super::pkg::{Package, from_attachment};
 use crate::bot_policy::BotPolicy;
 use crate::repo::bots::{self, BotRow};
+use crate::service::bot::card::{card, load_effect};
+use crate::service::bot::events::{announce, check_grants};
+use crate::service::bot::member::{insert_member, managed_role, welcome};
+use crate::service::bot::owner_community;
+use crate::service::bot::pkg::{Package, from_attachment};
 use crate::service::{Actor, Ctx, Handled, ServiceError, ok};
 
 /// `bot.install`: the owner; the host allows installs over the protocol.

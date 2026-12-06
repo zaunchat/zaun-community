@@ -37,7 +37,7 @@ pub(super) mod visibility;
 
 use zaun_community_protocol::command::Command;
 
-use super::{Ctx, Handled};
+use crate::service::{Ctx, Handled};
 
 /// Routes this group's commands.
 ///
@@ -50,7 +50,7 @@ pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
         Command::MemberUpdate(b) => edit::update(ctx, b),
         Command::MemberRolesUpdate(b) => {
             let ids: Vec<_> = b.add.iter().chain(&b.remove).copied().collect();
-            super::bot::unmanaged(ctx, &ids)?;
+            crate::service::bot::unmanaged(ctx, &ids)?;
             roles::update(ctx, b)
         }
         // A kicked or banned hosted bot is disabled and stopped (§8.13).
@@ -59,7 +59,7 @@ pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
         Command::MemberUnban(b) => bans::unban(ctx, b),
         Command::MemberBans(b) => bans::list(ctx, b),
         Command::MemberTimeout(b) => timeout::timeout(ctx, b),
-        _ => super::not_yet(),
+        _ => crate::service::not_yet(),
     }
 }
 
@@ -69,6 +69,6 @@ fn bot_gone(
     reply: serde_json::Value,
 ) -> Handled {
     let c = ctx.community()?;
-    super::bot::member_removed(ctx, c, m)?;
+    crate::service::bot::member_removed(ctx, c, m)?;
     Ok(reply)
 }

@@ -9,7 +9,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension};
 use zaun_community_protocol::ids::Incarnation;
 
-use super::{DbError, Writer};
+use crate::db::{DbError, Writer};
 
 /// The `host_meta` key.
 pub const KEY: &str = "incarnation";

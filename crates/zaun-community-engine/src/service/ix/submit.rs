@@ -10,11 +10,11 @@ use zaun_community_protocol::command::object::{
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::InteractionId;
 
-use super::super::{Actor, ChannelView, Ctx, ServiceError};
-use super::create::Prepared;
-use super::entities::Lookup;
-use super::{invalid_state, select};
 use crate::repo::interactions;
+use crate::service::ix::create::Prepared;
+use crate::service::ix::entities::Lookup;
+use crate::service::ix::{invalid_state, select};
+use crate::service::{Actor, ChannelView, Ctx, ServiceError};
 
 /// A modal as stored on the interaction that opened it.
 #[derive(Debug, Clone, Serialize, Deserialize)]

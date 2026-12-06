@@ -9,9 +9,9 @@ use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::limits::{PAGE_BYTES, SNAPSHOT_PAGE};
 use zaun_community_protocol::model::ChannelKind;
 
-use super::budget::{Budget, json_len};
-use super::{ChannelView, Ctx, Handled, ok, views};
 use crate::repo::{communities, counters, roles};
+use crate::service::budget::{Budget, json_len};
+use crate::service::{ChannelView, Ctx, Handled, ok, views};
 
 /// `sync.snapshot`: one part, paged by id (§10.1): at most `limit` items, cut sooner when
 /// their JSON would pass `PAGE_BYTES` (the first always goes), `next` resuming after the
@@ -65,7 +65,7 @@ pub fn snapshot(ctx: &mut Ctx<'_>, body: &Snapshot) -> Handled {
                     let mut object = views::channel(&view, Some(head));
                     if view.rec.kind == ChannelKind::Voice {
                         object.voice_participants =
-                            Some(super::voice_roster(ctx.tx, c, view.id())?);
+                            Some(crate::service::voice_roster(ctx.tx, c, view.id())?);
                     }
                     if !page.push(id, SnapshotItem::Channel(Box::new(object))) {
                         break;

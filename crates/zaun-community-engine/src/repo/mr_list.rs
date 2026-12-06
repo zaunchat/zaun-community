@@ -5,7 +5,7 @@ use rusqlite::{Connection, ToSql, params};
 use zaun_community_protocol::command::member::MemberOrder;
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 
-use super::mr_sql::{id, int};
+use crate::service::member::mr_sql::{id, int};
 
 /// What one `member.list` page asks for.
 #[derive(Debug, Clone, Copy)]

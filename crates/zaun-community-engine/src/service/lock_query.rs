@@ -3,7 +3,7 @@
 //! `invite.redeem`, `membership.request`), `disable_invite_redeem` (`invite.redeem`) and
 //! `restrict_expensive` ([`expensive_cut`], [`member_page_limit`]). The permission-bit
 //! restrictions are already applied by the resolver, and the forced slowmode by
-//! `message.send` through [`super::Actor::forced_slowmode_s`].
+//! `message.send` through [`crate::service::Actor::forced_slowmode_s`].
 //!
 //! `restrict_expensive` (specification §8.10) binds every member but the owner and the
 //! holders of `BAN_MEMBERS` or `MANAGE_SAFETY` (S11), administrators without them included:
@@ -21,8 +21,8 @@ use zaun_community_protocol::permissions::{
     EXPENSIVE_HISTORY_DEPTH, EXPENSIVE_MEMBER_PAGE, LockdownRestrictions,
 };
 
-use super::Actor;
 use crate::repo::audit::active_lockdown;
+use crate::service::Actor;
 
 /// Whether `restrict_expensive` binds `actor` at `now` (owner, `BAN_MEMBERS` and
 /// `MANAGE_SAFETY` holders exempt).

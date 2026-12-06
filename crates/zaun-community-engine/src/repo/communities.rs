@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::signed::delegation_expired;
 
-use super::sql;
+use crate::repo::sql;
 
 /// `communities.state`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

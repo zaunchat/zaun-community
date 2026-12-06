@@ -4,7 +4,7 @@
 use rusqlite::{Connection, params};
 use zaun_community_protocol::ids::{CommunityId, LockdownId, MemberId};
 
-use super::mod_codec as sql;
+use crate::service::moderation::mod_codec as sql;
 
 /// Ends lockdown `id` of `c` at `at`; `by` is `None` for the host timer.
 ///

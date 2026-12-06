@@ -1,5 +1,5 @@
 //! `audit.list` (specification §8.8). Routed by [`route`]. Entries are written by
-//! [`super::Ctx::audit`].
+//! [`crate::service::Ctx::audit`].
 
 #[path = "../repo/rx_audit.rs"]
 mod rx_audit;
@@ -15,8 +15,8 @@ use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::ChannelId;
 use zaun_community_protocol::limits::PAGE_BYTES;
 
-use super::budget::{fit, json_len};
-use super::{ChannelView, Ctx, Handled, ServiceError, ok};
+use crate::service::budget::{fit, json_len};
+use crate::service::{ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// Routes this group's commands.
 ///
@@ -25,7 +25,7 @@ use super::{ChannelView, Ctx, Handled, ServiceError, ok};
 pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
     match command {
         Command::AuditList(b) => list(ctx, b),
-        _ => super::not_yet(),
+        _ => crate::service::not_yet(),
     }
 }
 

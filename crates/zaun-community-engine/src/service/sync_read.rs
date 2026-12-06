@@ -9,13 +9,13 @@ use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::ChannelId;
 use zaun_community_protocol::limits::PAGE_BYTES;
 
-use super::budget::{Budget, json_len};
-use super::history_rule::Window;
-use super::moderation::lock_query::expensive_cut;
-use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok, render_event};
 use crate::distrib::strip::{for_bot, needs_stripping};
 use crate::repo::events::StreamEvent;
 use crate::repo::{counters, events};
+use crate::service::budget::{Budget, json_len};
+use crate::service::history_rule::Window;
+use crate::service::moderation::lock_query::expensive_cut;
+use crate::service::{Actor, ChannelView, Ctx, Handled, ServiceError, ok, render_event};
 
 /// A stream's events and whether more follow.
 type StreamPage = (Vec<Box<RawValue>>, bool);

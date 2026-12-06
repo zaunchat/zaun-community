@@ -9,9 +9,9 @@ use zaun_community_protocol::ids::RoleId;
 use zaun_community_protocol::limits::ROLES_PER_COMMUNITY;
 use zaun_community_protocol::permissions::roles::role_create;
 
-use super::{announce_moves, broadcast, moved};
 use crate::repo::roles::{self, RoleRecord};
 use crate::service::member::mr_roles;
+use crate::service::role::{announce_moves, broadcast, moved};
 use crate::service::{Ctx, Handled, ok, views};
 
 /// `role.create`: `MANAGE_ROLES`; bits held by the actor (H3) unless owner/`ADMINISTRATOR`.

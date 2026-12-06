@@ -6,7 +6,7 @@ use rusqlite::{Connection, params};
 use zaun_community_protocol::ids::{CommunityId, RoleId};
 use zaun_community_protocol::permissions::{ChannelOverride, Grant, OverrideTarget, Role};
 
-use super::{Actor, ChannelView};
+use crate::service::{Actor, ChannelView};
 
 /// Roles about to be granted by one actor, each with its channel overrides.
 #[derive(Debug, Default)]

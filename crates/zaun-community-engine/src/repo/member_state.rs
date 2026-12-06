@@ -5,8 +5,8 @@ use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::model::MembershipState;
 
-use super::members::MemberRecord;
-use super::sql;
+use crate::repo::members::MemberRecord;
+use crate::repo::sql;
 
 /// The member of `c` registered with member-key hash `hash`, if any.
 ///

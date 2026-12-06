@@ -18,7 +18,7 @@ use zaun_community_protocol::event::{Event, ReactionChanged};
 use zaun_community_protocol::limits::REACTIONS_PER_MESSAGE;
 use zaun_community_protocol::permissions::members as checks;
 
-use super::{Actor, Ctx, Handled, ServiceError, ok};
+use crate::service::{Actor, Ctx, Handled, ServiceError, ok};
 
 /// Routes this group's commands.
 ///
@@ -28,7 +28,7 @@ pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
     match command {
         Command::ReactionAdd(b) => add(ctx, b),
         Command::ReactionRemove(b) => remove(ctx, b),
-        _ => super::not_yet(),
+        _ => crate::service::not_yet(),
     }
 }
 

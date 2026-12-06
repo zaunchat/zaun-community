@@ -6,9 +6,9 @@ use zaun_community_protocol::command::member::Update;
 use zaun_community_protocol::event::Event;
 use zaun_community_protocol::permissions::members as checks;
 
-use super::mr_members;
-use super::view::{self, Viewer};
 use crate::repo::members;
+use crate::service::member::mr_members;
+use crate::service::member::view::{self, Viewer};
 use crate::service::{Audience, Ctx, Handled, ServiceError, ok};
 
 /// `member.update`: one's own name with `CHANGE_NICKNAME`; another's with `MANAGE_NICKNAMES`,

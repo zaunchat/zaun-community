@@ -4,9 +4,9 @@ use zaun_community_protocol::command::object::Grants;
 use zaun_community_protocol::event::{BotRemoved, CommandsUpdated, Event};
 use zaun_community_protocol::ids::CommunityId;
 
-use super::card::card;
 use crate::bot_policy::BotPolicy;
 use crate::repo::bots::{self, BotRow};
+use crate::service::bot::card::card;
 use crate::service::{Audience, Ctx, ServiceError};
 
 /// `bot.updated` with the card, to every admitted member.

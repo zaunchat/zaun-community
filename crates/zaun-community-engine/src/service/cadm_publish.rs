@@ -8,9 +8,11 @@ use zaun_community_protocol::event::{DescriptorUpdated, Event};
 use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::signed::{Signed, claimed_embedded_rotation, validate_descriptor};
 
-use super::checks::{accepted_state, icon, operates, owner_of, record, refusal};
-use super::{chain, operated, store};
 use crate::repo::communities::{self, CommunityRecord};
+use crate::service::community_admin::checks::{
+    accepted_state, icon, operates, owner_of, record, refusal,
+};
+use crate::service::community_admin::{chain, operated, store};
 use crate::service::{Audience, Ctx, END_GRACE_MS, Handled, ServiceError, ok};
 
 /// `community.descriptor.publish`: the owner, or (recovery) the member whose key a

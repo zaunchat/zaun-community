@@ -14,10 +14,10 @@ use zaun_community_protocol::permissions::overrides::{
 };
 use zaun_community_protocol::permissions::{Channel, Override, OverrideTarget, Resolved};
 
-use super::chan::grant_floors_for_channel;
-use super::{Actor, Audience, ChannelView, Ctx, Handled, ServiceError, ok, views};
 use crate::repo::channels::{self, ChannelRecord};
 use crate::repo::{counters, overrides, roles};
+use crate::service::chan::grant_floors_for_channel;
+use crate::service::{Actor, Audience, ChannelView, Ctx, Handled, ServiceError, ok, views};
 
 /// `channel.create`: `MANAGE_CHANNELS` (and in the parent category), overrides checked as by
 /// `channel.permissions.update` in the channel being created,

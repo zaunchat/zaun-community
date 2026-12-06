@@ -4,12 +4,12 @@ use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::{History, HistoryPage};
 use zaun_community_protocol::limits::PAGE_BYTES;
 
-use super::budget::{Budget, json_len};
-use super::history_rule::Window;
-use super::message::channel_of;
-use super::moderation::lock_query::{expensive_cut, lockdown_denial};
-use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok, views};
 use crate::repo::messages;
+use crate::service::budget::{Budget, json_len};
+use crate::service::history_rule::Window;
+use crate::service::message::channel_of;
+use crate::service::moderation::lock_query::{expensive_cut, lockdown_denial};
+use crate::service::{Actor, ChannelView, Ctx, Handled, ServiceError, ok, views};
 
 /// Whether `actor` may read live message `m` of `view`'s channel now under the history rules
 /// of `message.history` (§10.6, `history_rule`), and within a lockdown's

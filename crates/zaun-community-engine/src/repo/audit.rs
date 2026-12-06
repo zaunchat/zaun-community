@@ -6,7 +6,7 @@ use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::ids::{AuditId, ChannelId, CommunityId, MemberId};
 use zaun_community_protocol::permissions::{Lockdown, LockdownRestrictions};
 
-use super::sql;
+use crate::repo::sql;
 
 /// One audit entry to insert.
 #[derive(Debug, Clone, PartialEq, Eq)]

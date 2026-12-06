@@ -8,10 +8,10 @@ use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::{AttachmentId, ChannelId, MemberId, MessageId, RoleId};
 use zaun_community_protocol::model::{ChannelKind, MembershipState};
 
-use super::super::message_history::readable;
-use super::super::{Actor, ChannelView, Ctx, ServiceError, views};
 use crate::repo::attachments::{self, State};
 use crate::repo::{members, messages, roles};
+use crate::service::message_history::readable;
+use crate::service::{Actor, ChannelView, Ctx, ServiceError, views};
 
 /// Looks ids up for one invoker and collects what it found.
 pub(super) struct Lookup<'c, 'a> {

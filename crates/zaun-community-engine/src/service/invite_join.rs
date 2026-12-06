@@ -5,11 +5,11 @@ use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::permissions::Role;
 use zaun_community_protocol::permissions::invites::redeemable_roles;
 
-use super::chan::floor_of;
-use super::role_grants::Grants;
-use super::{Actor, ChannelView, Ctx, ServiceError};
 use crate::repo::invites::{self, InviteRecord};
 use crate::repo::{counters, member_roles, roles};
+use crate::service::chan::floor_of;
+use crate::service::role_grants::Grants;
+use crate::service::{Actor, ChannelView, Ctx, ServiceError};
 
 /// Default roles the issuer could still assign now (permissions §4.7); the rest are dropped.
 pub(super) fn apply_default_roles(

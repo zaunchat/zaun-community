@@ -5,11 +5,11 @@ use zaun_community_protocol::command::object::{ChannelFloor, ChannelHead, Resync
 use zaun_community_protocol::command::sync::{ChannelEvents, EventsPage, Resume, Resumed};
 use zaun_community_protocol::limits::{PAGE_BYTES, RESUME_EVENTS_PER_STREAM};
 
-use super::budget::{Budget, json_len};
-use super::history_rule::Window;
-use super::sync_read::{Start, channel_read, channel_start, member_read, member_start};
-use super::{ChannelView, Ctx, Handled, ServiceError, ok};
 use crate::repo::counters;
+use crate::service::budget::{Budget, json_len};
+use crate::service::history_rule::Window;
+use crate::service::sync_read::{Start, channel_read, channel_start, member_read, member_start};
+use crate::service::{ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// `sync.resume`: up to 50 events per stream, hidden and new channels, floors (§10.3), within
 /// `PAGE_BYTES`. Lifts a flow-control stall.
@@ -113,7 +113,7 @@ pub fn resume(ctx: &mut Ctx<'_>, body: &Resume) -> Handled {
 /// `PAGE_BYTES` (`has_more: false`, the longer, is what was measured).
 fn fill(
     ctx: &Ctx<'_>,
-    actor: &super::Actor,
+    actor: &crate::service::Actor,
     out: &mut Resumed,
     member: Option<Start>,
     starts: &[Start],

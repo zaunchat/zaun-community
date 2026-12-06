@@ -6,8 +6,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::envelope::{ErrorBody, RateCategory, RateScope};
 use zaun_community_protocol::ids::{CommunityId, HostId, InviteId};
 
-use super::rl_bucket::Rule;
-use super::rl_rules::Rules;
+use crate::pipeline::guard::rl_bucket::Rule;
+use crate::pipeline::guard::rl_rules::Rules;
 
 const HOUR: u64 = 3_600_000;
 /// Windows older than this are deleted (`schema.md`, retention).

@@ -8,7 +8,7 @@ use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::ids::{CommunityId, LockdownId, MemberId};
 use zaun_community_protocol::permissions::LockdownRestrictions as L;
 
-use super::mod_codec as sql;
+use crate::service::moderation::mod_codec as sql;
 
 /// One lockdown row.
 #[derive(Debug, Clone, PartialEq, Eq)]

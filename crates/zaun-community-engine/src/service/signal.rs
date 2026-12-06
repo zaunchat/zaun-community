@@ -9,7 +9,7 @@ use zaun_community_protocol::command::Command;
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::json::Patch;
 
-use super::{Ctx, Handled, ok};
+use crate::service::{Ctx, Handled, ok};
 
 /// Routes this group's commands: typing → `{channel_id}` once the member may view and post
 /// in the channel; presence → `{viewing?}` with the viewed channel (or `null` for none or a
@@ -40,6 +40,6 @@ pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
                 }
             }
         }
-        _ => super::not_yet(),
+        _ => crate::service::not_yet(),
     }
 }

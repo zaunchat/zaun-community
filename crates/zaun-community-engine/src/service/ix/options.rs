@@ -11,10 +11,10 @@ use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::CommandId;
 use zaun_community_protocol::permissions::Resolved as Perms;
 
-use super::super::{Actor, ChannelView, Ctx, ServiceError};
-use super::create::Prepared;
-use super::entities::Lookup;
 use crate::repo::{app_commands, interactions};
+use crate::service::ix::create::Prepared;
+use crate::service::ix::entities::Lookup;
+use crate::service::{Actor, ChannelView, Ctx, ServiceError};
 
 /// What the invoker sent.
 pub(super) struct Request<'b> {

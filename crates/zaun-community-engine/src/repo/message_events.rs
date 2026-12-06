@@ -16,9 +16,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 use zaun_community_protocol::ids::{CommunityId, MessageId};
 
-use super::messages::{self, MessageRecord};
-use super::sql;
-use super::streams::text;
+use crate::repo::messages::{self, MessageRecord};
+use crate::repo::sql;
+use crate::repo::streams::text;
 
 /// The `host_meta` key asking for [`backfill`] (written by migration 0015).
 const BACKFILL_KEY: &str = "backfill.message_events";

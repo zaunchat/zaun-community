@@ -9,9 +9,9 @@ use zaun_community_protocol::event::Event;
 use zaun_community_protocol::json::Patch;
 use zaun_community_protocol::permissions::safety;
 
-use super::super::{Audience, Ctx, Handled, ServiceError, ok, resolve_audience};
-use super::mbr_sql::int;
-use super::mbr_store;
+use crate::service::membership::mbr_sql::int;
+use crate::service::membership::mbr_store;
+use crate::service::{Audience, Ctx, Handled, ServiceError, ok, resolve_audience};
 
 /// The full policy for `MANAGE_SAFETY` holders, otherwise the public summary (any bound
 /// member, `pending` included).

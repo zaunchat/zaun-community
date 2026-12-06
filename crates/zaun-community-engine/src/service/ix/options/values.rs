@@ -5,8 +5,8 @@ use zaun_community_protocol::command::object::{
 };
 use zaun_community_protocol::envelope::ErrorBody;
 
-use super::super::super::{ChannelView, ServiceError};
-use super::super::entities::Lookup;
+use crate::service::ix::entities::Lookup;
+use crate::service::{ChannelView, ServiceError};
 
 const FIELD: &str = "options.value";
 /// Largest integer a JSON number carries exactly (§2).

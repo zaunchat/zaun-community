@@ -8,11 +8,11 @@ use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::BotId;
 use zaun_community_protocol::model::MembershipState;
 
-use super::card::card;
-use super::events::announce;
-use super::owner_community;
 use crate::repo::bots::{self, BotRow};
 use crate::repo::{communities, members};
+use crate::service::bot::card::card;
+use crate::service::bot::events::announce;
+use crate::service::bot::owner_community;
 use crate::service::{Actor, Audience, Ctx, Handled, ok, views};
 
 /// `bot.register`: the owner marks an active member (not the owner) as an external bot.

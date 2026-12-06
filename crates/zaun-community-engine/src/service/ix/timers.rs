@@ -6,9 +6,9 @@
 use rusqlite::Connection;
 use zaun_community_protocol::event::{Event, FailReason, InteractionFailed};
 
-use super::super::event_json::envelope;
-use super::super::{Audience, LiveEvent, ServiceError};
 use crate::repo::interactions;
+use crate::service::event_json::envelope;
+use crate::service::{Audience, LiveEvent, ServiceError};
 
 /// Defers external bots' interactions, fails overdue ones and deletes expired ones;
 /// returns the live events to push.
@@ -19,7 +19,7 @@ pub(crate) fn interaction_timers(
     tx: &Connection,
     now: u64,
 ) -> Result<Vec<LiveEvent>, ServiceError> {
-    let mut out = super::auto_defer::auto_defer(tx, now)?;
+    let mut out = crate::service::ix::auto_defer::auto_defer(tx, now)?;
     for (c, mut row) in interactions::overdue(tx, now)? {
         row.state = "failed".to_owned();
         interactions::save(tx, c, &row)?;

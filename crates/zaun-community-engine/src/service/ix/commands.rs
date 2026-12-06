@@ -4,9 +4,9 @@ use zaun_community_protocol::command::app::{Commands, Set};
 use zaun_community_protocol::event::{CommandsUpdated, Event};
 use zaun_community_protocol::ids::CommandId;
 
-use super::super::{Audience, Ctx, Handled, ok};
-use super::bot_actor;
 use crate::repo::app_commands;
+use crate::service::ix::bot_actor;
+use crate::service::{Audience, Ctx, Handled, ok};
 
 /// `command.set`: the bot replaces its commands; names keep their ids. Every admitted member
 /// learns the new list (`command.updated`).

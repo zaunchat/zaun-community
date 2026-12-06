@@ -3,7 +3,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 
-use super::sql;
+use crate::repo::sql;
 
 /// A member's custom status.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

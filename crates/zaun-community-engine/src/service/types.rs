@@ -9,7 +9,7 @@ use zaun_community_protocol::ids::{
 use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::keys::PublicKey;
 
-use super::Audience;
+use crate::service::Audience;
 
 /// The host's identity and limits.
 #[derive(Debug)]
@@ -43,7 +43,7 @@ pub struct HostInfo {
     /// Where `voice.join` reads changing TURN credentials from.
     pub ice_credentials: crate::IceCredentialSlot,
     /// Live presence (§10.5), in memory only.
-    pub presences: std::cell::RefCell<super::presence_state::Presences>,
+    pub presences: std::cell::RefCell<crate::service::presence_state::Presences>,
 }
 
 /// The envelope fields a handler may need.

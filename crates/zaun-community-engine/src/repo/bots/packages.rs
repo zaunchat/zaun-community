@@ -3,7 +3,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::ids::CommunityId;
 
-use super::sql;
+use crate::repo::sql;
 
 /// Stores `bytes` under `sha3` (kept if already there).
 ///

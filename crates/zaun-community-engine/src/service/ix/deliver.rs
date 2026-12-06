@@ -6,9 +6,9 @@ use zaun_community_protocol::event::{Event, FailReason, InteractionFailed};
 use zaun_community_protocol::ids::InteractionId;
 use zaun_community_protocol::limits::{INTERACTION_ANSWER_MS, INTERACTION_LIFETIME_MS};
 
-use super::super::{Actor, Audience, ChannelView, Ctx, ServiceError, views};
-use super::create::Prepared;
 use crate::repo::interactions::{self, InteractionRow};
+use crate::service::ix::create::Prepared;
+use crate::service::{Actor, Audience, ChannelView, Ctx, ServiceError, views};
 
 /// Saves the interaction and sends it to the bot, or fails it with `bot_unavailable` when the
 /// bot is not enabled or not connected.

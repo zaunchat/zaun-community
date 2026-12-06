@@ -8,8 +8,8 @@ use zaun_community_protocol::command::object::{
 };
 use zaun_community_protocol::ids::{CommunityId, MemberId, MessageId, ReportId};
 
-use super::mod_codec as sql;
-use super::mod_report_text as t;
+use crate::service::moderation::mod_codec as sql;
+use crate::service::moderation::mod_report_text as t;
 
 /// One report row.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -6,9 +6,9 @@ use zaun_community_protocol::command::member::Timeout;
 use zaun_community_protocol::event::{Event, MemberTimedOut};
 use zaun_community_protocol::permissions::members as checks;
 
-use super::mr_members;
-use super::view::{self, Viewer};
 use crate::repo::members;
+use crate::service::member::mr_members;
+use crate::service::member::view::{self, Viewer};
 use crate::service::{Audience, Ctx, Handled, ServiceError, ok};
 
 /// `member.timeout`: `TIMEOUT_MEMBERS`, H1, H2, never the owner or an `ADMINISTRATOR`

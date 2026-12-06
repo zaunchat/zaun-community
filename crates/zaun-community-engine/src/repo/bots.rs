@@ -17,7 +17,7 @@ pub use wants::wants_event;
 use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::ids::{BotId, CommunityId, MemberId};
 
-use super::sql;
+use crate::repo::sql;
 
 const COLUMNS: &str = "bot_id, member_id, role_id, kind, app_id, name, description, version, \
     publisher, signed, package_sha3, previous_sha3, pending_sha3, manifest, pending_manifest, \

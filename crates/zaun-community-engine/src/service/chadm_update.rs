@@ -8,10 +8,12 @@ use zaun_community_protocol::json::Patch;
 use zaun_community_protocol::model::{ChannelKind, HistoryAccess};
 use zaun_community_protocol::permissions::Resolved;
 
-use super::visibility::{Viewers, settle};
-use super::{announce, audit, changes, object, reload, store, sync, target};
 use crate::repo::channels::ChannelRecord;
 use crate::repo::{counters, delivery, overrides};
+use crate::service::channel_admin::visibility::{Viewers, settle};
+use crate::service::channel_admin::{
+    announce, audit, changes, object, reload, store, sync, target,
+};
 use crate::service::{ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// `channel.update`: `VIEW_CHANNEL` + `MANAGE_CHANNELS` in the channel; a new parent must be

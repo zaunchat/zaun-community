@@ -7,10 +7,10 @@ use zaun_community_protocol::command::bot::{Configure, Configured, MASKED};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::CommunityId;
 
-use super::card::{config_values, manifest};
-use super::{found, owner_community};
 use crate::bot_policy::{BotEffect, ConfigValues};
 use crate::repo::bots::{self, BotRow};
+use crate::service::bot::card::{config_values, manifest};
+use crate::service::bot::{found, owner_community};
 use crate::service::{Ctx, Handled, ServiceError, body_error, ok};
 use crate::transport::Control;
 use zaun_community_protocol::command::Validate;

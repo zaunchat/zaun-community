@@ -5,8 +5,8 @@
 use zaun_community_protocol::envelope::RateCategory as K;
 use zaun_community_protocol::ids::{ChannelId, CommunityId};
 
-use super::rl_limiter::{Charge, Who};
-use super::rl_standing::{MODERATOR_SPARED, Standing};
+use crate::pipeline::guard::rl_limiter::{Charge, Who};
+use crate::pipeline::guard::rl_standing::{MODERATOR_SPARED, Standing};
 
 /// The charges so far, and who pays them.
 pub(super) struct Bill(pub(super) Vec<Charge>, pub(super) Standing);

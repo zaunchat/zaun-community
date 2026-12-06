@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use zaun_community_protocol::command::object::{Attachment, Availability};
 use zaun_community_protocol::ids::{AttachmentId, ChannelId, CommunityId, MemberId, MessageId};
 
-use super::sql;
+use crate::repo::sql;
 
 /// Whether the host holds the bytes yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

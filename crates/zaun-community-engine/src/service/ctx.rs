@@ -9,8 +9,8 @@ use zaun_community_protocol::permissions::{
     Access, Denial, Party, Refusal, Requirement, Resolved, required,
 };
 
-use super::{Actor, ChannelView, ServiceError, denial, refusal};
-use super::{EnvelopeInfo, HostInfo, LiveEvent, SessionChanges, SessionInfo};
+use crate::service::{Actor, ChannelView, ServiceError, denial, refusal};
+use crate::service::{EnvelopeInfo, HostInfo, LiveEvent, SessionChanges, SessionInfo};
 
 /// Everything a handler gets. See `HANDLERS.md`.
 #[derive(Debug)]

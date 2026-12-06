@@ -9,13 +9,13 @@ use zaun_community_protocol::ids::LockdownId;
 use zaun_community_protocol::permissions::{ActiveLockdown, Lockdown, LockdownRestrictions as L};
 use zaun_community_protocol::permissions::{Top, safety};
 
-use super::lock_expire::end_if_due;
-use super::lock_map::{flags, wire};
-use super::lock_view::{announce, full, view_for};
-use super::mod_lockdown_ops;
-use super::mod_lockdowns::{self, LockdownRow};
-use super::{Ctx, Handled, ok};
 use crate::repo::admission;
+use crate::service::moderation::lock_expire::end_if_due;
+use crate::service::moderation::lock_map::{flags, wire};
+use crate::service::moderation::lock_view::{announce, full, view_for};
+use crate::service::moderation::mod_lockdown_ops;
+use crate::service::moderation::mod_lockdowns::{self, LockdownRow};
+use crate::service::{Ctx, Handled, ok};
 
 /// `restrict_newcomers` window when the body gives none: one day.
 // SPEC: §8.10 makes `newcomer_window_s` optional without a default.

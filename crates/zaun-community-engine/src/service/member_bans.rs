@@ -9,8 +9,8 @@ use zaun_community_protocol::limits::PAGE_BYTES;
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::{Top, members};
 
-use super::mr_bans;
 use crate::service::budget::{fit, json_len};
+use crate::service::member::mr_bans;
 use crate::service::{Ctx, Handled, ok};
 
 /// `member.unban`: `BAN_MEMBERS`, and a top position strictly above the banning actor's at

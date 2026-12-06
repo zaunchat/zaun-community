@@ -5,8 +5,8 @@
 use zaun_community_protocol::envelope::{ErrorBody, RateCategory, RateScope, Reason};
 use zaun_community_protocol::limits::DM_UNANSWERED_PER_HOUR;
 
-use super::super::{ChannelView, Ctx, ServiceError};
 use crate::repo::dms;
+use crate::service::{ChannelView, Ctx, ServiceError};
 
 const HOUR_MS: u64 = 3_600_000;
 

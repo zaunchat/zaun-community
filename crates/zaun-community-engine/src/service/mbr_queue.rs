@@ -3,7 +3,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::ids::{CommunityId, InviteId, MemberId};
 
-use super::mbr_sql::id16;
+use crate::service::membership::mbr_sql::id16;
 
 /// A request row: `(via_invite, note, expires_at)`.
 pub(super) type RequestRow = (Option<InviteId>, Option<String>, u64);

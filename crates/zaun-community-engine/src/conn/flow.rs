@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use zaun_community_protocol::ids::ChannelId;
 
-use super::digest::Digest;
+use crate::conn::digest::Digest;
 
 /// A member is active while it sent a command or ack within this many ms (§10.5).
 pub const ACTIVE_MS: u64 = 5 * 60_000;

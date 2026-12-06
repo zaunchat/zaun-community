@@ -24,8 +24,8 @@ use zaun_community_protocol::command::community::{Icon, RotationPage, Rotations}
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::CommunityId;
 
-use super::{Ctx, Handled, ServiceError, ok};
 use crate::repo::communities::{self, CommunityRecord, CommunityState};
+use crate::service::{Ctx, Handled, ServiceError, ok};
 
 /// Routes this group's commands. Every command first checks that this host still operates
 /// the community ([`operated`]).
@@ -38,7 +38,7 @@ pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
         Command::CommunityRotations(b) => rotations(ctx, b),
         Command::CommunityUpdate(b) => update::update(ctx, b),
         Command::CommunityDescriptorPublish(b) => publish::publish(ctx, b),
-        _ => super::not_yet(),
+        _ => crate::service::not_yet(),
     }
 }
 

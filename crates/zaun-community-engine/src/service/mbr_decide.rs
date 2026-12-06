@@ -10,14 +10,14 @@ use zaun_community_protocol::ids::{CommunityId, InviteId};
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::{ConflictReason, Refusal, Role, members};
 
-use super::super::chan::grant_floors;
-use super::super::invite_join::redeemable_defaults;
-use super::super::role_grants::Grants;
-use super::super::{
+use crate::repo::{admission, connections, invites, member_roles, rejections};
+use crate::service::chan::grant_floors;
+use crate::service::invite_join::redeemable_defaults;
+use crate::service::membership::{mbr_queue, mbr_sql, mbr_view};
+use crate::service::role_grants::Grants;
+use crate::service::{
     Actor, Audience, Ctx, Handled, REMOVED_KEEP_MS, ServiceError, event_envelope, ok, views,
 };
-use super::{mbr_queue, mbr_sql, mbr_view};
-use crate::repo::{admission, connections, invites, member_roles, rejections};
 
 /// Approves a `pending` member (→ `probation`, or `active` with `skip_probation` or no
 /// probation period) or ends a `probation` early (→ `active`).

@@ -6,11 +6,11 @@ use zaun_community_protocol::command::object::{
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::MessageId;
 
-use super::super::{Actor, ChannelView, Ctx, ServiceError};
-use super::create::Prepared;
-use super::entities::Lookup;
 use crate::repo::interactions;
 use crate::repo::messages::MessageRecord;
+use crate::service::ix::create::Prepared;
+use crate::service::ix::entities::Lookup;
+use crate::service::{Actor, ChannelView, Ctx, ServiceError};
 
 fn bad(field: &str) -> ServiceError {
     ErrorBody::bad_request(Some(field)).into()

@@ -5,10 +5,10 @@ use serde_json::{Value, json};
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::model::MembershipState as S;
 
-use super::mbr_defaults::default_activity;
-use super::mbr_timer_notify::{host_audit, notify};
 use crate::repo::{connections, members};
 use crate::service::{END_GRACE_MS, ServiceError};
+use crate::tick::mbr_timers::mbr_defaults::default_activity;
+use crate::tick::mbr_timers::mbr_timer_notify::{host_audit, notify};
 
 /// A probation that ended without enough activity is checked again after this long.
 const RECHECK_MS: u64 = 10 * 60_000;

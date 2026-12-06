@@ -5,12 +5,12 @@ use zaun_community_protocol::command::object::Empty;
 use zaun_community_protocol::event::{Event, MemberLeft, RoleDeleted};
 use zaun_community_protocol::ids::{BotId, CommunityId};
 
-use super::card::unload_effects;
-use super::events::{announce_commands, announce_removed};
-use super::{found, owner_community};
 use crate::bot_policy::BotEffect;
 use crate::repo::bots::{self, BotRow};
 use crate::repo::member_state;
+use crate::service::bot::card::unload_effects;
+use crate::service::bot::events::{announce_commands, announce_removed};
+use crate::service::bot::{found, owner_community};
 use crate::service::member::mr_roles;
 use crate::service::{Audience, Ctx, Handled, ServiceError, ok};
 

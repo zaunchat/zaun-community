@@ -8,8 +8,8 @@ use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, MessageId};
 mod mentions;
 mod parts;
 
-pub use super::message_read::{page, reactions};
-use super::sql;
+pub use crate::repo::message_read::{page, reactions};
+use crate::repo::sql;
 pub use mentions::set_mentions;
 pub use parts::set_parts;
 
@@ -149,7 +149,7 @@ pub fn edit(
 /// Turns a message into a tombstone (content, embeds, components, mentions, the interaction
 /// it answered and its protocol flags removed; `secure_delete` overwrites them), and rewrites
 /// its stored `message.created` and `message.updated` events as `message.deleted`
-/// ([`message_events::redact`](super::message_events::redact)), so no path that deletes a
+/// ([`message_events::redact`](crate::repo::message_events::redact)), so no path that deletes a
 /// message leaves its text in the event log.
 ///
 /// # Errors
@@ -166,7 +166,7 @@ pub fn tombstone(
          WHERE community_id = ?1 AND message_id = ?2",
     )?
     .execute(params![c.as_bytes(), m.as_bytes(), sql::int(now)?])?;
-    super::message_events::redact(conn, c, m)?;
+    crate::repo::message_events::redact(conn, c, m)?;
     Ok(())
 }
 

@@ -4,11 +4,11 @@ use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::member::{Get, List, Page};
 use zaun_community_protocol::limits::PAGE_BYTES;
 
-use super::super::moderation::lock_query::member_page_limit;
-use super::mr_list::{self, PageQuery};
-use super::view::{self, Viewer};
 use crate::repo::members;
 use crate::service::budget::{fit, json_len};
+use crate::service::member::mr_list::{self, PageQuery};
+use crate::service::member::view::{self, Viewer};
+use crate::service::moderation::lock_query::member_page_limit;
 use crate::service::{Ctx, Handled, ok, views};
 
 /// `member.list`: members by id (or by join time with `order: "joined"`, only those joined

@@ -10,8 +10,8 @@ use rusqlite::{Connection, OptionalExtension};
 use sha3::{Digest, Sha3_256};
 use zaun_community_protocol::crypto::SecretKey;
 
-use super::{AtRestKey, SEAL, install_unseal};
 use crate::HostSecret;
+use crate::db::secrets::{AtRestKey, SEAL, install_unseal};
 
 /// The `host_meta` key of the host secret's check value.
 pub const CHECK_KEY: &str = "secrets.key_check";
@@ -39,7 +39,7 @@ fn check(secret: &HostSecret) -> [u8; 32] {
 }
 
 /// Adopts `secret` for the sealed values of `conn` (in a transaction, with
-/// [`super::install`] done for `secret`): re-seals what `host`'s old derivation sealed the
+/// [`crate::db::secrets::install`] done for `secret`): re-seals what `host`'s old derivation sealed the
 /// first time, refuses another secret afterwards. Returns how many values it re-sealed.
 ///
 /// # Errors
@@ -60,8 +60,8 @@ pub fn rekey(
         Some(_) => return Err(RekeyError::Mismatch),
         None => {}
     }
-    let old =
-        AtRestKey::legacy(host).ok_or_else(|| super::failed("secrets: key derivation failed"))?;
+    let old = AtRestKey::legacy(host)
+        .ok_or_else(|| crate::db::secrets::failed("secrets: key derivation failed"))?;
     install_unseal(conn, LEGACY_UNSEAL, old)?;
     let resealed = reseal(conn);
     conn.remove_function(LEGACY_UNSEAL, 5)?;
@@ -108,7 +108,7 @@ mod tests {
         )
         .unwrap();
         let old = AtRestKey::legacy(host).unwrap();
-        let aad = super::super::aad([b"bot_config", b"c", b"b", b"token"]);
+        let aad = crate::db::secrets::aad([b"bot_config", b"c", b"b", b"token"]);
         let sealed = old.seal(&aad, b"s3cret").unwrap();
         conn.execute(
             "INSERT INTO bot_config VALUES (X'63', X'62', 'token', ?1)",

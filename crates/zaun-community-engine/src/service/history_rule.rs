@@ -10,9 +10,9 @@
 use rusqlite::Connection;
 use zaun_community_protocol::model::HistoryAccess;
 
-use super::{Actor, ChannelView};
 use crate::repo::messages::MessageRecord;
 use crate::repo::{channels, counters, delivery};
+use crate::service::{Actor, ChannelView};
 
 /// What a policy hides at head `head` for a member whose access sequence is `access`.
 #[must_use]

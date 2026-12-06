@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use rusqlite::{Connection, params};
 use zaun_community_protocol::ids::{BotId, CommunityId};
 
-use super::super::sql;
+use crate::repo::sql;
 
 /// Bot `bot`'s values, by key.
 ///

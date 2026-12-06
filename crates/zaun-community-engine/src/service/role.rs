@@ -14,8 +14,8 @@ use zaun_community_protocol::command::object::RolePosition;
 use zaun_community_protocol::event::{Event, RolesReordered};
 use zaun_community_protocol::permissions::Role;
 
-use super::{Audience, Ctx, Handled, ServiceError};
 use crate::repo::roles::RoleRecord;
+use crate::service::{Audience, Ctx, Handled, ServiceError};
 
 /// Routes this group's commands.
 ///
@@ -25,15 +25,15 @@ pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
     match command {
         Command::RoleCreate(b) => create::create(ctx, b),
         Command::RoleUpdate(b) => {
-            super::bot::unmanaged(ctx, &[b.role_id])?;
+            crate::service::bot::unmanaged(ctx, &[b.role_id])?;
             edit::update(ctx, b)
         }
         Command::RoleDelete(b) => {
-            super::bot::unmanaged(ctx, &[b.role_id])?;
+            crate::service::bot::unmanaged(ctx, &[b.role_id])?;
             edit::delete(ctx, b)
         }
         Command::RoleReorder(b) => order::reorder(ctx, b),
-        _ => super::not_yet(),
+        _ => crate::service::not_yet(),
     }
 }
 

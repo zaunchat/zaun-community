@@ -10,9 +10,9 @@ use zaun_community_protocol::signed::{
     HostDelegation, Signed, ValidPair, claimed_embedded_rotation, validate_pair,
 };
 
-use super::checks::{accepted_state, icon, operates, owner_of, record};
-use super::{chain, store};
 use crate::repo::communities;
+use crate::service::community_admin::checks::{accepted_state, icon, operates, owner_of, record};
+use crate::service::community_admin::{chain, store};
 use crate::service::{HostInfo, ServiceError};
 
 /// Why an imported community cannot be taken over.

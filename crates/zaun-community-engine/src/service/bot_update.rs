@@ -9,13 +9,13 @@ use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::{AttachmentId, BotId, CommunityId};
 use zaun_community_protocol::signed::compare_versions;
 
-use super::card::{card_for, load_effect};
-use super::events::announce;
-use super::pkg::from_attachment;
-use super::{found, owner_community};
 use crate::bot_policy::BotPolicy;
 use crate::repo::bots::{self, BotRow};
 use crate::repo::{members, roles};
+use crate::service::bot::card::{card_for, load_effect};
+use crate::service::bot::events::announce;
+use crate::service::bot::pkg::from_attachment;
+use crate::service::bot::{found, owner_community};
 use crate::service::member::{mr_members, mr_roles};
 use crate::service::{Audience, Ctx, Handled, ServiceError, ok, views};
 
@@ -58,7 +58,7 @@ pub(crate) fn apply_update(
     c: CommunityId,
     policy: &BotPolicy,
     mut row: BotRow,
-    p: super::Package,
+    p: crate::service::bot::Package,
 ) -> Result<BotRow, ServiceError> {
     if p.manifest.app_id != row.app_id || p.publisher != row.publisher {
         return Err(ErrorBody::forbidden(None, Some(Reason::Publisher)).into());
@@ -87,7 +87,7 @@ pub(crate) fn apply_update(
     }
     row.updated_at = ctx.now_ms;
     bots::save(ctx.tx, c, &row)?;
-    super::card::prune_config(ctx.tx, c, &row)?;
+    crate::service::bot::card::prune_config(ctx.tx, c, &row)?;
     for old in [stale, older.filter(|o| row.previous_sha3 != Some(*o))]
         .into_iter()
         .flatten()

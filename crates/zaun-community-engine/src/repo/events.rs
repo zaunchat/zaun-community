@@ -7,9 +7,9 @@
 use rusqlite::{Connection, params};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, MessageId};
 
-use super::sql;
-use super::streams::text;
-pub use super::streams::{StreamEvent, channel_range, member_range};
+use crate::repo::sql;
+use crate::repo::streams::text;
+pub use crate::repo::streams::{StreamEvent, channel_range, member_range};
 
 /// A pending outbox row with its event.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,7 +40,7 @@ pub fn insert(
 }
 
 /// [`insert`] for a channel event about message `subject` (`message.created`, `.updated`,
-/// `.deleted`), which [`message_events`](super::message_events) finds again by it.
+/// `.deleted`), which [`message_events`](crate::repo::message_events) finds again by it.
 ///
 /// # Errors
 /// SQLite errors.

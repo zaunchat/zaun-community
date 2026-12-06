@@ -5,7 +5,7 @@ use zaun_community_protocol::b64;
 use zaun_community_protocol::command::object::{AuditChange, AuditEntry, AuditTarget};
 use zaun_community_protocol::ids::ChannelId;
 
-use super::rx_audit::AuditRow;
+use crate::service::audit::rx_audit::AuditRow;
 
 /// Field names that may hold message content, report evidence, secrets or keys. A change of
 /// such a field is never sent, even if a handler stored one by mistake (§8.6, §8.8, §11).

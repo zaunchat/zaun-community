@@ -10,9 +10,9 @@ use zaun_community_protocol::encoding::Writer;
 use zaun_community_protocol::ids::{CommunityId, HostId, InviteId, InviteSecret, RequestId};
 use zaun_community_protocol::signed::{CommunityDescriptor, HostDelegation, SignedObject};
 
-use super::{Ctx, HostInfo, ServiceError};
 use crate::HostSecret;
 use crate::repo::{communities, invites};
+use crate::service::{Ctx, HostInfo, ServiceError};
 
 /// The command whose stored response carries an invitation secret.
 const CREATE: &str = "invite.create";

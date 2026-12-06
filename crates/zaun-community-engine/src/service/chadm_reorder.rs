@@ -11,9 +11,9 @@ use zaun_community_protocol::event::{ChannelsReordered, Event};
 use zaun_community_protocol::ids::MemberId;
 use zaun_community_protocol::model::ChannelKind;
 
-use super::visibility::{Change, Viewers, settle};
-use super::{audit, store, sync};
 use crate::repo::channels::ChannelRecord;
+use crate::service::channel_admin::visibility::{Change, Viewers, settle};
+use crate::service::channel_admin::{audit, store, sync};
 use crate::service::{Audience, ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// `channel.reorder`: `VIEW_CHANNEL` on every listed channel (else `NOT_FOUND`), and
@@ -27,7 +27,7 @@ pub(super) fn reorder(ctx: &mut Ctx<'_>, body: &Reorder) -> Handled {
     let c = ctx.community()?;
     let mut moved = Vec::new();
     for p in &body.positions {
-        let view = super::not_dm(ctx.visible_channel(p.channel_id)?)?;
+        let view = crate::service::channel_admin::not_dm(ctx.visible_channel(p.channel_id)?)?;
         if view.rec.position == p.position && view.rec.parent_id == p.parent_id {
             continue;
         }

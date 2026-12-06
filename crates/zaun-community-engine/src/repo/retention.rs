@@ -8,7 +8,7 @@
 use rusqlite::{Connection, params};
 use zaun_community_protocol::limits::SLOWMODE_MAX_S;
 
-use super::sql;
+use crate::repo::sql;
 
 mod events;
 mod messages;
@@ -84,7 +84,7 @@ fn invites(conn: &Connection, now: u64) -> rusqlite::Result<usize> {
 
 /// Expired idempotency records.
 fn idempotency(conn: &Connection, now: u64) -> rusqlite::Result<usize> {
-    super::idempotency::purge(conn, now)
+    crate::repo::idempotency::purge(conn, now)
 }
 
 /// Audit entries older than [`AUDIT_MS`].

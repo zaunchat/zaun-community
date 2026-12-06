@@ -12,8 +12,8 @@ use zaun_community_protocol::permissions::overrides::{
 };
 use zaun_community_protocol::permissions::{Override, OverrideTarget};
 
-use super::visibility::{Viewers, settle};
-use super::{announce, audit, object, reload, store, sync, target};
+use crate::service::channel_admin::visibility::{Viewers, settle};
+use crate::service::channel_admin::{announce, audit, object, reload, store, sync, target};
 use crate::service::{ChannelView, Ctx, Handled, ServiceError, ok, views};
 
 /// `channel.permissions.update`: `VIEW_CHANNEL` + `MANAGE_ROLES` in the channel; each edit is

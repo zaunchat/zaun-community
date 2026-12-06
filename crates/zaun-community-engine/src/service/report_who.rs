@@ -6,8 +6,8 @@ use rusqlite::Connection;
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::permissions::Top;
 
-use super::Actor;
-use super::mod_reports::ReportRow;
+use crate::service::Actor;
+use crate::service::moderation::mod_reports::ReportRow;
 
 /// The `reporter_id` `viewer` gets for `row` at `now`.
 ///

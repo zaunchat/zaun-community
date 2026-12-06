@@ -7,7 +7,7 @@ pub use settings::{bot_grants, dms_from_bots, set_dms_from_bots};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 
-use super::sql;
+use crate::repo::sql;
 
 /// A DM: the bot's member and the person's, and who has it open.
 #[derive(Debug, Clone, PartialEq, Eq)]

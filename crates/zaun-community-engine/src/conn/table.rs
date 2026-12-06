@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use zaun_community_protocol::framing::{Fragment, Pushed, Reassembler};
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 
-use super::ConnState;
-use super::fragments::{UNBOUND_BUFFERED, UnboundFragments, unbound_reassembler};
+use crate::conn::ConnState;
+use crate::conn::fragments::{UNBOUND_BUFFERED, UnboundFragments, unbound_reassembler};
 use crate::repo::connections::ConnRow;
 use crate::transport::TransportRef;
 

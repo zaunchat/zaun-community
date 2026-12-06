@@ -5,7 +5,7 @@
 //!
 //! The key is `HKDF-SHA3-256(salt = "zaun/v1/at-rest", ikm = host secret,
 //! info = "xchacha20poly1305")`. Hosts before `secret.key` derived it from the signing key;
-//! [`rekey`] re-seals their values once ([`Writer::seal_secrets`](super::Writer::seal_secrets)).
+//! [`rekey`] re-seals their values once ([`Writer::seal_secrets`](crate::db::Writer::seal_secrets)).
 //! A sealed value is `0x01 ‖ nonce[24] ‖ ciphertext ‖ tag[16]`
 //! with a fresh random nonce; its associated data binds it to its column, community, bot and
 //! setting key, so a value cannot be moved to another row or column.

@@ -12,10 +12,10 @@ use zaun_community_protocol::event::{EphemeralOp, Event, MessageDeleted};
 use zaun_community_protocol::ids::{InteractionId, MessageId};
 use zaun_community_protocol::limits::INTERACTION_FOLLOWUPS;
 
-use super::super::mentions::honoured_mentions;
-use super::super::{Actor, Ctx, Handled, ServiceError, ok};
-use super::{invalid_state, own_interaction, reply};
 use crate::repo::{interactions, messages};
+use crate::service::ix::{invalid_state, own_interaction, reply};
+use crate::service::mentions::honoured_mentions;
+use crate::service::{Actor, Ctx, Handled, ServiceError, ok};
 
 /// `interaction.followup`: after a response, at most 10.
 ///

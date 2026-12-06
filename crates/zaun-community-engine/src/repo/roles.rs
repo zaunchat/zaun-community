@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::ids::{BotId, CommunityId, RoleId};
 
-use super::sql;
+use crate::repo::sql;
 
 /// A `roles` row, without its community (passed separately; see [`crate::repo`]).
 #[derive(Debug, Clone, PartialEq, Eq)]

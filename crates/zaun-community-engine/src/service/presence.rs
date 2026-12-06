@@ -7,9 +7,9 @@ use zaun_community_protocol::command::presence::{Presences, StatusSet};
 use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 
-use super::member::view::{self, Viewer};
-use super::{Audience, Ctx, Handled, LiveEvent, ServiceError, event_envelope, ok};
 use crate::repo::{member_status, members};
+use crate::service::member::view::{self, Viewer};
+use crate::service::{Audience, Ctx, Handled, LiveEvent, ServiceError, event_envelope, ok};
 
 /// `member.status.set`: replaces (or clears) the actor's own custom status; everyone else
 /// gets `member.updated` (live).

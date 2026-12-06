@@ -6,12 +6,12 @@ use zaun_community_protocol::command::object::{BotKind, Grants, Manifest};
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::ids::CommunityId;
 
-use super::card::{card_for, load_effect, manifest};
-use super::events::{announce, check_grants};
-use super::owner_community;
-use super::update::{activate, hosted, sync_member};
 use crate::bot_policy::BotPolicy;
 use crate::repo::bots::{self, BotRow};
+use crate::service::bot::card::{card_for, load_effect, manifest};
+use crate::service::bot::events::{announce, check_grants};
+use crate::service::bot::owner_community;
+use crate::service::bot::update::{activate, hosted, sync_member};
 use crate::service::{Ctx, Handled, ServiceError, ok};
 
 /// `bot.grant`: new effective grants within the (waiting or running) manifest's request and
@@ -21,7 +21,7 @@ use crate::service::{Ctx, Handled, ServiceError, ok};
 /// `FORBIDDEN{ceiling}`, `NOT_FOUND`, `CONFLICT{invalid_state}`, `INTERNAL`.
 pub(super) fn grant(ctx: &mut Ctx<'_>, policy: &BotPolicy, body: &Grant) -> Handled {
     let c = owner_community(ctx)?;
-    let row = super::found(ctx, c, body.bot_id)?;
+    let row = crate::service::bot::found(ctx, c, body.bot_id)?;
     if row.kind == BotKind::External {
         let row = grant_external(ctx, c, policy, row, body)?;
         return ok(&card_for(&row, Some(policy), true));
@@ -111,7 +111,7 @@ pub(crate) fn apply_grant(
     }
     sync_member(ctx, c, &row)?;
     bots::save(ctx.tx, c, &row)?;
-    super::card::prune_config(ctx.tx, c, &row)?;
+    crate::service::bot::card::prune_config(ctx.tx, c, &row)?;
     announce(ctx, &row)?;
     ctx.audit(
         "bot.grant",

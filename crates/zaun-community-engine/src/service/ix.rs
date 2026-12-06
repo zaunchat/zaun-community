@@ -28,8 +28,8 @@ use zaun_community_protocol::command::Command;
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::ids::InteractionId;
 
-use super::{Actor, Ctx, Handled, ServiceError};
 use crate::repo::interactions::{self, BotRow, InteractionRow};
+use crate::service::{Actor, Ctx, Handled, ServiceError};
 
 /// Runs a `command.*` or `interaction.*` command.
 ///

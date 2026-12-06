@@ -8,10 +8,10 @@ use zaun_community_protocol::command::report::{Resolve, Review};
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::ids::ReportId;
 
-use super::report_read::visible;
-use super::report_view::{Viewer, announce, render};
-use super::{Ctx, Handled, ServiceError, ok};
-use super::{mod_report_ops, mod_reports};
+use crate::service::moderation::report_read::visible;
+use crate::service::moderation::report_view::{Viewer, announce, render};
+use crate::service::moderation::{mod_report_ops, mod_reports};
+use crate::service::{Ctx, Handled, ServiceError, ok};
 
 /// Reloads report `id` after a change, announces `report.updated`, and answers the report.
 fn updated(ctx: &mut Ctx<'_>, id: ReportId) -> Handled {

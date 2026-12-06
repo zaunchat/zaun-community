@@ -9,13 +9,13 @@ use zaun_community_protocol::event::{Event, MessageDeleted, MessageUpdated};
 use zaun_community_protocol::ids::MessageId;
 use zaun_community_protocol::permissions::members as checks;
 
-use super::error::body_error;
-use super::ix::post::component_files;
-use super::mentions::replace_on_edit;
-use super::message::{channel_of, embed_pictures, within_json_max};
-use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
 use crate::repo::messages::{self, MessageRecord};
 use crate::repo::{attachments, interactions};
+use crate::service::error::body_error;
+use crate::service::ix::post::component_files;
+use crate::service::mentions::replace_on_edit;
+use crate::service::message::{channel_of, embed_pictures, within_json_max};
+use crate::service::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// Loads a live message of the envelope's channel; `NOT_FOUND` otherwise.
 fn live_message(

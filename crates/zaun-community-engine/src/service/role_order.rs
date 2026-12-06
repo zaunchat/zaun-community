@@ -8,9 +8,9 @@ use zaun_community_protocol::ids::RoleId;
 use zaun_community_protocol::permissions::Role;
 use zaun_community_protocol::permissions::roles::role_reorder;
 
-use super::{announce_moves, hierarchy_role};
 use crate::repo::roles;
 use crate::service::member::mr_roles;
+use crate::service::role::{announce_moves, hierarchy_role};
 use crate::service::{Ctx, Handled, ok};
 
 /// The final positions after `moves`: every role but `@everyone`, ordered by its requested

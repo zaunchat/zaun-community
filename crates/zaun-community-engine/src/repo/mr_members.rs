@@ -4,7 +4,7 @@
 use rusqlite::{Connection, params};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, RoleId};
 
-use super::mr_sql::{id, int, opt_int};
+use crate::service::member::mr_sql::{id, int, opt_int};
 
 /// Sets the display name.
 ///

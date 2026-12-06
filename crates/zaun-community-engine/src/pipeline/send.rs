@@ -2,8 +2,8 @@
 
 use zaun_community_protocol::envelope::ResponseEnvelope;
 
-use super::frame;
 use crate::Engine;
+use crate::pipeline::frame;
 use crate::transport::{Effects, Outbound, TransportRef};
 
 impl Engine {

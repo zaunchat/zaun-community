@@ -4,10 +4,10 @@ use zaun_community_protocol::ids::{ChannelId, CommunityId, RoleId};
 use zaun_community_protocol::model::{ChannelKind, HistoryAccess};
 use zaun_community_protocol::signed::ValidityError;
 
-use super::defaults;
 use crate::CreationPolicy;
 use crate::repo::channels::ChannelRecord;
 use crate::repo::roles::RoleRecord;
+use crate::service::defaults;
 
 /// Whether the host's creation policy admits community `c`.
 pub(super) fn creation_allowed(policy: &CreationPolicy, c: CommunityId) -> bool {

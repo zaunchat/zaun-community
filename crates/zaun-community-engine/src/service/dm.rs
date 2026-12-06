@@ -13,8 +13,8 @@ use zaun_community_protocol::command::object::Empty;
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{DmClosed, Event};
 
-use super::{Audience, ChannelView, Ctx, Handled, ok, views};
 use crate::repo::dms;
+use crate::service::{Audience, ChannelView, Ctx, Handled, ok, views};
 
 /// Runs a `dm.*` or `member.settings.*` command.
 ///
@@ -27,7 +27,7 @@ pub fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
         Command::DmList(_) => list(ctx),
         Command::MemberSettingsGet(_) => settings(ctx, None),
         Command::MemberSettingsUpdate(b) => settings(ctx, Some(b)),
-        _ => super::not_yet(),
+        _ => crate::service::not_yet(),
     }
 }
 

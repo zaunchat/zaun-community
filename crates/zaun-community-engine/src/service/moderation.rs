@@ -1,5 +1,5 @@
 //! Emergency lockdown and reports (specification §8.10): `moderation.lockdown.*`,
-//! `report.*`. Routed by [`route`]. The active lockdown is already read by [`super::Actor::load`]
+//! `report.*`. Routed by [`route`]. The active lockdown is already read by [`crate::service::Actor::load`]
 //! and applied by the resolver (step 7c) and `message.send` (forced slowmode).
 //!
 //! Entry points for other parts of the engine:
@@ -49,10 +49,7 @@ mod report_who;
 
 use zaun_community_protocol::command::Command;
 
-use super::{
-    Actor, Audience, ChannelView, Ctx, Handled, ServiceError, event_json, message_history, ok,
-    resolve_audience,
-};
+use crate::service::{Ctx, Handled};
 
 /// Routes this group's commands.
 ///
@@ -69,6 +66,6 @@ pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
         C::ReportGet(b) => report_read::get(ctx, b),
         C::ReportReview(b) => report_flow::review(ctx, b),
         C::ReportResolve(b) => report_flow::resolve(ctx, b),
-        _ => super::not_yet(),
+        _ => crate::service::not_yet(),
     }
 }

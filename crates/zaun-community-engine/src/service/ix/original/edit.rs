@@ -9,15 +9,15 @@ use zaun_community_protocol::event::{Event, MessageUpdated};
 use zaun_community_protocol::ids::MessageId;
 use zaun_community_protocol::permissions::Resolved;
 
-use super::super::super::error::body_error;
-use super::super::super::mentions::replace_on_edit;
-use super::super::super::message::{embed_pictures, has_link, within_json_max};
-use super::super::super::{Actor, ChannelView, Ctx, ServiceError};
-use super::super::post::component_files;
-use super::super::reply;
 use crate::repo::attachments::AttachmentRecord;
 use crate::repo::interactions::InteractionRow;
 use crate::repo::{attachments, messages};
+use crate::service::error::body_error;
+use crate::service::ix::post::component_files;
+use crate::service::ix::reply;
+use crate::service::mentions::replace_on_edit;
+use crate::service::message::{embed_pictures, has_link, within_json_max};
+use crate::service::{Actor, ChannelView, Ctx, ServiceError};
 
 /// The flags after an edit: `LOADING` ends; given flags replace the settable ones, and
 /// `IS_COMPONENTS_V2` is never removed.
@@ -44,7 +44,7 @@ pub(super) fn new_flags(old: u32, given: Option<u32>) -> Result<u32, ServiceErro
 ///
 /// # Errors
 /// `BAD_REQUEST` naming the field, `PAYLOAD_TOO_LARGE`.
-pub(in super::super) fn check_layout(
+pub(in crate::service::ix) fn check_layout(
     content: &str,
     embeds: &[Embed],
     components: &[Component],
@@ -66,7 +66,7 @@ pub(in super::super) fn check_layout(
 ///
 /// # Errors
 /// `FORBIDDEN`.
-pub(in super::super) fn check_edit(
+pub(in crate::service::ix) fn check_edit(
     ctx: &Ctx<'_>,
     bot: &Actor,
     view: &ChannelView,

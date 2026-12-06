@@ -136,12 +136,17 @@ pub(crate) fn load_effect(
     };
     let bytes = bots::package(tx, c, sha3)?
         .ok_or_else(|| ServiceError::Internal("bot package missing".into()))?;
-    let p = super::pkg::verify(bytes, policy.allow_unsigned).map_err(|e| match e {
-        ServiceError::Reply(r) if r.code == ErrorBody::invalid_signature("bot_package").code => {
+    let p =
+        crate::service::bot::pkg::verify(bytes, policy.allow_unsigned).map_err(|e| match e {
             ServiceError::Reply(r)
-        }
-        other => ServiceError::Internal(format!("stored bot package fails its checks: {other:?}")),
-    })?;
+                if r.code == ErrorBody::invalid_signature("bot_package").code =>
+            {
+                ServiceError::Reply(r)
+            }
+            other => {
+                ServiceError::Internal(format!("stored bot package fails its checks: {other:?}"))
+            }
+        })?;
     if p.sha3 != sha3
         || p.publisher != row.publisher
         || p.manifest.app_id != row.app_id

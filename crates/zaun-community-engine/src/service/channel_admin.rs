@@ -25,20 +25,20 @@ use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::{ChannelId, MemberId};
 
-use super::{Audience, ChannelView, Ctx, Handled, ServiceError, views};
+use crate::service::{Audience, ChannelView, Ctx, Handled, ServiceError, views};
 
 /// Routes this group's commands, once this host is known to still operate the community.
 ///
 /// # Errors
 /// The handler's error, `HOST_NOT_AUTHORIZED`.
 pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
-    super::community_admin::operated(ctx)?;
+    crate::service::community_admin::operated(ctx)?;
     match command {
         Command::ChannelUpdate(b) => update::update(ctx, b),
         Command::ChannelDelete(b) => delete::delete(ctx, b),
         Command::ChannelReorder(b) => reorder::reorder(ctx, b),
         Command::ChannelPermissionsUpdate(b) => perms::update(ctx, b),
-        _ => super::not_yet(),
+        _ => crate::service::not_yet(),
     }
 }
 

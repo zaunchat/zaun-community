@@ -4,7 +4,7 @@
 use rusqlite::{Connection, params};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, RoleId};
 
-use super::mr_sql::id;
+use crate::service::member::mr_sql::id;
 
 /// Moves every role at or above `from` up by one, freeing `from`.
 ///

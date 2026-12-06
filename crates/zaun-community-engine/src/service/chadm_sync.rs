@@ -5,8 +5,8 @@ use zaun_community_protocol::model::{ChannelKind, MembershipState};
 use zaun_community_protocol::permissions::overrides::{OverrideSubject, adopt_parent};
 use zaun_community_protocol::permissions::{Override, OverrideTarget, Resolved};
 
-use super::store;
 use crate::repo::{overrides, roles};
+use crate::service::channel_admin::store;
 use crate::service::{Actor, ChannelView, Ctx, ServiceError};
 
 /// Whether the channel currently follows its parent's overrides.

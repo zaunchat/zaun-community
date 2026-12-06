@@ -9,10 +9,10 @@ use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 use zaun_community_protocol::limits::DM_OPENS_PER_MINUTE;
 use zaun_community_protocol::model::{ChannelKind, HistoryAccess};
 
-use super::super::{Audience, ChannelView, Ctx, Handled, ServiceError, ok, views};
 use crate::repo::channels::{self, ChannelRecord};
 use crate::repo::dms::{self, DmRow};
 use crate::repo::{counters, delivery, members};
+use crate::service::{Audience, ChannelView, Ctx, Handled, ServiceError, ok, views};
 
 const MINUTE_MS: u64 = 60_000;
 

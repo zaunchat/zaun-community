@@ -3,8 +3,8 @@
 use rusqlite::{Connection, params};
 use zaun_community_protocol::ids::{CommunityId, InviteId, MemberId, RoleId};
 
-use super::invites::{COLUMNS, InviteRecord, decode};
-use super::sql;
+use crate::repo::invites::{COLUMNS, InviteRecord, decode};
+use crate::repo::sql;
 
 /// Unrevoked invitations of `c` (only `creator`'s when given), by id after `after`.
 ///

@@ -6,10 +6,10 @@ use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::{AuditId, ChannelId, CommunityId, MemberId};
 
-use super::event_json::{envelope, related_channel};
-use super::{Audience, Ctx, LiveEvent, ServiceError, resolve_audience};
 use crate::repo::audit::{self, AuditRecord};
 use crate::repo::{counters, events, message_events};
+use crate::service::event_json::{envelope, related_channel};
+use crate::service::{Audience, Ctx, LiveEvent, ServiceError, resolve_audience};
 
 impl Ctx<'_> {
     /// The community events are emitted in: the actor's, or the one just bound.
@@ -26,7 +26,7 @@ impl Ctx<'_> {
     fn event_actor(&self) -> Option<MemberId> {
         self.actor
             .as_ref()
-            .map(super::Actor::id)
+            .map(crate::service::Actor::id)
             .or(self.changes.bind.map(|(_, m)| m))
     }
 

@@ -9,12 +9,12 @@ use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::model::{ChannelKind, DistributionMode};
 use zaun_community_protocol::permissions::{Override, OverrideTarget};
 
-use super::ChannelView;
 use crate::repo::communities::CommunityRecord;
 use crate::repo::members::MemberRecord;
 use crate::repo::messages::MessageRecord;
 use crate::repo::roles::RoleRecord;
 use crate::repo::{member_roles, messages};
+use crate::service::ChannelView;
 
 /// A wire override from a stored one.
 #[must_use]
@@ -130,7 +130,7 @@ pub fn member(
 pub fn with_voice(
     conn: &Connection,
     c: CommunityId,
-    viewer: &super::Actor,
+    viewer: &crate::service::Actor,
     m: &mut Member,
     now: u64,
 ) -> rusqlite::Result<()> {

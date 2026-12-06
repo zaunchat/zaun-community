@@ -22,11 +22,11 @@ use zaun_community_protocol::keys::PublicKey;
 use zaun_community_protocol::model::ChannelKind;
 use zaun_community_protocol::permissions::act_on;
 
-use super::{
-    Actor, Audience, ChannelView, Ctx, Handled, LiveEvent, ServiceError, event_envelope, ok,
-};
 use crate::VoiceConfig;
 use crate::repo::voice::{self, ParticipantRecord};
+use crate::service::{
+    Actor, Audience, ChannelView, Ctx, Handled, LiveEvent, ServiceError, event_envelope, ok,
+};
 
 fn config(ctx: &Ctx<'_>) -> Result<VoiceConfig, ServiceError> {
     ctx.host

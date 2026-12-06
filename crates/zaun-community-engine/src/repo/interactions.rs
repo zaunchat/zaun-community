@@ -10,7 +10,7 @@ use zaun_community_protocol::ids::{
     BotId, ChannelId, CommunityId, InteractionId, MemberId, MessageId,
 };
 
-use super::sql;
+use crate::repo::sql;
 
 /// An `interactions` row, without its community.
 #[derive(Debug, Clone, PartialEq, Eq)]

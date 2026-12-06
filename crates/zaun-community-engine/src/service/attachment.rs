@@ -10,9 +10,9 @@ use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::AttachmentId;
 use zaun_community_protocol::model::ChannelKind;
 
-use super::message::channel_of;
-use super::message_history::readable;
-use super::{Audience, Ctx, Handled, ServiceError, event_envelope, ok, resolve_audience};
+use crate::service::message::channel_of;
+use crate::service::message_history::readable;
+use crate::service::{Audience, Ctx, Handled, ServiceError, event_envelope, ok, resolve_audience};
 
 use crate::AttachmentLimits;
 use crate::repo::attachments::{self, AttachmentRecord, State};

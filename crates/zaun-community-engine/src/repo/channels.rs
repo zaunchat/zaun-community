@@ -4,9 +4,9 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use zaun_community_protocol::ids::{ChannelId, CommunityId};
 use zaun_community_protocol::model::{ChannelKind, HistoryAccess, TypingMode};
 
-use super::channel_text::parse_kind;
-pub use super::channel_text::{history_text, kind_text, parse_history};
-use super::sql;
+use crate::repo::channel_text::parse_kind;
+pub use crate::repo::channel_text::{history_text, kind_text, parse_history};
+use crate::repo::sql;
 
 /// A `channels` row, without its community.
 #[derive(Debug, Clone, PartialEq, Eq)]

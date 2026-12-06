@@ -7,8 +7,8 @@ use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::event::{Event, MemberLeft, MembershipUpdated};
 use zaun_community_protocol::model::MembershipState;
 
-use super::{Audience, Ctx, Handled, ok, resolve_audience, views};
 use crate::repo::{communities, connections, member_state};
+use crate::service::{Audience, Ctx, Handled, ok, resolve_audience, views};
 
 /// Grace period before a connection whose binding ended is deleted (§6.1: at least 60 s).
 pub const END_GRACE_MS: u64 = 60_000;

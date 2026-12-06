@@ -12,11 +12,11 @@ use zaun_community_protocol::ids::{InviteId, InviteSecret};
 use zaun_community_protocol::permissions::Role;
 use zaun_community_protocol::permissions::invites::{InviteCreation, InviteRequest, invite_create};
 
-use super::invite_link::{derive_secret, link, secret_hash, stricter};
-use super::role_grants::Grants;
-use super::{Ctx, Handled, ok};
 use crate::repo::invites::{self, InviteRecord};
 use crate::repo::roles;
+use crate::service::invite_link::{derive_secret, link, secret_hash, stricter};
+use crate::service::role_grants::Grants;
+use crate::service::{Ctx, Handled, ok};
 
 /// `invite.create`.
 ///
@@ -34,10 +34,10 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
     ctx.require(view.as_ref(), false, cond)?;
     let actor = ctx.actor()?.clone();
     let c = actor.community;
-    let policy = super::membership::admission_policy(ctx.tx, c)?;
+    let policy = crate::service::membership::admission_policy(ctx.tx, c)?;
     let role_ids = body.default_role_ids.clone().unwrap_or_default();
     // A bot's managed role is assigned only with its bot (permissions §2.1).
-    super::bot::unmanaged(ctx, &role_ids)?;
+    crate::service::bot::unmanaged(ctx, &role_ids)?;
     let mut default_roles = Vec::new();
     for id in &role_ids {
         let r = roles::get(ctx.tx, c, *id)?.ok_or_else(ErrorBody::not_found)?;

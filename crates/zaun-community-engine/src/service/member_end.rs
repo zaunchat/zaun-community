@@ -12,8 +12,8 @@ use zaun_community_protocol::event::{
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::members as checks;
 
-use super::{mr_members, view, visibility};
 use crate::repo::connections;
+use crate::service::member::{mr_members, view, visibility};
 use crate::service::{
     Actor, Audience, Ctx, END_GRACE_MS, Handled, REMOVED_KEEP_MS, ServiceError, event_envelope, ok,
 };

@@ -14,16 +14,16 @@ use zaun_community_protocol::signed::{
     CommunityDescriptor, MemberKeyRegistration, Purpose, RegistrationExpectation, SignedObject,
 };
 
-use super::chan::grant_floors;
-use super::invite_join::{apply_default_roles, cursors};
-use super::invite_link::secret_hash;
-use super::{Actor, Audience, Ctx, Handled, ServiceError, ok, views};
 use crate::repo::communities;
 use crate::repo::invites::{self, InviteRecord};
 use crate::repo::members::{AdmissionOverride, MemberRecord};
 use crate::repo::{
     admission, audit, connections, counters, delivery, member_state, members, rejections,
 };
+use crate::service::chan::grant_floors;
+use crate::service::invite_join::{apply_default_roles, cursors};
+use crate::service::invite_link::secret_hash;
+use crate::service::{Actor, Audience, Ctx, Handled, ServiceError, ok, views};
 
 /// Admits the holder of a valid invitation: verifies its member-key registration, refuses
 /// banned keys and paused admission, decides the state (`pending` / `probation` / `active`),
@@ -143,7 +143,7 @@ pub fn redeem(ctx: &mut Ctx<'_>, body: &Redeem) -> Handled {
         let expires = now.saturating_add(policy.pending_ttl_s.saturating_mul(1000));
         member_state::request(ctx.tx, c, member_id, Some(invite.invite_id), now, expires)?;
         // As `membership.request`: approvers see the state and how it was admitted.
-        let object = super::membership::moderated(ctx.tx, c, &member)?;
+        let object = crate::service::membership::moderated(ctx.tx, c, &member)?;
         ctx.emit_member(
             &Audience::Permission(Permissions::APPROVE_MEMBERS),
             &Event::MembershipRequested(object),

@@ -7,14 +7,14 @@ use zaun_community_protocol::envelope::{ErrorBody, RateCategory, RateScope};
 use zaun_community_protocol::ids::{MessageId, ReportId};
 use zaun_community_protocol::model::MembershipState as S;
 
-use super::message_history::readable as readable_message;
-use super::mod_evidence::{self, EvidenceRow};
-use super::mod_report_ops;
-use super::mod_reports::{self, ReportRow};
-use super::report_view::announce;
-use super::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
 use crate::repo::members;
 use crate::repo::messages::{self, MessageRecord};
+use crate::service::message_history::readable as readable_message;
+use crate::service::moderation::mod_evidence::{self, EvidenceRow};
+use crate::service::moderation::mod_report_ops;
+use crate::service::moderation::mod_reports::{self, ReportRow};
+use crate::service::moderation::report_view::announce;
+use crate::service::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// Reports one member may file per 24 h.
 const PER_DAY: u64 = 10;

@@ -28,7 +28,10 @@ use zaun_community_protocol::command::Command;
 ///
 /// # Errors
 /// The handler's error.
-pub(crate) fn route(ctx: &mut super::Ctx<'_>, command: &Command) -> super::Handled {
+pub(crate) fn route(
+    ctx: &mut crate::service::Ctx<'_>,
+    command: &Command,
+) -> crate::service::Handled {
     use Command as C;
     match command {
         C::MembershipRequest(b) => mbr_request::request(ctx, b),
@@ -39,6 +42,6 @@ pub(crate) fn route(ctx: &mut super::Ctx<'_>, command: &Command) -> super::Handl
         C::MembershipPending(b) => mbr_suspend::pending(ctx, b),
         C::AdmissionPolicyGet(_) => mbr_policy::get(ctx),
         C::AdmissionPolicyUpdate(b) => mbr_policy::update(ctx, b),
-        _ => super::not_yet(),
+        _ => crate::service::not_yet(),
     }
 }

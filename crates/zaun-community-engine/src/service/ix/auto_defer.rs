@@ -15,10 +15,10 @@ use zaun_community_protocol::event::{EphemeralOp, Event, InteractionMessage};
 use zaun_community_protocol::ids::MessageId;
 use zaun_community_protocol::limits::INTERACTION_ANSWER_MS;
 
-use super::super::event_json::envelope;
-use super::super::{Audience, LiveEvent, ServiceError};
-use super::reply::metadata;
 use crate::repo::interactions::{self, InteractionRow};
+use crate::service::event_json::envelope;
+use crate::service::ix::reply::metadata;
+use crate::service::{Audience, LiveEvent, ServiceError};
 
 /// How long after its creation an interaction is deferred for its bot.
 pub(crate) const AUTO_DEFER_MS: u64 = 2_500;

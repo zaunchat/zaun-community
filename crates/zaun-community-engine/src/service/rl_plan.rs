@@ -8,9 +8,9 @@ use zaun_community_protocol::envelope::RateCategory as K;
 use zaun_community_protocol::ids::InviteSecret;
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 
-use super::rl_bill::Bill;
-use super::rl_limiter::{Charge, Who};
-use super::rl_standing::{Standing, is_moderation};
+use crate::pipeline::guard::rl_bill::Bill;
+use crate::pipeline::guard::rl_limiter::{Charge, Who};
+use crate::pipeline::guard::rl_standing::{Standing, is_moderation};
 
 /// Who sent a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

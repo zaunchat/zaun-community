@@ -6,8 +6,8 @@ use std::collections::HashMap;
 
 use zaun_community_protocol::envelope::RateCategory as K;
 
-use super::rl_bucket::Rule;
-use super::rl_standing::PROBATION_SHARE;
+use crate::pipeline::guard::rl_bucket::Rule;
+use crate::pipeline::guard::rl_standing::PROBATION_SHARE;
 
 const SECOND: u64 = 1_000;
 const MINUTE: u64 = 60 * SECOND;
