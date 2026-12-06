@@ -129,6 +129,7 @@ fn a_fresh_init_has_no_failure_and_doctor_changes_nothing() {
         "xftp_servers",
         "data_dir",
         "host.key",
+        "secret.key",
         "store passphrase",
         "lock",
         "host.db",
@@ -495,6 +496,23 @@ fn a_real_host_on_the_in_memory_server_passes_while_running_and_after() {
     assert_eq!(level(&running, "host.db integrity"), Level::Ok);
     assert_eq!(level(&running, "simplex/chat.db"), Level::Ok, "{running:?}");
     assert_eq!(running.count(Level::Fail), 0, "{running:?}");
+    // `backup` copies both live databases while the host serves (F9).
+    let file = crate::config::FileConfig::load(&f.config).unwrap();
+    let saved = f.layout.dir().parent().unwrap().join("backup");
+    crate::cli::backup::backup(&file, &saved).unwrap();
+    for copy in ["host.db", "simplex/chat.db", "host.key", "secret.key"] {
+        let mode = std::fs::metadata(saved.join(copy))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600, "{copy}");
+    }
+    let opened = rusqlite::Connection::open(saved.join("simplex/chat.db")).unwrap();
+    let check: String = opened
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+    drop(opened);
 
     host.stop();
     let before = snapshot(f.layout.dir());
@@ -509,6 +527,9 @@ fn a_real_host_on_the_in_memory_server_passes_while_running_and_after() {
     assert_eq!(level(&stopped, "simplex/chat.db"), Level::Ok, "{stopped:?}");
     assert_eq!(stopped.count(Level::Fail), 0, "{stopped:?}");
     assert_eq!(snapshot(f.layout.dir()), before, "doctor wrote nothing");
+    // Restored with the host stopped, the store and host.db open again.
+    crate::cli::backup::restore(&file, &saved).unwrap();
+    assert_eq!(f.run().count(Level::Fail), 0);
 }
 
 #[test]

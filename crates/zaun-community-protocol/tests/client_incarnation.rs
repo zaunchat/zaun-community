@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 use zaun_community_protocol::client::owner::Genesis;
 use zaun_community_protocol::client::{ClientEvent, Session};
 use zaun_community_protocol::command::object::{Binding, Stream};
-use zaun_community_protocol::ids::{ChannelId, CommunityId, Incarnation};
+use zaun_community_protocol::crypto;
+use zaun_community_protocol::ids::{ChannelId, CommunityId, HostId, Incarnation};
 
 const CHANNEL: &str = "AwMDAwMDAwMDAwMDAwMDAw";
 
@@ -46,6 +47,10 @@ fn caught_up(host: &mut FakeHost, g: &Genesis) -> Session {
     s
 }
 
+fn host_id() -> HostId {
+    crypto::host_id(&key(HOST).public_key())
+}
+
 fn resyncs(events: &[ClientEvent]) -> Vec<(Stream, Option<ChannelId>)> {
     events
         .iter()
@@ -61,7 +66,7 @@ fn the_same_incarnation_keeps_the_cursors() {
     let g = make_genesis();
     let mut host = FakeHost::new();
     let mut s = caught_up(&mut host, &g);
-    assert_eq!(s.incarnation(), Some(host.incarnation));
+    assert_eq!(s.incarnation(), Some((host_id(), host.incarnation)));
     s.hello(NOW).unwrap();
     let hello = host.take(&mut s).remove(0);
     let events = feed(
@@ -99,7 +104,7 @@ fn a_new_incarnation_drops_the_cursors_and_resyncs_every_stream() {
     );
     assert_eq!(s.cursors().member(), 0);
     assert_eq!(s.cursors().channel(&channel), None);
-    assert_eq!(s.incarnation(), Some(host.incarnation));
+    assert_eq!(s.incarnation(), Some((host_id(), host.incarnation)));
     // The stale resume is neither resent nor applied when its answer arrives.
     assert!(host.take(&mut s).is_empty());
     assert_eq!(s.pending_count(), 0);
@@ -143,5 +148,28 @@ fn a_first_welcome_adopts_the_incarnation_without_a_resync() {
     let hello = host.take(&mut s).remove(0);
     let events = feed(&mut s, host.welcome(&hello, Some(&g), None, None), NOW);
     assert!(resyncs(&events).is_empty(), "{events:?}");
-    assert_eq!(s.incarnation(), Some(host.incarnation));
+    assert_eq!(s.incarnation(), Some((host_id(), host.incarnation)));
+}
+
+#[test]
+fn another_host_continues_the_streams_so_its_incarnation_keeps_the_cursors() {
+    let g = make_genesis();
+    let mut host = FakeHost::new();
+    // Cursors from the host the community moved away from (§8.9).
+    let mut config = config(None);
+    config.binding = Some(binding(&g));
+    let mut s = Session::new(config);
+    let old_host = crypto::host_id(&key(OTHER).public_key());
+    s.set_incarnation(Some((old_host, Incarnation::from_bytes([0x77; 16]))));
+    s.cursors_mut().set_member(3);
+    s.hello(NOW).unwrap();
+    let hello = host.take(&mut s).remove(0);
+    let events = feed(
+        &mut s,
+        host.welcome(&hello, Some(&g), Some(binding(&g)), None),
+        NOW,
+    );
+    assert!(resyncs(&events).is_empty(), "{events:?}");
+    assert_eq!(s.cursors().member(), 3);
+    assert_eq!(s.incarnation(), Some((host_id(), host.incarnation)));
 }

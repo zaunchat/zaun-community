@@ -37,10 +37,10 @@ impl Session {
                     self.config.held_pair =
                         Some((pair.descriptor().to_json(), pair.delegation().to_json()));
                 }
-                let incarnation = verified.incarnation;
+                let (host, incarnation) = (verified.host_id, verified.incarnation);
                 out.push(ClientEvent::Welcome(Box::new(verified.clone())));
                 self.welcome = Some(verified);
-                self.on_incarnation(incarnation, out);
+                self.on_incarnation(host, incarnation, out);
                 for command in self.pending.commands() {
                     if let Err(e) = self.resend(&command, now_ms) {
                         out.push(ClientEvent::ProtocolError(ProtocolError::AutoSend(e)));

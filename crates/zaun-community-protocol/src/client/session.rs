@@ -57,8 +57,9 @@ pub struct Session {
     /// The `held_descriptor` the latest hello named (§6.2).
     held_sent: Option<crate::ids::DescriptorHash>,
     binding: Option<Binding>,
-    /// The host database's incarnation the cursors belong to (§6.3), kept across hellos.
-    incarnation: Option<crate::ids::Incarnation>,
+    /// The host, and its database's incarnation, the cursors belong to (§6.3), kept across
+    /// hellos.
+    incarnation: Option<(crate::ids::HostId, crate::ids::Incarnation)>,
     pending: PendingTable,
     reassembler: Reassembler,
     cursors: CursorTable,

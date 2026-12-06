@@ -105,6 +105,9 @@ pub(super) fn restore(config: &FileConfig, dir: &Path) -> Result<(), HostError> 
     copy::private_dir(layout.dir())?;
     let _lock = StoreLock::acquire(&layout.simplex_dir())?;
     copy::replace_db(&db, &layout.host_db())?;
+    // At once: a restore that fails later must not leave the old incarnation on a database
+    // that numbers its streams again.
+    zaun_community_engine::db::incarnation::regenerate_at(&layout.host_db())?;
     let chat = dir.join("simplex").join(CHAT_DB);
     if chat.is_file() {
         copy::replace_db(&chat, &layout.simplex_dir().join(CHAT_DB))?;
@@ -128,7 +131,6 @@ pub(super) fn restore(config: &FileConfig, dir: &Path) -> Result<(), HostError> 
             copy::replace_file(&from, path)?;
         }
     }
-    zaun_community_engine::db::incarnation::regenerate_at(&layout.host_db())?;
     say!("restored {} from {}", layout.dir().display(), dir.display());
     say!("  host.db has a new incarnation: clients drop their cursors and resync");
     Ok(())

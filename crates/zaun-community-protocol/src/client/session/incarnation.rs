@@ -7,27 +7,37 @@ use crate::client::cursors::CursorTable;
 use crate::command::Body;
 use crate::command::object::Stream;
 use crate::command::sync;
-use crate::ids::{ChannelId, Incarnation};
+use crate::ids::{ChannelId, HostId, Incarnation};
 
 impl Session {
-    /// The incarnation of the host database the cursors belong to: persist it with them.
+    /// The host and the incarnation of its database the cursors belong to: persist them with
+    /// the cursors.
     #[must_use]
-    pub const fn incarnation(&self) -> Option<Incarnation> {
+    pub const fn incarnation(&self) -> Option<(HostId, Incarnation)> {
         self.incarnation
     }
 
-    /// Restores the persisted incarnation with the cursors, before the first hello.
-    pub const fn set_incarnation(&mut self, incarnation: Option<Incarnation>) {
+    /// Restores the persisted host and incarnation with the cursors, before the first hello.
+    pub const fn set_incarnation(&mut self, incarnation: Option<(HostId, Incarnation)>) {
         self.incarnation = incarnation;
     }
 
-    /// Adopts the welcome's incarnation. When it differs from the stored one, every cursor
-    /// is dropped along with every sync request and follow-up built from them (a pipelined
-    /// `sync.resume` included), and the caller is told to rebuild each stream: a snapshot
-    /// for the member stream, `message.history` for each channel it tracked.
-    pub(super) fn on_incarnation(&mut self, incarnation: Incarnation, out: &mut Vec<ClientEvent>) {
-        let changed = self.incarnation.is_some_and(|old| old != incarnation);
-        self.incarnation = Some(incarnation);
+    /// Adopts the welcome's host and incarnation. When the same host shows another
+    /// incarnation, every cursor is dropped along with every sync request and follow-up
+    /// built from them (a pipelined `sync.resume` included), and the caller is told to
+    /// rebuild each stream: a snapshot for the member stream, `message.history` for each
+    /// channel it tracked. Another host (a community that moved, §8.9) continues the old
+    /// host's streams, so its first incarnation is adopted without a resync.
+    pub(super) fn on_incarnation(
+        &mut self,
+        host: HostId,
+        incarnation: Incarnation,
+        out: &mut Vec<ClientEvent>,
+    ) {
+        let changed = self
+            .incarnation
+            .is_some_and(|(h, old)| h == host && old != incarnation);
+        self.incarnation = Some((host, incarnation));
         if !changed {
             return;
         }
