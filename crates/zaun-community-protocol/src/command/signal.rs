@@ -3,12 +3,10 @@
 //!
 //! SPEC: signals are commands (§7.3, §10.5) but appear in no §8 table.
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use super::object::Activity;
 use super::{BodyError, Validate};
-use crate::ids::ChannelId;
-use crate::json::Patch;
 
 pub use crate::limits::ACTIVITY_MAX;
 

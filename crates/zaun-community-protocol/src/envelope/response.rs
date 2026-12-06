@@ -3,9 +3,12 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use serde_json::value::RawValue;
 
-use super::{ErrorBody, RESPONSE_TYPE, raw};
+use super::{ErrorBody, raw};
 use crate::ids::RequestId;
 use crate::limits::PROTOCOL_VERSION;
+
+/// The `type` of every response envelope.
+pub const RESPONSE_TYPE: &str = "response";
 
 /// The result carried by a response.
 #[derive(Debug, Clone)]

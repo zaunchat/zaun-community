@@ -8,15 +8,14 @@
 //! a key of its own, so that key must also be the one first seen for the member (see
 //! [`crate::pins`]): a different one is refused, and nothing is wrapped to it.
 
+use crate::prelude::*;
+
 use std::collections::BTreeMap;
 
-use zaun_community_protocol::command::object::{Opaque, VoiceParticipant};
 use zaun_community_protocol::command::voice::{KeyFor, Keys as KeysBody};
-use zaun_community_protocol::crypto::SecretKey;
 use zaun_community_protocol::crypto::voice::{
     GroupKeys, SUITE_V1, VoiceError, VoiceSessionId as KeySession,
 };
-use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, VoiceSessionId};
 use zeroize::Zeroizing;
 
 use crate::pins::{self, Pins, Seen};

@@ -2,7 +2,7 @@
 
 use crate::bits::Permissions as P;
 
-use super::super::requirement::{Access, Requirement as R, Scope};
+use crate::permissions::requirement::{Access, Requirement as R, Scope};
 
 const VIEW: P = P::VIEW_CHANNEL;
 const READ: P = P::VIEW_CHANNEL.union(P::READ_MESSAGE_HISTORY);

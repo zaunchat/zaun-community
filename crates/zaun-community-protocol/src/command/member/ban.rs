@@ -1,8 +1,38 @@
-//! `member.ban` (§8.3): one member, or up to 100 at once for raid cleanup.
+//! `member.ban` (§8.3).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
-use crate::ids::{BanId, MemberId};
+use crate::ids::BanId;
+use crate::limits::{BAN_DELETE_WINDOW_MAX_MS, REASON_MAX};
+
+impl Validate for BanMember {
+    /// Exactly one of `member_id` and `member_ids`; `member_ids` holds 1–100 distinct ids.
+    fn validate(&self) -> Result<(), BodyError> {
+        match (&self.member_id, &self.member_ids) {
+            (Some(_), None) => {}
+            (None, Some(ids)) => {
+                if ids.is_empty() {
+                    return Err(BodyError::bad("member_ids", "at least one member"));
+                }
+                check::count("member_ids", ids.len(), BAN_TARGETS_MAX)?;
+                check::unique("member_ids", ids)?;
+            }
+            _ => {
+                return Err(BodyError::bad(
+                    "member_id",
+                    "exactly one of member_id and member_ids",
+                ));
+            }
+        }
+        check::opt_text("reason", self.reason.as_deref(), (0, REASON_MAX))?;
+        check::range(
+            "delete_messages_s",
+            self.delete_messages_s,
+            0,
+            BAN_DELETE_WINDOW_MAX_MS / 1000,
+        )
+    }
+}
 
 /// The most members one `member.ban` names in `member_ids` (§12).
 pub const BAN_TARGETS_MAX: usize = 100;

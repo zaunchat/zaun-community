@@ -1,6 +1,6 @@
 //! Unit tests of the measurement helpers and a smoke run of every scenario.
 
-use crate::stats::{Samples, kind_of};
+use crate::measure::stats::{Samples, kind_of};
 
 #[test]
 fn quantiles_use_nearest_rank() {

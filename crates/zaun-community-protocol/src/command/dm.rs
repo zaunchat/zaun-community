@@ -1,11 +1,10 @@
 //! Direct messages between a bot and a member (specification §8.15), and the member's own
 //! setting for them.
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use super::object::Channel;
 use super::{BodyError, Validate};
-use crate::ids::{ChannelId, MemberId};
 
 /// `dm.open`: the DM with `member_id`, created when there is none (idempotent per pair).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,9 +1,8 @@
 //! Member, membership and signal events (§9.2, §10.5).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use crate::command::signal::PresenceStatus;
-use crate::ids::{ChannelId, MemberId, RoleId};
 use crate::model::MembershipState;
 
 /// `member.roles_updated`: `{member_id, role_ids}`.

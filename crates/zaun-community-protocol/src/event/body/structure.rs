@@ -1,9 +1,8 @@
 //! Member-stream structure events (§9.2, §9.3).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use crate::command::object::{Channel, ChannelPosition, RolePosition};
-use crate::ids::{ChannelId, RoleId};
 use crate::json::SignedJson;
 
 /// `community.descriptor_updated`: signed `descriptor` and `delegation`.

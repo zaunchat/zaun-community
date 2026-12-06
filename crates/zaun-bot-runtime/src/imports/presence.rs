@@ -1,11 +1,12 @@
 //! `zaun:bot/presence` → `signal.presence` and `member.status.set` (§10.5, §8.3). The host
 //! bridge coalesces presence to one change per 3 s, keeping the latest.
 
-use serde_json::{Map, Value, json};
+use crate::prelude::*;
+
+use serde_json::Map;
 
 use crate::bindings::zaun::bot::presence::{Host, Status};
-use crate::bindings::zaun::bot::types::{Activity, ActivityType, HostError};
-use crate::state::State;
+use crate::bindings::zaun::bot::types::{Activity, ActivityType};
 
 fn status(s: Status) -> &'static str {
     match s {

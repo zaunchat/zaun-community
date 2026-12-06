@@ -3,7 +3,8 @@
 
 use std::io::{self, Read};
 
-use super::{CUES, Facts, bad};
+use super::Facts;
+use super::elements::{CUES, bad};
 
 /// A reader that knows its absolute offset.
 pub(crate) struct Counting<R> {

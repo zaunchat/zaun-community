@@ -904,7 +904,7 @@ mod tests {
         let (s, rx, _) = sink(1);
         player.subscribe(s);
         player.play(AudioResource::ogg(io::Cursor::new(
-            super::super::ogg::tests::stream(3, 4),
+            crate::ogg::tests::stream(3, 4),
         )));
         let got = frames(&rx, Duration::from_millis(400));
         let sound: Vec<_> = got

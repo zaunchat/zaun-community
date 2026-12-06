@@ -1,9 +1,10 @@
 //! Audit-log entries (specification §8.8).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
+
 use serde_json::Value;
 
-use crate::ids::{AuditId, MemberId};
+use crate::ids::AuditId;
 
 /// Every audit action of §8.8, expanded from its `a.b|c` notation.
 ///

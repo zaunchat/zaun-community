@@ -1,8 +1,8 @@
 //! Emergency lockdown (specification §8.10, governance §9).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
-use crate::ids::{LockdownId, MemberId};
+use crate::ids::LockdownId;
 
 /// The full lockdown record (§8.10), for `MANAGE_SAFETY` holders: `{ lockdown_id,
 /// restrictions, forced_slowmode_s?, newcomer_window_s?, expires_at, reason?, actor_id }`.

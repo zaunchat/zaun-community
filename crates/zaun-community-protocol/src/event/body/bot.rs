@@ -1,9 +1,9 @@
 //! Bot and interaction event bodies (§9.2, §8.13, §8.14).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use crate::command::object::{ApplicationCommand, Choice, Component, Message};
-use crate::ids::{BotId, InteractionId, MemberId};
+use crate::ids::InteractionId;
 
 /// `bot.removed`: `{bot_id, member_id}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,5 +94,5 @@ pub struct InteractionFailed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DmClosed {
     /// The DM.
-    pub channel_id: crate::ids::ChannelId,
+    pub channel_id: ChannelId,
 }

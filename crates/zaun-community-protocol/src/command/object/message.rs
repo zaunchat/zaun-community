@@ -1,10 +1,9 @@
 //! Messages, mentions, attachments and reaction counts (specification §8.5).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use super::{Component, Embed, InteractionMetadata};
-use crate::command::{BodyError, check};
-use crate::ids::{AttachmentId, ChannelId, MemberId, MessageId, RoleId};
+use crate::ids::AttachmentId;
 use crate::limits::{MENTION_MEMBERS, MENTION_ROLES};
 
 /// A stored message as returned by `message.history` (§8.5).

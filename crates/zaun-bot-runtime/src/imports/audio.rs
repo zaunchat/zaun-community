@@ -1,9 +1,9 @@
 //! `audio` (capability `voice`): the bot's own audio stream, carried out by the host's voice
 //! participant like the player's calls.
 
+use crate::prelude::*;
+
 use crate::bindings::zaun::bot::audio::{self as wit, AudioFormat as WitFormat, StreamOptions};
-use crate::bindings::zaun::bot::types::HostError;
-use crate::state::State;
 use crate::voice::{AudioFormat, AudioOptions, VoiceOp, VoiceReply};
 
 use super::voice::count;

@@ -1,12 +1,11 @@
 //! The message body of bot replies, follow-ups and edits, and message flags (§8.14).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use crate::command::object::{
     Component, Embed, Mentions, check_embeds, check_message_components, check_pictures,
     component_attachments,
 };
-use crate::command::{BodyError, check};
 use crate::ids::AttachmentId;
 use crate::limits::{ATTACHMENTS_PER_MESSAGE, MESSAGE_CONTENT};
 

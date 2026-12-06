@@ -12,7 +12,7 @@ use crate::signed::{
     claimed_embedded_rotation, validate_pair,
 };
 
-use super::BuildError;
+use crate::client::BuildError;
 
 /// Where a member re-authenticates: the community, the new host, the delegation epoch its
 /// verified welcome proved, and that welcome's challenge.

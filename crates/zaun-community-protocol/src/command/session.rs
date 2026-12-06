@@ -1,11 +1,12 @@
 //! `session.hello` and its `session.welcome` response (specification §6.2).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
+
 use serde_json::{Map, Value};
 
 use super::object::Binding;
 use super::{BodyError, Validate, check};
-use crate::ids::{Challenge, CommunityId, DescriptorHash, HostId, Incarnation, Nonce};
+use crate::ids::{Challenge, DescriptorHash, HostId, Incarnation, Nonce};
 use crate::json::SignedJson;
 use crate::keys::PublicKey;
 use crate::limits::CAPABILITIES;
