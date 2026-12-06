@@ -96,6 +96,28 @@ fn a_mention_ahead_in_a_channel_not_viewed_is_reported_without_a_resume() {
 }
 
 #[test]
+fn a_digest_for_the_viewed_channel_ahead_of_the_cursor_fetches_it() {
+    let (mut host, mut s, c) = bound_setup();
+    s.cursors_mut().set_channel(ch(), 4);
+    s.set_viewing(Some(ch()), NOW).unwrap();
+    let out = sent(&mut host, &mut s);
+    assert!(
+        !out.iter().any(|c| matches!(c, Command::SyncEvents(_))),
+        "nothing known ahead yet: {out:?}"
+    );
+    feed(&mut s, whole(&activity(c, 6)), NOW + 1);
+    let out = sent(&mut host, &mut s);
+    let after: Vec<u64> = out
+        .iter()
+        .filter_map(|c| match c {
+            Command::SyncEvents(e) if e.channel_id == Some(ch()) => Some(e.after),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(after, [4]);
+}
+
+#[test]
 fn before_viewing_is_said_a_skip_ahead_is_still_a_gap() {
     let (mut host, mut s, c) = bound_setup();
     s.cursors_mut().set_channel(ch(), 4);

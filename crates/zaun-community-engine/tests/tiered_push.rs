@@ -186,3 +186,27 @@ fn an_ack_leaving_a_frame_older_than_30_s_uncovered_gets_a_resume_hint_at_once()
     ack(&mut net, m);
     assert_eq!(m.events_of("sync.resume_hint").len(), 1);
 }
+
+#[test]
+fn viewing_a_channel_with_unsent_events_sends_its_digest_at_once() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "ViewNow", 1);
+    let g = f.general;
+    view(&mut net, &mut f.members[0], Value::Null);
+    post(&mut net, &mut f.owner, g, json!({ "content": "first" }));
+    post(&mut net, &mut f.owner, g, json!({ "content": "second" }));
+    f.members[0].pull(&mut net);
+    // The first digest went at once; the second post waits for the interval.
+    assert_eq!(f.members[0].events_of("channel.activity").len(), 1);
+    view(&mut net, &mut f.members[0], json!(g));
+    let digests = f.members[0].events_of("channel.activity");
+    assert_eq!(digests.len(), 2, "sent when the view arrived");
+    let page = ok(&f.members[0].call(
+        &mut net,
+        "sync.events",
+        None,
+        json!({ "stream": "channel", "channel_id": g, "after": 0, "limit": 200 }),
+    ));
+    let head = page["events"].as_array().unwrap().last().unwrap()["sequence"].clone();
+    assert_eq!(digests[1]["body"]["channels"][0]["head_seq"], head);
+}
