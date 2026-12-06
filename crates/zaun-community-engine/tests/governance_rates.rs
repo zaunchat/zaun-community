@@ -106,3 +106,21 @@ fn probation_members_share_a_quarter_of_the_community_aggregate() {
         ok(&history(&mut net, &mut newcomers[2], g));
     }
 }
+
+#[test]
+fn renaming_another_member_costs_moderation() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Rename", 1);
+    net.engine.set_rate_limit("member.moderation", 2, 60_000);
+    let me = f.members[0].member;
+    for i in 0..2 {
+        let b = json!({ "member_id": me, "display_name": format!("n{i}") });
+        ok(&f.owner.call(&mut net, "member.update", None, b));
+    }
+    let b = json!({ "member_id": me, "display_name": "n2" });
+    let r = f.owner.call(&mut net, "member.update", None, b);
+    limited(&r, "member", "moderation");
+    // One's own name stays a `profile` change.
+    let own = json!({ "member_id": f.owner.member, "display_name": "me" });
+    ok(&f.owner.call(&mut net, "member.update", None, own));
+}

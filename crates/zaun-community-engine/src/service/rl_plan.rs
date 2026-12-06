@@ -129,16 +129,10 @@ pub fn charges(
             bill.add(me, K::Interactions, 1);
             bill.aggregate(community, K::Interactions);
         }
-        // Every online member is told (`member.updated`, live). A moderator renaming someone
-        // else is not the member's own budget, only the community's.
-        C::MemberStatusSet(_) => {
+        // Every online member is told (`member.updated`, live). Renaming someone else costs
+        // `moderation` instead (above).
+        C::MemberStatusSet(_) | C::MemberUpdate(_) => {
             bill.add(me, K::Profile, 1);
-            bill.aggregate(community, K::Profile);
-        }
-        C::MemberUpdate(b) => {
-            if s.member.is_none_or(|(_, m)| m == b.member_id) {
-                bill.add(me, K::Profile, 1);
-            }
             bill.aggregate(community, K::Profile);
         }
         // The welcome carries a signed proof (§6.2); unbound hellos also share a host budget.

@@ -7,7 +7,7 @@ mod fixture;
 
 use fixture::*;
 use zaun_community_protocol::bits::Permissions as P;
-use zaun_community_protocol::model::MembershipState as S;
+use zaun_community_protocol::model::{ChannelKind, MembershipState as S};
 use zaun_community_protocol::permissions::invites::{InviteCreation, InviteRequest, invite_create};
 use zaun_community_protocol::permissions::{
     ChannelOverride, Denial, Grant, Lockdown, LockdownRestrictions as LR, Party, Refusal, Top,
@@ -24,6 +24,7 @@ fn opens_hidden_channel(chp: P) -> [ChannelOverride; 1] {
     [ChannelOverride {
         allow: P::VIEW_CHANNEL | P::SEND_MESSAGES,
         deny: P::empty(),
+        kind: ChannelKind::Text,
         chp,
     }]
 }
@@ -55,6 +56,7 @@ fn a_role_whose_override_opens_a_channel_the_actor_cannot_see_is_not_assignable(
     let deny = [ChannelOverride {
         allow: P::empty(),
         deny: P::MANAGE_MESSAGES,
+        kind: ChannelKind::Text,
         chp: P::VIEW_CHANNEL,
     }];
     let denying = Grant {
@@ -141,4 +143,36 @@ fn restrict_expensive_does_not_bind_ban_or_safety_moderators() {
     assert!(!l.limits_expensive(false, P::MANAGE_SAFETY, NOW));
     assert!(!l.limits_expensive(true, P::empty(), NOW));
     assert!(!l.limits_expensive(false, P::empty(), NOW + 1));
+}
+
+#[test]
+fn only_the_bits_that_apply_to_the_channel_kind_are_compared() {
+    let a = party(1, 5);
+    let cp = P::MANAGE_ROLES | P::VIEW_CHANNEL | P::SEND_MESSAGES;
+    // A category's override allowing a text bit (for its synced children): the category's
+    // own chp never holds it, the children are checked as channels of their own.
+    let category = [ChannelOverride {
+        allow: P::VIEW_CHANNEL | P::SEND_MESSAGES,
+        deny: P::empty(),
+        kind: ChannelKind::Category,
+        chp: P::VIEW_CHANNEL,
+    }];
+    let grant = Grant {
+        role: role(3, P::empty(), 2),
+        overrides: &category,
+    };
+    assert_eq!(roles::member_role_change(&a, cp, &a, &grant, true), Ok(()));
+    // A hidden category still refuses: VIEW_CHANNEL applies to it.
+    let hidden = [ChannelOverride {
+        chp: P::empty(),
+        ..category[0]
+    }];
+    let grant = Grant {
+        overrides: &hidden,
+        ..grant
+    };
+    assert_eq!(
+        roles::member_role_change(&a, cp, &a, &grant, true),
+        Err(hierarchy())
+    );
 }

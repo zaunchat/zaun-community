@@ -4,14 +4,18 @@
 //! A role `R` grants `R.permissions` community-wide **and** whatever its overrides allow (or
 //! deny) in each channel. Assigning `R` therefore needs, besides `R.permissions ⊆ cp(A)`,
 //! for every channel `ch` where an override of `R` is in effect:
-//! `(allow | deny) ⊆ chp(A, ch)`. The engine supplies those overrides with the actor's
-//! `chp` in each channel; this module only compares bits.
+//! `(allow | deny) ⊆ chp(A, ch)`, over the bits that apply to `ch`'s kind (§1.3): a
+//! category's text bits act only in its synced children, which are checked as channels of
+//! their own. The engine supplies those overrides with the actor's `chp` in each channel;
+//! this module only compares bits.
 
 use crate::bits::Permissions;
+use crate::model::ChannelKind;
 
 use super::denial::Denial;
 use super::hierarchy::Party;
 use super::input::Role;
+use super::resolve::applicable;
 
 /// One override of the granted role, in a channel where it is in effect, with the actor's
 /// permissions there.
@@ -21,6 +25,8 @@ pub struct ChannelOverride {
     pub allow: Permissions,
     /// Bits the override denies.
     pub deny: Permissions,
+    /// The channel's kind: only the bits applicable to it are compared (§1.3).
+    pub kind: ChannelKind,
     /// `chp(A, ch)` of the actor in that channel.
     pub chp: Permissions,
 }
@@ -45,8 +51,9 @@ impl From<Role> for Grant<'static> {
     }
 }
 
-/// Whether `actor` holds, in each channel, every known bit the role's override there allows
-/// or denies. The owner and `ADMINISTRATOR` holders are exempt (granting, as H3).
+/// Whether `actor` holds, in each channel, every known bit applicable to the channel's kind
+/// that the role's override there allows or denies. The owner and `ADMINISTRATOR` holders are
+/// exempt (granting, as H3).
 ///
 /// # Errors
 /// `FORBIDDEN{reason: "hierarchy"}` for the first channel where it does not.
@@ -57,7 +64,7 @@ pub fn overrides_held(actor: &Party, overrides: &[ChannelOverride]) -> Result<()
         return Ok(());
     }
     let outside = |o: &ChannelOverride| {
-        let bits = (o.allow | o.deny) & Permissions::KNOWN;
+        let bits = (o.allow | o.deny) & Permissions::KNOWN & applicable(o.kind);
         !(bits - (o.chp & Permissions::KNOWN)).is_empty()
     };
     if overrides.iter().any(outside) {

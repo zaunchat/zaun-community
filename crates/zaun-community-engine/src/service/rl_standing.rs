@@ -34,8 +34,9 @@ pub struct Standing {
     pub moderator: bool,
     /// Is in `probation`.
     pub probation: bool,
-    /// The command is a `message.delete` of another member's message.
-    pub deletes_other: bool,
+    /// The command acts on another member's content or profile: a `message.delete` of
+    /// another member's message, or a `member.update` of another member's display name.
+    pub on_other: bool,
 }
 
 impl Standing {
@@ -49,26 +50,28 @@ impl Standing {
             return Ok(Self::default());
         };
         let cp = a.resolver(now).community().effective;
-        let deletes_other = match cmd {
+        let on_other = match cmd {
             C::MessageDelete(b) => {
                 messages::get(tx, a.community, b.message_id)?.is_some_and(|m| m.author != a.id())
             }
+            C::MemberUpdate(b) => b.member_id != a.id(),
             _ => false,
         };
         Ok(Self {
             moderator: a.is_owner || cp.intersects(MODERATION_BITS),
             probation: a.state() == MembershipState::Probation,
-            deletes_other,
+            on_other,
         })
     }
 }
 
 /// Whether `cmd` costs `moderation` (§12): kick, ban, unban, timeout, role assignment,
-/// lockdown, reports, approval and rejection, and deleting another member's message.
+/// lockdown, reports, approval and rejection, deleting another member's message and renaming
+/// another member (which every online member is told about, so it is never free).
 #[must_use]
 pub fn is_moderation(cmd: &C, standing: Standing) -> bool {
     match cmd {
-        C::MessageDelete(_) => standing.deletes_other,
+        C::MessageDelete(_) | C::MemberUpdate(_) => standing.on_other,
         C::MemberKick(_)
         | C::MemberBan(_)
         | C::MemberUnban(_)

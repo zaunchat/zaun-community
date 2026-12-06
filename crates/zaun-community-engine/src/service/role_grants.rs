@@ -49,6 +49,7 @@ impl Grants {
                     list.push(ChannelOverride {
                         allow: o.allow,
                         deny: o.deny,
+                        kind: view.rec.kind,
                         chp,
                     });
                 }
