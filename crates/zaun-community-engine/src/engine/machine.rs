@@ -41,6 +41,7 @@ pub struct Engine {
     pub(crate) next_sweep_ms: u64,
     pub(crate) guard: crate::pipeline::Guard,
     pub(crate) pushes: crate::distrib::Pushes,
+    pub(crate) work: crate::engine::Work,
 }
 
 impl std::fmt::Debug for Engine {
@@ -126,6 +127,7 @@ impl Engine {
             next_sweep_ms,
             guard: crate::pipeline::Guard::default(),
             pushes: crate::distrib::Pushes::default(),
+            work: crate::engine::Work::default(),
         })
     }
 
@@ -208,6 +210,12 @@ impl Engine {
     #[must_use]
     pub fn next_deadline_ms(&self) -> Option<u64> {
         self.earliest_timer()
+    }
+
+    /// The per-connection work done since the engine opened.
+    #[must_use]
+    pub const fn work(&self) -> crate::engine::Work {
+        self.work
     }
 
     /// Takes the notes of internal failures answered `INTERNAL` (§11: details stay on the

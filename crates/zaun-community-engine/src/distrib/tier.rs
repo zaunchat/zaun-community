@@ -139,7 +139,8 @@ impl Engine {
         let mut next: Option<u64> = None;
         let mut texts: HashMap<(CommunityId, Heads), Arc<str>> = HashMap::new();
         let mut failed = None;
-        for conn in self.conns.iter_mut() {
+        let mut queued = Vec::new();
+        for conn in self.conns.iter_mut_unmarked() {
             let Some((c, _)) = conn.binding.filter(|_| conn.pushable(now)) else {
                 continue;
             };
@@ -170,6 +171,10 @@ impl Engine {
                 member_seq: None,
                 channel: None,
             });
+            queued.push(conn.tref.clone());
+        }
+        for tref in &queued {
+            self.conns.touch(tref);
         }
         self.pushes.digest_at = next;
         if let Some(e) = failed {

@@ -7,7 +7,8 @@
 //!
 //! [`machine`] holds the engine and its entry points, [`config`] what the host configures;
 //! the other files add the engine's parts: [`tick`] (timers), [`files`] (attachment
-//! transfers), [`bots`] and [`operator`] (the bot API for the host), [`purge`].
+//! transfers), [`bots`] and [`operator`] (the bot API for the host), [`purge`]; `settle`
+//! (the end of every pass), `timers` (per-connection timers) and `work` (work counters).
 
 pub(crate) mod bots;
 pub(crate) mod config;
@@ -15,7 +16,10 @@ pub(crate) mod files;
 mod machine;
 pub(crate) mod operator;
 pub(crate) mod purge;
+mod settle;
 pub(crate) mod tick;
+mod timers;
+mod work;
 
 pub use config::{
     AttachmentLimits, CreationPolicy, EngineConfig, IceCredentialSlot, IceCredentialSource,
@@ -23,3 +27,4 @@ pub use config::{
 };
 pub use machine::{Engine, EngineError};
 pub use operator::OperatorBotOp;
+pub use work::Work;

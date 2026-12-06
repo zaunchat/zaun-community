@@ -57,6 +57,7 @@ pub fn bring_online(
             sim.reconnect(i)?;
             let channel = sim.general.filter(|_| view.views(g * size + k));
             send(sim, i, |s, now| s.set_viewing(channel, now))?;
+            sim.retry_refused(i)?;
         }
         wall += sw.ns();
         engine += sim.meter.total.since(before).ns;

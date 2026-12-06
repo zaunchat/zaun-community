@@ -1,5 +1,6 @@
-//! Timers run by [`Engine::tick`]: unbound and closing deadlines, the stall timeout, fragment
-//! expiry, periodic retention and lockdown expiry, the membership timers (probation end,
+//! Timers run by [`Engine::tick`]: the connections' own timers (unbound and closing
+//! deadlines, the stall timeout, fragment expiry, acked cursors; `engine/timers.rs`), periodic
+//! retention and lockdown expiry, the membership timers (probation end,
 //! pending expiry, suspension end; `service/membership/timers.rs`), coalesced typing signals, the
 //! digest and member-event batch deadlines (sent by the distributor) and
 //! the sweeps of the in-memory rate limiter and signal state. Each pass touches only what is
@@ -8,44 +9,21 @@
 pub(crate) use crate::service::membership::defaults::default_activity;
 
 use crate::Engine;
-use crate::repo::{connections, retention};
+use crate::repo::retention;
 use crate::service::ratelimit::quota;
-use crate::transport::{Control, Effects};
+use crate::transport::Effects;
 
 /// How often retention runs (`schema.md`, "Retention and eviction").
 const SWEEP_MS: u64 = 60_000;
 /// The most batches of one retention step per pass.
 const SWEEP_ROUNDS: usize = 10;
-/// How soon to tick again while fragment reassemblies are open (they expire after 60 s).
-const REASSEMBLY_POLL_MS: u64 = 1_000;
 /// How often the membership timers, lockdown expiry and the in-memory sweeps run.
 const PASS_MS: u64 = 1_000;
 
 impl Engine {
     /// Runs every due timer.
     pub(crate) fn run_timers(&mut self, now: u64, out: &mut Effects) {
-        let due: Vec<_> = self
-            .conns
-            .iter()
-            .filter(|c| c.deadline.is_some_and(|d| d <= now))
-            .map(|c| (c.tref.clone(), c.conn_id))
-            .collect();
-        for (tref, id) in due {
-            if let Some(mut state) = self.conns.remove(&tref) {
-                self.persist_ack_of(&mut state, now);
-            }
-            if let Err(e) = connections::delete(self.db.conn(), id) {
-                self.note(format!("expire connection: {e}"));
-            }
-            out.control.push(Control::Close(tref));
-        }
-        for conn in self.conns.iter_mut() {
-            if conn.flow.stall_due(now) {
-                conn.flow.stall();
-            }
-        }
-        self.conns.expire_fragments(now);
-        self.persist_acks(now, false);
+        self.connection_timers(now, out);
         if now >= self.next_sweep_ms {
             self.next_sweep_ms = now.saturating_add(SWEEP_MS);
             self.retention(now);
@@ -69,7 +47,10 @@ impl Engine {
             self.status_timers(now);
         }
         self.flush_typing(now, out);
-        self.presence_timers(now, out);
+        // The connections that changed (a stall, inactivity, a close) update presence
+        // liveness first, so the lists due now carry it.
+        self.settle(now, out);
+        self.flush_presence(now, out);
     }
 
     /// Runs every retention step, each batch in a transaction of its own; a step whose batch
@@ -139,21 +120,17 @@ impl Engine {
 
     /// The earliest pending timer.
     pub(crate) fn earliest_timer(&self) -> Option<u64> {
-        let now = self.clock.now_ms();
-        self.conns
-            .iter()
-            .flat_map(|c| {
-                let poll = (c.reassembler.open_count() > 0)
-                    .then(|| now.saturating_add(REASSEMBLY_POLL_MS));
-                [c.deadline, c.flow.stall_deadline(), poll]
-            })
-            .flatten()
-            .chain(std::iter::once(self.next_sweep_ms))
-            .chain(self.guard.signals.next_due())
-            .chain(self.next_presence_deadline(now))
-            .chain(self.pushes.digest_at)
-            .chain(self.pushes.batches.next_due())
-            .chain(self.next_attachment_deadline())
-            .min()
+        [
+            self.conns.next_due(),
+            Some(self.next_sweep_ms),
+            self.guard.signals.next_due(),
+            self.host.presences.borrow().next_due(),
+            self.pushes.digest_at,
+            self.pushes.batches.next_due(),
+            self.next_attachment_deadline(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 }

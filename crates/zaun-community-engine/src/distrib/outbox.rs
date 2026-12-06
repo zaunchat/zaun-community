@@ -58,14 +58,14 @@ struct Cache {
 
 impl Engine {
     /// Drains the outbox into connection queues, adds the due member-event batches and
-    /// digests, then flushes every queue.
+    /// digests, then flushes the queues that changed (`engine/settle.rs`).
     pub(crate) fn distribute(&mut self, now: u64, out: &mut Effects) {
         if let Err(e) = self.drain(now) {
             self.note(format!("distributor: {e:?}"));
         }
         self.flush_member_batches(now);
         self.send_digests(now);
-        self.flush_all(now, out);
+        self.settle(now, out);
     }
 
     /// Queues a live event for the active members of its audience (§9.1); not stored.
@@ -154,7 +154,7 @@ impl Engine {
         let mut communities: Vec<CommunityId> = pending.iter().map(|p| p.community).collect();
         communities.sort_unstable();
         communities.dedup();
-        for conn in self.conns.iter_mut() {
+        for conn in self.conns.iter_mut_unmarked() {
             let session = conn.version.is_some() && !conn.closing;
             if session
                 && conn

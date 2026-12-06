@@ -16,4 +16,5 @@ mod outbox;
 pub(crate) mod strip;
 mod tier;
 
+pub(crate) use flush::flush;
 pub use outbox::Pushes;
