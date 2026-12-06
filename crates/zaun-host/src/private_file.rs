@@ -31,6 +31,30 @@ pub enum PrivateFileError {
         /// Its size.
         actual: u64,
     },
+    /// The path is a symbolic link where the file itself is required.
+    #[error("{0} is a symbolic link; it must be the file itself")]
+    Link(PathBuf),
+    /// The file or directory belongs to another user than the one running zaun-host.
+    #[error(
+        "{path} belongs to uid {owner}, not to uid {me} running this zaun-host: run it as the \
+         user that owns the data directory"
+    )]
+    NotOwner {
+        /// The file.
+        path: PathBuf,
+        /// Its owner.
+        owner: u32,
+        /// The effective uid of this process.
+        me: u32,
+    },
+    /// The directory is open to group or others.
+    #[error("{path} has mode {mode:o}; it must be 0700 (chmod 700 {path})")]
+    DirTooOpen {
+        /// The directory.
+        path: PathBuf,
+        /// Its permission bits.
+        mode: u32,
+    },
     /// An I/O error.
     #[error("{path}: {source}")]
     Io {
@@ -95,6 +119,90 @@ pub fn check_private(path: &Path, file: &File) -> Result<(), PrivateFileError> {
 /// [`PrivateFileError`] when it is missing, too open or too large.
 pub fn read(path: &Path, max_len: usize) -> Result<Zeroizing<Vec<u8>>, PrivateFileError> {
     let file = File::open(path).map_err(io(path))?;
+    read_open(path, file, max_len)
+}
+
+/// [`read`] for a file that must be the file itself and this user's: a symbolic link is
+/// refused without following it (`O_NOFOLLOW`), and so is a file another uid owns. For
+/// `host.key`; passphrase files may be links (container secrets) and go through [`read`].
+///
+/// # Errors
+/// [`PrivateFileError::Link`], [`PrivateFileError::NotOwner`], or as [`read`].
+pub fn read_owned(path: &Path, max_len: usize) -> Result<Zeroizing<Vec<u8>>, PrivateFileError> {
+    #[cfg(unix)]
+    let file = {
+        use rustix::fs::{Mode, OFlags};
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let fd = rustix::fs::open(path, flags, Mode::empty()).map_err(|e| {
+            if e == rustix::io::Errno::LOOP {
+                PrivateFileError::Link(path.to_owned())
+            } else {
+                PrivateFileError::Io {
+                    path: path.to_owned(),
+                    source: e.into(),
+                }
+            }
+        })?;
+        let file = File::from(fd);
+        check_owner(path, &file.metadata().map_err(io(path))?)?;
+        file
+    };
+    #[cfg(not(unix))]
+    let file = File::open(path).map_err(io(path))?;
+    read_open(path, file, max_len)
+}
+
+/// Fails unless `meta` (of `path`) belongs to this process's effective uid, or the process
+/// runs as root (an operator's `sudo zaun-host export`, as hosting.md shows it).
+///
+/// # Errors
+/// [`PrivateFileError::NotOwner`].
+pub fn check_owner(path: &Path, meta: &std::fs::Metadata) -> Result<(), PrivateFileError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let me = rustix::process::geteuid().as_raw();
+        if meta.uid() != me && me != 0 {
+            return Err(PrivateFileError::NotOwner {
+                path: path.to_owned(),
+                owner: meta.uid(),
+                me,
+            });
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (path, meta);
+    Ok(())
+}
+
+/// Fails unless the directory `dir` is closed to group and others (0700 or stricter) and
+/// belongs to this user: `run` refuses a data directory where someone else could read the
+/// database or swap the files.
+///
+/// # Errors
+/// [`PrivateFileError::DirTooOpen`], [`PrivateFileError::NotOwner`] or an I/O error.
+pub fn check_private_dir(dir: &Path) -> Result<(), PrivateFileError> {
+    let meta = std::fs::metadata(dir).map_err(io(dir))?;
+    check_owner(dir, &meta)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = meta.permissions().mode() & 0o7777;
+        if mode & 0o077 != 0 {
+            return Err(PrivateFileError::DirTooOpen {
+                path: dir.to_owned(),
+                mode,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn read_open(
+    path: &Path,
+    file: File,
+    max_len: usize,
+) -> Result<Zeroizing<Vec<u8>>, PrivateFileError> {
     check_private(path, &file)?;
     let len = file.metadata().map_err(io(path))?.len();
     if len > max_len as u64 {

@@ -16,6 +16,8 @@ use crate::transport::{Control, Effects};
 
 /// How often retention runs (`schema.md`, "Retention and eviction").
 const SWEEP_MS: u64 = 60_000;
+/// The most batches of one retention step per pass.
+const SWEEP_ROUNDS: usize = 10;
 /// How soon to tick again while fragment reassemblies are open (they expire after 60 s).
 const REASSEMBLY_POLL_MS: u64 = 1_000;
 /// How often the membership timers, lockdown expiry and the in-memory sweeps run.
@@ -31,7 +33,9 @@ impl Engine {
             .map(|c| (c.tref.clone(), c.conn_id))
             .collect();
         for (tref, id) in due {
-            self.conns.remove(&tref);
+            if let Some(mut state) = self.conns.remove(&tref) {
+                self.persist_ack_of(&mut state, now);
+            }
             if let Err(e) = connections::delete(self.db.conn(), id) {
                 self.note(format!("expire connection: {e}"));
             }
@@ -41,12 +45,15 @@ impl Engine {
             if conn.flow.stall_due(now) {
                 conn.flow.stall();
             }
-            conn.reassembler.expire(now);
         }
+        self.conns.expire_fragments(now);
+        self.persist_acks(now, false);
         if now >= self.next_sweep_ms {
             self.next_sweep_ms = now.saturating_add(SWEEP_MS);
-            if let Err(e) = self.db.transaction(|tx| retention::sweep(tx, now)) {
-                self.note(format!("retention: {e}"));
+            self.retention(now);
+            // Deletions since the last pass (retention, tombstones, edits) leave the log.
+            if let Err(e) = self.db.checkpoint() {
+                self.note(format!("checkpoint: {e}"));
             }
             if let Err(e) = self.db.transaction(|tx| rl_quota::prune(tx, now)) {
                 self.note(format!("rate counters: {e}"));
@@ -58,11 +65,37 @@ impl Engine {
             self.membership_timers(now, out);
             self.guard.limiter.sweep(now);
             self.guard.signals.sweep(now);
+            self.host.presences.borrow_mut().sweep(now);
             self.voice_sweep(now);
             self.interaction_timers(now);
             self.status_timers(now);
         }
         self.flush_typing(now, out);
+        self.presence_timers(now, out);
+    }
+
+    /// Runs every retention step, each batch in a transaction of its own; a step whose batch
+    /// came back full runs again, at most [`SWEEP_ROUNDS`] times per pass. Returns the rows
+    /// removed.
+    fn retention(&mut self, now: u64) -> usize {
+        let mut total = 0;
+        for (name, step) in retention::STEPS {
+            for _ in 0..SWEEP_ROUNDS {
+                match self.db.transaction(|tx| step(tx, now)) {
+                    Ok(n) => {
+                        total += n;
+                        if n < retention::BATCH {
+                            break;
+                        }
+                    }
+                    Err(e) => {
+                        self.note(format!("retention ({name}): {e}"));
+                        break;
+                    }
+                }
+            }
+        }
+        total
     }
 
     /// Ends lockdowns whose `expires_at` passed (specification §8.10): audit, inactive
@@ -119,6 +152,7 @@ impl Engine {
             .flatten()
             .chain(std::iter::once(self.next_sweep_ms))
             .chain(self.guard.signals.next_due())
+            .chain(self.next_presence_deadline(now))
             .chain(self.next_attachment_deadline())
             .min()
     }

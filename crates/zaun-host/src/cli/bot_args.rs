@@ -94,6 +94,7 @@ struct BotOpts {
     prerelease: bool,
     sha3: Option<String>,
     check: bool,
+    value_files: Vec<(String, PathBuf)>,
     positional: Vec<String>,
 }
 
@@ -139,6 +140,20 @@ pub(super) fn parse(rest: &[String]) -> Result<Command, ArgError> {
                     return err("--set takes KEY=VALUE");
                 }
                 o.set.push(v);
+            }
+            "--value-file" => {
+                // `-` is read from stdin, so `--value-file token=-` needs no special case.
+                let v = match it.next() {
+                    Some(v) => v.clone(),
+                    None => return err("--value-file needs KEY=FILE"),
+                };
+                let Some((key, file)) = v
+                    .split_once('=')
+                    .filter(|(k, f)| !k.is_empty() && !f.is_empty())
+                else {
+                    return err("--value-file takes KEY=FILE (FILE - reads stdin)");
+                };
+                o.value_files.push((key.to_owned(), PathBuf::from(file)));
             }
             "--unset" => o.unset.push(value()?),
             "--list" => {}
@@ -216,10 +231,18 @@ impl BotOpts {
                 if !app && (self.registry.is_some() || self.prerelease) {
                     return err("--registry and --prerelease are for APP_ID[@VERSION]");
                 }
+                // `None` grants everything the manifest asks for (within `[bots]`): with
+                // --grant-all, or after the operator read the request and said yes. --yes
+                // skips that reading, so on its own it grants nothing; `bot grant` adds more.
+                let grant = match (self.grant.take(), self.grant_all, self.yes) {
+                    (Some(names), _, _) => Some(names),
+                    (None, true, _) | (None, false, false) => None,
+                    (None, false, true) => Some(Vec::new()),
+                };
                 BotRequest::Install {
                     community,
                     source,
-                    grant: self.grant.take(),
+                    grant,
                     find: Find {
                         registry: self.registry.take(),
                         prerelease: self.prerelease,
@@ -281,6 +304,15 @@ impl BotOpts {
             }
             "config" => {
                 let (community, bot) = bot(&mut self)?;
+                if self
+                    .value_files
+                    .iter()
+                    .filter(|(_, f)| f.as_os_str() == "-")
+                    .count()
+                    > 1
+                {
+                    return err("only one --value-file can read stdin");
+                }
                 BotRequest::Config {
                     community,
                     bot,
@@ -307,11 +339,15 @@ impl BotOpts {
             return err(format!("bot {sub}: unexpected {:?}", self.positional[0]));
         }
         let source = self.config_source()?;
+        if !self.value_files.is_empty() && !matches!(request, BotRequest::Config { .. }) {
+            return err("--value-file is for bot config");
+        }
         Ok(Command::Bot {
             source,
             request,
             yes: self.yes,
             follow: self.follow,
+            value_files: self.value_files,
         })
     }
 }

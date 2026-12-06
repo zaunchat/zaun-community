@@ -29,7 +29,7 @@ pub(super) fn update(
         "UPDATE channels SET name = ?3, topic = ?4, parent_id = ?5, position = ?6, \
          sync_with_parent = ?7, slowmode_s = ?8, locked = ?9, retention_s = ?10, \
          history_access = ?11, history_last_n = ?12, history_policy_rev = ?13, \
-         config = json_patch(config, ?14), typing = ?15 \
+         config = json_patch(config, ?14), typing = ?15, retention_count = ?16 \
          WHERE community_id = ?1 AND channel_id = ?2",
         params![
             c.as_bytes(),
@@ -47,6 +47,7 @@ pub(super) fn update(
             int(rec.history_rev)?,
             serde_json::json!({ "user_limit": rec.user_limit }).to_string(),
             typing_text(rec.typing),
+            rec.retention_count.map(int).transpose()?,
         ],
     )?;
     Ok(())
@@ -122,11 +123,16 @@ pub(super) fn clear_overrides(
 }
 
 /// Deletes channel `ch`; its overrides, floors, counters, policies, messages, slowmode and
-/// landing invitations go with it (`ON DELETE CASCADE`).
+/// landing invitations go with it (`ON DELETE CASCADE`), and so do its channel-stream events
+/// (which carry its messages' text but have no foreign key to it).
 ///
 /// # Errors
 /// SQLite errors (a child still pointing at it).
 pub(super) fn delete(conn: &Connection, c: CommunityId, ch: ChannelId) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM events WHERE community_id = ?1 AND channel_id = ?2",
+        params![c.as_bytes(), ch.as_bytes()],
+    )?;
     conn.execute(
         "DELETE FROM channels WHERE community_id = ?1 AND channel_id = ?2",
         params![c.as_bytes(), ch.as_bytes()],

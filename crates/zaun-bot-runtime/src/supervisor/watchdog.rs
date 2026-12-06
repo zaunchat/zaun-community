@@ -1,7 +1,9 @@
 //! Auto-defer (ADR-0019 §5): if `on-interaction` is still running 2.5 s after the call
 //! began, answer the interaction with a deferred response so it does not fail at 3 s.
-//! A command or modal submit gets `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` (5), a component
-//! click `DEFERRED_UPDATE_MESSAGE` (6).
+//! A command or modal submit gets an ephemeral `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` (5,
+//! `EPHEMERAL`), a component click `DEFERRED_UPDATE_MESSAGE` (6, nothing visible): the
+//! runtime cannot know whether the bot's answer is private, so it never shows anything in the
+//! channel on the bot's behalf (`imports/interactions.rs` routes the late answer).
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -47,8 +49,11 @@ pub(crate) fn run(
         let Some(g) = current.as_mut().filter(|g| !g.responded) else {
             continue;
         };
-        let kind = if g.component { 6 } else { 5 };
-        let body = json!({ "interaction_id": g.id, "type": kind });
+        let body = if g.component {
+            json!({ "interaction_id": g.id, "type": 6 })
+        } else {
+            json!({ "interaction_id": g.id, "type": 5, "data": { "flags": 64 } })
+        };
         if call(link.as_ref(), "interaction.respond", None, &body).is_ok() {
             g.responded = true;
             g.deferred = true;

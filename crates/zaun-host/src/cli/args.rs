@@ -61,7 +61,7 @@ pub enum Command {
         /// The file holding the bundle passphrase (mode 0600).
         passphrase_file: PathBuf,
     },
-    /// `import --passphrase-file P [--descriptor F] FILE`: a bundle into this host.
+    /// `import --passphrase-file P [--descriptor F] [--dry-run] FILE`: a bundle into this host.
     Import {
         /// The host's configuration.
         source: ConfigSource,
@@ -72,7 +72,20 @@ pub enum Command {
         /// The owner's descriptor and delegation naming this host, when the bundle predates
         /// them.
         descriptor: Option<PathBuf>,
+        /// `--dry-run`: verify the bundle and print what it would bring in, keeping nothing.
+        dry_run: bool,
     },
+    /// `purge --community ID --yes`: delete a community for good, with the host stopped.
+    Purge {
+        /// The host's configuration.
+        source: ConfigSource,
+        /// The community id (base64url).
+        community: String,
+        /// `--yes`: the operator means it.
+        yes: bool,
+    },
+    /// `compact`: `VACUUM` `host.db` and truncate its WAL, with the host stopped.
+    Compact(ConfigSource),
     /// `bot <subcommand> …`: manage hosted bots through the running host's control socket.
     Bot {
         /// The host's configuration.
@@ -83,6 +96,9 @@ pub enum Command {
         yes: bool,
         /// `--follow`: keep printing new log lines.
         follow: bool,
+        /// `config --value-file KEY=FILE`: values read from files (`-`: stdin) rather than
+        /// given on the command line, where `ps` and shell history would see them.
+        value_files: Vec<(String, PathBuf)>,
     },
     /// `bot registry list | reset NAME`: the registries and their stored catalog serials, read
     /// from the configuration and the data directory (no running host needed).
@@ -132,7 +148,7 @@ pub fn parse(args: &[String]) -> Result<Command, ArgError> {
             "--data-dir" | "-d" => set_once(&mut opts.data_dir, value()?.into(), flag)?,
             "--smp" if command == "init" => opts.smp.push(value()?),
             "--xftp" if command == "init" => opts.xftp.push(value()?),
-            "--community" if command == "export" => {
+            "--community" if command == "export" || command == "purge" => {
                 set_once(&mut opts.community, value()?.into(), flag)?;
             }
             "--out" if command == "export" => set_once(&mut opts.out, value()?.into(), flag)?,
@@ -142,6 +158,8 @@ pub fn parse(args: &[String]) -> Result<Command, ArgError> {
             "--descriptor" if command == "import" => {
                 set_once(&mut opts.descriptor, value()?.into(), flag)?;
             }
+            "--dry-run" if command == "import" => opts.dry_run = true,
+            "--yes" | "-y" if command == "purge" => opts.yes = true,
             "-h" | "--help" => return Ok(Command::Help),
             other if command == "import" && !other.starts_with('-') => {
                 set_once(&mut opts.bundle, other.into(), "the bundle file")?;
@@ -158,6 +176,8 @@ pub fn parse(args: &[String]) -> Result<Command, ArgError> {
         "doctor" => Ok(Command::Doctor(opts.source()?)),
         "export" => opts.export(),
         "import" => opts.import(),
+        "purge" => opts.purge(),
+        "compact" => Ok(Command::Compact(opts.source()?)),
         "help" | "-h" | "--help" => Ok(Command::Help),
         "version" | "-V" | "--version" => Ok(Command::Version),
         other => err(format!("unknown command {other:?}")),
@@ -182,6 +202,8 @@ struct Options {
     passphrase_file: Option<PathBuf>,
     descriptor: Option<PathBuf>,
     bundle: Option<PathBuf>,
+    dry_run: bool,
+    yes: bool,
 }
 
 impl Options {
@@ -213,6 +235,21 @@ impl Options {
         })
     }
 
+    fn purge(mut self) -> Result<Command, ArgError> {
+        let Some(community) = self.community.take() else {
+            return err("purge needs --community");
+        };
+        let Some(community) = community.to_str().map(str::to_owned) else {
+            return err("--community is not text");
+        };
+        let yes = self.yes;
+        Ok(Command::Purge {
+            source: self.source()?,
+            community,
+            yes,
+        })
+    }
+
     fn import(mut self) -> Result<Command, ArgError> {
         let (Some(bundle), Some(passphrase_file)) =
             (self.bundle.take(), self.passphrase_file.take())
@@ -220,11 +257,13 @@ impl Options {
             return err("import needs --passphrase-file and the bundle file");
         };
         let descriptor = self.descriptor.take();
+        let dry_run = self.dry_run;
         Ok(Command::Import {
             source: self.source()?,
             bundle,
             passphrase_file,
             descriptor,
+            dry_run,
         })
     }
 
@@ -267,19 +306,33 @@ USAGE:
       audit log and stored attachment files) to a new bundle FILE, signed by this host and
       encrypted with the passphrase in P (mode 0600, at least 16 bytes). Invitation secrets
       never leave. Stop `run` first.
-  zaun-host import [--config F | --data-dir D] --passphrase-file P [--descriptor F] FILE
+  zaun-host import [--config F | --data-dir D] --passphrase-file P [--descriptor F] [--dry-run] FILE
       Load a bundle. The owner's descriptor in force must delegate the community to this
       host: it is in the bundle when the owner published it on the old host before the
       export, else give it as F (JSON with `descriptor` and `delegation`). Stop `run` first.
+      --dry-run checks everything and prints who could run the community and which bots
+      come with what grants, then keeps nothing.
+  zaun-host purge [--config F | --data-dir D] --community ID --yes
+      Delete a community for good: every row (history, members, bans, audit log, bots),
+      its attachment files and its bots' storage, then compact host.db. Stop `run` first.
+      Copies members already received are not reachable from here.
+  zaun-host compact [--config F | --data-dir D]
+      VACUUM host.db and truncate its WAL, so deleted rows leave no copy in free pages.
+      Stop `run` first.
   zaun-host bot search  [--registry NAME] [QUERY]
   zaun-host bot install --community ID [--registry NAME] [--prerelease] [--grant-all | --grant CAP,...] [--yes] APP_ID[@VERSION]
   zaun-host bot install --community ID [--sha3 HEX] [--grant-all | --grant CAP,...] [--yes] FILE|https-URL
+      Without --grant, what the bot asks for is shown and granted on yes; --grant-all grants
+      it without asking; --yes alone grants nothing (add grants later with `bot grant`).
   zaun-host bot list    [--community ID]
   zaun-host bot info    --community ID BOT
   zaun-host bot update  --community ID (BOT [FILE|https-URL] | --all) [--check] [--sha3 HEX]
   zaun-host bot registry list | reset NAME|KEY_ID [--yes]
   zaun-host bot grant   --community ID BOT [--permissions DECIMAL] [--capabilities CAP,...]
-  zaun-host bot config  --community ID BOT [--set KEY=VALUE]... [--unset KEY]... [--list]
+  zaun-host bot config  --community ID BOT [--set KEY=VALUE]... [--value-file KEY=FILE]...
+                        [--unset KEY]... [--list]
+      --value-file reads the value from FILE (- for stdin; one trailing newline dropped),
+      for secrets that should not sit in shell history or the process list.
   zaun-host bot enable | disable | remove | logs [--follow]  --community ID BOT
       Hosted bots (ADR-0019), through the running host's control socket
       (<data_dir>/control.sock). BOT is its id or app id. install shows what the bot asks for

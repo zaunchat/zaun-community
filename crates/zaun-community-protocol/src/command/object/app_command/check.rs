@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{ApplicationCommand, ChoiceValue, CommandOption, CommandType, OptionType};
+use super::{ApplicationCommand, Choice, ChoiceValue, CommandOption, CommandType, OptionType};
 use crate::command::BodyError;
 use crate::command::check::{self, JSON_SAFE_MAX};
 use crate::limits::{
@@ -53,6 +53,31 @@ fn localizations(
     Ok(total)
 }
 
+/// A choice's localized names: language tags, each name as the choice name (1–100).
+fn choice_localizations(map: &BTreeMap<String, String>) -> Result<usize, BodyError> {
+    let field = "commands.options.choices.name_localizations";
+    localizations(field, map, |v| check::text(field, v, APP_CHOICE_TEXT))
+}
+
+/// An autocomplete answer's choice (§8.14): a name and localized names as a command
+/// choice's, and a string value of at most 100 scalars or a number JSON keeps exactly. The
+/// option's type is not known here, so a number is not checked for being integral.
+///
+/// # Errors
+/// The first violated rule, naming `data.choices.*`.
+pub fn check_answer_choice(c: &Choice) -> Result<(), BodyError> {
+    check::text("data.choices.name", &c.name, APP_CHOICE_TEXT)?;
+    let field = "data.choices.name_localizations";
+    localizations(field, &c.name_localizations, |v| {
+        check::text(field, v, APP_CHOICE_TEXT)
+    })?;
+    match &c.value {
+        ChoiceValue::String(s) => check::text("data.choices.value", s, APP_CHOICE_TEXT),
+        ChoiceValue::Number(n) if n.is_finite() && n.abs() <= JSON_SAFE_MAX as f64 => Ok(()),
+        ChoiceValue::Number(_) => Err(BodyError::bad("data.choices.value", "out of range")),
+    }
+}
+
 /// Every command's rules, the per-type counts and unique names; at most 8 000 scalars of
 /// text per command.
 ///
@@ -100,7 +125,7 @@ fn command(c: &ApplicationCommand) -> Result<(), BodyError> {
                 )
             },
         )?;
-        text += options("commands.options", &c.options, 0)?;
+        text += options("commands.options", &c.options, None)?;
     } else {
         check::text("commands.name", &c.name, APP_COMMAND_NAME)?;
         text += localizations("commands.name_localizations", &c.name_localizations, |v| {
@@ -125,9 +150,13 @@ fn command(c: &ApplicationCommand) -> Result<(), BodyError> {
     Ok(())
 }
 
-/// One list of options at `depth` (0: the command, 1: a group or subcommand, 2: a subcommand
-/// in a group); returns the text it adds.
-fn options(field: &str, list: &[CommandOption], depth: u8) -> Result<usize, BodyError> {
+/// One list of options under `parent` (`None`: the command itself; a group holds
+/// subcommands; a subcommand holds value options); returns the text it adds.
+fn options(
+    field: &str,
+    list: &[CommandOption],
+    parent: Option<OptionType>,
+) -> Result<usize, BodyError> {
     check::count(field, list.len(), APP_COMMAND_OPTIONS)?;
     check::unique("commands.options.name", list.iter().map(|o| &o.name))?;
     let subs = list
@@ -150,12 +179,12 @@ fn options(field: &str, list: &[CommandOption], depth: u8) -> Result<usize, Body
             ));
         }
         seen_optional |= !o.required;
-        text += option(o, depth)?;
+        text += option(o, parent)?;
     }
     Ok(text)
 }
 
-fn option(o: &CommandOption, depth: u8) -> Result<usize, BodyError> {
+fn option(o: &CommandOption, parent: Option<OptionType>) -> Result<usize, BodyError> {
     use OptionType as T;
     slash_name("commands.options.name", &o.name)?;
     check::text(
@@ -180,10 +209,11 @@ fn option(o: &CommandOption, depth: u8) -> Result<usize, BodyError> {
             )
         },
     )?;
-    let nested = match o.kind {
-        T::SubCommandGroup if depth == 0 => true,
-        T::SubCommand if depth <= 1 => true,
-        T::SubCommand | T::SubCommandGroup => {
+    // One level of groups: a group only in the command, a subcommand in the command or a
+    // group, value options only in the command or a subcommand.
+    let nested = match (o.kind, parent) {
+        (T::SubCommandGroup, None) | (T::SubCommand, None | Some(T::SubCommandGroup)) => true,
+        (T::SubCommand | T::SubCommandGroup, _) => {
             return Err(BodyError::bad("commands.options.type", "nested too deep"));
         }
         _ => false,
@@ -195,7 +225,20 @@ fn option(o: &CommandOption, depth: u8) -> Result<usize, BodyError> {
                 "not on a subcommand",
             ));
         }
-        let inner = options("commands.options.options", &o.options, depth + 1)?;
+        let value_fields = !o.choices.is_empty()
+            || o.autocomplete
+            || !o.channel_types.is_empty()
+            || o.min_value.is_some()
+            || o.max_value.is_some()
+            || o.min_length.is_some()
+            || o.max_length.is_some();
+        if value_fields {
+            return Err(BodyError::bad(
+                "commands.options",
+                "a subcommand or group has no value fields",
+            ));
+        }
+        let inner = options("commands.options.options", &o.options, Some(o.kind))?;
         let groups_only_subs =
             o.kind != T::SubCommandGroup || o.options.iter().all(|c| c.kind == T::SubCommand);
         if !groups_only_subs {
@@ -284,6 +327,7 @@ fn values(o: &CommandOption) -> Result<usize, BodyError> {
             return bad("commands.options.choices.name", "contains a duplicate");
         }
         text += c.name.chars().count();
+        text += choice_localizations(&c.name_localizations)?;
         match (&c.value, o.kind) {
             (ChoiceValue::String(s), T::String) => {
                 check::text("commands.options.choices.value", s, APP_CHOICE_TEXT)?;

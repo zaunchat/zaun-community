@@ -8,7 +8,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 
-use crate::repo::communities::CommunityRecord;
+use crate::repo::communities::{CommunityRecord, expires_column};
 
 /// A `u64` as SQLite's `i64`.
 fn int(v: u64) -> rusqlite::Result<i64> {
@@ -43,7 +43,7 @@ pub(super) fn replace(
     conn.execute(
         "UPDATE communities SET descriptor = ?2, descriptor_sig = ?3, revision = ?4, \
          delegation = ?5, delegation_sig = ?6, delegation_epoch = ?7, owner_member_id = ?8, \
-         state = ?9 WHERE community_id = ?1",
+         state = ?9, delegation_expires_at = ?10 WHERE community_id = ?1",
         params![
             c.as_bytes(),
             rec.descriptor,
@@ -54,6 +54,7 @@ pub(super) fn replace(
             int(rec.delegation_epoch)?,
             rec.owner_member_id.as_ref().map(MemberId::as_bytes),
             rec.state.as_str(),
+            expires_column(rec.delegation_expires_at),
         ],
     )?;
     Ok(())

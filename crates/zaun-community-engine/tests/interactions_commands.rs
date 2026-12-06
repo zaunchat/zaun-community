@@ -5,10 +5,10 @@ mod ix_support;
 mod support;
 
 use ix_support::{World, err};
-use serde_json::json;
+use serde_json::{Value, json};
 use support::ok;
 
-fn echo() -> serde_json::Value {
+fn echo() -> Value {
     json!([
         {"name": "echo", "description": "Echo", "options": [
             {"type": 3, "name": "text", "description": "What", "required": true, "max_length": 10},
@@ -182,4 +182,65 @@ fn an_unreachable_bot_fails_at_once() {
     let failed = w.last(1, "interaction.failed").unwrap();
     assert_eq!(failed["body"]["interaction_id"], id);
     assert_eq!(failed["body"]["reason"], "bot_unavailable");
+}
+
+/// External bots (audit M8): the owner grants them capabilities within the ceiling (never
+/// permission bits), `sync.events` strips content as live delivery does, and they cannot
+/// report.
+#[test]
+fn external_bots_take_grants_get_stripped_history_and_cannot_report() {
+    let mut w = World::with_bots();
+    let bot_id = w.bot_id;
+    let grant = |w: &mut World, body: Value| {
+        let mut b = body;
+        b["bot_id"] = json!(bot_id);
+        w.call(2, "bot.grant", b)
+    };
+    let card = ok(&grant(&mut w, json!({"capabilities": {"members": true}})));
+    assert_eq!(card["capabilities"]["members"], true);
+    assert_eq!(
+        err(&grant(&mut w, json!({"permissions": "1"}))),
+        "BAD_REQUEST"
+    );
+    // A person's message reaches the bot's catch-up without content.
+    ok(&w.call(1, "message.send", json!({"content": "private words"})));
+    let page = ok(&w.call(
+        0,
+        "sync.events",
+        json!({"stream": "channel", "channel_id": w.general(), "after": 0, "limit": 50}),
+    ));
+    let events = page["events"].as_array().unwrap();
+    let message = events
+        .iter()
+        .find(|e| e["type"] == "message.created")
+        .expect("the message");
+    assert_eq!(message["body"]["content"], "", "{message}");
+    let person = w.fx.members[1].member.unwrap();
+    let report = w.call(
+        0,
+        "report.create",
+        json!({"category": {"t": "harassment"}, "description": "rude",
+            "target": {"t": "member", "c": person}, "evidence_message_ids": []}),
+    );
+    assert_eq!(err(&report), "FORBIDDEN");
+}
+
+/// A bot sets its commands on every start: an unchanged list sends no `command.updated`.
+#[test]
+fn an_unchanged_command_list_is_not_announced_again() {
+    let mut w = World::new();
+    let list = json!([{"name": "ping", "description": "Ping"}]);
+    w.set_commands(list.clone());
+    w.pull();
+    let before = w.fx.members[1].events_of("command.updated").len();
+    assert_eq!(before, 1);
+    w.set_commands(list);
+    w.pull();
+    assert_eq!(w.fx.members[1].events_of("command.updated").len(), before);
+    w.set_commands(json!([{"name": "pong", "description": "Pong"}]));
+    w.pull();
+    assert_eq!(
+        w.fx.members[1].events_of("command.updated").len(),
+        before + 1
+    );
 }

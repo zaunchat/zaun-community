@@ -357,6 +357,7 @@ dependencies = [
  "cipher",
  "cpufeatures 0.3.1",
  "rand_core 0.10.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -369,6 +370,7 @@ dependencies = [
  "chacha20",
  "cipher",
  "poly1305",
+ "zeroize",
 ]
 
 [[package]]
@@ -2695,7 +2697,7 @@ checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 [[package]]
 name = "simplex-client"
 version = "0.6.0"
-source = "git+https://github.com/zaunchat/zaun-client?rev=feea700f814468042e8a34488a6f438a3ee9f216#feea700f814468042e8a34488a6f438a3ee9f216"
+source = "git+https://github.com/zaunchat/zaun-client?rev=bf61f0df33cc0e39c3d003c25974a64abcbf4875#bf61f0df33cc0e39c3d003c25974a64abcbf4875"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -2970,7 +2972,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.52.0",
@@ -3676,9 +3678,9 @@ dependencies = [
 
 [[package]]
 name = "wasmtime-wasi"
-version = "51.0.1"
+version = "51.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5099e3b95d50c5c7998da4ca0c9c25402dd865e45386690a9a40add3f575011"
+checksum = "978237681ef304c8c0b2de96dee2c3afe7cfdf44a84add8a6e8a890588bb0a39"
 dependencies = [
  "async-trait",
  "bitflags",
@@ -3699,9 +3701,9 @@ dependencies = [
 
 [[package]]
 name = "wasmtime-wasi-io"
-version = "51.0.1"
+version = "51.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad8ac873113e37bf22bbd58523ea82d45591eeb4f71e06809534d3950345718c"
+checksum = "10112231bebe4ed75c2f9c6a999b49f1622b62f0e491c3531852172d0f797472"
 dependencies = [
  "async-trait",
  "bytes",
@@ -3993,7 +3995,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-bench"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -4003,7 +4005,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-bot-runtime"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "crossbeam-channel",
  "rusqlite",
@@ -4018,12 +4020,16 @@ dependencies = [
 
 [[package]]
 name = "zaun-community-engine"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
+ "chacha20poly1305",
+ "getrandom 0.3.4",
+ "hkdf",
  "proptest",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha3",
  "tempfile",
  "thiserror",
  "zaun-community-protocol",
@@ -4032,7 +4038,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-community-protocol"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "aes-gcm",
  "base64 0.23.1",
@@ -4054,15 +4060,19 @@ dependencies = [
 
 [[package]]
 name = "zaun-host"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "argon2",
+ "base64 0.23.1",
  "chacha20poly1305",
  "crossbeam-channel",
  "getrandom 0.3.4",
+ "hmac",
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
+ "sha1",
  "simplex-client",
  "tempfile",
  "thiserror",
@@ -4101,7 +4111,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-voice"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "crossbeam-channel",
  "rustls",

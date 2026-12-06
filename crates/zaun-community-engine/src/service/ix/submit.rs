@@ -130,11 +130,22 @@ pub(super) fn modal(
         return Err(bad());
     }
     let mut lookup = Lookup::new(ctx, invoker);
+    // What the bot gets is built from the modal it opened: every input in its order, with
+    // the type and id the modal gave it and the invoker's answer, never ids or fields the
+    // invoker made up.
+    let mut answers = Vec::with_capacity(inputs.len());
     for input in &inputs {
         let got = submitted
             .iter()
             .find(|s| input.custom_id() == Some(s.custom_id.as_str()));
         answer(&mut lookup, view, input, got)?;
+        answers.push(SubmittedInput {
+            kind: Some(input.kind()),
+            id: input.id(),
+            custom_id: input.custom_id().unwrap_or_default().to_owned(),
+            value: got.and_then(|g| g.value.clone()),
+            values: got.map(|g| g.values.clone()).unwrap_or_default(),
+        });
     }
     let bot = interactions::bot(ctx.tx, c, row.bot_id)?.ok_or_else(ErrorBody::not_found)?;
     row.modal = None;
@@ -142,7 +153,7 @@ pub(super) fn modal(
     Ok(Prepared {
         data: InteractionData::Modal {
             custom_id: custom_id.to_owned(),
-            components: submitted.to_vec(),
+            components: answers,
             resolved: lookup.resolved,
         },
         bot,

@@ -11,6 +11,8 @@ use super::{BUSY_TIMEOUT_MS, DbError, MIGRATIONS, SCHEMA_VERSION, file, migrate}
 
 /// Compiled statements kept per connection.
 const STATEMENT_CACHE: usize = 256;
+/// The most bytes `host.db-wal` keeps after a checkpoint (8 MiB).
+const JOURNAL_SIZE_LIMIT: i64 = 8 * 1024 * 1024;
 
 /// Owns the write connection to `host.db`. `Send` but not `Sync`: it lives on the writer
 /// thread, and only it mutates community state.
@@ -63,6 +65,72 @@ impl Writer {
         Ok(value)
     }
 
+    /// Runs `f` in one `BEGIN IMMEDIATE` transaction that is always rolled back: a dry run.
+    ///
+    /// # Errors
+    /// `f`'s error, or the SQLite error from `BEGIN` or `ROLLBACK`.
+    pub fn rolled_back<T, E>(
+        &mut self,
+        f: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<rusqlite::Error>,
+    {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let value = f(&tx);
+        tx.rollback()?;
+        value
+    }
+
+    /// Registers the secrets-at-rest functions under `host`'s key ([`super::secrets`]) and
+    /// seals what is still in the clear (after migration 0015). When it sealed anything, the
+    /// WAL is checkpointed and truncated, so no page with the plaintext stays in
+    /// `host.db-wal` (`secure_delete` already overwrites it in `host.db`).
+    ///
+    /// # Errors
+    /// SQLite errors.
+    pub fn seal_secrets(
+        &mut self,
+        host: &zaun_community_protocol::crypto::SecretKey,
+    ) -> Result<(), DbError> {
+        super::secrets::install(&self.conn, host)?;
+        let sealed = self.transaction(|tx| super::secrets::seal_plaintext(tx))?;
+        if sealed > 0 {
+            // Best effort: a reader (`zaun-host doctor`) may hold the WAL for a moment; the
+            // frames are overwritten once the WAL restarts anyway.
+            self.checkpoint()?;
+        }
+        Ok(())
+    }
+
+    /// `PRAGMA wal_checkpoint(TRUNCATE)`: every committed page into `host.db`, the WAL emptied
+    /// (uncommitted frames a rolled-back transaction spilled into it included). `false` when
+    /// another connection kept it from completing.
+    ///
+    /// # Errors
+    /// SQLite errors.
+    pub fn checkpoint(&self) -> Result<bool, DbError> {
+        let busy: i64 = self
+            .conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+        Ok(busy == 0)
+    }
+
+    /// `VACUUM` (outside any transaction), then [`Writer::checkpoint`].
+    ///
+    /// # Errors
+    /// SQLite errors, or [`DbError::CheckpointBusy`].
+    pub fn compact(&self) -> Result<(), DbError> {
+        self.conn.execute_batch("VACUUM")?;
+        if self.checkpoint()? {
+            Ok(())
+        } else {
+            Err(DbError::CheckpointBusy)
+        }
+    }
+
     /// The connection, for reads outside a transaction (and for inspection in tests).
     #[must_use]
     pub const fn conn(&self) -> &Connection {
@@ -96,7 +164,28 @@ fn configure(conn: &Connection) -> Result<(), DbError> {
     // execution: a cached per-member statement was re-prepared each time it ran. No query
     // here relies on a bound value for its plan (partial indexes are matched by literals).
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG, true)?;
-    conn.pragma_update(None, "secure_delete", "ON")?;
+    let secure: i64 =
+        conn.pragma_update_and_check(None, "secure_delete", "ON", |row| row.get(0))?;
+    if secure != 1 {
+        return Err(DbError::Setting {
+            pragma: "secure_delete",
+            actual: secure.to_string(),
+            expected: "1",
+        });
+    }
+    // Deleted text must not linger in `host.db-wal`: a checkpoint shrinks the file back to
+    // this size, and the ticker truncates it after each retention pass (`Writer::checkpoint`).
+    let limit: i64 =
+        conn.pragma_update_and_check(None, "journal_size_limit", JOURNAL_SIZE_LIMIT, |row| {
+            row.get(0)
+        })?;
+    if limit != JOURNAL_SIZE_LIMIT {
+        return Err(DbError::Setting {
+            pragma: "journal_size_limit",
+            actual: limit.to_string(),
+            expected: "8388608",
+        });
+    }
     conn.pragma_update(None, "foreign_keys", "ON")?;
     let fk: i64 = conn.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
     if fk != 1 {

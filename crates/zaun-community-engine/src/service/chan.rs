@@ -135,7 +135,15 @@ pub fn grant_floors(conn: &Connection, actor: &Actor, now: u64) -> rusqlite::Res
         if view.visible_to(actor, now) {
             let head = counters::channel(conn, actor.community, view.id())?.head;
             let floor = initial_floor_seq(view.rec.history, head);
-            delivery::set_floor(conn, actor.community, actor.id(), view.id(), floor, now)?;
+            delivery::set_floor(
+                conn,
+                actor.community,
+                actor.id(),
+                view.id(),
+                floor,
+                head,
+                now,
+            )?;
         }
     }
     Ok(())
@@ -184,7 +192,7 @@ pub fn grant_floors_for_channel(
     let head = counters::channel(conn, c, ch)?.head;
     let floor = initial_floor_seq(view.rec.history, head);
     for m in super::resolve_audience(conn, c, &super::Audience::ChannelViewers(ch), now)? {
-        delivery::set_floor(conn, c, m, ch, floor, now)?;
+        delivery::set_floor(conn, c, m, ch, floor, head, now)?;
     }
     Ok(())
 }

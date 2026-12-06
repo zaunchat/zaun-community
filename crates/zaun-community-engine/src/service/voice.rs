@@ -10,7 +10,7 @@
 use rusqlite::Connection;
 use serde_json::json;
 use zaun_community_protocol::bits::Permissions as P;
-use zaun_community_protocol::command::object::{Empty, Opaque, VoiceParticipant};
+use zaun_community_protocol::command::object::{BotKind, Empty, Opaque, VoiceParticipant};
 use zaun_community_protocol::command::voice::{Join, Joined, Keys, Moderate, Signal, Update};
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::event::{
@@ -23,7 +23,6 @@ use zaun_community_protocol::permissions::act_on;
 
 use super::{
     Actor, Audience, ChannelView, Ctx, Handled, LiveEvent, ServiceError, event_envelope, ok,
-    resolve_audience,
 };
 use crate::VoiceConfig;
 use crate::repo::voice::{self, ParticipantRecord};
@@ -49,6 +48,42 @@ fn access(a: &Actor, view: &ChannelView, now: u64) -> Option<bool> {
     p.contains(P::CONNECT).then(|| p.contains(P::SPEAK))
 }
 
+/// What voice may do with `m`, when it is a bot: `None` for a member.
+struct BotVoice {
+    /// It holds the `voice` capability (ADR-0020); without it a bot never stays in voice.
+    granted: bool,
+    /// The host runs it: it is always deafened, so members wrap it none of their media keys
+    /// and the host never holds them.
+    hosted: bool,
+}
+
+fn bot_voice(
+    tx: &Connection,
+    c: CommunityId,
+    m: MemberId,
+    policy: Option<&crate::bot_policy::BotPolicy>,
+) -> Result<Option<BotVoice>, ServiceError> {
+    Ok(crate::repo::bots::of_member(tx, c, m)?.map(|b| BotVoice {
+        granted: crate::bot_policy::effective(policy, &b.grants)
+            .capabilities
+            .voice,
+        hosted: b.kind == BotKind::Hosted,
+    }))
+}
+
+/// [`access`], and for a bot its `voice` grant too: a bot whose grant is gone may not stay.
+fn may_stay(
+    tx: &Connection,
+    a: &Actor,
+    view: &ChannelView,
+    now: u64,
+) -> Result<Option<bool>, ServiceError> {
+    if bot_voice(tx, a.community, a.id(), None)?.is_some_and(|b| !b.granted) {
+        return Ok(None);
+    }
+    Ok(access(a, view, now))
+}
+
 /// The wire participant of a stay; `with_key` adds its key package.
 fn participant(
     tx: &Connection,
@@ -58,10 +93,10 @@ fn participant(
 ) -> Result<VoiceParticipant, ServiceError> {
     let (server_mute, server_deaf) = voice::moderation(tx, c, rec.member)?;
     let member_public_key = if with_key {
-        let m = crate::repo::members::get(tx, c, rec.member)?
+        let key = crate::repo::members::key(tx, c, rec.member)?
             .ok_or_else(|| ServiceError::Internal("a participant without a member row".into()))?;
         Some(
-            PublicKey::from_bytes(&m.member_key)
+            PublicKey::from_bytes(&key)
                 .map_err(|e| ServiceError::Internal(format!("stored member key: {e}")))?,
         )
     } else {
@@ -95,37 +130,40 @@ pub fn roster(
         .collect()
 }
 
-/// A live event for `to`, outside any command (the actor is `actor`).
+/// A live event for `audience`, outside any command (the actor is `actor`).
 fn live(
     c: CommunityId,
     ch: Option<ChannelId>,
-    to: Vec<MemberId>,
+    audience: Audience,
     event: &Event,
     actor: Option<MemberId>,
     now: u64,
 ) -> Result<LiveEvent, ServiceError> {
     Ok(LiveEvent {
         community: c,
-        audience: Audience::Members(to),
+        audience,
         json: event_envelope(event, c, ch, "live", now, actor)?,
     })
 }
 
 /// The channel's viewers and participants (who hear about joins, leaves and changes), plus
-/// `extra`, sorted and without repeats.
+/// `extra`. Resolved when pushed, among the members online only.
 fn watchers(
     tx: &Connection,
     c: CommunityId,
     ch: ChannelId,
     extra: Option<MemberId>,
-    now: u64,
-) -> Result<Vec<MemberId>, ServiceError> {
-    let mut to = resolve_audience(tx, c, &Audience::ChannelViewers(ch), now)?;
-    to.extend(voice::in_channel(tx, c, ch)?.iter().map(|p| p.member));
-    to.extend(extra);
-    to.sort_unstable();
-    to.dedup();
-    Ok(to)
+) -> Result<Audience, ServiceError> {
+    let mut also: Vec<MemberId> = voice::in_channel(tx, c, ch)?
+        .iter()
+        .map(|p| p.member)
+        .collect();
+    also.extend(extra);
+    Ok(Audience::Watchers {
+        channel: ch,
+        also,
+        except: Vec::new(),
+    })
 }
 
 /// Ends `rec`'s stay and returns the `voice.left` to push: to the viewers, the remaining
@@ -146,7 +184,7 @@ fn end_stay(
         reason,
         moved_to,
     });
-    let to = watchers(tx, c, rec.channel, Some(rec.member), now)?;
+    let to = watchers(tx, c, rec.channel, Some(rec.member))?;
     live(c, Some(rec.channel), to, &event, actor, now)
 }
 
@@ -162,7 +200,7 @@ fn updated(
         channel_id: rec.channel,
         participant: participant(tx, c, rec, false)?,
     });
-    let to = watchers(tx, c, rec.channel, None, now)?;
+    let to = watchers(tx, c, rec.channel, None)?;
     live(c, Some(rec.channel), to, &event, actor, now)
 }
 
@@ -195,9 +233,13 @@ pub fn join(ctx: &mut Ctx<'_>, body: &Join) -> Handled {
     let actor = ctx.actor()?.clone();
     let (c, me, now) = (actor.community, actor.id(), ctx.now_ms);
     // A bot joins voice only with the `voice` capability (ADR-0020), on top of CONNECT.
-    if crate::repo::bots::of_member(ctx.tx, c, me)?.is_some_and(|b| !b.grants.capabilities.voice) {
+    let bot = bot_voice(ctx.tx, c, me, ctx.host.bots.as_ref())?;
+    if bot.as_ref().is_some_and(|b| !b.granted) {
         return Err(ErrorBody::forbidden(None, Some(Reason::Ceiling)).into());
     }
+    // SPEC: §8.13 — a hosted bot is a participant the host runs; it is listed deafened
+    // whatever it asks, so members' clients never wrap their media keys to it (ADR-0020).
+    let self_deaf = body.self_deaf || bot.is_some_and(|b| b.hosted);
     let others: Vec<ParticipantRecord> = voice::in_channel(ctx.tx, c, ch)?
         .into_iter()
         .filter(|p| p.member != me)
@@ -227,23 +269,26 @@ pub fn join(ctx: &mut Ctx<'_>, body: &Join) -> Handled {
         session: ctx.new_id(VoiceSessionId::random)?,
         key_package: body.key_package.as_bytes().to_vec(),
         self_mute: body.self_mute,
-        self_deaf: body.self_deaf,
+        self_deaf,
         can_speak: resolved.effective.contains(P::SPEAK),
         joined_at: now,
     };
     voice::insert(ctx.tx, c, &rec)?;
     // The other participants get the key package; the channel's other viewers do not.
     let peers: Vec<MemberId> = others.iter().map(|p| p.member).collect();
-    let viewers: Vec<MemberId> = watchers(ctx.tx, c, ch, None, now)?
-        .into_iter()
-        .filter(|m| *m != me && !peers.contains(m))
-        .collect();
-    for (to, with_key) in [(peers, true), (viewers, false)] {
+    let mut except = peers.clone();
+    except.push(me);
+    let viewers = Audience::Watchers {
+        channel: ch,
+        also: Vec::new(),
+        except,
+    };
+    for (to, with_key) in [(Audience::Members(peers), true), (viewers, false)] {
         let event = Event::VoiceJoined(VoiceJoined {
             channel_id: ch,
             participant: participant(ctx.tx, c, &rec, with_key)?,
         });
-        ctx.emit_live(Audience::Members(to), &event)?;
+        ctx.emit_live(to, &event)?;
     }
     let mut participants = others
         .iter()
@@ -280,14 +325,20 @@ pub fn leave(ctx: &mut Ctx<'_>) -> Handled {
     ok(&Empty {})
 }
 
-/// `voice.update`: the member's own mute and deafen.
+/// `voice.update`: the member's own mute and deafen. A hosted bot never undeafens.
 ///
 /// # Errors
-/// `CONFLICT{invalid_state}` outside voice, `INTERNAL`.
+/// `CONFLICT{invalid_state}` outside voice, `BAD_REQUEST{self_deaf}` for a hosted bot that
+/// undeafens, `INTERNAL`.
 pub fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
     let actor = ctx.actor()?.clone();
     let c = actor.community;
     let mut rec = voice::get(ctx.tx, c, actor.id())?.ok_or_else(not_in_voice)?;
+    if body.self_deaf == Some(false)
+        && bot_voice(ctx.tx, c, rec.member, None)?.is_some_and(|b| b.hosted)
+    {
+        return Err(ErrorBody::bad_request(Some("self_deaf")).into());
+    }
     rec.self_mute = body.self_mute.unwrap_or(rec.self_mute);
     rec.self_deaf = body.self_deaf.unwrap_or(rec.self_deaf);
     voice::set_self(ctx.tx, c, rec.member, rec.self_mute, rec.self_deaf)?;
@@ -329,11 +380,17 @@ pub fn signal(ctx: &mut Ctx<'_>, body: &Signal) -> Handled {
 }
 
 /// `voice.keys`: relays each wrapped key to its participant, live. Entries for members no
-/// longer in the channel are dropped (they may have just left).
+/// longer in the channel are dropped (they may have just left). At most `mesh_max − 1`
+/// entries: the body's own check allows the largest mesh any host has.
 ///
 /// # Errors
+/// `UNSUPPORTED_FEATURE`, `BAD_REQUEST{keys}` beyond this host's mesh,
 /// `CONFLICT{invalid_state}` outside voice, `INTERNAL`.
 pub fn keys(ctx: &mut Ctx<'_>, body: &Keys) -> Handled {
+    let cfg = config(ctx)?;
+    if body.keys.len() >= usize::try_from(cfg.mesh_max).unwrap_or(usize::MAX) {
+        return Err(ErrorBody::bad_request(Some("keys")).into());
+    }
     for entry in &body.keys {
         let (me, other) = peer(ctx, entry.to)?;
         let Some(other) = other else { continue };
@@ -388,7 +445,7 @@ pub fn moderate(ctx: &mut Ctx<'_>, body: &Moderate) -> Handled {
             ctx.require(Some(&dest), false, P::MOVE_MEMBERS)?;
             let full = voice::in_channel(ctx.tx, c, to)?.len()
                 >= usize::try_from(cfg.mesh_max).unwrap_or(usize::MAX);
-            if access(&target, &dest, now).is_none() || full {
+            if may_stay(ctx.tx, &target, &dest, now)?.is_none() || full {
                 return Err(not_in_voice());
             }
             Some(to)
@@ -444,14 +501,22 @@ pub fn probe(
         channel_id: rec.channel,
         participant: participant(tx, c, rec, false)?,
     });
-    live(c, Some(rec.channel), vec![rec.member], &event, None, now)
+    live(
+        c,
+        Some(rec.channel),
+        Audience::Members(vec![rec.member]),
+        &event,
+        None,
+        now,
+    )
 }
 
 /// Ends the stays in `c` that may no longer last, and announces changed `can_speak` values:
-/// a member no longer admitted, a channel gone or no longer visible, `CONNECT` lost (timeout,
-/// lockdown, roles, overrides), or a stay whose joining connection closed or no longer binds
-/// the member (`live(member, conn_id)` answers that). Runs after every command that can
-/// change access, when a connection closes, and once a second.
+/// a member no longer admitted, a bot without its `voice` grant, a channel gone or no longer
+/// visible, `CONNECT` lost (timeout, lockdown, roles, overrides), or a stay whose joining
+/// connection closed or no longer binds the member (`live(member, conn_id)` answers that).
+/// Runs after every command that can change access, when a connection closes, and once a
+/// second.
 ///
 /// # Errors
 /// SQLite or serialisation errors.
@@ -465,10 +530,10 @@ pub fn reconcile(
     for rec in voice::of_community(tx, c)? {
         let actor = Actor::load(tx, c, rec.member, now)?;
         let view = ChannelView::load(tx, c, rec.channel)?;
-        let speak = actor
-            .as_ref()
-            .zip(view.as_ref())
-            .and_then(|(a, v)| access(a, v, now));
+        let speak = match actor.as_ref().zip(view.as_ref()) {
+            Some((a, v)) => may_stay(tx, a, v, now)?,
+            None => None,
+        };
         // Lost access first: a kick or ban also closes the connection.
         let reason = match speak {
             None => VoiceLeftReason::Access,

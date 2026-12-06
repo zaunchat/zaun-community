@@ -1,6 +1,8 @@
 //! `[voice]` (`hosting.md`, "Voice"): the participant cap and the ICE servers handed to
 //! clients. TURN credentials never go in this file: `ice_credentials_file` names a separate
-//! file with mode 0600.
+//! file with mode 0600 holding one username and credential (rewritten by a timer for a
+//! hosted TURN service), or `turn_secret_file` the secret shared with a coturn-style server
+//! (`use-auth-secret`), from which each `voice.join` gets credentials of its own.
 
 use std::path::PathBuf;
 
@@ -19,7 +21,16 @@ pub(super) struct RawVoice {
     ice_servers: Vec<String>,
     ice_policy: Option<RawPolicy>,
     ice_credentials_file: Option<PathBuf>,
+    turn_secret_file: Option<PathBuf>,
+    turn_credential_ttl_s: u64,
 }
+
+/// How long minted TURN credentials last by default: 6 h, longer than most stays. Past it the
+/// TURN server refuses the stay new allocations (one per participant who joins later) and may
+/// refuse refreshes; the stay then ends, and a hosted bot's joins again.
+pub const TURN_CREDENTIAL_TTL_S: u64 = 21_600;
+/// The shortest and longest `turn_credential_ttl_s`: a minute to a week.
+const TURN_CREDENTIAL_TTL_RANGE: (u64, u64) = (60, 604_800);
 
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -36,6 +47,8 @@ impl Default for RawVoice {
             ice_servers: Vec::new(),
             ice_policy: None,
             ice_credentials_file: None,
+            turn_secret_file: None,
+            turn_credential_ttl_s: TURN_CREDENTIAL_TTL_S,
         }
     }
 }
@@ -51,6 +64,12 @@ pub struct VoiceFile {
     pub ice_policy: IcePolicy,
     /// The TURN username and credential file (mode 0600), if any.
     pub ice_credentials_file: Option<PathBuf>,
+    /// The secret shared with the TURN server (mode 0600), if any: each `voice.join` gets
+    /// credentials of its own (the TURN REST API, coturn's `use-auth-secret`). Never set
+    /// with `ice_credentials_file`.
+    pub turn_secret_file: Option<PathBuf>,
+    /// How long those credentials last, in seconds.
+    pub turn_credential_ttl_s: u64,
 }
 
 /// Whether `url` names a TURN relay.
@@ -91,6 +110,16 @@ impl RawVoice {
         for (i, url) in self.ice_servers.iter().enumerate() {
             check_url(i, url)?;
         }
+        if self.ice_credentials_file.is_some() && self.turn_secret_file.is_some() {
+            return Err(ConfigError::TwoTurnCredentialSources);
+        }
+        let (low, high) = TURN_CREDENTIAL_TTL_RANGE;
+        if !(low..=high).contains(&self.turn_credential_ttl_s) {
+            return Err(ConfigError::Range(
+                "voice.turn_credential_ttl_s",
+                "60..=604800",
+            ));
+        }
         let turn = self.ice_servers.iter().any(|u| is_turn(u));
         let ice_policy = match self.ice_policy {
             Some(RawPolicy::Relay) if !turn => return Err(ConfigError::RelayWithoutTurn),
@@ -102,6 +131,8 @@ impl RawVoice {
             ice_servers: self.ice_servers,
             ice_policy,
             ice_credentials_file: self.ice_credentials_file,
+            turn_secret_file: self.turn_secret_file,
+            turn_credential_ttl_s: self.turn_credential_ttl_s,
         }))
     }
 }

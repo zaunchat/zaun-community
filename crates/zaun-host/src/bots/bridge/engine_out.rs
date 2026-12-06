@@ -20,6 +20,14 @@ impl Bridge {
             LocalOutbound::Text { to, text } => self.frame(&to, &text),
             LocalOutbound::Control(Control::Bot(BotEffect::Load(load))) => self.load(*load),
             LocalOutbound::Control(Control::Bot(BotEffect::Unload { bot_id })) => self.stop(bot_id),
+            LocalOutbound::Control(Control::Bot(BotEffect::DeleteData { bot_id })) => {
+                self.stop(bot_id);
+                let key = bot_id.to_b64();
+                if let Err(e) = self.runtime.delete_data(&key) {
+                    self.log
+                        .warn(format_args!("bot {key}: storage not deleted: {e}"));
+                }
+            }
             LocalOutbound::Control(Control::Bot(BotEffect::Config { bot_id, config })) => {
                 let key = bot_id.to_b64();
                 if let Err(e) = self.runtime.configure(&key, config.0) {
@@ -46,8 +54,22 @@ impl Bridge {
     }
 
     fn frame(&mut self, to: &TransportRef, text: &str) {
-        let Some(bot) = self.bot_of(to) else { return };
         let now = self.setup.clock.now_ms();
+        let Some(bot) = self.bot_of(to) else {
+            // The engine believes in a bot connection the bridge does not have: whatever it
+            // sends there (interactions included) is lost.
+            if self
+                .unknown_warned_ms
+                .is_none_or(|t| now.saturating_sub(t) >= 60_000)
+            {
+                self.unknown_warned_ms = Some(now);
+                self.log.warn(format_args!(
+                    "bots: engine output for {}, which no loaded bot has; dropped",
+                    to.0
+                ));
+            }
+            return;
+        };
         let events = match self.conns.get_mut(&bot) {
             Some(conn) => conn.session.receive(text, now),
             None => return,
@@ -141,6 +163,9 @@ impl Bridge {
                 clock: Arc::clone(&self.setup.clock),
                 direct: self.setup.voice_direct,
                 notices: self.notices.0.clone(),
+                ogg_budget: convert::limits(load)
+                    .memory_bytes
+                    .min(crate::bots::voice::OGG_BUDGET_MAX),
             };
             match BotVoice::start(setup, self.req_tx.clone()) {
                 Ok(v) => conn.voice = Some(v),
@@ -152,6 +177,7 @@ impl Bridge {
 
     pub(super) fn stop(&mut self, bot: BotId) {
         self.runtime.unload(&bot.to_b64());
+        self.watch.forget_bot(bot);
         if let Some(mut conn) = self.conns.remove(&bot) {
             conn.fail_all("bot stopped");
             drop(self.setup.link.inbound().send(Inbound::Closed(conn.tref)));

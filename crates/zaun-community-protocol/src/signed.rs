@@ -32,7 +32,7 @@ pub use bot_package::{
 pub use delegation::{HostDelegation, Scopes};
 pub use descriptor::{
     AdmissionMode, AdmissionSummary, CommunityDescriptor, DelegationRef, Discovery,
-    VerificationLevel,
+    VerificationLevel, claimed_embedded_rotation,
 };
 pub use error::{RegistrationError, RotationError, SessionProofError, SignedError, ValidityError};
 pub use export_manifest::{
@@ -44,5 +44,6 @@ pub use object::{FORMAT_V1, Signed, SignedObject};
 pub use rotation::{ChainHead, RootRotation, SignedRootRotation, claimed_genesis, verify_chain};
 pub use session::HostSessionProof;
 pub use validity::{
-    AcceptedState, CLOCK_SKEW_MS, ValidDescriptor, ValidPair, validate_descriptor, validate_pair,
+    AcceptedState, CLOCK_SKEW_MS, ValidDescriptor, ValidPair, delegation_expired,
+    validate_descriptor, validate_pair,
 };

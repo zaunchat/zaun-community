@@ -84,10 +84,20 @@ pub struct TypingSignal {
     pub count: Option<u32>,
 }
 
-/// `signal.presence` live event (§10.5).
+/// `signal.presence` live event (§10.5): `{presences: [PresenceSignal]}`, the members whose
+/// presence as others see it changed since the community's previous one (at most one per
+/// 3 s), sorted by member id; the shape of the `presence.list` response.
 ///
-/// SPEC: never defined; this crate uses `{member_id, status, activity?}` and never forwards
-/// the sender's `viewing`.
+/// SPEC: §9.2 gives one `{member_id, status, activity?}` per event; a list per window keeps
+/// a reconnection storm from costing one message per member per recipient.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PresenceSignals {
+    /// The changed presences; never empty.
+    pub presences: Vec<PresenceSignal>,
+}
+
+/// One member's presence as others see it (`presence.list`, `signal.presence`, §10.5). The
+/// sender's `viewing` is never forwarded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PresenceSignal {
     /// The member.

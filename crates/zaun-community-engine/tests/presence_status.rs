@@ -26,7 +26,7 @@ fn invisible_members_look_offline_and_lose_their_activity() {
     f.owner.pull(&mut net);
     let got = f.owner.events_of("signal.presence");
     assert_eq!(
-        got.last().unwrap()["body"]["activity"]["name"],
+        got.last().unwrap()["body"]["presences"][0]["activity"]["name"],
         "lofi radio"
     );
     let listed = ok(&f.owner.call(&mut net, "presence.list", None, json!({})));
@@ -41,6 +41,8 @@ fn invisible_members_look_offline_and_lose_their_activity() {
         None,
         json!({ "status": { "t": "invisible" }, "activity": game }),
     );
+    // Going offline is held one window (§10.5).
+    net.advance(3_000);
     f.owner.pull(&mut net);
     let last = f
         .owner
@@ -48,8 +50,8 @@ fn invisible_members_look_offline_and_lose_their_activity() {
         .last()
         .cloned()
         .unwrap();
-    assert_eq!(last["body"]["status"]["t"], "offline");
-    assert!(last["body"].get("activity").is_none());
+    assert_eq!(last["body"]["presences"][0]["status"]["t"], "offline");
+    assert!(last["body"]["presences"][0].get("activity").is_none());
     let listed = ok(&f.owner.call(&mut net, "presence.list", None, json!({})));
     assert!(listed["presences"].as_array().unwrap().is_empty());
 }
@@ -68,10 +70,14 @@ fn closing_the_connection_announces_offline() {
     f.owner.pull(&mut net);
     let before = f.owner.events_of("signal.presence").len();
     net.feed(Inbound::Closed(f.members[0].tref.clone()));
+    net.advance(3_000);
     f.owner.pull(&mut net);
     let events = f.owner.events_of("signal.presence");
     assert_eq!(events.len(), before + 1);
-    assert_eq!(events.last().unwrap()["body"]["status"]["t"], "offline");
+    assert_eq!(
+        events.last().unwrap()["body"]["presences"][0]["status"]["t"],
+        "offline"
+    );
 }
 
 #[test]

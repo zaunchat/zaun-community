@@ -49,6 +49,27 @@ use crate::repo::{bots, roles};
 /// # Errors
 /// The handler's error.
 pub fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
+    // With bots off the owner can still see the bots and remove them; everything that would
+    // run or change one needs bots on.
+    match command {
+        Command::BotRemove(b) => {
+            return remove::remove(ctx, b.bot_id, b.delete_data.unwrap_or(true));
+        }
+        Command::BotList(_) => {
+            let (c, owner) = viewer(ctx)?;
+            let rows = bots::list(ctx.tx, c)?;
+            let policy = ctx.host.bots.as_ref();
+            return ok(&zaun_community_protocol::command::bot::Bots {
+                bots: rows.iter().map(|r| card_for(r, policy, owner)).collect(),
+            });
+        }
+        Command::BotGet(b) => {
+            let (c, owner) = viewer(ctx)?;
+            let row = found(ctx, c, b.bot_id)?;
+            return ok(&card_for(&row, ctx.host.bots.as_ref(), owner));
+        }
+        _ => {}
+    }
     let policy = policy(ctx)?;
     match command {
         Command::BotInstall(b) => install::install(ctx, &policy, b),
@@ -56,20 +77,8 @@ pub fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
         Command::BotGrant(b) => grant::grant(ctx, &policy, b),
         Command::BotEnable(b) => state::set_enabled(ctx, &policy, b.bot_id, true),
         Command::BotDisable(b) => state::set_enabled(ctx, &policy, b.bot_id, false),
-        Command::BotRemove(b) => remove::remove(ctx, b.bot_id, b.delete_data.unwrap_or(true)),
         Command::BotRegister(b) => register::register(ctx, b),
         Command::BotConfigure(b) => config::configure(ctx, b),
-        Command::BotList(_) => {
-            let (c, owner) = viewer(ctx)?;
-            let rows = bots::list(ctx.tx, c)?;
-            ok(&zaun_community_protocol::command::bot::Bots {
-                bots: rows.iter().map(|r| card_for(r, owner)).collect(),
-            })
-        }
-        Command::BotGet(b) => {
-            let (c, owner) = viewer(ctx)?;
-            ok(&card_for(&found(ctx, c, b.bot_id)?, owner))
-        }
         _ => not_yet(),
     }
 }

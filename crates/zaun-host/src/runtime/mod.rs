@@ -15,6 +15,7 @@ mod local_tests;
 mod registry_app_tests;
 #[cfg(test)]
 mod registry_e2e_tests;
+mod silence;
 #[cfg(test)]
 mod test_owner;
 #[cfg(test)]
@@ -69,6 +70,8 @@ pub(crate) struct Pipeline {
     engine: Option<JoinHandle<()>>,
     sender: Option<JoinHandle<()>>,
     reader: Option<JoinHandle<()>>,
+    /// When the reader last saw a member frame; the engine thread checks it.
+    silence: Arc<silence::Silence>,
 }
 
 impl Pipeline {
@@ -90,6 +93,8 @@ impl Pipeline {
         let (effects_tx, effects_rx) = bounded(EFFECTS_CAPACITY);
         let (admin_tx, admin_rx) = bounded(ADMIN_CAPACITY);
         let (ready_tx, ready_rx) = bounded(1);
+        let silence = Arc::new(silence::Silence::new(Arc::clone(&clock)));
+        let engine_silence = Arc::clone(&silence);
         let engine = spawn("zaun-engine", move || {
             let core = match open() {
                 Ok(core) => core,
@@ -107,6 +112,7 @@ impl Pipeline {
                     reports: reports_rx,
                     stop: stop_rx,
                     admin: admin_rx,
+                    silence: engine_silence,
                 },
                 &effects_tx,
                 log,
@@ -124,6 +130,7 @@ impl Pipeline {
             engine: Some(engine),
             sender: None,
             reader: None,
+            silence,
         };
         if let Err(e) = opened {
             pipeline.stop_engine();
@@ -151,6 +158,7 @@ impl Pipeline {
         let tx_port = Arc::clone(&port);
         let tx_files = Arc::clone(&files);
         let route = Arc::clone(&self.route);
+        let silence = Arc::clone(&self.silence);
         self.sender = Some(spawn("zaun-transport-tx", move || {
             let out = transport_loops::Out {
                 port: &*tx_port,
@@ -160,7 +168,11 @@ impl Pipeline {
             transport_loops::send(&effects, &out, &reports, log);
         })?);
         self.reader = Some(spawn("zaun-transport-rx", move || {
-            transport_loops::read(events, &*port, &files, &inbound, max_connections, log);
+            let gate = transport_loops::Limits {
+                max_connections,
+                silence: &silence,
+            };
+            transport_loops::read(events, &*port, &files, &inbound, &gate, log);
         })?);
         Ok(())
     }

@@ -119,8 +119,16 @@ pub enum Control {
         /// The caption the receiver matches (`zaun-attachment:<id>`).
         caption: String,
     },
-    /// Delete the file at the [`FileRef`] path (gone already is fine).
+    /// Delete the file at the [`FileRef`] path (gone already is fine), and whatever the
+    /// adapter made of it on the transport's file servers.
     RemoveFile(FileRef),
+    /// A message now carries the file at the [`FileRef`] path: the adapter may put it on the
+    /// transport's file servers now, so the first [`Control::SendFile`] of it finds that work
+    /// done instead of starting it. Nothing is reported back; dropping it only makes that
+    /// first download slower. It names no connection and carries no credential: what each
+    /// downloader receives is still made per [`Control::SendFile`], after that member's
+    /// `attachment.download` passed its permission checks.
+    PrepareFile(FileRef),
     /// Load or stop a hosted bot (ADR-0019); the adapter's bot runtime carries it out.
     Bot(crate::bot_policy::BotEffect),
 }

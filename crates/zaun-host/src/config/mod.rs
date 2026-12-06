@@ -27,8 +27,8 @@ use creation::CreationMode;
 pub use error::ConfigError;
 pub use registry::{AutoUpdate, InstallPolicyName, RESERVED_NAMES, RegistryConfig};
 pub use servers::render;
-pub use voice::VoiceFile;
 pub(crate) use voice::{IceCredentials, is_turn};
+pub use voice::{TURN_CREDENTIAL_TTL_S, VoiceFile};
 
 use crate::layout::Layout;
 use crate::log::Level;

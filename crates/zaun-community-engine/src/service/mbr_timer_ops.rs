@@ -43,7 +43,9 @@ pub(super) fn end_probation(
     let min = serde_json::from_str::<Value>(&policy)?
         .get("probation_activity_min")
         .and_then(Value::as_u64)
-        .unwrap_or_else(|| u64::from(default_activity(&preset)));
+        .unwrap_or_else(|| u64::from(default_activity(&preset)))
+        // An invitation may have asked for more (§8.6).
+        .max(u64::from(rec.admission.activity_min.unwrap_or(0)));
     let done: u64 = tx.query_row(
         "SELECT (SELECT count(*) FROM messages WHERE community_id = ?1 AND author_member_id = ?2 \
          AND created_at >= ?3) + (SELECT count(*) FROM reactions WHERE community_id = ?1 \

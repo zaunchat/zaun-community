@@ -16,6 +16,8 @@ pub enum Call {
     /// Friend, upload name, path, caption.
     SendFile(i64, String, std::path::PathBuf, String),
     DropUpload(String),
+    /// Upload name, path.
+    PrepareUpload(String, std::path::PathBuf),
 }
 
 pub struct FakePort {
@@ -61,13 +63,18 @@ impl Port for FakePort {
         upload: &str,
         path: &std::path::Path,
         caption: &str,
-    ) -> Result<(), TransportError> {
+    ) -> Result<u64, TransportError> {
         let call = Call::SendFile(
             friend,
             upload.to_owned(),
             path.to_owned(),
             caption.to_owned(),
         );
+        self.calls.send(call).unwrap();
+        Ok(friend.unsigned_abs())
+    }
+    fn prepare_upload(&self, upload: &str, path: &std::path::Path) -> Result<(), TransportError> {
+        let call = Call::PrepareUpload(upload.to_owned(), path.to_owned());
         self.calls.send(call).unwrap();
         Ok(())
     }

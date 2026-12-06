@@ -75,7 +75,7 @@ impl Engine {
             );
         };
         self.run_operator(community, move |ctx, c| {
-            let owner = |r: &bots::BotRow| svc::card_for(r, true);
+            let owner = |r: &bots::BotRow| svc::card_for(r, Some(&policy), true);
             Ok(match op {
                 OperatorBotOp::Install {
                     package,

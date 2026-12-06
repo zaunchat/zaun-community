@@ -58,6 +58,10 @@ pub(crate) const ALLOCATE_WITHIN: Duration = Duration::from_secs(8);
 const FIRST: u32 = 0;
 /// A peer's signals kept while its connection waits for its allocation.
 const QUEUED_MAX: usize = 8;
+/// A peer's candidates one connection tries, SDP and trickled together: a browser offers a
+/// few per network interface and TURN transport, and each one takes a relay permission and
+/// connectivity checks, so a peer cannot make this stay probe without end.
+const REMOTE_CANDIDATES_MAX: usize = 16;
 
 /// What the media thread hears.
 pub(crate) enum Input {
@@ -119,10 +123,16 @@ pub(crate) struct Start {
     pub(crate) host_ip: Option<IpAddr>,
     pub(crate) self_mute: bool,
     pub(crate) self_deaf: bool,
+    /// Never undeafened, and no peer's keys installed (a hosted bot's stay).
+    pub(crate) never_listen: bool,
     /// Wall time in ms (key packages and sender keys are stamped with it).
     pub(crate) wall: Box<dyn Fn() -> u64 + Send>,
     /// End the stay once every participant it reached was unreachable this long.
     pub(crate) stranded: Option<Duration>,
+    /// The peers' addresses a direct path may try (all when `None`).
+    pub(crate) reach: Option<fn(IpAddr) -> bool>,
+    /// Rewrites this stay's SDP before it is sealed (tests only).
+    pub(crate) rewrite_sdp: Option<fn(String) -> String>,
 }
 
 #[allow(
@@ -151,6 +161,8 @@ struct Link {
     offers: bool,
     /// The peer's signals that came before it was ready.
     queued: Vec<Signal>,
+    /// The peer's candidates tried so far (at most [`REMOTE_CANDIDATES_MAX`]).
+    remote: usize,
 }
 
 /// One of the stay's UDP sockets, and the flag that stops its reader.
@@ -207,6 +219,9 @@ struct Media {
     /// Why an allocation went away or never came: the stay ends (unless it may go direct).
     relay_lost: Option<&'static str>,
     stranded: Stranded,
+    /// The peers' addresses a direct path may try (all when `None`).
+    reach: Option<fn(IpAddr) -> bool>,
+    rewrite_sdp: Option<fn(String) -> String>,
     /// The TURN client's clock starts here.
     base: Instant,
     links: BTreeMap<VoiceSessionId, Link>,
@@ -260,6 +275,7 @@ pub(crate) fn spawn(
         start.keys,
         start.self_mute,
         start.self_deaf,
+        start.never_listen,
     );
     let first = Sock {
         socket,
@@ -279,6 +295,8 @@ pub(crate) fn spawn(
         spare: None,
         relay_lost: None,
         stranded: Stranded::new(start.stranded),
+        reach: start.reach,
+        rewrite_sdp: start.rewrite_sdp,
         base: now(),
         links: BTreeMap::new(),
         refused: start.refused,
@@ -706,6 +724,7 @@ impl Media {
                         ready: false,
                         offers: offer,
                         queued: Vec::new(),
+                        remote: 0,
                     };
                     self.close(session);
                     self.links.insert(session, link);
@@ -749,9 +768,23 @@ impl Media {
         rtc
     }
 
-    fn send_signal(&self, to: MemberId, session: VoiceSessionId, s: &Signal) {
-        let Some(data) = s.encode() else {
-            return self.emit(VoiceEvent::Warning("a signal was too large to send".into()));
+    /// Seals `s` for `session`'s peer and has the worker send it.
+    fn send_signal(&mut self, to: MemberId, session: VoiceSessionId, s: &Signal) {
+        let rewritten = self.rewrite_sdp.and_then(|f| match s {
+            Signal::Offer { sdp } => Some(Signal::Offer {
+                sdp: f(sdp.clone()),
+            }),
+            Signal::Answer { sdp } => Some(Signal::Answer {
+                sdp: f(sdp.clone()),
+            }),
+            Signal::Candidate { .. } | Signal::Keyed { .. } => None,
+        });
+        let data = match self
+            .stay
+            .seal_signal(&session, rewritten.as_ref().unwrap_or(s))
+        {
+            Ok(data) => data,
+            Err(why) => return self.emit(VoiceEvent::Warning(why)),
         };
         let _ = self.cmds.send(Cmd::Signal(SignalBody {
             to,
@@ -911,13 +944,27 @@ impl Media {
             }
             return;
         }
-        // A peer's candidates are its own choice; the relay needs a permission for each.
-        let theirs = match &signal {
-            Signal::Offer { sdp } | Signal::Answer { sdp } => policy::candidates(sdp),
-            Signal::Candidate { c } => Candidate::from_sdp_string(c).into_iter().collect(),
+        // A peer's candidates are its own choice: this stay tries only so many, directly only
+        // where it may reach, and the relay needs a permission for each.
+        let room = REMOTE_CANDIDATES_MAX.saturating_sub(link.remote);
+        let reach = self.reach.filter(|_| paths.host);
+        let (signal, theirs) = match signal {
+            Signal::Offer { sdp } => {
+                let (sdp, theirs) = policy::remote_sdp(&sdp, reach, room);
+                (Signal::Offer { sdp }, theirs)
+            }
+            Signal::Answer { sdp } => {
+                let (sdp, theirs) = policy::remote_sdp(&sdp, reach, room);
+                (Signal::Answer { sdp }, theirs)
+            }
+            Signal::Candidate { c } => match policy::remote_candidate(&c, reach, room) {
+                Some(cand) => (Signal::Candidate { c }, vec![cand]),
+                None => return,
+            },
             // The stay's own; never handed to a connection.
             Signal::Keyed { .. } => return,
         };
+        link.remote += theirs.len();
         self.permit(session, &theirs);
         let Some(link) = self.links.get_mut(&session) else {
             return;
@@ -1205,9 +1252,11 @@ fn on_event(
             link.connected = link.rtc.is_connected();
         }
         Event::MediaAdded(m) if m.kind == MediaKind::Audio => link.mid = Some(m.mid),
-        // An empty payload (a sender's padding, bandwidth probes) carries nothing to open.
+        // An empty payload (a sender's padding, bandwidth probes) carries nothing to open, and
+        // a peer that is not played (deafened here, or server-muted or without SPEAK there)
+        // is dropped before decrypting, uncounted.
         Event::MediaData(d)
-            if Some(d.mid) == link.mid && !stay.deafened() && !d.data.is_empty() =>
+            if Some(d.mid) == link.mid && stay.plays(session) && !d.data.is_empty() =>
         {
             match stay.open(session, &d.data) {
                 Some((member, frame)) => out.emit(VoiceEvent::Audio { member, frame }),

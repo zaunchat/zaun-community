@@ -6,6 +6,7 @@ use zaun_community_protocol::event::RemovalReason;
 use zaun_community_protocol::ids::{
     Challenge, ChannelId, CommunityId, DescriptorHash, HostId, MemberId, RequestId,
 };
+use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::keys::PublicKey;
 
 use super::Audience;
@@ -64,8 +65,9 @@ pub struct SessionInfo {
     /// The current, unexpired, unconsumed challenge.
     pub challenge: Option<Challenge>,
     /// For a `session.hello` resent with the same `request_id` and body: the challenge its
-    /// first send issued, while it is still the current one (§7.3).
-    pub retried_hello: Option<Challenge>,
+    /// first send issued, while it is still the current one (§7.3), and the proof it was
+    /// given.
+    pub retried_hello: Option<(Challenge, Option<HelloProof>)>,
     /// The binding.
     pub binding: Option<(CommunityId, MemberId)>,
     /// The descriptor the client holds since this session's welcome (§6.2): responses leave
@@ -73,11 +75,26 @@ pub struct SessionInfo {
     pub held_pair: Option<DescriptorHash>,
 }
 
+/// The signed `HostSessionProof` of a welcome (§6.2) and what it names: a resend of the same
+/// hello gets it again while the community and delegation epoch it names are unchanged,
+/// instead of a new signature.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelloProof {
+    /// The community it proves the host for.
+    pub community_id: Option<CommunityId>,
+    /// The delegation epoch it names.
+    pub delegation_epoch: Option<u64>,
+    /// The signed proof.
+    pub proof: SignedJson,
+}
+
 /// Connection changes a handler requests; applied after the transaction commits.
 #[derive(Debug, Clone, Default)]
 pub struct SessionChanges {
     /// `session.hello`: the negotiated version and the new challenge.
     pub hello: Option<(u16, Challenge)>,
+    /// `session.hello`: the proof its welcome carries.
+    pub hello_proof: Option<HelloProof>,
     /// The descriptor the client holds from now on: the one `session.hello`'s welcome gave or
     /// confirmed (`None` there clears it), or the one `community.create` sent.
     pub held_pair: Option<DescriptorHash>,

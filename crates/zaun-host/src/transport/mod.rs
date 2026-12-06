@@ -80,10 +80,36 @@ pub enum TransportEvent {
         /// The caption it was sent with.
         caption: String,
     },
+    /// The upload named `name` stopped going up: it is up, failed or was deleted.
+    UploadEnded {
+        /// The upload's name.
+        name: String,
+        /// How it ended.
+        end: UploadEnd,
+    },
+    /// The client refused send `handle` after taking it (kind and code only): for a file
+    /// send, before anything reached the friend.
+    Refused {
+        /// The send's handle.
+        handle: u64,
+        /// The refusal's code.
+        code: String,
+    },
     /// The client's engine stopped.
     Exited,
     /// Anything else (texts, groups, receipts, other files, the user's own messages).
     Ignored,
+}
+
+/// How an upload ended ([`TransportEvent::UploadEnded`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UploadEnd {
+    /// It is on the file servers.
+    Up,
+    /// It did not go up, or the servers no longer have it (the client's reason).
+    Failed(String),
+    /// The host deleted it.
+    Deleted,
 }
 
 /// A transport action failed (no message content, keys or links in it).
@@ -159,19 +185,28 @@ pub trait Port: Send + Sync + 'static {
 
     /// Sends the file at `path` to `friend` with `caption`, from the upload named `upload`:
     /// the bytes go up to the file servers once, and later sends of the same upload reuse
-    /// them (the client adds a recipient for each).
+    /// them (the client adds a recipient for each). Returns the send's handle, which a later
+    /// [`TransportEvent::Refused`] names when the client refuses it before any offer.
     ///
     /// # Errors
-    /// [`TransportError`] when the client refuses.
+    /// [`TransportError`] when the client refuses at once.
     fn send_file(
         &self,
         friend: i64,
         upload: &str,
         path: &std::path::Path,
         caption: &str,
-    ) -> Result<(), TransportError>;
+    ) -> Result<u64, TransportError>;
 
     /// Takes the upload named `upload` off the file servers and forgets it; one never made is
     /// fine.
     fn drop_upload(&self, upload: &str);
+
+    /// Puts the file at `path` on the file servers as the upload named `upload`, ahead of any
+    /// send; an upload of that name still usable or still going up is kept. What became of it
+    /// arrives as [`TransportEvent::UploadEnded`].
+    ///
+    /// # Errors
+    /// [`TransportError`] when the client refuses at once.
+    fn prepare_upload(&self, upload: &str, path: &std::path::Path) -> Result<(), TransportError>;
 }

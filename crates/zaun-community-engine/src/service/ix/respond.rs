@@ -1,7 +1,7 @@
 //! `interaction.respond` (§8.14): the bot's one answer, within 3 s.
 
 use zaun_community_protocol::command::interaction::{Replied, Respond, ResponseData, ResponseType};
-use zaun_community_protocol::command::object::{MessageBody, flags};
+use zaun_community_protocol::command::object::{MessageBody, assign_ids, flags};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{Event, InteractionAutocomplete, InteractionModal};
 
@@ -81,11 +81,12 @@ pub fn respond(ctx: &mut Ctx<'_>, body: &Respond) -> Handled {
             },
             _,
         ) => {
-            let stored = StoredModal {
+            let mut stored = StoredModal {
                 custom_id: custom_id.clone(),
                 title: title.clone(),
                 components: components.clone(),
             };
+            assign_ids(&mut stored.components);
             row.modal = Some(
                 serde_json::to_string(&stored)
                     .map_err(|e| super::ServiceError::Internal(e.to_string()))?,

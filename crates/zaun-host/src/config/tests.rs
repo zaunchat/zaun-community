@@ -215,3 +215,27 @@ fn voice_defaults_on_and_checks_its_servers_and_policy() {
         "{e}"
     );
 }
+
+#[test]
+fn voice_takes_a_turn_secret_or_a_credentials_file_never_both() {
+    let base = "data_dir = \"/d\"\n[voice]\nice_servers = [\"turn:turn.example.net:3478\"]\n";
+    let v = FileConfig::parse(base).unwrap().voice.unwrap();
+    assert_eq!(v.turn_secret_file, None);
+    assert_eq!(v.turn_credential_ttl_s, 21_600, "6 h by default");
+    let text = format!(
+        "{base}turn_secret_file = \"/run/secrets/turn-secret\"\nturn_credential_ttl_s = 3600\n"
+    );
+    let v = FileConfig::parse(&text).unwrap().voice.unwrap();
+    assert_eq!(
+        v.turn_secret_file,
+        Some(PathBuf::from("/run/secrets/turn-secret"))
+    );
+    assert_eq!(v.turn_credential_ttl_s, 3_600);
+    let both = format!("{base}turn_secret_file = \"/s\"\nice_credentials_file = \"/c\"\n");
+    let e = FileConfig::parse(&both).unwrap_err().to_string();
+    assert!(e.contains("turn_secret_file"), "{e}");
+    for ttl in [0, 59, 604_801] {
+        let text = format!("{base}turn_credential_ttl_s = {ttl}\n");
+        assert!(FileConfig::parse(&text).is_err(), "{ttl}");
+    }
+}

@@ -6,8 +6,8 @@ use zaun_community_protocol::crypto::content_hash;
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::signed::{
-    AcceptedState, CommunityDescriptor, HostDelegation, Scopes, Signed, SignedRootRotation,
-    ValidityError,
+    AcceptedState, CommunityDescriptor, DelegationRef, HostDelegation, Scopes, Signed,
+    SignedRootRotation, ValidityError,
 };
 
 use super::store;
@@ -16,16 +16,23 @@ use crate::repo::{member_state, members};
 use crate::service::{HostInfo, ServiceError};
 
 /// The stored anti-rollback state (§4.3 rule 5) of the accepted descriptor `current`.
+///
+/// A suspended descriptor names no delegation, but the row keeps the last accepted one, so
+/// its epoch stays the floor (rule 5: the highest delegation epoch accepted).
 #[must_use]
 pub(super) fn accepted_state(
     rec: &CommunityRecord,
     current: &CommunityDescriptor,
     chain: &[SignedRootRotation],
 ) -> AcceptedState {
+    let kept = DelegationRef {
+        epoch: rec.delegation_epoch,
+        delegation_hash: content_hash(&rec.delegation),
+    };
     AcceptedState {
         revision: rec.revision,
         descriptor_hash: content_hash(&rec.descriptor),
-        delegation: current.delegation,
+        delegation: current.delegation.or(Some(kept)),
         rotation_seq: u64::try_from(chain.len()).unwrap_or(u64::MAX),
         root_key_hash: content_hash(current.root_public_key.as_bytes()),
         min_suite: current.min_suite,
@@ -51,8 +58,8 @@ pub(super) fn refusal(e: ValidityError) -> ServiceError {
 
 /// The member the descriptor's `owner_member_key` binds (ADR-0005).
 // SPEC: §8.1 allows transferring ownership through a new descriptor but names no check; the
-// key must belong to an admitted member here, else `BAD_REQUEST{descriptor}`, so the stored
-// owner never disagrees with the descriptor.
+// key must belong to an admitted member here and must not be the root key, else
+// `BAD_REQUEST{descriptor}`, so the stored owner never disagrees with the descriptor.
 ///
 /// # Errors
 /// `BAD_REQUEST{descriptor}`, SQLite errors.
@@ -61,8 +68,12 @@ pub(super) fn owner_of(
     c: CommunityId,
     d: &CommunityDescriptor,
 ) -> Result<MemberId, ServiceError> {
-    let hash = content_hash(d.owner_member_key.as_bytes());
     let bad = || ServiceError::from(ErrorBody::bad_request(Some("descriptor")));
+    // One key per role (§3.5): the root key is never also the owner's member key.
+    if d.owner_member_key == d.root_public_key {
+        return Err(bad());
+    }
+    let hash = content_hash(d.owner_member_key.as_bytes());
     let m = member_state::by_key_hash(conn, c, &hash)?.ok_or_else(bad)?;
     match members::get(conn, c, m)? {
         Some(rec) if rec.state.is_admitted() => Ok(m),
@@ -129,6 +140,8 @@ pub(super) fn record(
             |g| g.signature().as_bytes().to_vec(),
         ),
         delegation_epoch: delegation.map_or(rec.delegation_epoch, |g| g.object().epoch),
+        delegation_expires_at: delegation
+            .map_or(rec.delegation_expires_at, |g| g.object().expires_at),
         owner_member_id: Some(owner),
         state: if operating {
             CommunityState::Active

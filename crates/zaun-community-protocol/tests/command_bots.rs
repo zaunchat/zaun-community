@@ -120,6 +120,76 @@ fn application_commands() {
     assert!(set(json!({"command_id": A, "name": "ping", "description": "Ping"})).is_err());
 }
 
+/// Groups nest one level, subcommands and groups carry no value fields, and choices'
+/// localized names are checked (audit M10).
+#[test]
+fn subcommand_rules_and_localized_choices() {
+    let set = |c: Value| parse("command.set", json!({"commands": [c]}));
+    let value = json!({"type": 3, "name": "x", "description": "d"});
+    let sub =
+        |options: Value| json!({"type": 1, "name": "s", "description": "d", "options": options});
+    let cmd = |options: Value| json!({"name": "a", "description": "d", "options": options});
+    assert!(set(cmd(json!([sub(json!([value.clone()]))]))).is_ok());
+    // A subcommand in a subcommand (no group between) is too deep.
+    assert!(set(cmd(json!([sub(json!([sub(json!([]))]))]))).is_err());
+    // A group in a group.
+    let group =
+        |options: Value| json!({"type": 2, "name": "g", "description": "d", "options": options});
+    assert!(set(cmd(json!([group(json!([group(json!([sub(json!([]))]))]))]))).is_err());
+    // Value fields on a subcommand or group.
+    for extra in [
+        json!({"choices": [{"name": "a", "value": "a"}]}),
+        json!({"autocomplete": true}),
+        json!({"min_value": 1}),
+        json!({"max_length": 5}),
+        json!({"channel_types": [{"t": "text"}]}),
+    ] {
+        let mut s = sub(json!([]));
+        s.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        assert!(set(cmd(json!([s]))).is_err(), "{extra}");
+    }
+    // A choice's localized names follow the choice name's rules.
+    let long = "x".repeat(101);
+    let choice = |loc: Value| {
+        json!({"type": 3, "name": "c", "description": "d",
+        "choices": [{"name": "a", "value": "a", "name_localizations": loc}]})
+    };
+    assert!(set(cmd(json!([choice(json!({"de": "b"}))]))).is_ok());
+    assert!(set(cmd(json!([choice(json!({"de": long}))]))).is_err());
+    assert!(set(cmd(json!([choice(json!({"not a tag": "b"}))]))).is_err());
+}
+
+/// Option names and submitted values are not repeated, and autocomplete choices hold valid
+/// values (audit M10).
+#[test]
+fn repeated_options_values_and_bad_autocomplete_choices_are_refused() {
+    let create = |t: u8, data: Value| parse("interaction.create", json!({"type": t, "data": data}));
+    let opt = json!({"name": "q", "type": 3, "value": "ab"});
+    assert!(create(2, json!({"command_id": A, "options": [opt.clone()]})).is_ok());
+    assert!(create(2, json!({"command_id": A, "options": [opt.clone(), opt]})).is_err());
+    let field = |values: Value| {
+        json!({"modal_id": A, "custom_id": "m",
+        "components": [{"custom_id": "f", "values": values}]})
+    };
+    assert!(create(5, field(json!(["a", "b"]))).is_ok());
+    assert!(create(5, field(json!(["a", "a"]))).is_err());
+    let respond = |choices: Value| {
+        parse(
+            "interaction.respond",
+            json!({"interaction_id": A, "type": 8, "data": {"choices": choices}}),
+        )
+    };
+    assert!(respond(json!([{"name": "a", "value": "x"}])).is_ok());
+    assert!(respond(json!([{"name": "a", "value": "x".repeat(101)}])).is_err());
+    assert!(respond(json!([{"name": "a", "value": 1e300}])).is_err());
+    assert!(
+        respond(json!([{"name": "a", "value": 1, "name_localizations": {"de": "x".repeat(101)}}]))
+            .is_err()
+    );
+}
+
 #[test]
 fn interactions() {
     let create = |t: u8, data: Value| parse("interaction.create", json!({"type": t, "data": data}));

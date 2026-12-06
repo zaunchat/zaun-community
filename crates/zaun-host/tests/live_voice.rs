@@ -1,8 +1,8 @@
 //! Voice over the live transport (specification §8.12): the real `zaun-host` process, an
 //! owner and a member over a **local** smp-server only. Both join a voice channel with key
 //! packages of the media layer's real size (4 680 bytes, so the join response is
-//! fragmented), then the owner relays a WebRTC offer (`voice.signal`) and an epoch of keys
-//! (`voice.keys`: a 5 468-byte sender-keys message and a 1 168-byte wrapped key) to the
+//! fragmented), then the owner relays a sealed WebRTC offer (`voice.signal`) and an epoch of
+//! keys (`voice.keys`: a 5 468-byte sender-keys message and a 1 168-byte wrapped key) to the
 //! member. Media itself never passes through the host.
 //!
 //! ```sh
@@ -115,8 +115,9 @@ fn two_participants_join_and_relay_signalling_and_keys_over_a_local_relay() {
     assert_eq!(j.participant.member_id, member_id);
     assert_eq!(j.participant.key_package.as_ref().unwrap().len(), 4_680);
 
-    // A WebRTC offer, then an epoch of keys, relayed to the member only.
-    let offer = bytes(3_000, 3);
+    // A WebRTC offer (2 500 bytes of SDP, sealed and signed), then an epoch of keys, relayed
+    // to the member only.
+    let offer = bytes(2_500 + crypto::voice::SIGNAL_OVERHEAD, 3);
     let body: voice::Signal = serde_json::from_value(json!({
         "to": member_id, "voice_session": second.voice_session, "data": offer,
     }))

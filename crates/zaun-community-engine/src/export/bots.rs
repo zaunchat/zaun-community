@@ -1,8 +1,9 @@
 //! What an import does to the bots a bundle brings (`integration.md` section 7). A bundle is
 //! signed by its owner's old host only, so nothing in it may say where a package came from:
 //! every source is cleared, and every hosted package is checked again under this host's
-//! policy. A bot whose running package fails is imported disabled; an update waiting for
-//! approval whose package fails is dropped.
+//! policy. Every bot is imported disabled; one whose running package fails is counted, since
+//! it will not start once enabled, and an update waiting for approval whose package fails is
+//! dropped.
 
 use rusqlite::Connection;
 use zaun_community_protocol::command::object::{BotKind, BotState};
@@ -46,7 +47,8 @@ fn admits(
 
 /// Clears every bot source of community `c` and checks its hosted packages again. `policy`
 /// is `None` when this host runs no bots: then nothing runs anyway, and only the sources are
-/// cleared. Returns how many bots were imported disabled.
+/// cleared. Returns how many bots that were not disabled have a running package that fails
+/// (the import then disables every bot).
 ///
 /// # Errors
 /// SQLite errors.

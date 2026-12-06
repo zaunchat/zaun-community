@@ -266,3 +266,33 @@ fn a_member_may_open_a_dm_with_a_bot() {
         "a DM to a bot is always whole"
     );
 }
+
+/// A bot that lost the `dms` capability cannot write into the DMs it opened (audit L2).
+#[test]
+fn a_bot_without_dms_cannot_write_into_an_open_dm() {
+    let (mut net, mut f, mut bot, card) = with_bot(1, true);
+    let m0 = f.members[0].member.unwrap();
+    let dm = ok(&bot.call(&mut net, "dm.open", None, json!({"member_id": m0})));
+    let ch = channel(&dm);
+    ok(&bot.call(
+        &mut net,
+        "message.send",
+        Some(ch),
+        json!({"content": "hello"}),
+    ));
+    ok(&f.owner.call(
+        &mut net,
+        "bot.grant",
+        None,
+        json!({"bot_id": card["bot_id"], "capabilities": {}}),
+    ));
+    let refused = bot.call(
+        &mut net,
+        "message.send",
+        Some(ch),
+        json!({"content": "again"}),
+    );
+    assert_eq!(code(&refused), "FORBIDDEN");
+    // The member still writes, and the bot still answers interactions there (they asked).
+    ok(&f.members[0].call(&mut net, "message.send", Some(ch), json!({"content": "hi"})));
+}

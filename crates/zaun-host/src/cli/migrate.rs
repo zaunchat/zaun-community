@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 use zaun_community_engine::clock::SystemClock;
-use zaun_community_engine::export::Authority;
+use zaun_community_engine::export::{Authority, ImportPreview};
 use zaun_community_engine::{Engine, EngineConfig};
 use zaun_community_protocol::ids::CommunityId;
 use zaun_community_protocol::json::SignedJson;
@@ -38,7 +38,8 @@ fn passphrase(path: &Path) -> Result<Zeroizing<Vec<u8>>, HostError> {
     Ok(bytes)
 }
 
-fn engine(config: &FileConfig) -> Result<(StoreLock, Engine), HostError> {
+/// The store lock (so `run` is not serving) and the engine on `host.db`.
+pub(super) fn engine(config: &FileConfig) -> Result<(StoreLock, Engine), HostError> {
     let layout = config.layout();
     let lock = StoreLock::acquire(&layout.simplex_dir())?;
     let key = keyfile::load(&layout.host_key())?;
@@ -104,6 +105,7 @@ pub(super) fn import(
     bundle: &Path,
     passphrase_file: &Path,
     descriptor: Option<&Path>,
+    dry_run: bool,
 ) -> Result<(), HostError> {
     let authority = match descriptor {
         Some(path) => {
@@ -128,6 +130,11 @@ pub(super) fn import(
     let pass = passphrase(passphrase_file)?;
     let mut opener = Opener::open(bundle, &pass)?;
     let (_lock, mut engine) = engine(config)?;
+    if dry_run {
+        let preview = engine.preview_import(&mut opener, authority.as_ref())?;
+        print_preview(&preview);
+        return Ok(());
+    }
     let mut store = Store::new(&config.layout().simplex_dir());
     let summary = engine.import_community(&mut opener, &mut store, authority.as_ref())?;
     say!(
@@ -144,12 +151,62 @@ pub(super) fn import(
     );
     if summary.bots_disabled > 0 {
         say!(
-            "  {} hosted bots imported disabled: their package did not verify again or \
-             install_policy does not let it in",
+            "  {} hosted bots will not start when enabled: their package did not verify \
+             again or install_policy does not let it in",
             summary.bots_disabled
         );
     }
     say!("  imported bots carry no registry source; it comes back with their next registry update");
     say!("  members reconnect to this host's address by their member keys");
     Ok(())
+}
+
+/// `import --dry-run`: what the bundle would bring in. Prints ids, names and grants; never
+/// message content or secrets.
+fn print_preview(p: &ImportPreview) {
+    let s = &p.summary;
+    say!("dry run: the bundle verifies; nothing was imported");
+    say!(
+        "community {} (descriptor revision {}, delegation epoch {})",
+        s.community_id.to_b64(),
+        s.revision,
+        s.epoch
+    );
+    say!(
+        "  {} members, {} messages, {} attachment files",
+        s.members,
+        s.messages,
+        s.attachments
+    );
+    say!("  who can run it:");
+    for a in &p.admins {
+        let role = if a.owner { "owner" } else { "ADMINISTRATOR" };
+        let name = a.nickname.as_deref().unwrap_or("-");
+        say!("    {} {name:?} ({role})", a.member_id.to_b64());
+    }
+    if p.everyone_admin {
+        say!("    WARNING: @everyone holds ADMINISTRATOR: every member can run it");
+    }
+    if p.bots.is_empty() {
+        say!("  bots: none");
+    }
+    for b in &p.bots {
+        say!(
+            "  bot {} {} {:?} ({}, {}, {})",
+            b.app_id,
+            b.version,
+            b.name,
+            b.bot_id.to_b64(),
+            b.state,
+            if b.signed { "signed" } else { "UNSIGNED" }
+        );
+        let names: Vec<&str> = b.permissions.iter_names().map(|(n, _)| n).collect();
+        let names = if names.is_empty() {
+            "none".to_owned()
+        } else {
+            names.join(", ")
+        };
+        say!("    permissions: {names}");
+        say!("    grants: {}", b.grants);
+    }
 }

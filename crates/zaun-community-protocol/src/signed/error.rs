@@ -50,6 +50,9 @@ pub enum RotationError {
     /// `new_suite` is below the previous suite.
     #[error("rotation {0} downgrades the suite")]
     SuiteDowngrade(u64),
+    /// `new_root` is a key the chain already had.
+    #[error("rotation {0} returns to an earlier root key")]
+    RepeatedKey(u64),
     /// More rotations than `rotation_seq` can number.
     #[error("rotation chain too long")]
     TooLong,
@@ -155,9 +158,6 @@ pub enum SessionProofError {
     /// `client_nonce` is not the client's fresh nonce.
     #[error("nonce mismatch")]
     Nonce,
-    /// `community_id` and `delegation_epoch` are not both some or both none.
-    #[error("community and epoch presence differ")]
-    EpochPresence,
     /// A community is named but no valid pair was presented.
     #[error("no valid descriptor and delegation")]
     MissingPair,

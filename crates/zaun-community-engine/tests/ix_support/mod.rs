@@ -28,6 +28,15 @@ impl World {
         }))
     }
 
+    /// The same world on a host with bots on (the default ceiling).
+    pub fn with_bots() -> Self {
+        Self::on(Net::with_config(zaun_community_engine::EngineConfig {
+            creation: zaun_community_engine::CreationPolicy::Open,
+            bots: Some(zaun_community_engine::bot_policy::BotPolicy::default()),
+            ..zaun_community_engine::EngineConfig::default()
+        }))
+    }
+
     fn on(mut net: Net) -> Self {
         let fx = community(&mut net, "ix", 2);
         let bot_id = BotId::random().unwrap();

@@ -10,11 +10,18 @@ license.workspace = true
 
 [dependencies]
 zaun-community-protocol.workspace = true
-rusqlite.workspace = true
+# `functions`: the host key's secrets-at-rest key rides on the connection as two SQL
+# functions, so the repository's getters keep taking only a connection (db/secrets.rs).
+rusqlite = { workspace = true, features = ["functions"] }
 thiserror.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 zeroize.workspace = true
+# Secrets at rest in host.db (db/secrets.rs): the crates and versions the host already builds.
+chacha20poly1305.workspace = true
+hkdf.workspace = true
+sha3.workspace = true
+getrandom.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

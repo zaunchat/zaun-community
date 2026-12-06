@@ -40,36 +40,46 @@ impl Engine {
     }
 
     /// Every enabled hosted bot, for the host to start after opening the engine. Empty when
-    /// bots are off.
+    /// bots are off. A bot whose stored package fails its checks (unsigned where the host no
+    /// longer allows that, or not the package its row names) stays stopped, with a note.
     #[must_use]
-    pub fn hosted_bots(&self) -> Vec<BotLoad> {
+    pub fn hosted_bots(&mut self) -> Vec<BotLoad> {
         let Some(policy) = &self.host.bots else {
             return Vec::new();
         };
         let tx = self.db.conn();
-        bots::enabled_hosted(tx)
+        let mut skipped = Vec::new();
+        let loads = bots::enabled_hosted(tx)
             .unwrap_or_default()
             .into_iter()
             .filter_map(|(c, row)| match svc::load_effect(tx, c, &row, policy) {
                 Ok(Some(Control::Bot(BotEffect::Load(load)))) => Some(*load),
-                _ => None,
+                Ok(_) => None,
+                Err(e) => {
+                    skipped.push(format!("bot {} not started: {e:?}", row.bot_id.to_b64()));
+                    None
+                }
             })
-            .collect()
+            .collect();
+        for note in skipped {
+            self.note(note);
+        }
+        loads
     }
 
     /// Every hosted bot of every community, for the host's registry update checks. Empty
     /// when bots are off.
     #[must_use]
     pub fn hosted_cards(&self) -> Vec<HostedBot> {
-        if self.host.bots.is_none() {
+        let Some(policy) = &self.host.bots else {
             return Vec::new();
-        }
+        };
         bots::all_hosted(self.db.conn())
             .unwrap_or_default()
             .into_iter()
             .map(|(community, row)| HostedBot {
                 community,
-                card: svc::card_for(&row, true),
+                card: svc::card_for(&row, Some(policy), true),
                 update_url: svc::manifest(&row).and_then(|m| m.update_url),
                 pending_sha3: row.pending_sha3,
             })
@@ -127,13 +137,15 @@ impl Engine {
                 self.conns.insert(state);
                 // A hosted bot is online while its connection is (§10.5); it may set its
                 // own status and activity after.
-                let shown = self.host.presences.borrow_mut().set(
+                self.host.presences.borrow_mut().set(
                     c,
                     row.member_id,
                     zaun_community_protocol::command::signal::PresenceStatus::Online,
                     None,
+                    true,
+                    now,
                 );
-                self.push_presence(c, shown, now, out);
+                self.flush_presence(now, out);
             }
             Err(e) => {
                 self.note(format!("open bot connection: {e}"));

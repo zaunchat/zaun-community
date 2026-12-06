@@ -190,3 +190,63 @@ fn after_a_hand_off_every_connection_closes_after_the_grace_period() {
         );
     }
 }
+
+/// The root key never doubles as the owner's member key, at creation or by a transfer.
+#[test]
+fn the_root_key_cannot_be_the_owner_member_key() {
+    let mut net = Net::new();
+    // community.create with a genesis whose owner binding is its own root key.
+    let root = SecretKey::generate().unwrap();
+    let mut owner = net.connect("root-owner");
+    owner.key = SecretKey::from_bytes(root.expose_secret());
+    owner.hello(&mut net, None);
+    let g = genesis_with_root(
+        root,
+        &net.host_public_key(),
+        &owner.key.public_key(),
+        "Rooted",
+        net.clock_now(),
+    );
+    let reg = registration(
+        &owner.key,
+        zaun_community_protocol::signed::Purpose::CreateCommunity,
+        g.community_id,
+        owner.host_id.unwrap(),
+        owner.challenge.unwrap(),
+        net.clock_now(),
+    );
+    let resp = owner.call_with(
+        &mut net,
+        "community.create",
+        RequestId::random().unwrap(),
+        Some(g.community_id),
+        None,
+        &json!({
+            "descriptor": g.descriptor, "delegation": g.delegation,
+            "member_public_key": owner.key.public_key(), "registration": reg,
+            "profile": { "display_name": "Root owner" },
+        }),
+    );
+    assert_eq!(code(&resp), "BAD_REQUEST");
+    assert_eq!(resp["error"]["field"], "member_public_key");
+
+    // A transfer to a member whose member key is the root key.
+    let mut f = community(&mut net, "Transfer to root", 0);
+    let c = f.genesis.community_id;
+    let root = Root::of(&f.genesis);
+    let mut holder = net.connect("root-holder");
+    holder.key = SecretKey::from_bytes(root.key.expose_secret());
+    let link = invite(&mut net, &mut f.owner);
+    ok(&holder.redeem(&mut net, c, &link, "Root holder"));
+    let mut d = next_revision(&root.current, net.clock_now());
+    d.owner_member_key = root.key.public_key();
+    let signed = zaun_community_protocol::signed::SignedObject::sign(d, &root.key).unwrap();
+    let resp = f.owner.call(
+        &mut net,
+        "community.descriptor.publish",
+        None,
+        json!({ "descriptor": signed.to_json() }),
+    );
+    assert_eq!(code(&resp), "BAD_REQUEST");
+    assert_eq!(resp["error"]["field"], "descriptor");
+}

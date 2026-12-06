@@ -2,7 +2,7 @@
 //! store and announce messages the same way (§8.5, §8.14).
 
 use zaun_community_protocol::command::object::{
-    Component, Embed, InteractionMetadata, Mentions, component_attachments,
+    Component, Embed, InteractionMetadata, Mentions, assign_ids, component_attachments,
 };
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{Event, MessageCreated};
@@ -11,6 +11,7 @@ use zaun_community_protocol::ids::MessageId;
 use super::super::{Actor, ChannelView, Ctx, ServiceError};
 use crate::repo::attachments::{self, AttachmentRecord};
 use crate::repo::messages::{self, MessageRecord};
+use crate::transport::{Control, FileRef};
 
 /// A message to post, already checked.
 #[derive(Debug)]
@@ -35,8 +36,10 @@ pub(crate) fn post(
     ctx: &mut Ctx<'_>,
     author: &Actor,
     view: &ChannelView,
-    p: Post,
+    mut p: Post,
 ) -> Result<(MessageId, u64), ServiceError> {
+    // Components without an `id` get one (§8.14).
+    assign_ids(&mut p.components);
     let message_id = ctx.new_id(MessageId::random)?;
     let ch = view.id();
     let event = Event::MessageCreated(MessageCreated {
@@ -73,6 +76,12 @@ pub(crate) fn post(
     messages::insert(ctx.tx, author.community, &rec)?;
     for (position, file) in p.files.iter().enumerate() {
         attachments::attach(ctx.tx, author.community, file.id, message_id, position)?;
+        // Readers open a posted file within seconds (pictures show inline): its upload to the
+        // file servers starts now rather than with the first `attachment.download`.
+        ctx.changes.controls.push(Control::PrepareFile(FileRef {
+            community: author.community,
+            attachment: file.id,
+        }));
     }
     Ok((message_id, sequence))
 }

@@ -3,11 +3,13 @@
 use super::{
     Create, CreateData, Followup, OriginalDelete, OriginalEdit, Respond, ResponseData, ResponseType,
 };
-use crate::command::object::{InteractionType, OptionValue, OptionValueKind, check_modal, flags};
+use crate::command::object::{
+    InteractionType, OptionValue, OptionValueKind, check_answer_choice, check_modal, flags,
+};
 use crate::command::{BodyError, Validate, check};
 use crate::limits::{
-    APP_CHOICE_TEXT, APP_COMMAND_OPTIONS, AUTOCOMPLETE_CHOICES, COMPONENT_CUSTOM_ID, MODAL_ITEMS,
-    SELECT_OPTIONS, TEXT_INPUT_MAX,
+    APP_COMMAND_OPTIONS, AUTOCOMPLETE_CHOICES, COMPONENT_CUSTOM_ID, MODAL_ITEMS, SELECT_OPTIONS,
+    TEXT_INPUT_MAX,
 };
 
 fn custom_id(value: &str) -> Result<(), BodyError> {
@@ -21,9 +23,11 @@ fn custom_id(value: &str) -> Result<(), BodyError> {
     Ok(())
 }
 
-/// Option values: ≤ 25 per level, strings ≤ 6 000, at most one focused overall.
+/// Option values: ≤ 25 per level with distinct names, strings ≤ 6 000, at most one focused
+/// overall.
 fn options(list: &[OptionValue], focused: &mut usize) -> Result<(), BodyError> {
     check::count("data.options", list.len(), APP_COMMAND_OPTIONS)?;
+    check::unique("data.options.name", list.iter().map(|o| &o.name))?;
     for o in list {
         *focused += usize::from(o.focused);
         if let Some(OptionValueKind::String(s)) = &o.value {
@@ -83,6 +87,7 @@ impl Validate for Create {
                         (0, TEXT_INPUT_MAX as usize),
                     )?;
                     check::count("data.components.values", c.values.len(), SELECT_OPTIONS)?;
+                    check::unique("data.components.values", &c.values)?;
                 }
                 Ok(())
             }
@@ -104,9 +109,7 @@ impl Validate for Respond {
             ResponseData::None => Ok(()),
             ResponseData::Autocomplete { choices } => {
                 check::count("data.choices", choices.len(), AUTOCOMPLETE_CHOICES)?;
-                choices
-                    .iter()
-                    .try_for_each(|c| check::text("data.choices.name", &c.name, APP_CHOICE_TEXT))
+                choices.iter().try_for_each(check_answer_choice)
             }
             ResponseData::Modal {
                 custom_id: id,

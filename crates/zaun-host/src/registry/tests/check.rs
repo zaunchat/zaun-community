@@ -73,7 +73,12 @@ fn updates_advisories_yanks_and_revoked_keys_are_reported() {
             None,
         ),
     ];
-    let reports = check(&c, &BotPolicy::default(), &bots, true);
+    // A host that lets bots reach any host: a new one is beyond the grants, not the ceiling.
+    let policy = BotPolicy {
+        any_network: true,
+        ..BotPolicy::default()
+    };
+    let reports = check(&c, &policy, &bots, true);
     let wider = &reports[0];
     assert_eq!(wider.registry.as_deref(), Some("acme"));
     let update = wider.update.as_ref().unwrap();
@@ -90,7 +95,7 @@ fn updates_advisories_yanks_and_revoked_keys_are_reported() {
     // A bot from a file has nowhere to look.
     assert!(reports[3].notes[0].contains("did not come from a configured registry"));
     // Without the history (the daily check), no yank is known.
-    let daily = check(&c, &BotPolicy::default(), &bots[..1], false);
+    let daily = check(&c, &policy, &bots[..1], false);
     assert_eq!(daily[0].yanked, None);
     assert_eq!(daily[0].advisories.len(), 1);
 }

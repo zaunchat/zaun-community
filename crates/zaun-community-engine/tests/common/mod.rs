@@ -37,6 +37,7 @@ pub fn community_record(owner: Option<MemberId>) -> CommunityRecord {
         delegation: b"delegation".to_vec(),
         delegation_sig: b"dsig".to_vec(),
         delegation_epoch: 0,
+        delegation_expires_at: None,
         owner_member_id: owner,
         state: CommunityState::Active,
         settings: "{}".to_owned(),
@@ -46,7 +47,7 @@ pub fn community_record(owner: Option<MemberId>) -> CommunityRecord {
 
 /// An active member; `key` distinguishes its key and key hash.
 pub fn active_member(member: MemberId, key: u8, nickname: &str) -> MemberRecord {
-    let mut rec = MemberRecord::pending(member, vec![key; 8], [key; 32], 1_000);
+    let mut rec = MemberRecord::pending(member, [key; 32], 1_000);
     rec.state = MembershipState::Active;
     rec.joined_at = Some(2_000);
     rec.nickname = Some(nickname.to_owned());

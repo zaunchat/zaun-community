@@ -156,11 +156,37 @@ fn export_and_import_take_their_files() {
             bundle: PathBuf::from("/tmp/b"),
             passphrase_file: PathBuf::from("/k"),
             descriptor: Some(PathBuf::from("/f")),
+            dry_run: false,
         }
     );
+    let dry = p(&["import", "--dry-run", "--passphrase-file", "/k", "/tmp/b"]).unwrap();
+    assert!(matches!(dry, Command::Import { dry_run: true, .. }));
+    assert!(p(&["export", "--dry-run"]).is_err());
     assert!(p(&["export", "--community", "abc", "--out", "/b"]).is_err());
     assert!(p(&["import", "--passphrase-file", "/k"]).is_err());
     assert!(p(&["import", "--passphrase-file", "/k", "/a", "/b"]).is_err());
     assert!(p(&["run", "/b"]).is_err());
     assert!(p(&["export", "--descriptor", "/f"]).is_err());
+}
+
+#[test]
+fn purge_needs_a_community_and_compact_takes_only_the_config() {
+    assert_eq!(
+        p(&["purge", "--data-dir", "/d", "--community", "abc", "--yes"]).unwrap(),
+        Command::Purge {
+            source: ConfigSource::DataDir(PathBuf::from("/d")),
+            community: "abc".into(),
+            yes: true,
+        }
+    );
+    assert!(matches!(
+        p(&["purge", "--community", "abc"]).unwrap(),
+        Command::Purge { yes: false, .. }
+    ));
+    assert!(p(&["purge", "--yes"]).is_err());
+    assert_eq!(
+        p(&["compact", "--config", "/c"]).unwrap(),
+        Command::Compact(ConfigSource::File(PathBuf::from("/c")))
+    );
+    assert!(p(&["compact", "--yes"]).is_err());
 }

@@ -59,7 +59,8 @@ pub fn update(ctx: &mut Ctx<'_>, body: &PolicyUpdate) -> Handled {
     let by = ctx.actor()?.id();
     mbr_store::save(ctx.tx, c, &new, by, now)?;
     ctx.tx.execute(
-        "UPDATE members SET probation_until = COALESCE(approved_at, joined_at) + ?2 \
+        "UPDATE members SET probation_until = COALESCE(approved_at, joined_at) + \
+         max(?2, coalesce(admission_probation_s, 0) * 1000) \
          WHERE community_id = ?1 AND state = 'probation'",
         rusqlite::params![
             c.as_bytes(),

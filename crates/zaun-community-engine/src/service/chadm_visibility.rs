@@ -5,7 +5,8 @@
 //! their floor and `channel.created{reason: "access_gained"}`; members who lost it get
 //! `channel.deleted{reason: "access_lost"}`; channel-stream delivery already re-checks
 //! visibility per recipient from the commit on. Role and role-assignment changes can use the
-//! same pair, capturing every channel (`ChannelView::all`).
+//! same pair, capturing every channel (`ChannelView::all`). A change that cannot affect who
+//! views a channel captures once, after writing, and takes [`Viewers::unchanged`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,7 +17,7 @@ use zaun_community_protocol::model::MembershipState;
 
 use crate::repo::{counters, delivery, member_state};
 use crate::service::chan::initial_floor_seq;
-use crate::service::{Actor, Audience, ChannelView, Ctx, ServiceError, views};
+use crate::service::{Actor, Audience, ChannelView, CommunityScope, Ctx, ServiceError, views};
 
 /// Who among the admitted members can view each captured channel.
 #[derive(Debug, Clone, Default)]
@@ -44,7 +45,9 @@ impl Change {
 }
 
 impl Viewers {
-    /// The viewers of `channels` (missing channels are skipped) at `now`.
+    /// The viewers of `channels` (missing channels are skipped) at `now`. The community-wide
+    /// permission inputs are read once, then each admitted member's own rows; nothing at all
+    /// for no channels.
     ///
     /// # Errors
     /// SQLite errors.
@@ -54,10 +57,14 @@ impl Viewers {
         channels: &[ChannelId],
         now: u64,
     ) -> rusqlite::Result<Self> {
+        if channels.is_empty() {
+            return Ok(Self::default());
+        }
         let admitted = [MembershipState::Probation, MembershipState::Active];
+        let scope = CommunityScope::load(conn, c, now)?;
         let mut actors = Vec::new();
         for m in member_state::ids_in(conn, c, &admitted)? {
-            actors.extend(Actor::load(conn, c, m, now)?);
+            actors.extend(scope.actor(conn, m)?);
         }
         let mut map = BTreeMap::new();
         for ch in channels {
@@ -72,6 +79,21 @@ impl Viewers {
             map.insert(*ch, seen);
         }
         Ok(Self { map })
+    }
+
+    /// The difference of a change that kept every captured viewer: everyone `kept`.
+    #[must_use]
+    pub(crate) fn unchanged(self) -> BTreeMap<ChannelId, Change> {
+        self.map
+            .into_iter()
+            .map(|(ch, seen)| {
+                let change = Change {
+                    kept: seen.into_iter().collect(),
+                    ..Change::default()
+                };
+                (ch, change)
+            })
+            .collect()
     }
 }
 
@@ -124,7 +146,7 @@ fn gain(
     let head = counters::channel(ctx.tx, c, ch)?.head;
     let floor = initial_floor_seq(view.rec.history, head);
     for m in members {
-        delivery::set_floor(ctx.tx, c, *m, ch, floor, ctx.now_ms)?;
+        delivery::set_floor(ctx.tx, c, *m, ch, floor, head, ctx.now_ms)?;
     }
     let event = Event::ChannelCreated(Box::new(ChannelCreated {
         channel: views::channel(&view, None),

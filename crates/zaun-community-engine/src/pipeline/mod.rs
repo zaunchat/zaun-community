@@ -1,6 +1,7 @@
 //! The command pipeline for one connection: framing (§5) → envelope (§7) → the transaction
 //! of `step.rs` → connection changes → the framed response.
 
+mod ack;
 mod apply;
 mod guard;
 mod idem;
@@ -13,6 +14,7 @@ mod step;
 mod voice;
 
 pub(crate) use apply::frame;
+pub(crate) use guard::sig_state::SIGNAL_MS;
 pub(crate) use guard::{Guard, rl_quota};
 
 use zaun_community_protocol::envelope::{ErrorBody, ResponseEnvelope, VersionRange, parse_command};
@@ -40,11 +42,12 @@ impl Engine {
             self.open_bot(tref, now, out);
             return;
         }
+        let open_creation = self.host.creation != crate::CreationPolicy::Closed;
         if let Some(conn) = self.conns.get_mut(tref) {
-            conn.reassembler = zaun_community_protocol::framing::Reassembler::new();
             conn.flow.start_session(now);
             // What was sent before the transport restarted may not have reached the client.
             conn.answered.clear();
+            self.conns.reset_reassembler(tref, open_creation);
             return;
         }
         if self.conns.unbound_count() >= UNBOUND_CAP {
@@ -55,6 +58,7 @@ impl Engine {
         match connections::insert_unbound(self.db.conn(), &tref.0, now, deadline) {
             Ok(id) => {
                 let mut state = ConnState::new(id, tref.clone(), self.host.window);
+                state.reassembler = crate::conn::unbound_reassembler(open_creation);
                 state.deadline = Some(deadline);
                 self.conns.insert(state);
             }
@@ -64,33 +68,44 @@ impl Engine {
 
     /// The transport removed the connection: its state and row go; the member stays.
     pub(crate) fn on_closed(&mut self, tref: &TransportRef, now: u64, out: &mut Effects) {
-        let Some(state) = self.conns.remove(tref) else {
+        let Some(mut state) = self.conns.remove(tref) else {
             return;
         };
+        self.persist_ack_of(&mut state, now);
         if let Err(e) = connections::delete(self.db.conn(), state.conn_id) {
             self.note(format!("close connection: {e}"));
         }
         if let Some((c, m)) = state.binding {
             self.guard.signals.forget(c, m);
-            // Others see the member go offline (§10.5).
-            let gone = self.host.presences.borrow_mut().remove(c, m);
-            if let Some(offline) = gone {
-                self.push_presence(c, offline, now, out);
-            }
+            // Others see the member go offline (§10.5), after a window in which a
+            // reconnection would undo it.
+            self.host.presences.borrow_mut().remove(c, m, now);
+            self.flush_presence(now, out);
             // A voice stay ends with its connection.
             self.voice_reconcile(c, now);
         }
     }
 
     /// One inbound text: classify, reassemble, then process a complete envelope.
+    ///
+    /// Every text but a whole envelope costs one `commands` token here, before any work on
+    /// it: non-protocol text and unknown prefixes (§5.3), and each fragment before it is
+    /// stored (§5.2), so reassembly is bounded by the rate limit too. A refused text is
+    /// dropped silently. A whole envelope is charged once parsed (`on_envelope`), and an
+    /// envelope reassembled from charged fragments is not charged again.
     pub(crate) fn on_text(&mut self, tref: &TransportRef, text: &str, now: u64, out: &mut Effects) {
         if self.conns.get(tref).is_none() {
             self.on_opened(tref, now, out);
         }
+        let frame = classify(text);
+        let charged = !matches!(frame, Frame::Whole(_));
+        if charged && self.charge_commands(tref, "", now).is_err() {
+            return;
+        }
         let Some(conn) = self.conns.get_mut(tref) else {
             return;
         };
-        let json = match classify(text) {
+        let json = match frame {
             Frame::NotProtocol => {
                 if conn.binding.is_none() && !conn.notice_sent {
                     conn.notice_sent = true;
@@ -111,28 +126,42 @@ impl Engine {
             }
             Frame::MalformedFragment => return,
             Frame::Whole(json) => json.to_owned(),
-            Frame::Fragment(f) => match conn.reassembler.push(f, now) {
-                Pushed::Complete(json) => json,
-                Pushed::Pending | Pushed::Duplicate | Pushed::Discarded(_) => return,
+            Frame::Fragment(f) => match self.conns.push_fragment(tref, f, now) {
+                Some(Pushed::Complete(json)) => json,
+                _ => return,
             },
         };
-        self.on_envelope(tref, &json, now, out);
+        self.on_envelope(tref, &json, charged, now, out);
     }
 
-    /// One complete envelope.
-    fn on_envelope(&mut self, tref: &TransportRef, json: &str, now: u64, out: &mut Effects) {
-        let Some(conn) = self.conns.get_mut(tref) else {
+    /// One complete envelope; `charged` when its fragments already paid for it.
+    fn on_envelope(
+        &mut self,
+        tref: &TransportRef,
+        json: &str,
+        charged: bool,
+        now: u64,
+        out: &mut Effects,
+    ) {
+        let Some(conn) = self.conns.get(tref) else {
             return;
         };
         let env = match parse_command(json, conn.version) {
             Ok(env) => env,
             Err(rejection) => {
-                self.respond(tref, &rejection.into_response(), out);
+                // §5.3: malformed text costs a token before it is answered.
+                if charged || self.charge_commands(tref, "", now).is_ok() {
+                    self.respond(tref, &rejection.into_response(), out);
+                }
                 return;
             }
         };
+        let Some(conn) = self.conns.get_mut(tref) else {
+            return;
+        };
         if env.is_signal() {
             self.on_signal(tref, &env, now, out);
+            self.hint_resume(tref, &env.kind, now, out);
             return;
         }
         let Some(request_id) = env.request_id else {
@@ -152,13 +181,21 @@ impl Engine {
             conn.answered.clear();
         }
         let negotiated = conn.version.is_some();
-        if let Err(e) = self.charge_commands(tref, &env.kind, now) {
+        let charge = if charged {
+            Ok(())
+        } else {
+            self.charge_commands(tref, &env.kind, now)
+        };
+        if let Err(e) = charge {
             self.respond(tref, &ResponseEnvelope::error(Some(request_id), e), out);
             return;
         }
         if !negotiated && env.kind != "session.hello" {
             let r = ResponseEnvelope::error(Some(request_id), ErrorBody::hello_required());
             self.respond(tref, &r, out);
+            return;
+        }
+        if env.kind == "sync.ack" && self.fast_ack(tref, &env, now, out) {
             return;
         }
         let reply = self.execute(tref, &env, request_id, now);
@@ -172,12 +209,14 @@ impl Engine {
         self.finish(tref, reply, now, out);
         if welcomed {
             self.removal_after_hello(tref, now, out);
+            self.presence_after_hello(tref, now);
         }
         if let Some(answered) = answered
             && let Some(conn) = self.conns.get_mut(tref)
         {
             conn.note_answered(answered);
         }
+        self.hint_resume(tref, &env.kind, now, out);
         let community = self.conns.get(tref).and_then(|s| s.binding).map(|b| b.0);
         self.voice_after(&env.kind, community, now);
     }

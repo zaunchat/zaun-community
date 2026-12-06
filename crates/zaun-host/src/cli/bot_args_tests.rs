@@ -47,6 +47,7 @@ fn install_takes_a_community_a_source_and_grants() {
             },
             yes: true,
             follow: false,
+            value_files: Vec::new(),
         }
     );
     let all = request(&[
@@ -58,6 +59,28 @@ fn install_takes_a_community_a_source_and_grants() {
         "https://x.org/p.zbot",
     ]);
     assert!(matches!(all, BotRequest::Install { grant: None, .. }));
+}
+
+#[test]
+fn yes_without_grants_grants_nothing_and_grant_all_grants_the_request() {
+    let install = |extra: &[&str]| {
+        let mut args = vec!["bot", "install", "--community", "C"];
+        args.extend_from_slice(extra);
+        args.push("/srv/poll.zbot");
+        match request(&args) {
+            BotRequest::Install { grant, .. } => grant,
+            other => panic!("{other:?}"),
+        }
+    };
+    // Unattended: nothing beyond what `bot grant` adds later.
+    assert_eq!(install(&["--yes"]), Some(Vec::new()));
+    // Asked first (no --yes): the operator agrees to what is shown, so all of it.
+    assert_eq!(install(&[]), None);
+    assert_eq!(install(&["--grant-all", "--yes"]), None);
+    assert_eq!(
+        install(&["--grant", "SEND_MESSAGES", "--yes"]),
+        Some(vec!["SEND_MESSAGES".to_owned()])
+    );
 }
 
 #[test]
@@ -364,4 +387,83 @@ fn registry_forms_parse() {
     ] {
         assert!(p(bad).is_err(), "{bad:?}");
     }
+}
+
+#[test]
+fn config_values_can_come_from_a_file_or_stdin() {
+    let c = p(&[
+        "bot",
+        "config",
+        "--community",
+        "C",
+        "b",
+        "--value-file",
+        "token=/run/secrets/token",
+        "--value-file",
+        "other=-",
+    ])
+    .unwrap();
+    let Command::Bot { value_files, .. } = c else {
+        panic!("{c:?}")
+    };
+    assert_eq!(
+        value_files,
+        [
+            ("token".to_owned(), PathBuf::from("/run/secrets/token")),
+            ("other".to_owned(), PathBuf::from("-")),
+        ]
+    );
+    let bad = |v: &str| p(&["bot", "config", "--community", "C", "b", "--value-file", v]);
+    assert!(bad("token").is_err() && bad("=f").is_err() && bad("k=").is_err());
+    let twice = [
+        "bot",
+        "config",
+        "--community",
+        "C",
+        "b",
+        "--value-file",
+        "a=-",
+        "--value-file",
+        "b=-",
+    ];
+    assert!(p(&twice).is_err());
+    assert!(
+        p(&[
+            "bot",
+            "info",
+            "--community",
+            "C",
+            "b",
+            "--value-file",
+            "a=f"
+        ])
+        .is_err()
+    );
+}
+
+#[test]
+fn a_value_file_becomes_a_setting_without_its_newline() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("token");
+    std::fs::write(&file, "s3cret\n").unwrap();
+    let req = BotRequest::Config {
+        community: "C".into(),
+        bot: "b".into(),
+        set: vec!["a=1".into()],
+        unset: vec![],
+    };
+    let req = super::bot::with_value_files(req, &[("token".into(), file)]).unwrap();
+    let BotRequest::Config { set, .. } = req else {
+        panic!()
+    };
+    assert_eq!(set, ["a=1", "token=s3cret"]);
+    let big = dir.path().join("big");
+    std::fs::write(&big, vec![b'x'; 4097]).unwrap();
+    let req = BotRequest::Config {
+        community: "C".into(),
+        bot: "b".into(),
+        set: vec![],
+        unset: vec![],
+    };
+    assert!(super::bot::with_value_files(req, &[("k".into(), big)]).is_err());
 }

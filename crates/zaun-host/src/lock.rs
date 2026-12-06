@@ -37,7 +37,12 @@ fn open(dir: &Path) -> Result<(PathBuf, File), LockError> {
         path: path.clone(),
         source,
     };
-    std::fs::create_dir_all(dir).map_err(io)?;
+    // The store directory holds the SimpleX store and the attachments: owner only.
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir).map_err(io)?;
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
@@ -121,6 +126,16 @@ mod tests {
         drop(first);
         assert!(!StoreLock::is_held(dir.path()));
         assert!(StoreLock::acquire(dir.path()).is_ok());
+    }
+
+    #[test]
+    fn the_store_directory_is_made_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("simplex");
+        let _held = StoreLock::acquire(&store).unwrap();
+        let mode = std::fs::metadata(&store).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
     }
 
     #[test]

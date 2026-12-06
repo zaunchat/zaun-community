@@ -30,13 +30,17 @@ missed while offline.
 3. **Every connection is post-quantum.** SimpleX encrypts each connection with a double
    ratchet that includes a post-quantum key exchange, and the host refuses any connection
    without it.
-4. **Members send commands** such as "post this in #general", "show me the history" or
-   "ban this person". Each one is a small JSON message signed with the member's own key.
-   The key combines **Ed25519 and ML-DSA-65** (RFC 10073), so signatures stay safe even
-   against a future quantum computer.
-5. **The host checks, stores and delivers.** It verifies the signature and checks the
-   member's roles, channel permissions, rate limits, slowmode and lockdown. It then saves the
-   message and sends it to everyone allowed to see it.
+4. **Each member has its own key**, which combines **Ed25519 and ML-DSA-65** (RFC 10073), so
+   signatures stay safe even against a future quantum computer. The member signs with it once,
+   when joining (and again when a community moves to a new host), to prove the key is theirs.
+   The host then ties that member's connection to the key. Community descriptors, which name
+   the owner and the host, are signed the same way with the community's root key, which only
+   the owner holds.
+5. **Members send commands** such as "post this in #general", "show me the history" or
+   "ban this person": small JSON messages over that authenticated, post-quantum connection.
+   The host knows who sent each one from the connection it came on, checks the member's roles,
+   channel permissions, rate limits, slowmode and lockdown, then saves the message and sends it
+   to everyone allowed to see it.
 6. **Nobody misses anything.** Every channel's messages are numbered. An app that was offline
    reconnects and asks for "everything after number 41".
 
@@ -128,7 +132,8 @@ What a community has today:
 - **Attachments:** images and files up to 25 MB by default. They travel as SimpleX files
   over the same post-quantum connections, encrypted with a fresh key for each file, and the
   host checks each one's size and SHA3-256 hash before keeping it. The host uploads each
-  file once and reuses that upload for every member who downloads it.
+  file to the file servers once, when it is posted, and reuses that upload for every member
+  who downloads it.
 - **Voice channels:** join, mute, deafen, and moderators' server mute, move and disconnect.
   Audio never goes through the host. `zaun-client` sends it through the host's TURN relay by
   default, so members don't learn each other's IP addresses. A direct peer-to-peer path is an

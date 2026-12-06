@@ -21,7 +21,7 @@ pub trait Core {
         Vec::new()
     }
     /// The hosted bots to start with the host (ADR-0019).
-    fn hosted_bots(&self) -> Vec<BotLoad> {
+    fn hosted_bots(&mut self) -> Vec<BotLoad> {
         Vec::new()
     }
     /// A hosted bot crashed too often.
@@ -62,7 +62,7 @@ impl Core for Engine {
         Engine::take_diagnostics(self)
     }
 
-    fn hosted_bots(&self) -> Vec<BotLoad> {
+    fn hosted_bots(&mut self) -> Vec<BotLoad> {
         Engine::hosted_bots(self)
     }
 

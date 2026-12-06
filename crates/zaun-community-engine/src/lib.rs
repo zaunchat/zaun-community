@@ -14,7 +14,8 @@
 //! - [`service`]: the command handlers behind one `dispatch` match (`HANDLERS.md`);
 //! - `distrib`: the outbox distributor with coalescing and the in-flight window;
 //! - [`transport`]: the frozen adapter seam;
-//! - [`export`]: moving a community to another host (`zaun-export/v1` bundles).
+//! - [`export`]: moving a community to another host (`zaun-export/v1` bundles);
+//! - [`Engine::purge_community`] and [`Engine::compact`]: deleting a community for good.
 //!
 //! Synchronous `rusqlite` only: no async runtime (ADR-0002).
 
@@ -34,6 +35,8 @@ pub use engine::{
 };
 mod files;
 mod pipeline;
+mod purge;
+pub use purge::{PurgeError, PurgeSummary};
 pub mod repo;
 pub mod service;
 mod tick;

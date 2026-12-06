@@ -81,3 +81,21 @@ fn rotation_chain_rules() {
         Err(RotationError::Genesis)
     );
 }
+
+/// A rotation never brings back a root key the chain already had (or keeps the same one).
+#[test]
+fn a_rotation_cannot_return_to_an_earlier_key() {
+    let community = genesis_community();
+    let genesis = key(ROOT0).public_key();
+    let same = sign_rotation(&rotation(1, ROOT0, ROOT0), ROOT0, ROOT0);
+    assert_eq!(
+        verify_chain(&community, &genesis, &[same]),
+        Err(RotationError::RepeatedKey(1))
+    );
+    let good = sign_rotation(&rotation(1, ROOT0, ROOT1), ROOT0, ROOT1);
+    let back = sign_rotation(&rotation(2, ROOT1, ROOT0), ROOT1, ROOT0);
+    assert_eq!(
+        verify_chain(&community, &genesis, &[good, back]),
+        Err(RotationError::RepeatedKey(2))
+    );
+}

@@ -118,11 +118,28 @@ fn host_session_proof_checks() {
     let r = HostSessionProof::verify_for_client(&bound, &host_pk, &nonce, Some(&valid_pair(2)));
     assert_eq!(r.map(drop), Err(SessionProofError::PairMismatch));
 
+    // §4.5: fields 5 and 6 come together, on encode and on decode.
     let mut half = session_proof([0xb2; 32], Some((genesis_community(), 1)));
     half.delegation_epoch = None;
-    let half = half.sign(&host).unwrap().to_json();
+    assert!(half.clone().sign(&host).is_err());
+    let mut other_half = session_proof([0xb2; 32], None);
+    other_half.delegation_epoch = Some(1);
+    assert!(other_half.sign(&host).is_err());
+    // The same half proof, encoded by hand and signed by the host: it does not decode.
+    let mut bytes = session_proof([0xb2; 32], None).to_bytes().unwrap();
+    let mut community = vec![0x01];
+    community.extend_from_slice(genesis_community().as_bytes());
+    bytes.splice(97..98, community);
+    let sig = crypto::sign(&host, crypto::Context::HostSession, &bytes).unwrap();
+    let half = zaun_community_protocol::json::SignedJson {
+        bytes,
+        sig: sig.as_bytes().to_vec(),
+    };
     let r = HostSessionProof::verify_for_client(&half, &host_pk, &nonce, Some(&pair));
-    assert_eq!(r.map(drop), Err(SessionProofError::EpochPresence));
+    assert!(matches!(
+        r,
+        Err(SessionProofError::Signed(SignedError::Decode(_)))
+    ));
 
     let mut wrong_id = session_proof([0xb2; 32], None);
     wrong_id.host_id = HostId::from_bytes([3; 32]);

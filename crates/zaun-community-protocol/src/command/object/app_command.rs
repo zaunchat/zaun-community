@@ -2,7 +2,7 @@
 
 mod check;
 
-pub use check::check_commands;
+pub use check::{check_answer_choice, check_commands};
 
 use std::collections::BTreeMap;
 

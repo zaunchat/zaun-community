@@ -97,3 +97,57 @@ fn a_new_delegation_is_referenced_by_the_published_descriptor() {
     )
     .unwrap();
 }
+
+/// The chain a welcome verified is kept: after a second rotation, the next hello of the same
+/// session still verifies, though only the latest rotation is embedded (§4.1 field 5).
+#[test]
+fn a_session_keeps_the_rotation_chain_it_verified() {
+    let g = make_genesis();
+    let first = owner::rotate_root(g.descriptor.object(), &key(ROOT), &key(ROOT2), NOW).unwrap();
+    let rev2 = owner::rotated_revision(
+        g.descriptor.object(),
+        first.clone(),
+        &key(ROOT2).public_key(),
+        NOW,
+    );
+    let d2 = owner::resign_delegation(&key(ROOT2), g.delegation.object()).unwrap();
+    let (rev2, _) = owner::publish_body(rev2, &key(ROOT2), Some(&d2), None).unwrap();
+    let second = owner::rotate_root(rev2.object(), &key(ROOT2), &key(OTHER), NOW + 1).unwrap();
+    let rev3 = owner::rotated_revision(rev2.object(), second, &key(OTHER).public_key(), NOW + 1);
+    let d3 = owner::resign_delegation(&key(OTHER), g.delegation.object()).unwrap();
+    let (rev3, _) = owner::publish_body(rev3, &key(OTHER), Some(&d3), None).unwrap();
+
+    let mut host = FakeHost::new();
+    let mut s = session(Some(g.community_id()));
+    s.hello(NOW).unwrap();
+    let hello = host.take(&mut s).remove(0);
+    let at_one = owner::Genesis {
+        descriptor: rev2,
+        delegation: d2,
+    };
+    let events = feed(&mut s, host.welcome(&hello, Some(&at_one), None, None), NOW);
+    assert!(
+        matches!(events[..], [ClientEvent::Welcome(_)]),
+        "{events:?}"
+    );
+    assert_eq!(s.community().unwrap().chain().links(), [first]);
+
+    s.hello(NOW + 2).unwrap();
+    let hello = host.take(&mut s).remove(0);
+    let at_two = owner::Genesis {
+        descriptor: rev3,
+        delegation: d3,
+    };
+    let events = feed(
+        &mut s,
+        host.welcome(&hello, Some(&at_two), None, None),
+        NOW + 2,
+    );
+    assert!(
+        matches!(events[..], [ClientEvent::Welcome(_)]),
+        "{events:?}"
+    );
+    let pair = s.community().unwrap();
+    assert_eq!(pair.state().rotation_seq, 2);
+    assert_eq!(pair.chain().links().len(), 2);
+}

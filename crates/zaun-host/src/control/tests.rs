@@ -169,3 +169,26 @@ fn registry_requests_round_trip_and_old_requests_still_read() {
         PackageArg::Url("https://x.org/p".into())
     );
 }
+
+#[test]
+fn only_the_hosts_user_or_root_may_connect() {
+    use super::server::peer_allowed;
+    assert!(peer_allowed(1000, 1000));
+    assert!(peer_allowed(0, 1000));
+    assert!(!peer_allowed(1001, 1000));
+    assert!(peer_allowed(0, 0));
+}
+
+#[test]
+fn no_staging_directory_is_left_behind() {
+    let dir = temp_dir();
+    let path = dir.join("control.sock");
+    let server =
+        ControlServer::start(&path, Arc::new(Echo::default()), Logger::new(Level::Off)).unwrap();
+    let names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["control.sock"]);
+    drop(server);
+}

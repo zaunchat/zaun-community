@@ -20,7 +20,7 @@ fn kv_error(e: KvError) -> HostError {
     match e {
         KvError::QuotaExceeded => host_error("QUOTA_EXCEEDED", None),
         KvError::InvalidKey => host_error("BAD_REQUEST", Some("key")),
-        KvError::Sqlite(_) => host_error("INTERNAL", Some("storage")),
+        KvError::Sqlite(_) | KvError::File(_) => host_error("INTERNAL", Some("storage")),
     }
 }
 

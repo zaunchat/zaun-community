@@ -103,6 +103,11 @@ impl Host {
             creation: CreationPolicy::Open,
             bots: Some(BotPolicy {
                 allow_unsigned: true,
+                // The slow guest computes for 2.8 s, past the auto-defer.
+                limits: zaun_community_protocol::command::object::ManifestLimits {
+                    memory_bytes: Some(64 << 20),
+                    cpu_ms: Some(4_000),
+                },
                 ..BotPolicy::default()
             }),
             attachments: attachments.then(AttachmentLimits::default),
@@ -306,6 +311,96 @@ fn a_hosted_bot_answers_a_slash_command() {
     assert_eq!(reply["body"]["content"], "pong");
     assert_eq!(reply["body"]["author_id"], bot_member);
     assert_eq!(reply["channel_id"], h.general.as_str());
+    h.stop();
+}
+
+/// A real guest whose handler runs past the auto-defer (audit A2): the deferral is ephemeral,
+/// a private answer stays with the invoker, and a public one is posted as a follow-up.
+#[test]
+fn a_slow_bot_keeps_its_private_answer_private() {
+    if !enabled() {
+        return;
+    }
+    let component = guest("echo");
+    let mut h = Host::start(false);
+    h.operator(OperatorBotOp::Install {
+        package: package(&component),
+        source: None,
+        grants: None,
+        role_position: None,
+    });
+    let secret = h.command_id("secret");
+    let slow = h.command_id("slow");
+    let general = h.general.clone();
+    let invoke = |h: &mut Host, id: &Value| {
+        h.owner.call(
+            "interaction.create",
+            Some(&general),
+            json!({"type": 2, "data": {"command_id": id, "options": []}}),
+        )["interaction_id"]
+            .clone()
+    };
+    let private = |e: &Value, id: &Value, op: &str| {
+        e["type"] == "interaction.message"
+            && e["body"]["interaction_id"] == *id
+            && e["body"]["op"] == op
+    };
+
+    let id = invoke(&mut h, &secret);
+    let loading = h.owner.event(|e| private(e, &id, "created"));
+    assert_eq!(loading["body"]["message"]["flags"], 64 | 128, "{loading}");
+    let answer = h.owner.event(|e| private(e, &id, "updated"));
+    assert_eq!(answer["body"]["message"]["content"], "hush");
+
+    let id = invoke(&mut h, &slow);
+    h.owner.event(|e| private(e, &id, "created"));
+    let posted = h.owner.event(|e| {
+        e["type"] == "message.created" && e["body"]["interaction_metadata"]["interaction_id"] == id
+    });
+    assert_eq!(posted["body"]["content"], "late");
+    assert!(posted["body"].get("flags").is_none(), "{posted}");
+    h.owner.event(|e| private(e, &id, "deleted"));
+    // The private answer never reached the channel.
+    assert!(!h.owner.received.iter().any(|e| {
+        e["type"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("message."))
+            && e["body"]["content"] == "hush"
+    }));
+    h.stop();
+}
+
+/// `bot.remove` with `delete_data` deletes the bot's storage folder once it has stopped.
+#[test]
+fn removing_a_bot_deletes_its_storage() {
+    if !enabled() {
+        return;
+    }
+    let component = guest("echo");
+    let mut h = Host::start(false);
+    let caps = json!({"storage_bytes": 1024});
+    let card = h.operator(OperatorBotOp::Install {
+        package: package_of(&component, "0.1.0", "1.0.0", &caps),
+        source: None,
+        grants: None,
+        role_position: None,
+    });
+    let bot_id = card["bot_id"].as_str().unwrap().to_owned();
+    h.command_id("ping");
+    let folder = h._dir.path().join("bots").join(&bot_id);
+    assert!(folder.exists());
+    let bot = zaun_community_protocol::ids::BotId::from_b64(&bot_id).unwrap();
+    h.operator(OperatorBotOp::Remove {
+        bot,
+        delete_data: true,
+    });
+    for _ in 0..POLLS {
+        if !folder.exists() {
+            break;
+        }
+        std::thread::sleep(STEP);
+    }
+    assert!(!folder.exists());
     h.stop();
 }
 

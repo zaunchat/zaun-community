@@ -6,12 +6,13 @@ mod edit;
 pub(super) use edit::edit_channel;
 
 use zaun_community_protocol::command::interaction::{Followup, OriginalEdit, Replied};
-use zaun_community_protocol::command::object::{Message, MessageBody};
+use zaun_community_protocol::command::object::{Message, MessageBody, assign_ids};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{EphemeralOp, Event, MessageDeleted};
 use zaun_community_protocol::ids::{InteractionId, MessageId};
 use zaun_community_protocol::limits::INTERACTION_FOLLOWUPS;
 
+use super::super::mentions::honoured_mentions;
 use super::super::{Actor, Ctx, Handled, ServiceError, ok};
 use super::{invalid_state, own_interaction, reply};
 use crate::repo::{interactions, messages};
@@ -47,7 +48,7 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &OriginalEdit) -> Handled {
     let (bot, mut row) = own_interaction(ctx, body.interaction_id)?;
     let original = row.original_id.ok_or_else(invalid_state)?;
     if row.ephemeral {
-        edit_ephemeral(ctx, &mut row, &body.body)?;
+        edit_ephemeral(ctx, &bot, &mut row, &body.body)?;
     } else {
         edit_message(ctx, &bot, &row, original, &body.body)?;
     }
@@ -59,15 +60,19 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &OriginalEdit) -> Handled {
 }
 
 /// Edits `row`'s ephemeral original response (absent fields stay); the invoker sees the
-/// update under `row`'s interaction id.
+/// update under `row`'s interaction id. The edit is checked as a channel edit is (layout,
+/// components, pictures, `EMBED_LINKS`, mentions); an ephemeral message has no attachments.
 fn edit_ephemeral(
     ctx: &mut Ctx<'_>,
+    bot: &Actor,
     row: &mut interactions::InteractionRow,
     b: &MessageBody,
 ) -> Result<(), ServiceError> {
     let text = row.ephemeral_message.clone().ok_or_else(invalid_state)?;
     let mut m: Message =
         serde_json::from_str(&text).map_err(|e| ServiceError::Internal(e.to_string()))?;
+    let view = reply::channel(ctx, bot, row)?;
+    let chp = edit::check_edit(ctx, bot, &view, b)?;
     if let Some(c) = &b.content {
         m.content.clone_from(c);
     }
@@ -75,12 +80,14 @@ fn edit_ephemeral(
         m.embeds.clone_from(e);
     }
     if let Some(x) = &b.mentions {
-        m.mentions.clone_from(x);
+        m.mentions = honoured_mentions(ctx, bot, &chp, x.clone())?;
     }
     if let Some(c) = &b.components {
         m.components.clone_from(c);
+        assign_ids(&mut m.components);
     }
-    m.flags = edit::new_flags(m.flags, b.flags);
+    m.flags = edit::new_flags(m.flags, b.flags)?;
+    edit::check_layout(&m.content, &m.embeds, &m.components, m.flags, &[])?;
     m.edited_at = Some(ctx.now_ms);
     row.ephemeral_message = reply::ephemeral(ctx, row, EphemeralOp::Updated, Some(m))?;
     Ok(())
@@ -105,7 +112,7 @@ pub(super) fn edit_message(
     )?;
     match source {
         Some(mut src) if src.bot_id == row.bot_id => {
-            edit_ephemeral(ctx, &mut src, body)?;
+            edit_ephemeral(ctx, bot, &mut src, body)?;
             interactions::save(ctx.tx, bot.community, &src).map_err(ServiceError::from)
         }
         _ => edit_channel(ctx, bot, row, target, body),

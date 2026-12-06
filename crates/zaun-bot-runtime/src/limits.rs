@@ -37,6 +37,13 @@ impl Default for Limits {
     }
 }
 
+/// Linear memories per bot: one, so `memory_bytes` bounds the bot's whole memory.
+pub const MEMORIES: usize = 1;
+/// Tables per bot.
+pub const TABLES: usize = 4;
+/// Elements per table.
+pub const TABLE_ELEMENTS: usize = 1 << 16;
+
 impl Limits {
     /// Each field the smaller of the two.
     #[must_use]
@@ -59,15 +66,18 @@ impl Limits {
         (u64::from(ms) / tick).max(1)
     }
 
-    /// The wasmtime store limiter: memory, and a small cap on instances and tables.
+    /// The wasmtime store limiter. `memory_size` bounds each linear memory, so a store gets
+    /// one: the bot's whole memory is its grant. Tables are few and short (a table element is
+    /// host memory outside that grant). Every released zaun-bot package, the JavaScript ones
+    /// included, runs within these (`tests/packages.rs`).
     #[must_use]
     pub fn store_limits(self) -> StoreLimits {
         StoreLimitsBuilder::new()
             .memory_size(self.memory_bytes)
-            .table_elements(1 << 20)
+            .memories(MEMORIES)
+            .tables(TABLES)
+            .table_elements(TABLE_ELEMENTS)
             .instances(64)
-            .tables(64)
-            .memories(16)
             .trap_on_grow_failure(false)
             .build()
     }

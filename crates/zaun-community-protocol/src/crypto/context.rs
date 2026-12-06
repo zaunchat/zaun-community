@@ -37,6 +37,8 @@ pub enum Context {
     VoiceKeyPackage,
     /// `VoiceSenderKeys`, signed by the member key (ADR-0018). Experimental.
     VoiceSenderKeys,
+    /// A sealed `voice.signal` payload, signed by the member key (ADR-0018 §6). Experimental.
+    VoiceSignal,
     /// `BotPackage`, signed by a publisher key (ADR-0019, §4.9).
     BotPackage,
     /// A bot registry's `catalog.json`, signed by the registry key. Experimental.
@@ -44,8 +46,8 @@ pub enum Context {
 }
 
 impl Context {
-    /// Every context, in the order of the §3.5 table.
-    pub const ALL: [Self; 13] = [
+    /// Every context this crate signs or verifies, not in the §3.5 table's order.
+    pub const ALL: [Self; 14] = [
         Self::Descriptor,
         Self::Delegation,
         Self::RootRotation,
@@ -57,6 +59,7 @@ impl Context {
         Self::Verification,
         Self::VoiceKeyPackage,
         Self::VoiceSenderKeys,
+        Self::VoiceSignal,
         Self::BotPackage,
         Self::RegistryCatalog,
     ];
@@ -76,6 +79,7 @@ impl Context {
             Self::Verification => b"zaun/v1/verification",
             Self::VoiceKeyPackage => b"zaun/v1/voice-key-package",
             Self::VoiceSenderKeys => b"zaun/v1/voice-sender-keys",
+            Self::VoiceSignal => b"zaun/v1/voice-signal",
             Self::BotPackage => b"zaun/v1/bot-package",
             Self::RegistryCatalog => b"zaun/v1/registry-catalog",
         }
@@ -96,6 +100,7 @@ impl Context {
             Self::Checkpoint
             | Self::VoiceKeyPackage
             | Self::VoiceSenderKeys
+            | Self::VoiceSignal
             | Self::RegistryCatalog => ContextStatus::Experimental,
             Self::Verification => ContextStatus::Reserved,
         }

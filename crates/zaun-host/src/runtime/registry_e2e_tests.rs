@@ -115,7 +115,13 @@ fn install_check_update_and_every_refusal() {
     );
     let v1 = reg.bot(APP, &[("1.0.0", json!({}))]);
     reg.publish(std::slice::from_ref(&v1), NOW, NOW, &json!({}));
-    let h = host("a", BotPolicy::default(), &reg);
+    // Bots may reach any host, so an update asking for a new one waits for the owner (within
+    // a ceiling without it, the engine would apply it at once).
+    let any_network = BotPolicy {
+        any_network: true,
+        ..BotPolicy::default()
+    };
+    let h = host("a", any_network, &reg);
 
     let card = h.install(APP, Find::default());
     assert!(card.get("error").is_none(), "{card}");

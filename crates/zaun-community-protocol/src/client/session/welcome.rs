@@ -31,6 +31,9 @@ impl Session {
                 self.binding = verified.binding;
                 if let Some(pair) = &verified.community {
                     self.config.accepted = Some(pair.state().clone());
+                    // The chain that verified, extended by an embedded rotation: the next
+                    // descriptor embeds only its own latest rotation (§4.1 field 5).
+                    self.config.rotations = pair.chain().links().to_vec();
                     self.config.held_pair =
                         Some((pair.descriptor().to_json(), pair.delegation().to_json()));
                 }
@@ -91,9 +94,10 @@ impl Session {
     }
 
     /// Another answer to the latest hello, after its first one: the host answered a resend.
-    /// A host that gave the resend a new challenge (zaun-host before 0.2.1) expects
-    /// registrations over that one, so while unbound the newest verified challenge is kept
-    /// (§4.4); anything else in it is ignored.
+    /// A host gives a resend the same challenge only while it still holds the first one; one
+    /// that restarted in between (it keeps connection state in memory), or whose challenge
+    /// expired, issues a new challenge and expects registrations over that one. So while
+    /// unbound the newest verified challenge is kept (§4.4); anything else in it is ignored.
     pub(super) fn on_repeat_welcome(&mut self, id: RequestId, body: Box<RawValue>, now_ms: u64) {
         if self.state != SessionState::Ready || self.binding.is_some() {
             return;

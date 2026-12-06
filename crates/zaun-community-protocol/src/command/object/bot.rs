@@ -64,7 +64,10 @@ impl Capabilities {
             && flag(self.voice, other.voice)
             && flag(self.dms, other.dms)
             && self.storage_bytes <= other.storage_bytes
-            && self.network.iter().all(|h| other.network.contains(h))
+            && self
+                .network
+                .iter()
+                .all(|h| other.network.iter().any(|o| host_covers(o, h)))
             && self
                 .local_network
                 .iter()
@@ -83,12 +86,7 @@ impl Capabilities {
             voice: self.voice && other.voice,
             dms: self.dms && other.dms,
             storage_bytes: self.storage_bytes.min(other.storage_bytes),
-            network: self
-                .network
-                .iter()
-                .filter(|h| other.network.contains(h))
-                .cloned()
-                .collect(),
+            network: network_intersect(&self.network, &other.network),
             local_network: self
                 .local_network
                 .iter()
@@ -97,6 +95,55 @@ impl Capabilities {
                 .collect(),
         }
     }
+}
+
+/// Whether `pattern` matches the DNS name `host` (ASCII case-insensitive; a trailing dot is
+/// ignored). `*.d` matches subdomains of `d` but not `d` itself; `*` matches everything.
+#[must_use]
+pub fn host_matches(pattern: &str, host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let pattern = pattern.trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() {
+        return false;
+    }
+    match pattern.strip_prefix("*.") {
+        _ if pattern == "*" => true,
+        Some(domain) => host.len() > domain.len() + 1 && host.ends_with(&format!(".{domain}")),
+        None => host == pattern,
+    }
+}
+
+/// Whether every host `inner` (a name or a pattern) matches, `outer` matches too: an
+/// operator's `*.example.org` covers `api.example.org` and `*.api.example.org`.
+#[must_use]
+pub fn host_covers(outer: &str, inner: &str) -> bool {
+    if outer == "*" {
+        return true;
+    }
+    match inner.strip_prefix("*.") {
+        // `*.a.b` is covered by `*.b` or `*.a.b`, never by an exact name.
+        Some(domain) => {
+            outer.starts_with("*.")
+                && (outer[2..].eq_ignore_ascii_case(domain) || host_matches(outer, domain))
+        }
+        None => inner != "*" && host_matches(outer, inner),
+    }
+}
+
+/// The hosts both lists allow: each entry of one that the other covers (`api.example.org`
+/// from a request within a ceiling's `*.example.org`), in order, without repeats.
+fn network_intersect(a: &[String], b: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let kept = a
+        .iter()
+        .filter(|h| b.iter().any(|o| host_covers(o, h)))
+        .chain(b.iter().filter(|h| a.iter().any(|o| host_covers(o, h))));
+    for h in kept {
+        if !out.contains(h) {
+            out.push(h.clone());
+        }
+    }
+    out
 }
 
 /// A bot's grants: permission bits (its managed role) and capabilities.

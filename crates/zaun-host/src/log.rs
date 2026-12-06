@@ -18,10 +18,11 @@ pub enum Level {
     Error,
     /// Recoverable problems.
     Warn,
-    /// Start, stop, connections opened and closed (the default).
+    /// Start, stop and bots loaded (the default). Nothing per connection: when members come
+    /// and go is theirs, not the operator's log.
     #[default]
     Info,
-    /// Every transport event, by id only.
+    /// Every transport event, by id only, connections opened and closed included.
     Debug,
 }
 
@@ -95,7 +96,8 @@ impl Logger {
 }
 
 /// The sink handed to `simplex_client::ClientBuilder::log`: its lines become `warn` entries
-/// prefixed `simplex:`. Its lines carry error details and relay names, not message content.
+/// prefixed `simplex:`. Its lines carry error kinds, not message content, contact or
+/// connection ids, or relay hosts (the fork leaves those out of its log).
 #[derive(Debug)]
 pub struct SimplexLogSink {
     logger: Logger,

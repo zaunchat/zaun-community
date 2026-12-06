@@ -7,10 +7,13 @@
 //! sender base key (32 random bytes, one per epoch)
 //!     ──HPKE base mode (X-Wing, HKDF-SHA256, AES-256-GCM)──▶ WrappedKey, one per recipient
 //!     ──SFrame (RFC 9605, AES_256_GCM_SHA512_128)──────────▶ sealed frames
+//! signalling (SDP, ICE) to one peer
+//!     ──HPKE base mode to its key package, then signed (ctx zaun/v1/voice-signal)──▶ voice.signal
 //! ```
 //!
-//! Everything here is sans-IO. The host relays key packages, sender keys and wrapped keys as
-//! opaque bytes; it cannot read frames or substitute keys without breaking a member signature.
+//! Everything here is sans-IO. The host relays key packages, sender keys, wrapped keys and
+//! sealed signals as opaque bytes; it cannot read frames or signals, or substitute keys,
+//! without breaking a member signature.
 //! The trust root is the roster's member public keys, which the host serves.
 
 mod error;
@@ -21,9 +24,12 @@ mod rng;
 mod sender;
 mod session;
 mod sframe;
+mod signal;
 
 #[cfg(test)]
 mod kat;
+#[cfg(test)]
+mod signal_tests;
 #[cfg(test)]
 mod tests;
 
@@ -39,6 +45,10 @@ pub use session::VoiceSessionId;
 pub use sframe::{
     FRAMES_PER_KEY, FrameOpener, FrameSealer, HEADER_MAX, Header, REPLAY_WINDOW,
     SFRAME_CIPHER_SUITE, SFRAME_OVERHEAD_MAX, derive_key_salt, kid_for,
+};
+pub use signal::{
+    OpenedSignal, SIGNAL_HEADER_LEN, SIGNAL_OVERHEAD, SIGNAL_PAYLOAD_MAX, SIGNAL_WIRE_MAX,
+    SignalRoute,
 };
 
 use crate::keys::SIGNATURE_LEN;

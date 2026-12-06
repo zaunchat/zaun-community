@@ -28,8 +28,8 @@ use zaun_bot_runtime::{VoiceOp, VoiceReply};
 use zaun_community_protocol::event::Event;
 
 use crate::bots::link::Request;
-pub(crate) use worker::VoiceSetup;
 use worker::{Job, Slot, Worker, refuse};
+pub(crate) use worker::{OGG_BUDGET_MAX, VoiceSetup};
 
 /// How long a bot waits for a voice call (a join takes up to about 10 s).
 const ANSWER_WAIT: Duration = Duration::from_secs(20);

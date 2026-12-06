@@ -38,7 +38,7 @@ pub use http::HttpConfig;
 pub use limits::Limits;
 pub use link::HostLink;
 pub use report::{BotInput, LogLevel, RuntimeReport};
-pub use runtime::{Runtime, RuntimeConfig, RuntimeError};
+pub use runtime::{BotStatus, Runtime, RuntimeConfig, RuntimeError};
 pub use v1::SUPPORTED_WORLDS;
 pub use voice::{
     AudioFormat, AudioOptions, LoopMode, VoiceNotice, VoiceOp, VoiceReply, VoiceSource, VoiceState,

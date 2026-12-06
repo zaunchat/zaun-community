@@ -7,7 +7,7 @@ use zaun_community_protocol::ids::CommunityId;
 use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::keys::{PublicKey, Signature};
 use zaun_community_protocol::signed::{
-    CommunityDescriptor, HostDelegation, RootRotation, Signed, SignedObject, ValidPair,
+    HostDelegation, RootRotation, Signed, SignedObject, ValidPair, claimed_embedded_rotation,
     validate_pair,
 };
 
@@ -60,6 +60,9 @@ pub struct Adopted {
     pub revision: u64,
     /// The delegation epoch in force.
     pub epoch: u64,
+    /// The `min_suite` of the descriptor in force: every signature of the community, the
+    /// bundle's manifest included, must meet it (§3.3).
+    pub min_suite: u8,
 }
 
 /// Checks the imported rows of `c` and makes this host its operator.
@@ -96,11 +99,11 @@ pub(crate) fn adopt(
     let pair: ValidPair = match authority {
         Some((descriptor, delegation)) => {
             let state = accepted_state(&rec, &current, &links);
-            if let Ok(candidate) = CommunityDescriptor::decode_unverified(&descriptor.bytes)
-                && let Some(link) = candidate.rotations.last()
+            // §3.6: only field 5 is read before verification, to extend the candidate chain.
+            if let Ok(Some(link)) = claimed_embedded_rotation(&descriptor.bytes)
                 && links.last().map(|l| &l.bytes) != Some(&link.bytes)
             {
-                links.push(link.clone());
+                links.push(link);
             }
             validate_pair(&c, descriptor, delegation, &links, Some(&state), now)
                 .map_err(|e| invalid(&e))?
@@ -135,6 +138,7 @@ pub(crate) fn adopt(
     Ok(Adopted {
         revision: d.revision,
         epoch: g.epoch,
+        min_suite: d.min_suite,
     })
 }
 

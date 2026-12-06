@@ -78,6 +78,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
         delegation: g.bytes().to_vec(),
         delegation_sig: g.signature().as_bytes().to_vec(),
         delegation_epoch: g.object().epoch,
+        delegation_expires_at: g.object().expires_at,
         owner_member_id: Some(owner),
         state: CommunityState::Active,
         settings: serde_json::to_string(&profile)?,
@@ -86,11 +87,11 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
     communities::insert(ctx.tx, c, &rec)?;
     communities::insert_history(ctx.tx, c, &rec, now)?;
     let key = body.member_public_key.as_bytes().to_vec();
-    let mut member = MemberRecord::pending(owner, key.clone(), content_hash(&key), now);
+    let mut member = MemberRecord::pending(owner, content_hash(&key), now);
     member.state = MembershipState::Active;
     member.joined_at = Some(now);
     member.nickname = Some(body.profile.display_name.clone());
-    members::insert(ctx.tx, c, &member)?;
+    members::insert(ctx.tx, c, &member, &key)?;
     roles::insert(ctx.tx, c, &everyone(now))?;
     admission::insert(
         ctx.tx,
@@ -103,7 +104,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
     counters::create_channel(ctx.tx, c, general)?;
     counters::create_member(ctx.tx, c, owner)?;
     delivery::create(ctx.tx, c, owner)?;
-    delivery::set_floor(ctx.tx, c, owner, general, 1, now)?;
+    delivery::set_floor(ctx.tx, c, owner, general, 1, 0, now)?;
     connections::bind(ctx.tx, ctx.session.conn_id, c, owner, now)?;
     ctx.changes.bind = Some((c, owner));
     ctx.changes.consume_challenge = true;
@@ -125,7 +126,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
 }
 
 /// §8.1: the delegation names this host and key with every v1 scope, revision 1, and the
-/// owner binding is the registering key.
+/// owner binding is the registering key, which is not the root key.
 fn check_pair(ctx: &Ctx<'_>, pair: &ValidPair, body: &Create) -> Result<(), ServiceError> {
     let g = pair.delegation().object();
     // SPEC: §8.1 does not name the error for a delegation to another host or without the v1
@@ -142,7 +143,9 @@ fn check_pair(ctx: &Ctx<'_>, pair: &ValidPair, body: &Create) -> Result<(), Serv
     }
     // The owner binding (ADR-0005): only the key the root signed may become the owner.
     // SPEC: §8.1 names no error for a mismatch; `BAD_REQUEST{member_public_key}` is used.
-    if d.owner_member_key != body.member_public_key {
+    // SPEC: §3.5 gives each key one role, but §8.1 does not say a root key may not also be
+    // the owner's member key; it is refused with the same error.
+    if d.owner_member_key != body.member_public_key || d.owner_member_key == d.root_public_key {
         return Err(ErrorBody::bad_request(Some("member_public_key")).into());
     }
     Ok(())

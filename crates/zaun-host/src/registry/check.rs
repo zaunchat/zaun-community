@@ -68,11 +68,11 @@ pub struct Available {
     pub release: Option<CatalogRelease>,
 }
 
-/// What `request` asks beyond `grants`, by name; the operator's ceiling drops local
-/// addresses it does not allow, as the engine does.
+/// What `request` asks beyond `grants`, by name; it is judged within the operator's ceiling,
+/// as the engine does: what this host never grants is not waited for.
 #[must_use]
 pub fn beyond(policy: &BotPolicy, grants: &Grants, request: &Grants) -> Vec<String> {
-    let need = policy.needed(request);
+    let need = policy.cap(request);
     let (g, n) = (&grants.capabilities, &need.capabilities);
     let mut out: Vec<String> = need
         .permissions

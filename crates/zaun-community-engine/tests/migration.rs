@@ -165,6 +165,26 @@ fn upload_photo(net: &mut Net, who: &mut Client, ch: ChannelId, disk: &mut Disk)
 fn before() -> Before {
     let mut old = host();
     let mut f = community(&mut old, "Moving", 3);
+    // Member 1 is an enabled external bot; it must arrive disabled (audit A8).
+    {
+        let db = rusqlite::Connection::open(&old.path).unwrap();
+        let c = f.genesis.community_id;
+        let m = f.members[1].member.unwrap();
+        let bot = zaun_community_protocol::ids::BotId::random().unwrap();
+        db.execute(
+            "UPDATE members SET bot_id = ?3 WHERE community_id = ?1 AND member_id = ?2",
+            rusqlite::params![c.as_bytes(), m.as_bytes(), bot.as_bytes()],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO bots (community_id, bot_id, member_id, kind, app_id, name, version, \
+             signed, grants, state, installed_at, updated_at, granted_at) VALUES \
+             (?1, ?2, ?3, 'external', 'org.example.moved', 'Moved', '', 0, \
+             '{\"permissions\":\"0\",\"capabilities\":{\"dms\":true}}', 'enabled', 0, 0, 0)",
+            rusqlite::params![c.as_bytes(), bot.as_bytes(), m.as_bytes()],
+        )
+        .unwrap();
+    }
     let root = Root::of(&f.genesis);
     let mut disk = Disk::default();
     let ch = f.general;
@@ -354,6 +374,15 @@ fn a_community_moves_with_its_bans_policy_roles_messages_and_files() {
         attachment: b.photo,
     };
     assert_eq!(disk.files.get(&photo).map(Vec::as_slice), Some(PHOTO));
+    // Bots arrive disabled: the old host's grants are not this operator's choice.
+    let states: Vec<String> = raw(&new)
+        .prepare("SELECT state FROM bots")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(states, ["disabled"]);
 
     // Members bind to their old member ids by their member keys.
     let (mut owner, resp) = reauth(&mut new, "owner-new", &b.f.owner.key, c, 2);
@@ -682,6 +711,131 @@ fn a_descriptor_update_tells_a_member_where_the_community_went() {
         ),
         "{err:?}"
     );
+}
+
+/// A suspension (a descriptor without a delegation) keeps the epoch floor: a takeover pair
+/// whose delegation has an older epoch than the one the bundle's host held is a rollback
+/// (§4.3 rule 5).
+#[test]
+fn a_suspended_bundle_keeps_its_delegation_epoch_floor() {
+    let mut b = before();
+    let c = b.f.genesis.community_id;
+    // Epoch 2, still on the old host; then suspended.
+    let again = hand_off(&b, &b.old);
+    publish(&mut b, &again);
+    b.root.current = zaun_community_protocol::signed::CommunityDescriptor::decode_unverified(
+        &again.descriptor.bytes,
+    )
+    .unwrap();
+    let now = b.old.clock_now();
+    let mut suspended = next_revision(&b.root.current, now);
+    suspended.delegation = None;
+    let (signed, body) = publish_body(suspended, &b.root.key, None, None).unwrap();
+    ok(&b.f.owner.call(
+        &mut b.old,
+        "community.descriptor.publish",
+        None,
+        serde_json::to_value(&body).unwrap(),
+    ));
+    b.root.accept(&signed);
+    let mut bundle = export(&mut b);
+    // The owner's pair for the new host, at epoch 1.
+    let mut new = host();
+    let info = owner::HostInfo::new(
+        new.host_public_key(),
+        vec!["simplex:/contact#/?v=2&smp=new-host".to_owned()],
+    );
+    let g = delegate(&b.root.key, c, &info, 1, None, now).unwrap();
+    let (d, _) = publish_body(
+        next_revision(&b.root.current, now),
+        &b.root.key,
+        Some(&g),
+        None,
+    )
+    .unwrap();
+    let older = Authority {
+        descriptor: d.to_json(),
+        delegation: g.to_json(),
+    };
+    let err = new
+        .engine
+        .import_community(&mut bundle, &mut Disk::default(), Some(&older))
+        .unwrap_err();
+    assert!(
+        matches!(err, ImportError::Adopt(AdoptError::Invalid(_))),
+        "{err}"
+    );
+}
+
+/// Replaces the bundle's manifest with `edit` of it, signed by `key`.
+fn resign_manifest(bundle: &mut Bundle, key: &SecretKey, edit: impl FnOnce(&mut ExportManifest)) {
+    let Some(Record::Manifest(record)) = bundle.records.pop() else {
+        panic!("no manifest")
+    };
+    let len = u32::from_be_bytes(record[..4].try_into().unwrap()) as usize;
+    let mut m = ExportManifest::decode_unverified(&record[4..4 + len]).unwrap();
+    edit(&mut m);
+    let signed = m.sign(key).unwrap();
+    let mut resigned = Vec::new();
+    for part in [signed.bytes(), signed.signature().as_bytes()] {
+        resigned.extend_from_slice(&u32::try_from(part.len()).unwrap().to_be_bytes());
+        resigned.extend_from_slice(part);
+    }
+    bundle.records.push(Record::Manifest(resigned));
+}
+
+/// The manifest's revision and epoch are those of the community row the bundle carries.
+#[test]
+fn a_manifest_naming_another_revision_or_epoch_is_refused() {
+    let mut b = before();
+    let c = b.f.genesis.community_id;
+    let mut new = host();
+    let authority = hand_off(&b, &new);
+    publish(&mut b, &authority);
+    let bundle = export(&mut b);
+    let exporter = b.old.host_key();
+    let edits: [fn(&mut ExportManifest); 2] = [|m| m.revision += 1, |m| m.delegation_epoch -= 1];
+    for edit in edits {
+        let mut forged = bundle.clone();
+        resign_manifest(&mut forged, &exporter, edit);
+        let err = new
+            .engine
+            .import_community(&mut forged, &mut Disk::default(), None)
+            .unwrap_err();
+        assert!(matches!(err, ImportError::Format(_)), "{err}");
+    }
+    let rows: i64 = raw(&new)
+        .query_row(
+            "SELECT count(*) FROM communities WHERE community_id = ?1",
+            [c.as_bytes()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(rows, 0);
+}
+
+/// After a takeover, a stored descriptor that does not decode is a corrupt row:
+/// `migration.reauth` answers `INTERNAL`, never falls back to suite 1 (§3.3).
+#[test]
+fn reauth_against_a_corrupt_stored_descriptor_is_internal() {
+    let mut b = before();
+    let c = b.f.genesis.community_id;
+    let mut new = host();
+    let authority = hand_off(&b, &new);
+    publish(&mut b, &authority);
+    let mut bundle = export(&mut b);
+    new.engine
+        .import_community(&mut bundle, &mut Disk::default(), None)
+        .unwrap();
+    raw(&new)
+        .execute(
+            "UPDATE communities SET descriptor = x'01' WHERE community_id = ?1",
+            [c.as_bytes()],
+        )
+        .unwrap();
+    let key = SecretKey::from_bytes(b.f.members[0].key.expose_secret());
+    let (_, resp) = reauth(&mut new, "member 0", &key, c, 2);
+    assert_eq!(code(&resp), "INTERNAL");
 }
 
 #[test]

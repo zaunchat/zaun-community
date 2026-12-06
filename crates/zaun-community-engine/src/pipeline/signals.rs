@@ -82,12 +82,19 @@ impl Engine {
                 if let Some(status) = b.status
                     && self.guard.signals.allow(c, m, None, now)
                 {
-                    let shown =
-                        self.host
-                            .presences
-                            .borrow_mut()
-                            .set(c, m, status, b.activity.clone());
-                    self.push_presence(c, shown, now, out);
+                    let live = self
+                        .conns
+                        .get(tref)
+                        .is_some_and(|s| super::signal_push::presence_live(s, now));
+                    self.host.presences.borrow_mut().set(
+                        c,
+                        m,
+                        status,
+                        b.activity.clone(),
+                        live,
+                        now,
+                    );
+                    self.flush_presence(now, out);
                 }
             }
             _ => {}

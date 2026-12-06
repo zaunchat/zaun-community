@@ -42,7 +42,7 @@ impl VoiceSession {
             channel_id: Some(channel),
             key_package: Opaque(keys.key_package()),
             self_mute: options.self_mute,
-            self_deaf: options.self_deaf,
+            self_deaf: options.self_deaf || options.never_listen,
         };
         let joined = link.join(body).map_err(Error::Host)?;
         let present: Vec<MemberId> = joined
@@ -105,8 +105,11 @@ impl VoiceSession {
             host_ip: options.host_ip,
             self_mute: options.self_mute,
             self_deaf: options.self_deaf,
+            never_listen: options.never_listen,
             wall,
             stranded: options.end_when_stranded,
+            reach: options.direct_peers,
+            rewrite_sdp: options.rewrite_sdp,
         };
         let spawned = media::spawn(
             start,

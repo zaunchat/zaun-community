@@ -18,6 +18,7 @@ fn a_member_of_an_unknown_community_is_refused() {
                 tx,
                 common::community_id(1),
                 &common::active_member(m, 1, "a"),
+                &[1; 8],
             )
         })
         .unwrap_err();
@@ -37,7 +38,7 @@ fn the_deferred_owner_key_is_checked_at_commit() {
 
     w.transaction(|tx| {
         communities::insert(tx, a, &record)?;
-        members::insert(tx, a, &common::active_member(owner, 1, "owner"))
+        members::insert(tx, a, &common::active_member(owner, 1, "owner"), &[1; 8])
     })
     .unwrap();
     assert_eq!(communities::get(w.conn(), a).unwrap(), Some(record));
@@ -90,7 +91,7 @@ fn deleting_a_community_purges_its_members_roles_and_assignments() {
     for c in [a, b] {
         w.transaction(|tx| {
             communities::insert(tx, c, &common::community_record(Some(m)))?;
-            members::insert(tx, c, &common::active_member(m, 1, "owner"))?;
+            members::insert(tx, c, &common::active_member(m, 1, "owner"), &[1; 8])?;
             roles::insert(tx, c, &common::role(r, 1, Permissions::empty()))?;
             member_roles::add(tx, c, m, r)
         })
@@ -123,8 +124,8 @@ fn deleting_channels_invites_and_communities_with_references_succeeds() {
     let setup = |w: &mut zaun_community_engine::db::Writer, secret: u8| {
         w.transaction(|tx| {
             communities::insert(tx, a, &common::community_record(Some(m)))?;
-            members::insert(tx, a, &common::active_member(m, 1, "owner"))?;
-            members::insert(tx, a, &common::active_member(pending, 2, "p"))?;
+            members::insert(tx, a, &common::active_member(m, 1, "owner"), &[1; 8])?;
+            members::insert(tx, a, &common::active_member(pending, 2, "p"), &[2; 8])?;
             tx.execute(
                 "INSERT INTO channels (community_id, channel_id, kind, name, position, created_at)
                  VALUES (?1, ?2, 'text', 'general', 0, 1)",

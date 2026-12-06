@@ -118,3 +118,19 @@ fn members_who_came_and_went_meanwhile() {
     assert_eq!(changes(&before, &after), (vec![member(4)], vec![member(1)]));
     assert_eq!(changes(&before, &before), (Vec::new(), Vec::new()));
 }
+
+#[test]
+fn a_move_joins_its_destination_at_once_and_backs_off_like_a_rejoin() {
+    let to = ChannelId::from_bytes([5; 16]);
+    let mut rec = Recovery::default();
+    rec.moved(to, vec![member(1)], 7_000);
+    assert_eq!(rec.due(7_000), Some(to));
+    // The destination is busy: tried again after the usual wait, then given up as moved.
+    assert_eq!(rec.failed(7_000, true), Ok(()));
+    assert_eq!(rec.due(8_999), None);
+    assert_eq!(rec.due(9_000), Some(to));
+    assert_eq!(rec.rejoined(9_000), vec![member(1)]);
+    rec.moved(to, Vec::new(), 10_000);
+    assert_eq!(rec.due(10_000), Some(to));
+    assert_eq!(rec.failed(10_000, false), Err(Some(VoiceLeftReason::Moved)));
+}

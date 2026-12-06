@@ -14,12 +14,18 @@ pub const ACTIVE_MS: u64 = 5 * 60_000;
 pub const STALL_MS: u64 = 2 * 60_000;
 /// Events queued for one member beyond this stall it (bounded memory).
 pub const QUEUE_MAX: usize = 1_000;
+/// A member still owed a catch-up is told again after this long (its resume may have been
+/// lost, or refused while it was pending or suspended).
+pub const HINT_AGAIN_MS: u64 = 60_000;
+/// The acknowledged member cursor is written to `delivery_state` at most this often while
+/// the connection lasts, and when it closes.
+pub const PERSIST_ACK_MS: u64 = 30_000;
 
 /// One event waiting to be framed for a member.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Queued {
-    /// The complete event envelope JSON.
-    pub json: String,
+    /// The complete event envelope JSON, shared by every recipient of the same text.
+    pub json: std::sync::Arc<str>,
     /// Its `member_seq`, for a member-stream event.
     pub member_seq: Option<u64>,
     /// Its channel and `channel_seq`, for a channel-stream event.
@@ -43,9 +49,20 @@ pub struct Flow {
     used: u32,
     entries: VecDeque<InFlight>,
     acked_member: u64,
+    /// Acked channel cursors, kept only for channels in flight or queued: an id the member
+    /// acks that is neither is ignored, so the map is bounded by what was sent.
     acked_channels: BTreeMap<ChannelId, u64>,
-    /// No pushes while set (§10.5).
+    /// The member cursor last written to `delivery_state`, and when.
+    persisted: (u64, u64),
+    /// No pushes while set (§10.5): from a stall until the next `sync.resume` or
+    /// `session.hello`.
     pub stalled: bool,
+    /// Pushes were left out since the member last caught up (a stall, or events while it
+    /// was inactive): it is owed a `sync.resume_hint`.
+    pub missed: bool,
+    /// When the hint was last sent; not again within [`HINT_AGAIN_MS`] before the member
+    /// catches up.
+    hinted_ms: Option<u64>,
     /// Last command or ack.
     pub last_active_ms: u64,
     /// Last ack (or session start).
@@ -64,17 +81,23 @@ impl Flow {
             entries: VecDeque::new(),
             acked_member: 0,
             acked_channels: BTreeMap::new(),
+            persisted: (0, 0),
             stalled: true,
+            missed: false,
+            hinted_ms: None,
             last_active_ms: 0,
             last_ack_ms: 0,
             queue: VecDeque::new(),
         }
     }
 
-    /// A new session (`session.hello`): nothing in flight, not stalled, active.
+    /// A new session (`session.hello`): nothing in flight, not stalled, active. The cursor
+    /// still to be written survives it.
     pub fn start_session(&mut self, now: u64) {
-        let window = self.window;
+        let (window, acked, persisted) = (self.window, self.acked_member, self.persisted);
         *self = Self::new(window);
+        self.acked_member = acked;
+        self.persisted = persisted;
         self.stalled = false;
         self.last_active_ms = now;
         self.last_ack_ms = now;
@@ -98,7 +121,8 @@ impl Flow {
         self.used.saturating_add(cost) <= self.window
     }
 
-    /// Records a frame sent at `now`; a full window stalls the member.
+    /// Records a frame sent at `now`. A full window does not stall: what does not fit waits
+    /// in the queue (§10.5), and a response always goes.
     pub fn record(
         &mut self,
         msgs: u32,
@@ -107,32 +131,48 @@ impl Flow {
         now: u64,
     ) {
         self.used = self.used.saturating_add(msgs);
+        // A channel event the member already acked (it read past it with `sync.*` while the
+        // event waited here) is covered from the start.
+        let mut channels = channels;
+        channels.retain(|(ch, s)| self.acked_channels.get(ch).is_none_or(|a| s > a));
         self.entries.push_back(InFlight {
             msgs,
             member_seq,
             channels,
             sent_ms: now,
         });
-        if self.used >= self.window {
-            self.stall();
-        }
     }
 
-    /// Stops pushing and drops queued events; the member resyncs from its cursors.
+    /// Stops pushing and drops queued events: the member catches up from its cursors with
+    /// `sync.resume` (§10.5), which it is told to do the next time it speaks
+    /// ([`Flow::owes_hint`]).
     pub fn stall(&mut self) {
         self.stalled = true;
+        self.missed = true;
         self.queue.clear();
     }
 
-    /// Applies `sync.ack` cursors (only forward) and frees covered messages. An ack that
-    /// leaves room in the window lifts a stall.
-    // SPEC: §10.5 lifts a stall only at the next `session.hello`; the task brief lets an ack
-    // or a resync lift it too. Events dropped meanwhile show up as a gap the client repairs.
+    /// Whether the member is owed a `sync.resume_hint` at `now`; marks it sent.
+    pub fn owes_hint(&mut self, now: u64) -> bool {
+        let owed = self.missed
+            && self
+                .hinted_ms
+                .is_none_or(|t| now.saturating_sub(t) >= HINT_AGAIN_MS);
+        if owed {
+            self.hinted_ms = Some(now);
+        }
+        owed
+    }
+
+    /// Applies `sync.ack` cursors (only forward) and frees covered messages. An ack does not
+    /// lift a stall: what was left out meanwhile is only caught up by `sync.resume`.
     pub fn ack(&mut self, member: u64, channels: &[(ChannelId, u64)], now: u64) {
         self.acked_member = self.acked_member.max(member);
         for (ch, seq) in channels {
-            let e = self.acked_channels.entry(*ch).or_insert(0);
-            *e = (*e).max(*seq);
+            if self.acked_channels.contains_key(ch) || self.carries(*ch) {
+                let e = self.acked_channels.entry(*ch).or_insert(0);
+                *e = (*e).max(*seq);
+            }
         }
         let (am, ac) = (self.acked_member, &self.acked_channels);
         let covered = |f: &InFlight| {
@@ -152,9 +192,33 @@ impl Flow {
         self.used = self.used.saturating_sub(freed);
         self.last_ack_ms = now;
         self.last_active_ms = now;
-        if self.used < self.window {
-            self.stalled = false;
-        }
+        let acked = std::mem::take(&mut self.acked_channels);
+        self.acked_channels = acked
+            .into_iter()
+            .filter(|(ch, _)| self.carries(*ch))
+            .collect();
+    }
+
+    /// Whether an event of channel `ch` is in flight or queued.
+    fn carries(&self, ch: ChannelId) -> bool {
+        self.entries
+            .iter()
+            .any(|f| f.channels.iter().any(|(c, _)| *c == ch))
+            || self
+                .queue
+                .iter()
+                .any(|q| q.channel.is_some_and(|(c, _)| c == ch))
+    }
+
+    /// The acknowledged member cursor, if it moved past what was written and the last write
+    /// is [`PERSIST_ACK_MS`] old (or `now` is the close: `force`). Marks it written.
+    pub fn ack_to_persist(&mut self, now: u64, force: bool) -> Option<u64> {
+        let (written, at) = self.persisted;
+        let due = force || now.saturating_sub(at) >= PERSIST_ACK_MS;
+        (self.acked_member > written && due).then(|| {
+            self.persisted = (self.acked_member, now);
+            self.acked_member
+        })
     }
 
     /// `sync.resume`: the member re-read its streams from its cursors, so nothing sent before
@@ -163,14 +227,18 @@ impl Flow {
         self.entries.clear();
         self.used = 0;
         self.stalled = false;
+        self.missed = false;
+        self.hinted_ms = None;
         self.last_ack_ms = now;
         self.last_active_ms = now;
     }
 
-    /// Whether frames have been in flight without an ack for [`STALL_MS`].
+    /// Whether frames have been in flight without an ack for [`STALL_MS`]: since the oldest
+    /// still in flight was sent, or since the last ack if that came later. A member whose
+    /// last ack is old is not stalled by the next frame it is sent.
     #[must_use]
     pub fn stall_due(&self, now: u64) -> bool {
-        !self.stalled && self.used > 0 && now.saturating_sub(self.last_ack_ms) >= STALL_MS
+        self.stall_deadline().is_some_and(|at| now >= at)
     }
 
     /// When the first message still in flight that was sent after the member's last command
@@ -187,6 +255,8 @@ impl Flow {
     /// When [`Flow::stall_due`] becomes true, if frames are in flight.
     #[must_use]
     pub fn stall_deadline(&self) -> Option<u64> {
-        (!self.stalled && self.used > 0).then(|| self.last_ack_ms.saturating_add(STALL_MS))
+        let oldest = self.entries.front().map(|f| f.sent_ms)?;
+        (!self.stalled && self.used > 0)
+            .then(|| oldest.max(self.last_ack_ms).saturating_add(STALL_MS))
     }
 }

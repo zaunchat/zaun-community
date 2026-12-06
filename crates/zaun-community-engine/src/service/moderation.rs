@@ -48,8 +48,8 @@ mod report_view;
 use zaun_community_protocol::command::Command;
 
 use super::{
-    Actor, Audience, ChannelView, Ctx, Handled, ServiceError, event_json, floor_of,
-    message_history, ok, resolve_audience,
+    Actor, Audience, ChannelView, Ctx, Handled, ServiceError, event_json, message_history, ok,
+    resolve_audience,
 };
 
 /// Routes this group's commands.

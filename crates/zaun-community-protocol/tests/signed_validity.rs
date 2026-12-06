@@ -10,8 +10,8 @@ use zaun_community_protocol::ids::CommunityId;
 use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::signed::{
     AcceptedState, CLOCK_SKEW_MS, CommunityDescriptor, HostDelegation, RotationError, SignedError,
-    SignedObject, SignedRootRotation, ValidityError, claimed_genesis, validate_descriptor,
-    validate_pair,
+    SignedObject, SignedRootRotation, ValidityError, claimed_embedded_rotation, claimed_genesis,
+    validate_descriptor, validate_pair,
 };
 
 struct Setup {
@@ -336,4 +336,27 @@ fn the_embedded_rotation_is_matched_by_canonical_bytes_not_signatures() {
     assert_ne!(hedged, s.chain[0]);
     s.descriptor.rotations = vec![hedged];
     assert!(s.check(None, NOW).is_ok());
+}
+
+/// §3.6: the embedded rotation (field 5) is read at its fixed offset, and a rotation's
+/// `rotation_seq` at its own, so nothing else of the unverified bytes is decoded to choose
+/// the chain.
+#[test]
+fn the_embedded_rotation_is_read_without_decoding_the_rest() {
+    let link = sign_rotation(&rotation(1, ROOT0, ROOT1), ROOT0, ROOT1);
+    let mut bytes = descriptor(ROOT1, 2, vec![link.clone()], None)
+        .to_bytes()
+        .unwrap();
+    // format, community_id, revision, root key, then the list: count, bytes, two signatures.
+    let field5_end = 1 + 32 + 8 + 1_985 + 4 + (4 + link.bytes.len()) + 2 * (4 + 3_374);
+    bytes.truncate(field5_end + 1);
+    assert!(CommunityDescriptor::decode_unverified(&bytes).is_err());
+    assert_eq!(
+        claimed_embedded_rotation(&bytes).unwrap(),
+        Some(link.clone())
+    );
+    assert_eq!(link.claimed_seq().unwrap(), 1);
+    let plain = descriptor(ROOT0, 1, vec![], None).to_bytes().unwrap();
+    assert_eq!(claimed_embedded_rotation(&plain).unwrap(), None);
+    assert!(claimed_embedded_rotation(&plain[..100]).is_err());
 }

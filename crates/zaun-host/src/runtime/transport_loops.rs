@@ -1,18 +1,20 @@
 //! The transport side: a reader thread turning client events into engine input and answering
 //! address requests, and a sender thread performing the engine's effects in order.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
-use zaun_community_engine::transport::{Control, Effects, FileRef, Inbound, TransportRef};
+use zaun_community_engine::transport::{
+    Control, Effects, FileRef, Inbound, Outbound, TransportRef,
+};
 use zaun_community_protocol::command::attachment::parse_caption;
 use zaun_community_protocol::command::object::UploadFailure;
 
 use super::local::LocalRoute;
-use crate::files::{Files, upload_name};
+use crate::files::{Files, Prepares, upload_name};
 use crate::log::Logger;
-use crate::transport::{Port, ReceiveError, TransportEvent};
+use crate::transport::{Port, ReceiveError, TransportEvent, UploadEnd};
 
 fn transport_ref(friend: i64) -> TransportRef {
     TransportRef(friend.to_string())
@@ -20,6 +22,32 @@ fn transport_ref(friend: i64) -> TransportRef {
 
 fn friend_id(to: &TransportRef) -> Option<i64> {
     to.0.parse().ok()
+}
+
+/// A round's texts grouped by connection: each connection's frames in order, connections in
+/// the order of their first text (they are independent of each other). One map lookup per
+/// text, so a round to 1 000 online members is not quadratic.
+fn by_friend(sends: impl IntoIterator<Item = Outbound>, log: Logger) -> Vec<(i64, Vec<String>)> {
+    let mut groups: Vec<(i64, Vec<String>)> = Vec::new();
+    let mut index: HashMap<i64, usize> = HashMap::new();
+    for out in sends {
+        let Some(friend) = friend_id(&out.to) else {
+            log.warn(format_args!("dropping a text to a non-SimpleX connection"));
+            continue;
+        };
+        match index.get(&friend) {
+            Some(&i) => {
+                if let Some((_, texts)) = groups.get_mut(i) {
+                    texts.push(out.text);
+                }
+            }
+            None => {
+                index.insert(friend, groups.len());
+                groups.push((friend, vec![out.text]));
+            }
+        }
+    }
+    groups
 }
 
 /// Accepts `request` while the host holds fewer than `max` connections, else rejects it so it
@@ -154,14 +182,23 @@ fn arrived(
     })
 }
 
+/// What the reader admits by, and where it notes member traffic.
+pub struct Limits<'a> {
+    /// `[host] max_connections`.
+    pub max_connections: usize,
+    /// Every admitted frame is noted here, for the silence watchdog.
+    pub silence: &'a super::silence::Silence,
+}
+
 pub fn read(
     events: impl Iterator<Item = TransportEvent>,
     port: &impl Port,
     files: &Files,
     inbound: &Sender<Inbound>,
-    max_connections: usize,
+    limits: &Limits<'_>,
     log: Logger,
 ) {
+    let max_connections = limits.max_connections;
     let mut gate = Gate::default();
     if !reannounce(port, &mut gate, inbound, log) {
         return;
@@ -173,11 +210,12 @@ pub fn read(
                 None
             }
             TransportEvent::Opened(id, pq) => {
-                log.info(format_args!("connection {id} opened"));
+                log.debug(format_args!("connection {id} opened"));
                 gate.opened(port, id, pq, log)
             }
             TransportEvent::Changed(id, pq) => gate.changed(port, id, pq, log),
             TransportEvent::Frame(id, frame) if gate.admits(id) => {
+                limits.silence.heard();
                 log.debug(format_args!("connection {id}: {} bytes in", frame.len()));
                 Some(Inbound::Text(transport_ref(id), frame))
             }
@@ -188,7 +226,7 @@ pub fn read(
                 None
             }
             TransportEvent::Closed(id) => {
-                log.info(format_args!("connection {id} closed"));
+                log.debug(format_args!("connection {id} closed"));
                 gate.closed(id).then(|| Inbound::Closed(transport_ref(id)))
             }
             TransportEvent::FileOffered {
@@ -214,9 +252,12 @@ pub fn read(
             }
             TransportEvent::FileSendEnded { friend, caption } => parse_caption(&caption)
                 .and_then(|id| files.sent(friend, id))
-                .map(|file| Inbound::FileSent {
-                    to: transport_ref(friend),
-                    file,
+                .map(|file| {
+                    log.debug(format_args!("connection {friend}: attachment send ended"));
+                    Inbound::FileSent {
+                        to: transport_ref(friend),
+                        file,
+                    }
                 }),
             TransportEvent::Offline(offline) => {
                 let state = if offline { "unreachable" } else { "reachable" };
@@ -225,6 +266,29 @@ pub fn read(
             }
             TransportEvent::Failed(what) => {
                 log.warn(format_args!("SimpleX request failed: {what}"));
+                None
+            }
+            // A download the client refused before offering it (the upload failed or
+            // expired, too many transfers): its slot is free now, not after the engine's
+            // deadline, so the member can ask again.
+            TransportEvent::Refused { handle, code } => {
+                log.warn(format_args!("SimpleX send {handle} refused with {code}"));
+                files
+                    .refused(handle)
+                    .map(|(friend, file)| Inbound::FileSent {
+                        to: transport_ref(friend),
+                        file,
+                    })
+            }
+            TransportEvent::UploadEnded { name, end } => {
+                match end {
+                    UploadEnd::Failed(why) => {
+                        log.warn(format_args!("an attachment upload failed: {why}"));
+                    }
+                    UploadEnd::Up => log.debug(format_args!("an attachment upload is up")),
+                    UploadEnd::Deleted => {}
+                }
+                prepare(port, files, log, |p, now| p.ended(&name, now));
                 None
             }
             TransportEvent::Exited => {
@@ -280,21 +344,57 @@ fn file_control(
             let Some(friend) = friend_id(&to) else {
                 return;
             };
+            log.debug(format_args!("connection {friend}: sending an attachment"));
             files.sending(friend, file);
             let upload = upload_name(file);
-            if let Err(e) = port.send_file(friend, &upload, &files.path(file), &caption) {
-                log.warn(format_args!("connection {friend}: file send failed: {e}"));
-                files.sent(friend, file.attachment);
-                report(inbound, Inbound::FileSent { to, file }, log);
+            match port.send_file(friend, &upload, &files.path(file), &caption) {
+                Ok(handle) => {
+                    if files.sent_as(friend, file, handle) {
+                        report(inbound, Inbound::FileSent { to, file }, log);
+                    }
+                }
+                Err(e) => {
+                    log.warn(format_args!("connection {friend}: file send failed: {e}"));
+                    files.sent(friend, file.attachment);
+                    report(inbound, Inbound::FileSent { to, file }, log);
+                }
             }
         }
         Control::RemoveFile(file) => {
-            port.drop_upload(&upload_name(file));
+            // Out of the prepares before the upload is deleted, under their lock: the reader
+            // thread cannot start it after its `DeleteUpload`.
+            prepare(port, files, log, |p, now| {
+                let start = p.forget(file, now);
+                port.drop_upload(&upload_name(file));
+                start
+            });
             remove(files, file, log);
         }
+        Control::PrepareFile(file) => prepare(port, files, log, |p, now| p.add(file, now)),
         // Routed to the local bot runtime before this point.
         Control::Close(_) | Control::Bot(_) => {}
     }
+}
+
+/// Runs `step` on the prepares ([`crate::files::Prepares`]) and starts the uploads it frees,
+/// ahead of their first download, all under the prepares' lock. A refused one is only logged
+/// (the first download makes it) and lets the next one start.
+fn prepare(
+    port: &impl Port,
+    files: &Files,
+    log: Logger,
+    step: impl FnOnce(&mut Prepares, u64) -> Vec<FileRef>,
+) {
+    files.with_prepares(|p, now| {
+        let mut start = std::collections::VecDeque::from(step(p, now));
+        while let Some(file) = start.pop_front() {
+            let upload = upload_name(file);
+            if let Err(e) = port.prepare_upload(&upload, &files.path(file)) {
+                log.warn(format_args!("an attachment upload not started: {e}"));
+                start.extend(p.ended(&upload, now));
+            }
+        }
+    });
 }
 
 fn remove(files: &Files, file: FileRef, log: Logger) {
@@ -358,19 +458,8 @@ pub fn send<P: Port>(
                 Err(_) => break,
             }
         }
-        // Each connection's frames in order; connections are independent of each other.
-        let mut by_friend: Vec<(i64, Vec<String>)> = Vec::new();
-        for out in round.iter_mut().flat_map(|b| std::mem::take(&mut b.send)) {
-            let Some(friend) = friend_id(&out.to) else {
-                log.warn(format_args!("dropping a text to a non-SimpleX connection"));
-                continue;
-            };
-            match by_friend.iter_mut().find(|(f, _)| *f == friend) {
-                Some((_, texts)) => texts.push(out.text),
-                None => by_friend.push((friend, vec![out.text])),
-            }
-        }
-        for (friend, texts) in by_friend {
+        let sends = round.iter_mut().flat_map(|b| std::mem::take(&mut b.send));
+        for (friend, texts) in by_friend(sends, log) {
             let bytes: usize = texts.iter().map(String::len).sum();
             match port.send_many(friend, &texts) {
                 Ok(handle) => log.debug(format_args!(
@@ -384,7 +473,7 @@ pub fn send<P: Port>(
             match control {
                 Control::Close(to) => match friend_id(&to) {
                     Some(friend) => {
-                        log.info(format_args!("closing connection {friend}"));
+                        log.debug(format_args!("closing connection {friend}"));
                         if let Err(e) = port.remove(friend) {
                             log.warn(format_args!("connection {friend}: close failed: {e}"));
                         }
@@ -428,6 +517,30 @@ mod tests {
         };
         file_control(control, &port, &files, &inbound_tx, Logger::new(Level::Off));
         (calls.try_iter().collect(), inbound.try_iter().collect())
+    }
+
+    #[test]
+    fn a_round_is_grouped_per_connection_in_order() {
+        let text = |to: &str, text: &str| Outbound {
+            to: TransportRef(to.to_owned()),
+            text: text.to_owned(),
+        };
+        let sends = [
+            text("7", "a"),
+            text("3", "b"),
+            text("bot:x", "dropped"),
+            text("7", "c"),
+            text("5", "d"),
+            text("3", "e"),
+            text("7", "f"),
+        ];
+        let groups = by_friend(sends, Logger::new(Level::Off));
+        let want: Vec<(i64, Vec<String>)> = vec![
+            (7, vec!["a".into(), "c".into(), "f".into()]),
+            (3, vec!["b".into(), "e".into()]),
+            (5, vec!["d".into()]),
+        ];
+        assert_eq!(groups, want);
     }
 
     #[test]
@@ -489,6 +602,125 @@ mod tests {
                 Call::SendFile(5, name.clone(), path, caption),
                 Call::DropUpload(name),
             ]
+        );
+    }
+
+    #[test]
+    fn a_download_the_client_refuses_frees_its_slot_at_once() {
+        let (calls_tx, _calls) = unbounded();
+        let (inbound_tx, inbound) = unbounded();
+        let port = FakePort {
+            calls: calls_tx,
+            connections: 0,
+            friends: Vec::new(),
+            refuse_files: None,
+        };
+        let files = Files::new(std::path::Path::new("/simplex"));
+        let file = FileRef {
+            community: CommunityId::from_bytes([1; 32]),
+            attachment: AttachmentId::from_bytes([2; 16]),
+        };
+        let log = Logger::new(Level::Off);
+        let caption = "zaun-attachment:x".to_owned();
+        let control = Control::SendFile {
+            to: transport_ref(4),
+            file,
+            caption,
+        };
+        // The fake's handle for a send to friend 4 is 4.
+        file_control(control, &port, &files, &inbound_tx, log);
+        let events = [
+            TransportEvent::Refused {
+                handle: 9,
+                code: "SX-CHT-006".to_owned(),
+            },
+            TransportEvent::Refused {
+                handle: 4,
+                code: "SX-CHT-006".to_owned(),
+            },
+        ];
+        let silence = super::super::silence::Silence::new(std::sync::Arc::new(
+            zaun_community_engine::clock::ManualClock::new(0),
+        ));
+        let limits = Limits {
+            max_connections: 10,
+            silence: &silence,
+        };
+        read(events.into_iter(), &port, &files, &inbound_tx, &limits, log);
+        assert_eq!(
+            inbound.try_iter().collect::<Vec<_>>(),
+            [Inbound::FileSent {
+                to: transport_ref(4),
+                file,
+            }]
+        );
+        assert_eq!(files.sent(4, file.attachment), None);
+    }
+
+    #[test]
+    fn posted_files_are_put_up_one_at_a_time_and_a_removed_one_is_dropped_not_prepared() {
+        let (calls_tx, calls) = unbounded();
+        let (inbound_tx, _inbound) = unbounded();
+        let port = FakePort {
+            calls: calls_tx,
+            connections: 0,
+            friends: Vec::new(),
+            refuse_files: None,
+        };
+        let files = Files::new(std::path::Path::new("/simplex"));
+        let log = Logger::new(Level::Off);
+        let file = |n: u8| FileRef {
+            community: CommunityId::from_bytes([1; 32]),
+            attachment: AttachmentId::from_bytes([n; 16]),
+        };
+        let prepared = |n: u8| Call::PrepareUpload(upload_name(file(n)), files.path(file(n)));
+        for n in 1..=4 {
+            file_control(
+                Control::PrepareFile(file(n)),
+                &port,
+                &files,
+                &inbound_tx,
+                log,
+            );
+        }
+        assert_eq!(calls.try_iter().collect::<Vec<_>>(), [prepared(1)]);
+        // 3 is deleted while it waits: its upload is dropped and never made.
+        file_control(
+            Control::RemoveFile(file(3)),
+            &port,
+            &files,
+            &inbound_tx,
+            log,
+        );
+        assert_eq!(
+            calls.try_iter().collect::<Vec<_>>(),
+            [Call::DropUpload(upload_name(file(3)))]
+        );
+        // 1 is up: 2 starts, then 4. A download of 1 sends from the same upload.
+        prepare(&port, &files, log, |p, now| {
+            p.ended(&upload_name(file(1)), now)
+        });
+        assert_eq!(calls.try_iter().collect::<Vec<_>>(), [prepared(2)]);
+        prepare(&port, &files, log, |p, now| {
+            p.ended(&upload_name(file(2)), now)
+        });
+        assert_eq!(calls.try_iter().collect::<Vec<_>>(), [prepared(4)]);
+        let caption = "zaun-attachment:x".to_owned();
+        let to = transport_ref(7);
+        let control = Control::SendFile {
+            to,
+            file: file(1),
+            caption: caption.clone(),
+        };
+        file_control(control, &port, &files, &inbound_tx, log);
+        assert_eq!(
+            calls.try_iter().collect::<Vec<_>>(),
+            [Call::SendFile(
+                7,
+                upload_name(file(1)),
+                files.path(file(1)),
+                caption
+            )]
         );
     }
 }

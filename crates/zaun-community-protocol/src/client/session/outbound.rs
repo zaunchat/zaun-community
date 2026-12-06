@@ -184,9 +184,15 @@ impl Session {
         origin: Origin,
         now_ms: u64,
     ) -> Result<RequestId, ClientError> {
+        // Silent past the host's activity window: catch up first, in the same flush, so the
+        // host reads the resume before the command (§10.5).
+        if !matches!(origin, Origin::Hello(_) | Origin::Resume) && self.silent_too_long(now_ms) {
+            self.resume_request(now_ms)?;
+        }
         let id = RequestId::random()?;
         let text = envelope_text(body, Some(id), community, channel)?;
         self.transmit.extend(frame(&text, self.config.text_budget)?);
+        self.sent_ms = Some(now_ms);
         // A due ack goes with the command, in the same flush (§10.5).
         if self.state == SessionState::Ready
             && !matches!(origin, Origin::Hello(_))

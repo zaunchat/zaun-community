@@ -123,6 +123,26 @@ fn unsigned_only_when_allowed() {
     assert_eq!(verify(&file, false), Err(PackageError::Unsigned));
     assert_eq!(verify(&file, true), Ok(false));
     assert_eq!(verify(&signed_file(), true), Ok(true));
+    // The unsigned writer always writes the all-zero publisher key.
+    let parsed = parse_package(&file).unwrap();
+    assert_eq!(parsed.header.publisher_key, None);
+}
+
+#[test]
+fn a_zero_signature_beside_a_publisher_key_is_not_unsigned() {
+    // A signed file whose signature was zeroed still names a publisher: it is a signature
+    // that fails, even on a host that accepts unsigned packages (§4.9).
+    let mut file = signed_file();
+    let header_len = header().to_bytes().unwrap().len();
+    // "ZBOT", the container version, the header's 4-byte length, the header.
+    let at = 9 + header_len;
+    file[at..at + SIGNATURE_LEN].fill(0);
+    let parsed = parse_package(&file).unwrap();
+    assert!(parsed.header.publisher_key.is_some());
+    assert!(matches!(
+        verify(&file, true),
+        Err(PackageError::Signature(_))
+    ));
 }
 
 #[test]

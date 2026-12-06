@@ -32,12 +32,13 @@ pub fn create(path: &Path) -> Result<SecretKey, KeyFileError> {
     Ok(key)
 }
 
-/// Loads the host key from `path`, refusing a file readable by group or others.
+/// Loads the host key from `path`, refusing a file readable by group or others, a symbolic
+/// link, and a file another user owns.
 ///
 /// # Errors
-/// [`KeyFileError`] when the file is missing, too open or not 64 bytes.
+/// [`KeyFileError`] when the file is missing, too open, a link, not ours or not 64 bytes.
 pub fn load(path: &Path) -> Result<SecretKey, KeyFileError> {
-    let bytes = private_file::read(path, SECRET_KEY_LEN)?;
+    let bytes = private_file::read_owned(path, SECRET_KEY_LEN)?;
     let mut raw = Zeroizing::new([0u8; SECRET_KEY_LEN]);
     if bytes.len() != SECRET_KEY_LEN {
         return Err(KeyFileError::Length(path.display().to_string()));
@@ -92,6 +93,20 @@ mod tests {
         }
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o400)).unwrap();
         assert!(load(&path).is_ok());
+    }
+
+    #[test]
+    fn load_refuses_a_symbolic_link_to_the_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("elsewhere.key");
+        create(&real).unwrap();
+        let link = dir.path().join("host.key");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(matches!(
+            load(&link),
+            Err(KeyFileError::File(PrivateFileError::Link(_)))
+        ));
+        assert!(load(&real).is_ok());
     }
 
     #[test]

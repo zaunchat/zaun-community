@@ -41,6 +41,7 @@ pub mod private_file;
 pub mod registry;
 pub mod runtime;
 pub mod transport;
+mod turn_rest;
 
 pub use error::HostError;
 pub use host::Host;

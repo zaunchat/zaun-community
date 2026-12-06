@@ -11,7 +11,7 @@ use zaun_community_engine::repo::communities;
 fn migrations_apply_on_a_fresh_database() {
     let (_dir, w) = common::writer();
     assert_eq!(w.schema_version().unwrap(), i64::from(SCHEMA_VERSION));
-    assert_eq!(SCHEMA_VERSION, 15);
+    assert_eq!(SCHEMA_VERSION, 21);
     let tables = common::tables(&w);
     assert_eq!(tables.len(), 48, "{tables:?}");
     assert_eq!(tables.first().map(String::as_str), Some("host_meta"));
@@ -19,9 +19,10 @@ fn migrations_apply_on_a_fresh_database() {
     // participants and moderation tables, 0004 the delegation history; 0005 adds a column;
     // 0006 the bot tables; 0007 and 0009 add columns; 0008 direct messages;
     // 0010 custom member status; 0011 changes data only; 0012 bot settings; 0013 and 0014
-    // add a column; 0015 adds columns.
+    // add a column; 0015, 0016 and 0017 add columns and indexes; 0018 adds one and rebuilds bot settings;
+    // 0019 rebuilds `audit_log`; 0020 adds an index; 0021 adds columns.
     assert_eq!(
-        &tables[tables.len() - 14..],
+        &tables[tables.len() - 15..],
         [
             "attachments",
             "attachment_trash",
@@ -36,7 +37,8 @@ fn migrations_apply_on_a_fresh_database() {
             "dm_channels",
             "member_settings",
             "member_status",
-            "bot_config"
+            "bot_config",
+            "audit_log"
         ]
     );
 }
@@ -57,6 +59,7 @@ fn connection_settings_match_schema_md() {
     assert_eq!(int("foreign_keys"), 1);
     assert_eq!(int("synchronous"), 1, "NORMAL");
     assert_eq!(int("secure_delete"), 1);
+    assert_eq!(int("journal_size_limit"), 8 * 1024 * 1024);
     assert_eq!(int("busy_timeout"), 5_000);
 }
 

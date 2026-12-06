@@ -1,15 +1,20 @@
 //! `zaun:bot/interactions` and `zaun:bot/commands` → `interaction.*`, `command.set`.
 //!
 //! Auto-defer: when the watchdog has already sent a deferred response for the interaction
-//! being handled, a later `message` or `update-message` response becomes
-//! `interaction.original.edit`, a later deferred response is a no-op, and a `modal` is
-//! refused (`CONFLICT`, detail `deferred`), since a modal must be the first response.
+//! being handled (ephemeral for a command or modal submit, `DEFERRED_UPDATE_MESSAGE` for a
+//! component), a later response keeps what the bot meant to be private private:
+//! - `message` after a component's deferral is a follow-up with the bot's own flags;
+//! - `message` after a command's ephemeral deferral is an `interaction.original.edit` when it
+//!   is ephemeral, otherwise a follow-up, after which the ephemeral loading message is deleted;
+//! - `update-message` is `interaction.original.edit`;
+//! - a deferred response is a no-op, and a `modal` is refused (`CONFLICT`, detail
+//!   `deferred`), since a modal must be the first response.
 
 use serde_json::{Value, json};
 
 use super::message_id;
 use crate::bindings::zaun::bot::types::{
-    ApplicationCommand, HostError, MessageBody, RegisteredCommand, Response,
+    ApplicationCommand, HostError, MessageBody, MessageFlags, RegisteredCommand, Response,
 };
 use crate::bindings::zaun::bot::{commands, interactions};
 use crate::convert::Read;
@@ -49,15 +54,28 @@ impl interactions::Host for State {
         let mut current = guard.lock().map_err(|_| host_error("INTERNAL", None))?;
         let this = current.as_mut().filter(|g| g.id == interaction_id);
         if let Some(g) = this.as_ref().filter(|g| g.deferred) {
-            let _ = g;
+            let component = g.component;
             return match &r {
-                Response::Message(b) => self
+                Response::Message(b) if component => {
+                    let answer =
+                        self.send("interaction.followup", None, &with_id(b, &interaction_id))?;
+                    Ok(message_id(&answer))
+                }
+                Response::Message(b) if b.flags.contains(MessageFlags::EPHEMERAL) => self
                     .send(
                         "interaction.original.edit",
                         None,
                         &with_id(b, &interaction_id),
                     )
                     .map(|_| None),
+                Response::Message(b) => {
+                    let answer =
+                        self.send("interaction.followup", None, &with_id(b, &interaction_id))?;
+                    let gone = json!({ "interaction_id": interaction_id });
+                    // The answer is posted: a failed delete must not make the bot resend it.
+                    let _ = self.send("interaction.original.delete", None, &gone);
+                    Ok(message_id(&answer))
+                }
                 Response::UpdateMessage(b) => self
                     .send(
                         "interaction.original.edit",

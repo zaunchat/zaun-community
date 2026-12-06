@@ -29,14 +29,18 @@ fn the_same_member_id_in_two_communities_resolves_independently() {
                 &common::community_record(None),
             )?;
         }
-        members::insert(tx, a, &in_a)?;
-        members::insert(tx, b, &in_b)
+        members::insert(tx, a, &in_a, &[10; 8])?;
+        members::insert(tx, b, &in_b, &[20; 8])
     })
     .unwrap();
 
     assert_eq!(members::get(w.conn(), a, m).unwrap(), Some(in_a));
     assert_eq!(members::get(w.conn(), b, m).unwrap(), Some(in_b));
     assert_eq!(members::get(w.conn(), unknown, m).unwrap(), None);
+    // The key is read on its own, from the right community.
+    assert_eq!(members::key(w.conn(), a, m).unwrap(), Some(vec![10; 8]));
+    assert_eq!(members::key(w.conn(), b, m).unwrap(), Some(vec![20; 8]));
+    assert_eq!(members::key(w.conn(), unknown, m).unwrap(), None);
     assert_eq!(
         members::get(w.conn(), a, MemberId::from_bytes([8; 16])).unwrap(),
         None
@@ -54,8 +58,8 @@ fn roles_and_assignments_do_not_leak_across_communities() {
         common::add_community(&mut w, c);
     }
     w.transaction(|tx| {
-        members::insert(tx, a, &common::active_member(m, 1, "a"))?;
-        members::insert(tx, b, &common::active_member(m, 2, "b"))?;
+        members::insert(tx, a, &common::active_member(m, 1, "a"), &[1; 8])?;
+        members::insert(tx, b, &common::active_member(m, 2, "b"), &[2; 8])?;
         roles::insert(tx, a, &role_a)?;
         roles::insert(tx, b, &role_b)?;
         member_roles::add(tx, a, m, r)
@@ -93,7 +97,7 @@ fn the_database_refuses_a_row_pointing_into_another_community() {
         common::add_community(&mut w, c);
     }
     w.transaction(|tx| {
-        members::insert(tx, a, &common::active_member(m, 1, "a"))?;
+        members::insert(tx, a, &common::active_member(m, 1, "a"), &[1; 8])?;
         roles::insert(tx, b, &common::role(r, 1, Permissions::empty()))
     })
     .unwrap();
@@ -115,7 +119,7 @@ fn everyone_is_never_stored_as_an_assignment() {
     let m = MemberId::from_bytes([7; 16]);
     common::add_community(&mut w, a);
     w.transaction(|tx| {
-        members::insert(tx, a, &common::active_member(m, 1, "a"))?;
+        members::insert(tx, a, &common::active_member(m, 1, "a"), &[1; 8])?;
         roles::insert(
             tx,
             a,

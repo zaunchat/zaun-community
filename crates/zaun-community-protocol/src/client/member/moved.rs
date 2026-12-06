@@ -8,8 +8,8 @@ use crate::event::DescriptorUpdated;
 use crate::ids::{Challenge, CommunityId, HostId};
 use crate::keys::PublicKey;
 use crate::signed::{
-    AcceptedState, CommunityDescriptor, MemberReauth, SignedObject, SignedRootRotation, ValidPair,
-    ValidityError, validate_pair,
+    AcceptedState, MemberReauth, SignedObject, SignedRootRotation, ValidPair, ValidityError,
+    claimed_embedded_rotation, validate_pair,
 };
 
 use super::BuildError;
@@ -58,7 +58,8 @@ pub fn reauth_body(
 /// A verified move: the new pair (store its state) and how to reach the new host.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Moved {
-    /// The verified descriptor and delegation; [`ValidPair::state`] is the state to store.
+    /// The verified descriptor and delegation; [`ValidPair::state`] is the state to store,
+    /// and `pair.chain().links()` the rotation chain to keep for the next one.
     pub pair: ValidPair,
     /// The new host.
     pub host_id: HostId,
@@ -88,12 +89,13 @@ pub fn moved(
     current_host: HostId,
     now_ms: u64,
 ) -> Result<Option<Moved>, ValidityError> {
+    // §3.6: only field 5 is read before verification, to extend the candidate chain;
+    // `validate_pair` then verifies it link by link with the descriptor.
     let mut links = chain.to_vec();
-    if let Ok(candidate) = CommunityDescriptor::decode_unverified(&event.descriptor.bytes)
-        && let Some(link) = candidate.rotations.last()
+    if let Ok(Some(link)) = claimed_embedded_rotation(&event.descriptor.bytes)
         && links.last().map(|l| &l.bytes) != Some(&link.bytes)
     {
-        links.push(link.clone());
+        links.push(link);
     }
     let pair = validate_pair(
         community_id,

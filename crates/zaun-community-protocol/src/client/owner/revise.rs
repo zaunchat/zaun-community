@@ -91,7 +91,8 @@ pub fn resign_delegation(
 /// (epoch and hash) and sent; a given `icon` sets the descriptor's icon hash and is sent.
 ///
 /// # Errors
-/// [`BuildError::WrongRootKey`], field rule, signing or body (icon size) errors.
+/// [`BuildError::WrongRootKey`], [`BuildError::OwnerIsRoot`], field rule, signing or body
+/// (icon size) errors.
 pub fn publish_body(
     mut descriptor: CommunityDescriptor,
     root: &SecretKey,
@@ -100,6 +101,9 @@ pub fn publish_body(
 ) -> Result<(Signed<CommunityDescriptor>, DescriptorPublish), BuildError> {
     if root.public_key() != descriptor.root_public_key {
         return Err(BuildError::WrongRootKey);
+    }
+    if descriptor.owner_member_key == descriptor.root_public_key {
+        return Err(BuildError::OwnerIsRoot);
     }
     if let Some(d) = delegation {
         descriptor.delegation = Some(DelegationRef {

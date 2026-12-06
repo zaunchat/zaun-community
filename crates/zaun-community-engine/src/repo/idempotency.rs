@@ -5,6 +5,9 @@ use zaun_community_protocol::ids::{CommunityId, MemberId, RequestId};
 
 use super::sql;
 
+/// The most records kept per member (`schema.md`, "Retention and eviction").
+pub const PER_MEMBER: i64 = 1_000;
+
 /// A stored record: the command type, the body hash and the response envelope JSON.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Record {
@@ -50,7 +53,8 @@ pub fn get(
     .optional()
 }
 
-/// Stores a record (replacing an expired one with the same key).
+/// Stores a record (replacing an expired one with the same key), then evicts the member's
+/// oldest records beyond [`PER_MEMBER`].
 ///
 /// # Errors
 /// SQLite errors.
@@ -77,14 +81,24 @@ pub fn put(
         sql::int(now)?,
         sql::int(expires)?,
     ])?;
+    // At most PER_MEMBER records per member (schema.md): the oldest go first.
+    conn.prepare_cached(
+        "DELETE FROM idempotency WHERE rowid IN (SELECT rowid FROM idempotency \
+         WHERE community_id = ?1 AND member_id = ?2 \
+         ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?3)",
+    )?
+    .execute(params![c.as_bytes(), m.as_bytes(), PER_MEMBER])?;
     Ok(())
 }
 
-/// Deletes expired records; returns how many.
+/// Deletes up to [`BATCH`](super::retention::BATCH) expired records; returns how many.
 ///
 /// # Errors
 /// SQLite errors.
 pub fn purge(conn: &Connection, now: u64) -> rusqlite::Result<usize> {
-    conn.prepare_cached("DELETE FROM idempotency WHERE expires_at <= ?1")?
-        .execute([sql::int(now)?])
+    conn.prepare_cached(
+        "DELETE FROM idempotency WHERE rowid IN (SELECT rowid FROM idempotency \
+         WHERE expires_at <= ?1 LIMIT ?2)",
+    )?
+    .execute(params![sql::int(now)?, super::retention::BATCH as i64])
 }

@@ -13,8 +13,8 @@ use zaun_community_protocol::signed::{
 };
 
 use super::invite_join::cursors;
-use super::{Ctx, Handled, ok, views};
-use crate::repo::communities::{self, CommunityState};
+use super::{Ctx, Handled, ServiceError, ok, views};
+use crate::repo::communities;
 use crate::repo::{connections, delivery, member_state, members};
 
 /// Verifies the `MemberReauth` under the command's member key for this host, the epoch it
@@ -34,14 +34,17 @@ pub fn reauth(ctx: &mut Ctx<'_>, body: &Reauth) -> Handled {
         .ok_or_else(|| ErrorBody::bad_request(Some("community_id")))?;
     let now = ctx.now_ms;
     let rec = communities::get(ctx.tx, c)?
-        .filter(|r| r.state == CommunityState::Active)
+        .filter(|r| r.operating(now))
         .ok_or_else(ErrorBody::not_found)?;
     let challenge = ctx
         .session
         .challenge
         .ok_or_else(|| ErrorBody::invalid_signature("reauth"))?;
-    let min_suite =
-        CommunityDescriptor::decode_unverified(&rec.descriptor).map_or(1, |d| d.min_suite);
+    // The stored descriptor was verified when accepted: one that does not decode is a
+    // corrupt row (`INTERNAL`), never a reason to accept any suite (§3.3).
+    let min_suite = CommunityDescriptor::decode_unverified(&rec.descriptor)
+        .map_err(|e| ServiceError::Internal(e.to_string()))?
+        .min_suite;
     let expected = ReauthExpectation {
         community_id: c,
         host_id: ctx.host.id,
@@ -74,6 +77,8 @@ pub fn reauth(ctx: &mut Ctx<'_>, body: &Reauth) -> Handled {
     }
     delivery::create(ctx.tx, c, m)?;
     connections::bind(ctx.tx, ctx.session.conn_id, c, m, now)?;
+    // A new session on this host: `none` channels start at the head (§10.6).
+    delivery::start_none_sessions(ctx.tx, c, m)?;
     ctx.changes.bind = Some((c, m));
     ctx.changes.consume_challenge = true;
     let mut start = cursors(ctx, c, m)?;

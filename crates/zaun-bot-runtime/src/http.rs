@@ -18,21 +18,35 @@ use ureq::{Agent, Proxy};
 
 use crate::grants::Capabilities;
 
-/// Request headers a bot may not set.
+/// Request headers a bot may not set (and every `Proxy-*` header): they belong to the
+/// connection, the operator's proxy or the transfer, not to the bot.
 const FORBIDDEN_HEADERS: &[&str] = &[
     "host",
     "connection",
     "content-length",
     "transfer-encoding",
-    "proxy-authorization",
     "upgrade",
+    "te",
+    "expect",
+    "keep-alive",
 ];
+
+/// Whether a bot may set request header `name`.
+fn header_allowed(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    !FORBIDDEN_HEADERS.contains(&name.as_str()) && !name.starts_with("proxy-")
+}
+
+/// Longest a DNS lookup may take before the request fails.
+const LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Operator settings for bot requests.
 #[derive(Debug, Clone)]
 pub struct HttpConfig {
-    /// Route requests through this proxy (`socks5h://…`, `http://…`). The target name is
-    /// still resolved and checked locally first.
+    /// Route requests to `network` hosts through this proxy (`socks5h://…`, `http://…`).
+    /// The proxy resolves the name: nothing is looked up locally (a lookup would leak every
+    /// name past a `socks5h` proxy, and its answer would not be the address the proxy
+    /// connects to), so what the proxy may reach is the operator's to restrict.
     pub proxy: Option<String>,
     /// Longest a request may take.
     pub timeout: Duration,
@@ -124,7 +138,8 @@ impl Resolver for Pinned {
     }
 }
 
-/// A checked target: the URL and the addresses to connect to, resolved once.
+/// A checked target: the URL and the addresses to connect to, resolved once (none when the
+/// operator's proxy resolves it).
 #[derive(Debug)]
 pub(crate) struct Target {
     pub(crate) uri: Uri,
@@ -133,19 +148,34 @@ pub(crate) struct Target {
     pub(crate) local: bool,
 }
 
+/// Resolves `host`, giving up after [`LOOKUP_TIMEOUT`]: the system resolver has no timeout of
+/// its own a caller can set, so the lookup runs on a short-lived thread.
 fn resolve(host: &str, port: u16) -> Result<Vec<SocketAddr>, HttpError> {
     if let Ok(ip) = host.parse::<IpAddr>() {
         return Ok(vec![SocketAddr::new(ip, port)]);
     }
-    Ok((host, port)
-        .to_socket_addrs()
-        .map_err(|e| HttpError::Transport(format!("resolve: {e}")))?
-        .collect())
+    let (tx, rx) = crossbeam_channel::bounded(1);
+    let name = host.to_owned();
+    std::thread::Builder::new()
+        .name("zaun-bot-dns".to_owned())
+        .spawn(move || {
+            let found = (name.as_str(), port)
+                .to_socket_addrs()
+                .map(Iterator::collect::<Vec<_>>);
+            let _ = tx.send(found);
+        })
+        .map_err(|e| HttpError::Transport(format!("resolve: {e}")))?;
+    match rx.recv_timeout(LOOKUP_TIMEOUT) {
+        Ok(found) => found.map_err(|e| HttpError::Transport(format!("resolve: {e}"))),
+        Err(_) => Err(HttpError::Timeout),
+    }
 }
 
 /// Checks `url` against the grants: a `local_network` address (`host:port` exactly, http or
 /// https), or else an `https://` host in `network` that resolves to public addresses only.
-fn target(url: &str, caps: &Capabilities) -> Result<Target, HttpError> {
+/// With the operator's proxy (`proxied`) a `network` host is not looked up here: the proxy
+/// resolves it.
+fn target(url: &str, caps: &Capabilities, proxied: bool) -> Result<Target, HttpError> {
     let uri: Uri = url.parse().map_err(|_| HttpError::InvalidUrl)?;
     let authority = uri.authority().ok_or(HttpError::InvalidUrl)?;
     if authority.as_str().contains('@') {
@@ -181,6 +211,13 @@ fn target(url: &str, caps: &Capabilities) -> Result<Target, HttpError> {
     if host.parse::<IpAddr>().is_ok() || !caps.allows_host(host) {
         return Err(HttpError::NotGranted(host.to_owned()));
     }
+    if proxied {
+        return Ok(Target {
+            uri,
+            addrs: Vec::new(),
+            local: false,
+        });
+    }
     let addrs = resolve(host, port)?;
     if addrs.is_empty() || addrs.iter().any(|a| !addr::is_public(a.ip())) {
         return Err(HttpError::RefusedAddress);
@@ -192,8 +229,8 @@ fn target(url: &str, caps: &Capabilities) -> Result<Target, HttpError> {
     })
 }
 
-/// The agent for `t`: pinned to its checked addresses, through the operator's proxy only for
-/// `network` hosts (the proxy resolves those itself, after the local check).
+/// The agent for `t`: pinned to its checked addresses, or through the operator's proxy for
+/// `network` hosts (the proxy resolves those itself).
 pub(crate) fn agent(
     config: &HttpConfig,
     t: &Target,
@@ -237,7 +274,7 @@ pub fn fetch(
     caps: &Capabilities,
     req: Request,
 ) -> Result<Response, HttpError> {
-    let t = target(&req.url, caps)?;
+    let t = target(&req.url, caps, config.proxy.is_some())?;
     let timeout = req.timeout_ms.map_or(config.timeout, |ms| {
         config.timeout.min(Duration::from_millis(u64::from(ms)))
     });
@@ -246,7 +283,7 @@ pub fn fetch(
     let method = Method::from_bytes(req.method.as_bytes()).map_err(|_| HttpError::InvalidUrl)?;
     let mut builder = HttpRequest::builder().method(method).uri(uri);
     for (name, value) in &req.headers {
-        if !FORBIDDEN_HEADERS.contains(&name.to_ascii_lowercase().as_str()) {
+        if header_allowed(name) {
             builder = builder.header(name, value);
         }
     }
@@ -299,32 +336,73 @@ mod tests {
     }
 
     #[test]
+    fn a_proxied_name_is_not_looked_up_here() {
+        let c = caps(&["*.invalid", "localhost"]);
+        // Without a proxy the name is resolved (and fails); through the proxy it is not.
+        assert!(target("https://nowhere.invalid/", &c, false).is_err());
+        let t = target("https://nowhere.invalid/", &c, true).unwrap();
+        assert!(t.addrs.is_empty());
+        assert!(!t.local);
+        // The grant and the scheme are still checked.
+        assert!(matches!(
+            target("https://evil.test/", &c, true),
+            Err(HttpError::NotGranted(_))
+        ));
+        assert_eq!(
+            target("http://nowhere.invalid/", &c, true).unwrap_err(),
+            HttpError::InvalidUrl
+        );
+    }
+
+    #[test]
+    fn connection_and_proxy_headers_are_dropped() {
+        for name in [
+            "Host",
+            "Proxy-Authorization",
+            "proxy-connection",
+            "Proxy-Anything",
+            "TE",
+            "Expect",
+            "Transfer-Encoding",
+            "Connection",
+        ] {
+            assert!(!header_allowed(name), "{name}");
+        }
+        for name in ["Accept", "Authorization", "Content-Type", "User-Agent"] {
+            assert!(header_allowed(name), "{name}");
+        }
+    }
+
+    #[test]
     fn refuses_before_any_network_use() {
         let c = caps(&["localhost", "*.example.org"]);
         assert_eq!(
-            target("http://api.example.org/", &c).unwrap_err(),
+            target("http://api.example.org/", &c, false).unwrap_err(),
             HttpError::InvalidUrl
         );
         assert_eq!(
-            target("https://u:p@api.example.org/", &c).unwrap_err(),
+            target("https://u:p@api.example.org/", &c, false).unwrap_err(),
             HttpError::InvalidUrl
         );
-        assert_eq!(target("not a url", &c).unwrap_err(), HttpError::InvalidUrl);
+        assert_eq!(
+            target("not a url", &c, false).unwrap_err(),
+            HttpError::InvalidUrl
+        );
         assert!(matches!(
-            target("https://evil.test/", &c),
+            target("https://evil.test/", &c, false),
             Err(HttpError::NotGranted(_))
         ));
         assert!(matches!(
-            target("https://127.0.0.1/", &c),
+            target("https://127.0.0.1/", &c, false),
             Err(HttpError::NotGranted(_))
         ));
         assert!(matches!(
-            target("https://[::1]/", &c),
+            target("https://[::1]/", &c, false),
             Err(HttpError::NotGranted(_))
         ));
         // A granted name that resolves to loopback is refused after resolution.
         assert_eq!(
-            target("https://localhost/", &c).unwrap_err(),
+            target("https://localhost/", &c, false).unwrap_err(),
             HttpError::RefusedAddress
         );
     }
@@ -345,25 +423,25 @@ mod tests {
             "http://[::1]/a",
             "http://LOCALHOST:9000/",
         ] {
-            let t = target(url, &c).unwrap();
+            let t = target(url, &c, false).unwrap();
             assert!(t.local, "{url}");
             assert!(t.addrs.iter().all(|a| a.ip().is_loopback()), "{url}");
         }
         // Another port, or http anywhere else, is refused before any connection.
         assert_eq!(
-            target("http://127.0.0.1:8788/", &c).unwrap_err(),
+            target("http://127.0.0.1:8788/", &c, false).unwrap_err(),
             HttpError::InvalidUrl
         );
         assert_eq!(
-            target("http://127.0.0.1/", &c).unwrap_err(),
+            target("http://127.0.0.1/", &c, false).unwrap_err(),
             HttpError::InvalidUrl
         );
         assert!(matches!(
-            target("https://127.0.0.1:8788/", &c),
+            target("https://127.0.0.1:8788/", &c, false),
             Err(HttpError::NotGranted(_))
         ));
         assert_eq!(
-            target("ftp://127.0.0.1:8787/", &c).unwrap_err(),
+            target("ftp://127.0.0.1:8787/", &c, false).unwrap_err(),
             HttpError::InvalidUrl
         );
     }

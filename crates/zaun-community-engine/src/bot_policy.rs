@@ -89,25 +89,20 @@ impl BotPolicy {
         capped
     }
 
-    /// What a manifest's request needs granted to run as asked: its `local_network`
-    /// addresses outside the ceiling are left out, since only the operator can allow them and
-    /// installing with the defaults drops them.
-    #[must_use]
-    pub fn needed(&self, request: &Grants) -> Grants {
-        let mut needed = request.clone();
-        let allowed = &self.ceiling.capabilities.local_network;
-        needed
-            .capabilities
-            .local_network
-            .retain(|a| allowed.contains(a));
-        needed
-    }
-
     /// Whether `grants` stays within the ceiling.
     #[must_use]
     pub fn allows(&self, grants: &Grants) -> bool {
         self.cap(grants) == *grants
     }
+}
+
+/// The grants a bot has now: its stored grants within the operator's current ceiling, or as
+/// stored when bots are off. The ceiling applies when grants are read, not only when they are
+/// granted, so lowering `[bots]` limits takes effect for bots already installed or imported,
+/// and raising them again restores what the owner granted.
+#[must_use]
+pub fn effective(policy: Option<&BotPolicy>, grants: &Grants) -> Grants {
+    policy.map_or_else(|| grants.clone(), |p| p.cap(grants))
 }
 
 /// A WebAssembly component's bytes, shared without copying; `Debug` shows only the length.
@@ -168,9 +163,11 @@ impl fmt::Debug for VoiceKey {
     }
 }
 
+/// Keys compare by their public halves: a secret is never read for a comparison (which would
+/// not run in constant time), and a public key names its secret.
 impl PartialEq for VoiceKey {
     fn eq(&self, other: &Self) -> bool {
-        self.0.expose_secret() == other.0.expose_secret()
+        self.0.public_key() == other.0.public_key()
     }
 }
 
@@ -183,6 +180,11 @@ pub enum BotEffect {
     Load(Box<BotLoad>),
     /// Stop it (disabled, removed, crashed).
     Unload {
+        /// The bot.
+        bot_id: BotId,
+    },
+    /// It was removed with `delete_data`: delete its storage once it has stopped.
+    DeleteData {
         /// The bot.
         bot_id: BotId,
     },

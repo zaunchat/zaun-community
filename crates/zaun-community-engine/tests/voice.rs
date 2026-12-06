@@ -14,7 +14,10 @@ use zaun_community_engine::{CreationPolicy, EngineConfig, IceCredentialSource, V
 use zaun_community_protocol::b64;
 use zaun_community_protocol::bits::Permissions as P;
 use zaun_community_protocol::command::object::{IcePolicy, IceServer};
-use zaun_community_protocol::ids::{ChannelId, MemberId, RoleId};
+use zaun_community_protocol::crypto::SecretKey;
+use zaun_community_protocol::crypto::voice::GroupKeys;
+use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, RoleId};
+use zaun_community_protocol::limits::VOICE_SIGNAL_MAX;
 
 fn turn() -> IceServer {
     IceServer {
@@ -381,6 +384,64 @@ fn signals_and_keys_reach_only_their_participant() {
 }
 
 #[test]
+fn sealed_signals_are_relayed_as_they_came_without_the_host_reading_them() {
+    let mut net = net();
+    let mut f = community(&mut net, "Sealed", 1);
+    let ch = voice_channel(&mut net, &mut f.owner, None);
+    let mut sessions = Vec::new();
+    for who in crowd(&mut f, 1) {
+        let r = ok(&join(&mut net, who, ch));
+        sessions.push(r["voice_session"].clone());
+    }
+    let (owner, m) = (&mut f.owner, &mut f.members);
+    drain(&mut net, owner);
+    drain(&mut net, &mut m[0]);
+
+    // The two participants' media keys: the host holds none of them.
+    let community = CommunityId::from_bytes([3; 32]);
+    let (ka, kb) = (
+        SecretKey::generate().unwrap(),
+        SecretKey::generate().unwrap(),
+    );
+    let mut a = GroupKeys::new(&ka, community, ch, id(owner), 1, 0).unwrap();
+    let mut b = GroupKeys::new(&kb, community, ch, id(&m[0]), 1, 0).unwrap();
+    a.add_peer(id(&m[0]), &kb.public_key(), &b.key_package().to_wire())
+        .unwrap();
+    b.add_peer(id(owner), &ka.public_key(), &a.key_package().to_wire())
+        .unwrap();
+    let sdp = br#"{"t":"offer","sdp":"v=0\r\na=candidate:1 1 udp 1 192.0.2.7 4242 typ host\r\n"}"#;
+    let sealed = a.seal_signal(&ka, &b.voice_session(), sdp).unwrap();
+    let to = json!(id(&m[0]));
+    let body = json!({"to": to, "voice_session": sessions[1], "data": b64::encode(&sealed)});
+    ok(&owner.call(&mut net, "voice.signal", None, body));
+    let got = events(&mut net, &mut m[0], "voice.signal");
+    assert_eq!(got.len(), 1);
+    let data = b64::decode(got[0]["body"]["data"].as_str().unwrap()).unwrap();
+    assert_eq!(data, sealed, "relayed byte for byte");
+    assert!(!got[0].to_string().contains("192.0.2.7"));
+    assert_eq!(*b.open_signal(&a.voice_session(), &data).unwrap(), sdp);
+    drain(&mut net, &mut m[0]);
+
+    // Any bytes up to the sealed limit go through untouched; one more is refused.
+    let max: Vec<u8> = (0..VOICE_SIGNAL_MAX)
+        .map(|i| u8::try_from(i * 131 % 251).unwrap())
+        .collect();
+    let body = json!({"to": to, "voice_session": sessions[1], "data": b64::encode(&max)});
+    ok(&owner.call(&mut net, "voice.signal", None, body));
+    let got = events(&mut net, &mut m[0], "voice.signal");
+    let data = b64::decode(got[0]["body"]["data"].as_str().unwrap()).unwrap();
+    assert_eq!(data, max);
+    drain(&mut net, &mut m[0]);
+    let over = vec![0x5a; VOICE_SIGNAL_MAX + 1];
+    let body = json!({"to": to, "voice_session": sessions[1], "data": b64::encode(&over)});
+    assert_eq!(
+        code(&owner.call(&mut net, "voice.signal", None, body)),
+        "PAYLOAD_TOO_LARGE"
+    );
+    assert!(events(&mut net, &mut m[0], "voice.signal").is_empty());
+}
+
+#[test]
 fn stays_end_on_disconnect_ban_and_lost_permissions() {
     let mut net = net();
     let mut f = community(&mut net, "End", 3);
@@ -638,4 +699,64 @@ fn a_member_whose_tab_closed_leaves_voice_and_one_still_there_stays() {
     let roster = lounge["voice_participants"].as_array().unwrap();
     assert_eq!(roster.len(), 1);
     assert_eq!(roster[0]["member_id"], json!(id(&f.owner)));
+}
+
+/// The voice participants of `ch` in a `sync.snapshot`.
+fn roster(net: &mut Net, who: &mut Client, ch: ChannelId) -> Vec<Value> {
+    let snap = ok(&who.call(
+        net,
+        "sync.snapshot",
+        None,
+        json!({"part": "channels", "limit": 50}),
+    ));
+    snap["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["channel_id"] == json!(ch))
+        .unwrap()["voice_participants"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_retried_join_after_the_stay_ended_joins_again() {
+    let mut net = net();
+    let mut f = community(&mut net, "Retry", 0);
+    let ch = voice_channel(&mut net, &mut f.owner, None);
+    let rid = zaun_community_protocol::ids::RequestId::random().unwrap();
+    let body = json!({"key_package": package(&f.owner)});
+    let c = f.owner.community;
+    let first = ok(&f
+        .owner
+        .call_with(&mut net, "voice.join", rid, c, Some(ch), &body));
+    ok(&f.owner.call(&mut net, "voice.leave", None, json!({})));
+    assert!(roster(&mut net, &mut f.owner, ch).is_empty());
+    net.advance(zaun_community_engine::conn::REPEAT_QUIET_MS);
+    // Not idempotency-recorded: the retry joins again, with a new stay.
+    let again = ok(&f
+        .owner
+        .call_with(&mut net, "voice.join", rid, c, Some(ch), &body));
+    assert_ne!(again["voice_session"], first["voice_session"]);
+    let now = roster(&mut net, &mut f.owner, ch);
+    assert_eq!(now.len(), 1, "the retry is in the channel");
+    assert_eq!(now[0]["voice_session"], again["voice_session"]);
+}
+
+#[test]
+fn voice_keys_for_more_than_the_mesh_are_refused() {
+    let mut net = net();
+    let mut f = community(&mut net, "Mesh", 0);
+    let ch = voice_channel(&mut net, &mut f.owner, None);
+    ok(&join(&mut net, &mut f.owner, ch));
+    // mesh_max is 4 here: at most 3 other participants, though the protocol allows 9.
+    let wrapped = b64::encode(b"w");
+    let keys: Vec<Value> = (1..=4u8)
+        .map(|n| json!({"to": MemberId::from_bytes([n; 16]), "wrapped": wrapped}))
+        .collect();
+    let body = json!({"epoch": 1, "sender_keys": b64::encode(b"s"), "keys": keys});
+    let r = f.owner.call(&mut net, "voice.keys", None, body);
+    assert_eq!(code(&r), "BAD_REQUEST", "{r}");
+    assert_eq!(r["error"]["field"], "keys", "{r}");
 }

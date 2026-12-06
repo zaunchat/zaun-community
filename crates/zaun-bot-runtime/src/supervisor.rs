@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use serde_json::{Value, json};
 
-use crate::convert::in_event::event;
+use crate::convert::in_event::{event, events};
 use crate::convert::in_interaction::{interaction, is_component};
 use crate::convert::out_command::choice;
 use crate::imports::set_commands;
@@ -47,6 +47,27 @@ struct Supervisor {
     /// The last `bot.ready`: an instance started again after a trap or a restart for new
     /// configuration hears it first, as the first one did.
     ready: Option<Value>,
+}
+
+/// Marks the bot's thread busy for as long as it lives (one call).
+struct BusyCall<'a>(&'a crate::instance::Busy);
+
+impl<'a> BusyCall<'a> {
+    fn enter(busy: &'a crate::instance::Busy) -> Self {
+        *busy
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(crate::clock::now());
+        Self(busy)
+    }
+}
+
+impl Drop for BusyCall<'_> {
+    fn drop(&mut self) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
 }
 
 /// Runs a bot until it is stopped (`stop`, or the sender dropped) or disabled. Once `stop`
@@ -147,7 +168,11 @@ impl Supervisor {
         if self.retry_at.is_some_and(|at| crate::clock::now() < at) {
             return false;
         }
-        match Instance::start(&self.parts) {
+        let started = {
+            let _busy = BusyCall::enter(&self.parts.busy);
+            Instance::start(&self.parts)
+        };
+        match started {
             Ok((instance, registration)) => {
                 let registered = match registration.commands.as_slice() {
                     [] => Ok(Vec::new()),
@@ -215,7 +240,10 @@ impl Supervisor {
         if !self.ensure() {
             return None;
         }
-        let result = f(self.instance.as_mut()?);
+        let result = {
+            let _busy = BusyCall::enter(&self.parts.busy);
+            f(self.instance.as_mut()?)
+        };
         match result {
             Ok(r) => {
                 self.collect_timers();
@@ -236,6 +264,12 @@ impl Supervisor {
                 self.with(|i| i.on_voice_event(&e));
                 return;
             }
+            BotInput::Track(json) => {
+                if let Ok(v) = serde_json::from_str::<Value>(json) {
+                    self.track_dms(&v);
+                }
+                return;
+            }
         };
         let Ok(v) = serde_json::from_str::<Value>(json) else {
             self.log("unreadable input");
@@ -244,8 +278,9 @@ impl Supervisor {
         match input {
             BotInput::Event(_) => {
                 self.track_dms(&v);
-                let e = event(&v, &self.dms);
-                self.with(|i| i.on_event(&e));
+                for e in events(&v, &self.dms) {
+                    self.with(|i| i.on_event(&e));
+                }
                 // Kept after it was handled, so a start inside `with` does not replay it too.
                 if v.get("type").and_then(Value::as_str) == Some("bot.ready") {
                     self.ready = Some(v);
@@ -255,7 +290,7 @@ impl Supervisor {
                 self.autocomplete(&v)
             }
             BotInput::Interaction(_) => self.interaction(&v),
-            BotInput::Voice(_) => {}
+            BotInput::Voice(_) | BotInput::Track(_) => {}
         }
     }
 

@@ -13,7 +13,7 @@ use crate::service::{Audience, Ctx, ServiceError};
 pub(crate) fn announce(ctx: &mut Ctx<'_>, row: &BotRow) -> Result<(), ServiceError> {
     ctx.emit_member(
         &Audience::Admitted { except: None },
-        &Event::BotUpdated(Box::new(card(row))),
+        &Event::BotUpdated(Box::new(card(row, ctx.host.bots.as_ref()))),
     )
 }
 

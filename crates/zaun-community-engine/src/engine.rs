@@ -111,8 +111,9 @@ fn is_turn(server: &IceServer) -> bool {
 }
 
 /// TURN credentials that change while the host runs: a hosted TURN service's expire, and a
-/// timer rewrites them. `voice.join` asks for them each time it hands ICE servers out. The
-/// engine does no file I/O itself; the host provides this over its credentials file.
+/// timer rewrites them; or the host mints short-lived ones per join from a secret it shares
+/// with its TURN server. `voice.join` asks for them each time it hands ICE servers out. The
+/// engine does no file I/O itself; the host provides this.
 pub trait IceCredentialSource: Send {
     /// The username and credential for every TURN server now, or `None` to hand the servers
     /// out as configured.
@@ -244,7 +245,18 @@ impl Engine {
         config: EngineConfig,
         clock: Arc<dyn Clock>,
     ) -> Result<Self, EngineError> {
-        let db = crate::db::Writer::open(db_path)?;
+        let mut db = crate::db::Writer::open(db_path)?;
+        // Migration 0015: redact the stored events of messages deleted or edited before it.
+        let skipped = db
+            .transaction(|tx| crate::repo::message_events::backfill(tx))
+            .map_err(|e| EngineError::Db(e.into()))?;
+        let diagnostics = match skipped {
+            Some(n) if n > 0 => vec![format!(
+                "migration 0015: {n} message(s) whose row does not decode keep their event text"
+            )],
+            _ => Vec::new(),
+        };
+        db.seal_secrets(&host_key)?;
         let public = host_key.public_key();
         let id = zaun_community_protocol::crypto::host_id(&public);
         let window = config
@@ -285,7 +297,7 @@ impl Engine {
             clock,
             db,
             conns,
-            diagnostics: Vec::new(),
+            diagnostics,
             next_sweep_ms,
             guard: crate::pipeline::Guard::default(),
         })

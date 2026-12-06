@@ -228,3 +228,139 @@ fn components_on_an_ephemeral_reply_work_for_its_invoker() {
     w.net.advance(16 * 60_000);
     assert_eq!(err(&click(&mut w, &message, "yes")), "NOT_FOUND");
 }
+
+#[test]
+fn an_original_edit_cannot_change_ephemeral() {
+    let mut w = World::new();
+    let cmd = ping(&mut w);
+    // A deferred ephemeral reply stays ephemeral: an edit without EPHEMERAL is refused,
+    // and nothing reaches the channel.
+    let id = w.invoke(1, &cmd, json!([]));
+    ok(&w.respond(&id, 5, json!({"flags": 64})));
+    let public = w.call(
+        0,
+        "interaction.original.edit",
+        json!({"interaction_id": id, "content": "secret", "flags": 4}),
+    );
+    assert_eq!(err(&public), "BAD_REQUEST");
+    assert_eq!(public["error"]["field"], "flags");
+    w.pull();
+    assert!(w.last(2, "message.created").is_none());
+    assert!(w.last(2, "message.updated").is_none());
+    ok(&w.call(
+        0,
+        "interaction.original.edit",
+        json!({"interaction_id": id, "content": "secret", "flags": 64}),
+    ));
+    // A channel reply cannot become ephemeral.
+    let id = w.invoke(1, &cmd, json!([]));
+    ok(&w.respond(&id, 5, Value::Null));
+    let private = w.call(
+        0,
+        "interaction.original.edit",
+        json!({"interaction_id": id, "content": "x", "flags": 64}),
+    );
+    assert_eq!(err(&private), "BAD_REQUEST");
+    assert_eq!(private["error"]["field"], "flags");
+}
+
+/// Ephemeral replies and their edits run the checks channel replies run (audit A17): the
+/// V2 layout, component kinds, pictures (none: an ephemeral message has no attachments),
+/// `EMBED_LINKS` and honoured mentions.
+#[test]
+fn ephemeral_replies_and_edits_are_checked_like_channel_ones() {
+    let mut w = World::new();
+    let cmd = ping(&mut w);
+    let edit = |w: &mut World, id: &str, body: Value| {
+        let mut b = body;
+        b["interaction_id"] = json!(id);
+        w.call(0, "interaction.original.edit", b)
+    };
+    let id = w.invoke(1, &cmd, json!([]));
+    ok(&w.respond(&id, 4, json!({"content": "plain", "flags": 64})));
+    // A V2 component in a message without the V2 layout.
+    let v2_part = json!({"components": [{"type": 10, "content": "hi"}]});
+    assert_eq!(err(&edit(&mut w, &id, v2_part)), "BAD_REQUEST");
+    // A picture an ephemeral message cannot hold.
+    let picture = json!({"embeds": [{"title": "t", "image": w.general()}]});
+    assert_eq!(err(&edit(&mut w, &id, picture)), "BAD_REQUEST");
+
+    let id = w.invoke(1, &cmd, json!([]));
+    let layout = json!({"components": [{"type": 10, "content": "v2"}], "flags": 64 | 32_768});
+    ok(&w.respond(&id, 4, layout));
+    // A V2 message never gets content.
+    assert_eq!(
+        err(&edit(&mut w, &id, json!({"content": "x"}))),
+        "BAD_REQUEST"
+    );
+
+    // Without EMBED_LINKS for the bot, no embeds, in a reply or an edit.
+    let everyone = zaun_community_protocol::ids::RoleId::EVERYONE;
+    let deny = json!({"set": [{"target": {"t": "role", "c": everyone},
+        "allow": "0", "deny": (1u64 << 20).to_string()}], "remove": []});
+    ok(&w.call(2, "channel.permissions.update", deny));
+    let id = w.invoke(1, &cmd, json!([]));
+    let embed = json!({"content": "", "embeds": [{"title": "t"}], "flags": 64});
+    assert_eq!(err(&w.respond(&id, 4, embed)), "FORBIDDEN");
+    let link = json!({"content": "see https://example.org", "flags": 64});
+    assert_eq!(err(&w.respond(&id, 4, link)), "FORBIDDEN");
+    ok(&w.respond(&id, 4, json!({"content": "ok", "flags": 64})));
+    let embed = json!({"embeds": [{"title": "t"}]});
+    assert_eq!(err(&edit(&mut w, &id, embed)), "FORBIDDEN");
+
+    // Mentions are honoured as in the channel: no @everyone without MENTION_EVERYONE.
+    let id = w.invoke(1, &cmd, json!([]));
+    let loud = json!({"content": "hey", "flags": 64,
+        "mentions": {"everyone": true, "members": [], "roles": []}});
+    ok(&w.respond(&id, 4, loud));
+    let shown = w.last(1, "interaction.message").unwrap();
+    assert_eq!(
+        shown["body"]["message"]["mentions"]["everyone"], false,
+        "{shown}"
+    );
+}
+
+/// The host numbers components without an `id`, and the bot's modal submission comes from
+/// the modal it opened: each input's type and id, never ones the invoker made up (audit M11).
+#[test]
+fn components_get_ids_and_submissions_follow_the_modal() {
+    let mut w = World::new();
+    let posted = ok(&w.call(
+        0,
+        "message.send",
+        json!({"content": "Vote", "components": buttons(false)}),
+    ))["message_id"]
+        .clone();
+    w.pull();
+    let created = w
+        .last(1, "message.created")
+        .filter(|m| m["body"]["message_id"] == posted)
+        .unwrap();
+    let row = &created["body"]["components"][0];
+    assert_eq!(row["id"], 1);
+    assert_eq!(row["components"][0]["id"], 2);
+    assert_eq!(row["components"][1]["id"], 3);
+
+    let cmd = ping(&mut w);
+    let opener = w.invoke(1, &cmd, json!([]));
+    ok(&w.respond(&opener, 9, modal()));
+    let shown = w.last(1, "interaction.modal").unwrap();
+    let label = &shown["body"]["components"][0];
+    assert_eq!(label["id"], 1);
+    assert_eq!(label["component"]["id"], 2);
+    let data = json!({"modal_id": opener, "custom_id": "fb", "components": [
+        {"custom_id": "ok", "value": "true", "id": 77},
+        {"custom_id": "text", "value": "great", "id": 99}
+    ]});
+    ok(&w.call(1, "interaction.create", json!({"type": 5, "data": data})));
+    w.pull();
+    let got = w.last(0, "interaction.created").unwrap();
+    let list = &got["body"]["data"]["components"];
+    assert_eq!(list[0]["custom_id"], "text");
+    assert_eq!(list[0]["type"], 4);
+    assert_eq!(list[0]["id"], 2);
+    assert_eq!(list[0]["value"], "great");
+    assert_eq!(list[1]["custom_id"], "ok");
+    assert_eq!(list[1]["type"], 23);
+    assert_eq!(list[1]["id"], 4);
+}
