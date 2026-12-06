@@ -2,8 +2,9 @@
 //! recipient of every channel event, timed one by one on a second connection to the same
 //! `host.db` (only reads, after the engine has gone idle), and the database's size by table
 //! (`dbstat`). `Actor::load` is what a command reads; the distributor reads the
-//! community-wide part once per drain batch (`CommunityScope::load`) and then
-//! `CommunityScope::actor` per recipient.
+//! community-wide part once per drain batch (`CommunityScope::load`); `CommunityScope::actor`
+//! and `delivery::floor` are the per-recipient reads it made before reading every recipient
+//! at once (`measure/batched.rs`).
 
 use crate::prelude::*;
 
@@ -75,6 +76,19 @@ pub fn run(sim: &Sim, report: &mut Report) -> Result<()> {
         delivery::floor(conn, c, m, ch)?;
         Ok(())
     })?;
+    side.begin_read()?;
+    time("delivery::floor, all in one read transaction", &mut |m| {
+        delivery::floor(conn, c, m, ch)?;
+        Ok(())
+    })?;
+    time(
+        "CommunityScope::actor, all in one read transaction",
+        &mut |m| {
+            scope.actor(conn, m)?;
+            Ok(())
+        },
+    )?;
+    side.end_read()?;
     time("uncached `SELECT 1` (prepare + step)", &mut |_| {
         conn.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))?;
         Ok(())
@@ -90,6 +104,7 @@ pub fn run(sim: &Sim, report: &mut Report) -> Result<()> {
     }
     let mean = sw.ns() / (actors.len() as u64).max(1);
     report.row("profile", "floor_of: mean per member", us(mean));
+    crate::measure::batched::run(&side, (c, ch, now), &ids, report)?;
     tables(&side, report)
 }
 
