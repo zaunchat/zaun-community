@@ -1,11 +1,8 @@
 //! `community.update` (§8.1).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use crate::command::object::CommunityProfile;
-use crate::command::{BodyError, Validate, check};
-use crate::ids::ChannelId;
-use crate::json::Patch;
 use crate::limits::SLOWMODE_MAX_S;
 
 /// `community.update` (§8.1): host-managed profile fields only.

@@ -1,10 +1,8 @@
 //! `community.get` (§8.1).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use crate::command::object::CommunityProfile;
-use crate::command::{BodyError, Validate};
-use crate::ids::MemberId;
 use crate::json::SignedJson;
 
 /// `community.get` (`{}`).

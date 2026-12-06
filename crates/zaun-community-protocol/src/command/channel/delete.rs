@@ -1,9 +1,6 @@
 //! `channel.delete` (§8.2).
 
-use serde::{Deserialize, Serialize};
-
-use crate::command::{BodyError, Validate};
-use crate::ids::ChannelId;
+use crate::prelude::*;
 
 /// `channel.delete` (§8.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

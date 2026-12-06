@@ -1,11 +1,11 @@
 //! An application command and its type (§8.14).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
+
 use std::collections::BTreeMap;
 
 use super::option::CommandOption;
-use crate::bits::Permissions;
-use crate::ids::{BotId, CommandId};
+use crate::ids::CommandId;
 
 /// `type` of a command: 1 `CHAT_INPUT` (a slash command), 2 `USER`, 3 `MESSAGE` (context
 /// menus).

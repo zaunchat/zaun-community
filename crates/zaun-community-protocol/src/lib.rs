@@ -14,6 +14,9 @@ pub mod keys;
 pub mod limits;
 pub mod model;
 
+// Internal: the items most command and event bodies import.
+mod prelude;
+
 // Canonical encoding, composite signatures and signed objects (specification §3–4).
 pub mod crypto;
 pub mod encoding;

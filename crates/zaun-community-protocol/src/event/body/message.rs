@@ -1,9 +1,8 @@
 //! Channel-stream event bodies (§9.2). The channel, sequence and time are envelope fields.
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use crate::command::object::{Attachment, Component, Embed, InteractionMetadata, Mentions};
-use crate::ids::{MemberId, MessageId};
 
 /// `message.created` (§7.4, §9.2).
 ///

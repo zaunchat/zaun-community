@@ -1,12 +1,9 @@
 //! `channel.update` (§8.2).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use super::rules::{check_history, check_user_limit};
 use crate::command::object::Retention;
-use crate::command::{BodyError, Validate, check};
-use crate::ids::ChannelId;
-use crate::json::Patch;
 use crate::limits::{CHANNEL_NAME, CHANNEL_TOPIC_MAX, SLOWMODE_MAX_S};
 use crate::model::{HistoryAccess, TypingMode};
 

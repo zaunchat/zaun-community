@@ -1,12 +1,11 @@
 //! [`Interaction`] as delivered to bots, and its metadata (§8.14).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use super::data::InteractionData;
 use super::kind::InteractionType;
-use crate::bits::Permissions;
 use crate::command::object::{Member, Message};
-use crate::ids::{BotId, ChannelId, InteractionId, MemberId};
+use crate::ids::InteractionId;
 
 /// An interaction as delivered to its bot (`interaction.created`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

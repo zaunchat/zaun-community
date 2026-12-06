@@ -1,12 +1,11 @@
 //! `sync.resume` (§10.3).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
+
 use serde_json::Value;
 
 use super::events::{ChannelEvents, EventsPage};
 use crate::command::object::{ChannelAfter, ChannelFloor, ChannelHead, Resync};
-use crate::command::{BodyError, Validate, check};
-use crate::ids::ChannelId;
 use crate::limits::RESUME_CHANNELS;
 
 /// `sync.resume` (§10.3).

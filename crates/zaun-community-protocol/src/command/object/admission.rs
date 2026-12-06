@@ -1,10 +1,8 @@
 //! The admission policy and its public summary (specification §8.9, governance §4).
 
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use crate::prelude::*;
 
-use crate::bits::Permissions;
-use crate::command::{BodyError, check};
+use serde_json::Value;
 
 /// The full admission policy (§8.9). Visible to `MANAGE_SAFETY` holders.
 ///

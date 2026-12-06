@@ -1,9 +1,6 @@
 //! `membership.approve` (§8.9).
 
-use serde::{Deserialize, Serialize};
-
-use crate::command::{BodyError, Validate};
-use crate::ids::MemberId;
+use crate::prelude::*;
 
 /// `membership.approve` (§8.9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -6,9 +6,8 @@
 //! its own (which would show the reader's network address to that server). URLs are links a
 //! reader may choose to open, never loaded automatically.
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
-use crate::command::{BodyError, check};
 use crate::ids::AttachmentId;
 use crate::limits::{
     COLOR_MAX, EMBED_AUTHOR_NAME, EMBED_DESCRIPTION, EMBED_FIELD_NAME, EMBED_FIELD_VALUE,

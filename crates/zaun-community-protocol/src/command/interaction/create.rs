@@ -1,11 +1,10 @@
 //! `interaction.create` (§8.14).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use super::rules::{custom_id, options};
 use crate::command::object::{InteractionType, OptionValue, SubmittedInput};
-use crate::command::{BodyError, Validate, check};
-use crate::ids::{InteractionId, MessageId};
+use crate::ids::InteractionId;
 use crate::limits::{MODAL_ITEMS, SELECT_OPTIONS, TEXT_INPUT_MAX};
 
 /// `interaction.create` data, by type.

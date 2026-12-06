@@ -1,5 +1,5 @@
 //! Member commands (specification §8.3). Most respond with a
-//! [`Member`] or `{}`. Paged lists answer with `next?`, the `after`
+//! [`Member`](super::object::Member) or `{}`. Paged lists answer with `next?`, the `after`
 //! of the next page, absent on the last page (§8.3).
 
 mod ban;

@@ -1,10 +1,11 @@
 //! [`CursorTable`]: the stream cursors of one community, and their held events.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use super::{Cursor, Held, Viewing};
 use crate::command::object::Cursors;
 use crate::envelope::MAX_JSON_INTEGER;
 use crate::ids::ChannelId;
-use std::collections::{BTreeMap, BTreeSet};
 
 /// Most events held aside per stream; later ones are dropped (the repair fetches them).
 const MAX_HELD: usize = 1_024;

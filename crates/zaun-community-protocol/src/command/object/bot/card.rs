@@ -1,13 +1,13 @@
 //! The public bot card (§8.13).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
+
 use std::collections::BTreeMap;
 
 use super::capabilities::Capabilities;
 use super::grants::Grants;
 use super::manifest::ConfigKey;
-use crate::bits::Permissions;
-use crate::ids::{BotId, MemberId, PublisherId};
+use crate::ids::PublisherId;
 
 /// `state` of an installed bot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

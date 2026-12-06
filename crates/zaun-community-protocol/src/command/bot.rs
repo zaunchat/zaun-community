@@ -1,14 +1,13 @@
 //! Bot management commands (specification §8.13). Install, update, grant, enable, disable,
 //! remove and register are the owner's alone; list and get are open to every member.
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use std::collections::BTreeMap;
 
 use super::object::{BotCard, Capabilities, Grants, config_key_ok};
 use super::{BodyError, Validate, check};
-use crate::bits::Permissions;
-use crate::ids::{AttachmentId, BotId, MemberId};
+use crate::ids::AttachmentId;
 use crate::limits::{BOT_CONFIG_KEYS, BOT_CONFIG_VALUE_MAX, DISPLAY_NAME};
 
 /// Optional grant choices of `bot.install`: absent means everything the manifest asks for,

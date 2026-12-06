@@ -1,8 +1,7 @@
 //! `community.descriptor.publish` (§8.1).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
-use crate::command::{BodyError, Validate, check};
 use crate::json::SignedJson;
 use crate::limits::ICON_MAX;
 

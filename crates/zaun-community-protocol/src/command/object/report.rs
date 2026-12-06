@@ -5,10 +5,10 @@
 //! `action_taken`, `no_action`, `duplicate` or `invalid` (a dismissed report is `resolved`
 //! with `no_action` or `invalid`).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use super::Embed;
-use crate::ids::{ChannelId, MemberId, MessageId, ReportId};
+use crate::ids::ReportId;
 
 /// A report (§8.10). Only for `MANAGE_REPORTS` holders and, without other reporters' data,
 /// the reporter.

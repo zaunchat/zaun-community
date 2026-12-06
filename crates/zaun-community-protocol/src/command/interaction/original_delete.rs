@@ -1,8 +1,7 @@
 //! `interaction.original.delete` (§8.14).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
-use crate::command::{BodyError, Validate};
 use crate::ids::InteractionId;
 
 /// `interaction.original.delete`.

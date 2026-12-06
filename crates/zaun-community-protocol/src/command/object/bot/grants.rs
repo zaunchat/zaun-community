@@ -1,9 +1,8 @@
 //! What the owner granted a bot (§8.13).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use super::capabilities::Capabilities;
-use crate::bits::Permissions;
 
 /// A bot's grants: permission bits (its managed role) and capabilities.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

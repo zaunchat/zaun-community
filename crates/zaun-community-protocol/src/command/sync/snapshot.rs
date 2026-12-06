@@ -1,10 +1,9 @@
 //! `sync.snapshot` (§10.1).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use super::cursor::PageCursor;
 use crate::command::object::{Channel, CommunityProfile, Member, Role};
-use crate::command::{BodyError, Validate, check};
 use crate::json::SignedJson;
 use crate::limits::SNAPSHOT_PAGE;
 

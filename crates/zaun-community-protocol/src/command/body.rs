@@ -12,7 +12,7 @@ pub trait Validate {
 }
 
 /// Something done with a command body of a type known only at run time
-/// ([`Command::visit`]).
+/// ([`Command::visit`](super::Command::visit)).
 pub trait BodyVisitor {
     /// The result.
     type Output;

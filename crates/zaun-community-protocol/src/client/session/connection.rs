@@ -12,7 +12,7 @@ use crate::framing::Reassembler;
 use crate::ids::{Challenge, ChannelId, CommunityId, RequestId};
 use crate::signed::ValidPair;
 
-/// A sans-IO client session. See the [module documentation](super).
+/// A sans-IO client session. See the [module documentation](crate::client).
 pub struct Session {
     pub(super) config: SessionConfig,
     pub(super) state: SessionState,
@@ -34,7 +34,7 @@ pub struct Session {
     pub(super) ack_ids: VecDeque<(RequestId, Vec<ChannelId>)>,
     /// When a new `sync.ack` replaces one the host refused (§10.5); at most one at a time.
     pub(super) ack_retry_ms: Option<u64>,
-    /// When the cadence first made an ack due: it waits [`ACK_LINGER_MS`] for a command to go
+    /// When the cadence first made an ack due: it waits [`ACK_LINGER_MS`](super::ACK_LINGER_MS) for a command to go
     /// with, so the two share a SimpleX message instead of the command queueing behind it.
     pub(super) ack_ripe_ms: Option<u64>,
     /// `sync.resume` requests awaiting their response.

@@ -1,7 +1,8 @@
 //! [`PageCursor`]: the opaque position of a snapshot page.
 
-use serde::{Deserialize, Serialize};
 use std::fmt;
+
+use serde::{Deserialize, Serialize};
 
 /// A snapshot page cursor: a 16-byte role or channel id (§10.1 `after?: id`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]

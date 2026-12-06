@@ -1,9 +1,8 @@
 //! `membership.request` (§8.9).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use crate::command::object::NewProfile;
-use crate::command::{BodyError, Validate, check};
 use crate::json::SignedJson;
 use crate::keys::PublicKey;
 use crate::limits::REQUEST_NOTE_MAX;

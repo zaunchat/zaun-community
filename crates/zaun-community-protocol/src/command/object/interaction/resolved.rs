@@ -1,10 +1,11 @@
 //! [`Resolved`]: the objects an interaction's options name (§8.14).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
+
 use std::collections::BTreeMap;
 
 use crate::command::object::{Attachment, Channel, Member, Message, Role};
-use crate::ids::{AttachmentId, ChannelId, MemberId, MessageId, RoleId};
+use crate::ids::AttachmentId;
 
 /// Objects an interaction refers to, resolved by the host.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

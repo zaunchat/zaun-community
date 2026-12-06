@@ -1,14 +1,13 @@
 //! `message.send` (§8.5).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use super::rules::content;
 use crate::command::object::{
     Component, Embed, Mentions, check_embeds, check_message_components, component_attachments,
     flags,
 };
-use crate::command::{BodyError, Validate, check};
-use crate::ids::{AttachmentId, MessageId};
+use crate::ids::AttachmentId;
 use crate::limits::ATTACHMENTS_PER_MESSAGE;
 
 /// `message.send` (§8.5).

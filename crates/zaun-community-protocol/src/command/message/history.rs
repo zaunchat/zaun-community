@@ -1,10 +1,8 @@
 //! `message.history` (§8.5).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use crate::command::object::Message;
-use crate::command::{BodyError, Validate, check};
-use crate::limits::PAGE_SMALL;
 
 /// `message.history` (§8.5).
 ///

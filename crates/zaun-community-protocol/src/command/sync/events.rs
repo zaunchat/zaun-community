@@ -1,12 +1,10 @@
 //! `sync.events` (§10.2).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
+
 use serde_json::value::RawValue;
 
 use crate::command::object::Stream;
-use crate::command::{BodyError, Validate, check};
-use crate::ids::ChannelId;
-use crate::limits::PAGE_LARGE;
 
 /// `sync.events` (§10.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

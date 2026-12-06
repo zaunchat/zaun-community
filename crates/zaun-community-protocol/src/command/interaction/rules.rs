@@ -1,15 +1,8 @@
 //! State-free checks shared by the interaction commands.
 
-use super::respond::ResponseType;
 use crate::command::object::{OptionValue, OptionValueKind};
 use crate::command::{BodyError, check};
 use crate::limits::{APP_COMMAND_OPTIONS, COMPONENT_CUSTOM_ID};
-
-impl From<ResponseType> for u8 {
-    fn from(t: ResponseType) -> Self {
-        t as Self + 4
-    }
-}
 
 pub(super) fn custom_id(value: &str) -> Result<(), BodyError> {
     let (min, max) = COMPONENT_CUSTOM_ID;

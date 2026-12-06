@@ -1,10 +1,9 @@
 //! `community.rotations` (§8.1).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use super::ROTATIONS_PAGE;
 use crate::command::object::SignedRotation;
-use crate::command::{BodyError, Validate, check};
 
 /// `community.rotations` (§8.1).
 ///

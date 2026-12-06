@@ -1,9 +1,8 @@
 //! `sync.ack` (§10.5).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use crate::command::object::ChannelCursor;
-use crate::command::{BodyError, Validate, check};
 use crate::limits::ACK_CHANNELS;
 
 /// `sync.ack` (§10.5): the highest contiguous sequence applied per stream. Not

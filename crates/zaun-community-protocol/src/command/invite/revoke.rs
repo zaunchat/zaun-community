@@ -1,8 +1,7 @@
 //! `invite.revoke` (§8.6).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
-use crate::command::{BodyError, Validate};
 use crate::ids::InviteId;
 
 /// `invite.revoke` (§8.6).

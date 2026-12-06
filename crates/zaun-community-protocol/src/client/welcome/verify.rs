@@ -1,5 +1,7 @@
 //! Verifying `session.welcome` against the configured host and community (§6.2).
 
+use serde_json::{Map, Value};
+
 use super::Dialled;
 use crate::client::{ExpectedHost, WelcomeError};
 use crate::command::object::Binding;
@@ -12,7 +14,6 @@ use crate::keys::PublicKey;
 use crate::signed::{
     AcceptedState, HostSessionProof, Scopes, SignedRootRotation, ValidPair, validate_pair,
 };
-use serde_json::{Map, Value};
 
 /// A welcome that passed every check. Everything in it comes from verified signed objects
 /// or was compared with them.

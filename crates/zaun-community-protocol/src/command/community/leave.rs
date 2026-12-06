@@ -1,8 +1,6 @@
 //! `community.leave` (§8.1).
 
-use serde::{Deserialize, Serialize};
-
-use crate::command::{BodyError, Validate};
+use crate::prelude::*;
 
 /// `community.leave` (`{}`). The owner cannot leave (engine: `CONFLICT`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

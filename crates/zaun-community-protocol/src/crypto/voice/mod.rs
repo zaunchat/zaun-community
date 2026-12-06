@@ -28,7 +28,7 @@ mod signal;
 mod suite;
 
 #[cfg(test)]
-mod kat;
+mod known_answers;
 #[cfg(test)]
 mod signal_tests;
 #[cfg(test)]

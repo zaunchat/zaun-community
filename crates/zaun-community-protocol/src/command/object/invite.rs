@@ -1,12 +1,10 @@
 //! Invitation shapes (specification §8.6, governance §6, permissions §4.7).
 
+use crate::prelude::*;
+
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
-
-use crate::bits::Permissions;
-use crate::command::{BodyError, check};
-use crate::ids::{ChannelId, InviteId, MemberId};
+use crate::ids::InviteId;
 use crate::model::MembershipState;
 
 /// A `zaun://join/…` link. It embeds the [`crate::ids::InviteSecret`], so `Debug` is

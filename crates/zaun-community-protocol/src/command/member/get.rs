@@ -1,9 +1,6 @@
 //! `member.get` (§8.3).
 
-use serde::{Deserialize, Serialize};
-
-use crate::command::{BodyError, Validate};
-use crate::ids::MemberId;
+use crate::prelude::*;
 
 /// `member.get` (§8.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,7 +1,8 @@
 //! Application command options and their choices (§8.14).
 
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
 
 use crate::model::ChannelKind;
 

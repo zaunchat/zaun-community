@@ -1,12 +1,11 @@
 //! `interaction.respond` (§8.14).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use crate::command::object::{
     Choice, Component, MessageBody, check_answer_choice, check_modal, flags,
 };
-use crate::command::{BodyError, Validate, check};
-use crate::ids::{InteractionId, MessageId};
+use crate::ids::InteractionId;
 use crate::limits::AUTOCOMPLETE_CHOICES;
 
 /// Interaction response types (Discord's callback numbers).
@@ -39,6 +38,12 @@ impl TryFrom<u8> for ResponseType {
             9 => Self::Modal,
             _ => return Err(format!("unsupported response type {v}")),
         })
+    }
+}
+
+impl From<ResponseType> for u8 {
+    fn from(t: ResponseType) -> Self {
+        t as Self + 4
     }
 }
 

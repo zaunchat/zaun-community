@@ -1,9 +1,6 @@
 //! The role object (specification §8.4, permissions §2.1).
 
-use serde::{Deserialize, Serialize};
-
-use crate::bits::Permissions;
-use crate::ids::RoleId;
+use crate::prelude::*;
 
 pub use crate::limits::COLOR_MAX;
 
@@ -26,7 +23,7 @@ pub struct Role {
     pub permissions: Permissions,
     /// Only on a bot's managed role (§8.13).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub managed_by: Option<crate::ids::BotId>,
+    pub managed_by: Option<BotId>,
 }
 
 /// One entry of `role.reorder` and `role.reordered` (§8.4, §9.2).

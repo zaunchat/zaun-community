@@ -1,9 +1,7 @@
 //! `member.update` (§8.3).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
-use crate::command::{BodyError, Validate, check};
-use crate::ids::MemberId;
 use crate::limits::DISPLAY_NAME;
 
 /// `member.update` (§8.3): a display-name change.

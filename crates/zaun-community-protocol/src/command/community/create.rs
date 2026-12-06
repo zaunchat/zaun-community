@@ -1,10 +1,8 @@
 //! `community.create` (§8.1).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use crate::command::object::{Cursors, NewProfile};
-use crate::command::{BodyError, Validate};
-use crate::ids::{CommunityId, MemberId};
 use crate::json::SignedJson;
 use crate::keys::PublicKey;
 

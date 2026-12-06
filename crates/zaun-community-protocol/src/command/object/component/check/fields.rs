@@ -1,7 +1,7 @@
 //! The field rules of each component kind (§8.14).
 
-use super::super::kinds::{DefaultValueKind, EntitySelect, SelectOption};
-use super::super::{ButtonStyle, Component};
+use crate::command::object::component::kinds::{DefaultValueKind, EntitySelect, SelectOption};
+use crate::command::object::component::{ButtonStyle, Component};
 use crate::command::object::embed::link;
 use crate::command::{BodyError, check};
 use crate::limits::{
@@ -37,7 +37,7 @@ pub(super) const fn id(c: &Component) -> Option<u32> {
 }
 
 /// 1–100 bytes.
-pub(in super::super) fn custom_id(value: &str) -> Result<(), BodyError> {
+pub(in crate::command::object::component) fn custom_id(value: &str) -> Result<(), BodyError> {
     let (min, max) = COMPONENT_CUSTOM_ID;
     if value.len() > max {
         Err(BodyError::too_large("components.custom_id", max))

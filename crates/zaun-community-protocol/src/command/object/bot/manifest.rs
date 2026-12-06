@@ -1,11 +1,11 @@
 //! A bot's manifest (§8.13).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
+
 use std::collections::BTreeMap;
 
 use super::capabilities::Capabilities;
 use super::grants::Grants;
-use crate::bits::Permissions;
 
 /// Resource limits a manifest asks for; the host may lower them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

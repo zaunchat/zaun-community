@@ -1,10 +1,9 @@
 //! `invite.redeem` (§8.6).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use crate::command::object::{Cursors, NewProfile};
-use crate::command::{BodyError, Validate};
-use crate::ids::{CommunityId, InviteSecret, MemberId};
+use crate::ids::InviteSecret;
 use crate::json::SignedJson;
 use crate::keys::PublicKey;
 use crate::model::MembershipState;
