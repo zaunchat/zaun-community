@@ -4,9 +4,9 @@
 //! mesh of at most `mesh_max`), and the host only:
 //! - decides who may be in which voice channel (`CONNECT`, `SPEAK`, the moderation bits,
 //!   timeouts, lockdown, `user_limit`);
-//! - relays `voice.signal` (SDP and ICE, sealed to one participant) and `voice.keys` (media
-//!   keys wrapped for one participant) to the one participant they name, live and never
-//!   stored;
+//! - relays `voice.signal` (SDP and ICE, sealed to one participant), `voice.keys` (media
+//!   keys wrapped for one participant) and `voice.keys.request` (asking a participant to send
+//!   its keys again) to the one participant they name, live and never stored;
 //! - tells clients its ICE servers and whether direct paths are allowed ([`IcePolicy`]).
 //!
 //! Key packages and wrapped keys are opaque here: their format and cryptography are the
@@ -116,6 +116,15 @@ pub struct Keys {
     pub keys: Vec<KeyFor>,
 }
 
+/// `voice.keys.request`: asks another participant of the same channel to send this member
+/// its current epoch again (a `voice.keys` that never arrived). The host relays it live to
+/// `to`, whose client answers with a `voice.keys` naming only the requester.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeysRequest {
+    /// The participant whose key is missing.
+    pub to: MemberId,
+}
+
 /// `voice.moderate`: server mute or deafen, move or disconnect another member.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Moderate {
@@ -173,6 +182,12 @@ impl Validate for Keys {
         self.keys
             .iter()
             .try_for_each(|k| opaque("keys", &k.wrapped, VOICE_WRAPPED_KEY_MAX))
+    }
+}
+
+impl Validate for KeysRequest {
+    fn validate(&self) -> Result<(), BodyError> {
+        Ok(())
     }
 }
 

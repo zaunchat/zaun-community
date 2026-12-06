@@ -167,6 +167,28 @@ pub fn overdue(
     .collect()
 }
 
+/// Interactions of `external` bots still `waiting` whose `answer_by` is at or before
+/// `answer_by`, host-wide, that a deferred response can answer (types 2, 3 and 5; never an
+/// autocomplete): the engine defers these itself (specification §8.14).
+///
+/// # Errors
+/// SQLite errors.
+pub fn external_waiting(
+    conn: &Connection,
+    answer_by: u64,
+) -> rusqlite::Result<Vec<(CommunityId, InteractionRow)>> {
+    conn.prepare_cached(&format!(
+        "SELECT community_id, {COLUMNS} FROM interactions WHERE state = 'waiting' \
+         AND answer_by <= ?1 AND kind IN (2, 3, 5) AND EXISTS (SELECT 1 FROM bots b \
+         WHERE b.community_id = interactions.community_id \
+         AND b.bot_id = interactions.bot_id AND b.kind = 'external')"
+    ))?
+    .query_map(params![sql::int(answer_by)?], |row| {
+        Ok((sql::id(row, 0)?, decode_at(row, 1)?))
+    })?
+    .collect()
+}
+
 /// Deletes interactions past their lifetime.
 ///
 /// # Errors

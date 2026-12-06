@@ -1,0 +1,536 @@
+package zaun:bot@0.3.0;
+
+/// Shared data types. Shapes follow the Zaun specification §8.5, §8.13 and §8.14, which follow
+/// Discord's interaction model. WIT has no recursive types, so nesting (containers, sections,
+/// sub-commands) is spelled out level by level.
+interface types {
+    /// A Zaun id: base64url without padding (22 characters for 16-byte ids).
+    type id = string;
+    /// Milliseconds since the Unix epoch.
+    type timestamp = u64;
+    /// A permission bitfield (permissions.md §1).
+    type permissions = u64;
+
+    /// What the host refused, mirroring the protocol's error codes (§11).
+    record host-error {
+        /// `FORBIDDEN`, `NOT_FOUND`, `BAD_REQUEST`, `RATE_LIMITED`, `CONFLICT`,
+        /// `PAYLOAD_TOO_LARGE`, `NOT_GRANTED` (a capability the bot lacks), `UNSUPPORTED`
+        /// (this host does not implement the call or this case of it yet), ...
+        code: string,
+        /// The `reason` or `field` the host gave, if any.
+        detail: option<string>,
+        /// For `RATE_LIMITED` and `BUSY`.
+        retry-after-ms: option<u64>,
+    }
+
+    // ---- community objects ------------------------------------------------------------
+
+    record member {
+        member-id: id,
+        display-name: string,
+        role-ids: list<id>,
+        joined-at: timestamp,
+        /// Present only for bots.
+        bot-id: option<id>,
+        /// The voice channel the member is in, if any and if the bot can see that channel.
+        /// Always filled for an interaction's invoker, so `/play` can join the caller.
+        voice-channel: option<id>,
+    }
+
+    record role {
+        role-id: id,
+        name: string,
+        color: option<u32>,
+        position: u32,
+        permissions: permissions,
+        /// Set on a bot's managed role.
+        managed-by: option<id>,
+    }
+
+    /// A channel's message retention (specification §8.2): messages older than `max-age-s`
+    /// seconds, and the oldest beyond the newest `max-count`, are deleted by the host. A bot
+    /// that keeps message content drops what the host deleted (`messages-bulk-deleted`).
+    record retention {
+        max-age-s: option<u64>,
+        max-count: option<u64>,
+    }
+
+    record channel {
+        channel-id: id,
+        name: string,
+        /// `text`, `announcement`, `voice`, `category`, `dm`, ...
+        kind: string,
+        topic: option<string>,
+        parent-id: option<id>,
+        position: u32,
+        /// A `dm` channel's two members (the bot and the person); empty otherwise.
+        participants: list<id>,
+        /// The channel's retention, when it has one.
+        retention: option<retention>,
+    }
+
+    record attachment {
+        attachment-id: id,
+        name: string,
+        size: u64,
+        mime: string,
+        /// base64url SHA3-256.
+        sha3-256: string,
+    }
+
+    // ---- embeds (§8.5) ----------------------------------------------------------------
+
+    record embed-author { name: string, url: option<string>, icon: option<id> }
+    record embed-footer { text: string, icon: option<id> }
+    record embed-field { name: string, value: string, inline: bool }
+
+    record embed {
+        title: option<string>,
+        description: option<string>,
+        /// `https://` only.
+        url: option<string>,
+        color: option<u32>,
+        timestamp: option<timestamp>,
+        author: option<embed-author>,
+        footer: option<embed-footer>,
+        /// Attachment ids of the same message, never URLs.
+        image: option<id>,
+        thumbnail: option<id>,
+        fields: list<embed-field>,
+    }
+
+    // ---- components (§8.14) -----------------------------------------------------------
+
+    /// Button styles 1-5; premium (6) is not supported.
+    enum button-style { primary, secondary, success, danger, link }
+
+    /// Type 2.
+    record button {
+        id: option<u32>,
+        style: button-style,
+        label: option<string>,
+        /// A Unicode emoji.
+        emoji: option<string>,
+        /// Styles 1-4.
+        custom-id: option<string>,
+        /// Style 5 only: an `https://` link, opened after the reader confirms.
+        url: option<string>,
+        disabled: bool,
+    }
+
+    record select-option {
+        label: string,
+        value: string,
+        description: option<string>,
+        emoji: option<string>,
+        is-default: bool,
+    }
+
+    /// Type 3.
+    record string-select {
+        id: option<u32>,
+        custom-id: string,
+        options: list<select-option>,
+        placeholder: option<string>,
+        min-values: option<u8>,
+        max-values: option<u8>,
+        /// In a modal.
+        required: option<bool>,
+        disabled: bool,
+    }
+
+    /// Types 5 (user), 6 (role), 7 (mentionable), 8 (channel).
+    enum entity-kind { user, role, mentionable, channel }
+    enum default-value-kind { user, role, channel }
+    record default-value { id: id, kind: default-value-kind }
+
+    record entity-select {
+        id: option<u32>,
+        kind: entity-kind,
+        custom-id: string,
+        placeholder: option<string>,
+        min-values: option<u8>,
+        max-values: option<u8>,
+        default-values: list<default-value>,
+        /// Channel select only.
+        channel-types: list<string>,
+        required: option<bool>,
+        disabled: bool,
+    }
+
+    variant row-item { button(button), string-select(string-select), entity-select(entity-select) }
+
+    /// Type 1: up to 5 buttons, or one select.
+    record action-row { id: option<u32>, components: list<row-item> }
+
+    /// Type 10.
+    record text-display { id: option<u32>, content: string }
+
+    /// Type 11: an image attachment of the same message.
+    record thumbnail { id: option<u32>, media: id, description: option<string>, spoiler: bool }
+
+    variant section-accessory { button(button), thumbnail(thumbnail) }
+
+    /// Type 9: 1-3 text displays and an accessory.
+    record section { id: option<u32>, components: list<text-display>, accessory: section-accessory }
+
+    record media-item { media: id, description: option<string>, spoiler: bool }
+    /// Type 12: 1-10 items.
+    record media-gallery { id: option<u32>, items: list<media-item> }
+    /// Type 13.
+    record file { id: option<u32>, file: id, spoiler: bool }
+
+    enum separator-spacing { small, large }
+    /// Type 14.
+    record separator { id: option<u32>, divider: bool, spacing: separator-spacing }
+
+    variant container-child {
+        action-row(action-row),
+        text-display(text-display),
+        section(section),
+        media-gallery(media-gallery),
+        file(file),
+        separator(separator),
+    }
+
+    /// Type 17.
+    record container {
+        id: option<u32>,
+        components: list<container-child>,
+        accent-color: option<u32>,
+        spoiler: bool,
+    }
+
+    /// A top-level message component. Without `components-v2` only `action-row` is allowed.
+    variant component {
+        action-row(action-row),
+        text-display(text-display),
+        section(section),
+        media-gallery(media-gallery),
+        file(file),
+        separator(separator),
+        container(container),
+    }
+
+    // ---- modals (§8.14) ---------------------------------------------------------------
+
+    enum text-input-style { short, paragraph }
+
+    /// Type 4.
+    record text-input {
+        id: option<u32>,
+        custom-id: string,
+        style: text-input-style,
+        min-length: option<u16>,
+        max-length: option<u16>,
+        required: option<bool>,
+        value: option<string>,
+        placeholder: option<string>,
+    }
+
+    /// Type 19.
+    record file-upload {
+        id: option<u32>,
+        custom-id: string,
+        min-values: option<u8>,
+        max-values: option<u8>,
+        required: option<bool>,
+    }
+
+    record choice-option { label: string, value: string, description: option<string> }
+
+    /// Type 21: 2-10 options.
+    record radio-group { id: option<u32>, custom-id: string, options: list<choice-option>, required: option<bool> }
+    /// Type 22: 1-10 options.
+    record checkbox-group {
+        id: option<u32>,
+        custom-id: string,
+        options: list<choice-option>,
+        min-values: option<u8>,
+        max-values: option<u8>,
+        required: option<bool>,
+    }
+    /// Type 23.
+    record checkbox { id: option<u32>, custom-id: string, is-default: bool }
+
+    variant label-child {
+        text-input(text-input),
+        string-select(string-select),
+        entity-select(entity-select),
+        file-upload(file-upload),
+        radio-group(radio-group),
+        checkbox-group(checkbox-group),
+        checkbox(checkbox),
+    }
+
+    /// Type 18.
+    record label { id: option<u32>, label: string, description: option<string>, component: label-child }
+
+    variant modal-item { label(label), text-display(text-display) }
+
+    record modal { custom-id: string, title: string, components: list<modal-item> }
+
+    // ---- messages (§8.5, §8.14) -------------------------------------------------------
+
+    /// Discord's values: 4, 64, 4096, 32768. `LOADING` is host-set only.
+    flags message-flags { suppress-embeds, ephemeral, suppress-notifications, components-v2 }
+
+    record mentions { everyone: bool, members: list<id>, roles: list<id> }
+
+    /// What a bot sends: `message.send`, responses, follow-ups and edits.
+    record message-body {
+        content: option<string>,
+        embeds: list<embed>,
+        components: list<component>,
+        /// Attachment ids the bot uploaded (`messages.upload`).
+        attachments: list<id>,
+        mentions: option<mentions>,
+        %flags: message-flags,
+    }
+
+    record interaction-metadata { interaction-id: id, kind: u8, name: option<string>, member-id: id }
+
+    record message {
+        message-id: id,
+        channel-id: id,
+        sequence: u64,
+        author-id: id,
+        created-at: timestamp,
+        edited-at: option<timestamp>,
+        /// Empty when the bot lacks `message_content` (unless it is mentioned).
+        content: string,
+        embeds: list<embed>,
+        components: list<component>,
+        /// Raw flag bits.
+        %flags: u32,
+        reply-to: option<id>,
+        mentions: mentions,
+        attachments: list<attachment>,
+        interaction: option<interaction-metadata>,
+    }
+
+    // ---- application commands (§8.14) -------------------------------------------------
+
+    /// Type 1, 2, 3.
+    enum command-kind { chat-input, user, message }
+
+    /// Option types 3-11 (1 and 2 are sub-commands and groups).
+    enum option-kind { %string, integer, boolean, user, channel, role, mentionable, number, attachment }
+
+    variant choice-value { text(string), integer(s64), number(f64) }
+
+    record localized { locale: string, text: string }
+
+    record choice { name: string, name-localizations: list<localized>, value: choice-value }
+
+    record command-option {
+        kind: option-kind,
+        name: string,
+        name-localizations: list<localized>,
+        description: string,
+        description-localizations: list<localized>,
+        required: bool,
+        choices: list<choice>,
+        channel-types: list<string>,
+        min-value: option<f64>,
+        max-value: option<f64>,
+        min-length: option<u16>,
+        max-length: option<u16>,
+        autocomplete: bool,
+    }
+
+    /// Type 1.
+    record sub-command {
+        name: string,
+        name-localizations: list<localized>,
+        description: string,
+        description-localizations: list<localized>,
+        options: list<command-option>,
+    }
+
+    /// Type 2.
+    record sub-command-group {
+        name: string,
+        name-localizations: list<localized>,
+        description: string,
+        description-localizations: list<localized>,
+        sub-commands: list<sub-command>,
+    }
+
+    variant command-entry {
+        value-option(command-option),
+        sub-command(sub-command),
+        group(sub-command-group),
+    }
+
+    record application-command {
+        kind: command-kind,
+        name: string,
+        name-localizations: list<localized>,
+        /// Empty for user and message commands.
+        description: string,
+        description-localizations: list<localized>,
+        options: list<command-entry>,
+        /// Bits the invoker needs in the channel. `some(0)`: owner only; `none`: everyone.
+        default-member-permissions: option<permissions>,
+    }
+
+    record registered-command { command-id: id, kind: command-kind, name: string }
+
+    /// What `init` returns.
+    record registration { commands: list<application-command> }
+
+    // ---- interactions (§8.14) ---------------------------------------------------------
+
+    variant option-value { text(string), integer(s64), boolean(bool), number(f64), id(id) }
+
+    /// One option the invoker filled in, with the sub-command path flattened onto the data.
+    record received-option { name: string, kind: option-kind, value: option-value, focused: bool }
+
+    record resolved {
+        members: list<member>,
+        roles: list<role>,
+        channels: list<channel>,
+        messages: list<message>,
+        attachments: list<attachment>,
+    }
+
+    record command-data {
+        command-id: id,
+        name: string,
+        kind: command-kind,
+        group: option<string>,
+        sub-command: option<string>,
+        options: list<received-option>,
+        resolved: resolved,
+        /// The member (user commands) or message (message commands) acted on.
+        target-id: option<id>,
+    }
+
+    record component-data { custom-id: string, component-type: u8, values: list<string>, resolved: resolved }
+
+    record modal-value {
+        id: option<u32>,
+        custom-id: string,
+        component-type: u8,
+        value: option<string>,
+        values: list<string>,
+    }
+
+    record modal-data { custom-id: string, components: list<modal-value>, resolved: resolved }
+
+    variant interaction-data {
+        command(command-data),
+        component(component-data),
+        autocomplete(command-data),
+        modal-submit(modal-data),
+    }
+
+    record interaction {
+        interaction-id: id,
+        bot-id: id,
+        channel-id: id,
+        /// The invoker.
+        member: member,
+        /// The bot's effective permissions in the channel.
+        app-permissions: permissions,
+        locale: option<string>,
+        /// For component interactions: the message holding the component.
+        message: option<message>,
+        data: interaction-data,
+        created-at: timestamp,
+    }
+
+    /// Callback types 4-9 (8, the autocomplete result, is the return value of
+    /// `on-autocomplete`).
+    variant response {
+        /// 4: `CHANNEL_MESSAGE_WITH_SOURCE`.
+        message(message-body),
+        /// 5: `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE`; `true` = ephemeral.
+        deferred-message(bool),
+        /// 6: `DEFERRED_UPDATE_MESSAGE`.
+        deferred-update,
+        /// 7: `UPDATE_MESSAGE`.
+        update-message(message-body),
+        /// 9: `MODAL`.
+        modal(modal),
+    }
+
+    // ---- events (§9.2) ----------------------------------------------------------------
+
+    /// The bot's own identity, once its connection is up.
+    record ready { bot-id: id, member-id: id, community-id: id }
+    /// A message, and whether it is in a direct-message channel with the bot.
+    record message-event { message: message, is-dm: bool }
+    record message-deleted { channel-id: id, message-id: id }
+    record messages-deleted { channel-id: id, message-ids: list<id> }
+    record reaction { channel-id: id, message-id: id, emoji: string, member-id: id }
+    record member-roles { member-id: id, role-ids: list<id> }
+    /// `until` is `none` when the timeout was cleared.
+    record member-timeout { member-id: id, until: option<timestamp> }
+    record typing { channel-id: id, member-ids: list<id> }
+    /// "Playing {name}", "Streaming {name}", "Listening to {name}", "Watching {name}",
+    /// "Competing in {name}", or free text (`custom`) (§10.5).
+    enum activity-type { playing, streaming, listening, watching, competing, custom }
+
+    /// What a member (or the bot) is doing.
+    record activity {
+        kind: activity-type,
+        /// 1-128 characters.
+        name: string,
+        /// <= 128: e.g. the track.
+        details: option<string>,
+        /// <= 128: e.g. the artist.
+        state: option<string>,
+        /// `streaming` only: an `https://` link (open only after the reader confirms).
+        url: option<string>,
+        /// When it started, ms since the epoch.
+        started-at: option<timestamp>,
+        /// `custom` only: a Unicode emoji.
+        emoji: option<string>,
+    }
+
+    /// `status`: `online`, `idle`, `dnd` or `offline` (invisible members look offline).
+    record presence { member-id: id, status: string, activity: option<activity> }
+    record community-profile { system-channel-id: option<id>, default-slowmode-s: u32 }
+
+    /// The events a bot asked for in its manifest (`events`: wire types, groups such as
+    /// `messages`, `members`, `dms`, or `*`). Anything without a typed case arrives as
+    /// `other` with the event's JSON body.
+    variant event {
+        /// Always delivered first, once the bot's connection is up.
+        ready(ready),
+        message-created(message-event),
+        message-updated(message-event),
+        message-deleted(message-deleted),
+        messages-bulk-deleted(messages-deleted),
+        reaction-added(reaction),
+        reaction-removed(reaction),
+        /// Group `members` (capability `members`).
+        member-joined(member),
+        member-updated(member),
+        member-left(id),
+        /// The bot itself was removed; `reason` is `kicked`, `banned`, ...
+        member-removed(string),
+        member-roles-updated(member-roles),
+        member-timed-out(member-timeout),
+        channel-created(channel),
+        channel-updated(channel),
+        channel-deleted(id),
+        role-created(role),
+        role-updated(role),
+        role-deleted(id),
+        typing-started(typing),
+        /// Group `presence` (capability `presence`).
+        presence-updated(presence),
+        community-updated(community-profile),
+        /// A bot's command list changed; the bot's id.
+        command-updated(id),
+        /// Group `dms` (capability `dms`): a DM with the bot was opened, or the bot closed one.
+        dm-created(channel),
+        dm-closed(id),
+        other(raw-event),
+    }
+
+    record raw-event { kind: string, json: string }
+}

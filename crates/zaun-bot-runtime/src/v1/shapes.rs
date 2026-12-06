@@ -1,12 +1,15 @@
-//! The 0.1.0 records that differ from 0.2.0, with conversions from 0.2.0. Everything inside
-//! them that did not change is the 0.2.0 Rust type (wasmtime checks shapes, not types).
+//! The 0.1.0 records that differ from 0.3.0, with conversions from 0.3.0: a member without
+//! its voice channel, a channel without `retention` (`crate::v2::shapes`), and what holds
+//! them. Everything inside them that did not change is the 0.3.0 Rust type (wasmtime checks
+//! shapes, not types).
 
 use wasmtime::component::{ComponentType, Lower};
 
 use crate::bindings::zaun::bot::types::{
-    self as t, Attachment, Channel, CommandKind, Message, ModalValue, ReceivedOption, Role,
+    self as t, Attachment, CommandKind, Message, ModalValue, ReceivedOption, Role,
 };
 use crate::bindings::zaun::bot::voice::{self as v, PlayerStatus};
+use crate::v2::shapes::{Channel, channel, channels};
 
 /// `member` without `voice-channel`.
 #[derive(ComponentType, Lower, Debug, Clone)]
@@ -48,7 +51,7 @@ fn resolved(r: t::Resolved) -> Resolved {
     Resolved {
         members: r.members.into_iter().map(member).collect(),
         roles: r.roles,
-        channels: r.channels,
+        channels: channels(r.channels),
         messages: r.messages,
         attachments: r.attachments,
     }
@@ -238,8 +241,8 @@ pub(crate) fn event(e: t::Event) -> Event {
         E::MemberRemoved(x) => Event::MemberRemoved(x),
         E::MemberRolesUpdated(x) => Event::MemberRolesUpdated(x),
         E::MemberTimedOut(x) => Event::MemberTimedOut(x),
-        E::ChannelCreated(x) => Event::ChannelCreated(x),
-        E::ChannelUpdated(x) => Event::ChannelUpdated(x),
+        E::ChannelCreated(x) => Event::ChannelCreated(channel(x)),
+        E::ChannelUpdated(x) => Event::ChannelUpdated(channel(x)),
         E::ChannelDeleted(x) => Event::ChannelDeleted(x),
         E::RoleCreated(x) => Event::RoleCreated(x),
         E::RoleUpdated(x) => Event::RoleUpdated(x),
@@ -248,7 +251,7 @@ pub(crate) fn event(e: t::Event) -> Event {
         E::PresenceUpdated(x) => Event::PresenceUpdated(x),
         E::CommunityUpdated(x) => Event::CommunityUpdated(x),
         E::CommandUpdated(x) => Event::CommandUpdated(x),
-        E::DmCreated(x) => Event::DmCreated(x),
+        E::DmCreated(x) => Event::DmCreated(channel(x)),
         E::DmClosed(x) => Event::DmClosed(x),
         E::Other(x) => Event::Other(x),
     }

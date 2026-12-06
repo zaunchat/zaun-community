@@ -28,10 +28,10 @@ use turn_server_proto::stun::Instant as TurnInstant;
 use turn_server_proto::stun::agent::Transmit;
 use turn_server_proto::stun::types::TransportType;
 use zaun_community_protocol::command::object::{IcePolicy, IceServer, VoiceParticipant};
-use zaun_community_protocol::command::voice::{Join, Joined, Keys, Signal, Update};
+use zaun_community_protocol::command::voice::{Join, Joined, Keys, KeysRequest, Signal, Update};
 use zaun_community_protocol::crypto::SecretKey;
 use zaun_community_protocol::event::{
-    Event, VoiceJoined, VoiceKeys, VoiceLeft, VoiceLeftReason, VoiceSignal,
+    Event, VoiceJoined, VoiceKeys, VoiceKeysRequest, VoiceLeft, VoiceLeftReason, VoiceSignal,
 };
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, VoiceSessionId};
 use zaun_voice::{JoinConfig, TrustHost, VoiceEvent, VoiceLink, VoiceOptions, VoiceSession};
@@ -275,6 +275,18 @@ impl VoiceLink for Link {
                 }),
             );
         }
+        Ok(())
+    }
+
+    fn keys_request(&self, body: KeysRequest) -> Result<(), String> {
+        let voice_session = self.host.session_of(self.me);
+        self.host.deliver(
+            body.to,
+            Event::VoiceKeysRequest(VoiceKeysRequest {
+                from: self.me,
+                voice_session,
+            }),
+        );
         Ok(())
     }
 

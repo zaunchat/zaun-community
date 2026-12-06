@@ -25,6 +25,8 @@ pub enum Who {
     MemberKeys(CommunityId, MemberId),
     /// One member's `voice.signal`s to one other participant.
     MemberTarget(CommunityId, MemberId, MemberId),
+    /// One member's `voice.keys.request`s to one other participant (each makes it resend).
+    MemberKeysRequest(CommunityId, MemberId, MemberId),
     /// One invitation, by its secret hash.
     Invite([u8; 32]),
     /// One channel.
@@ -47,6 +49,7 @@ impl Who {
             Self::Member(..) => "member",
             Self::MemberKeys(..) => "member_keys",
             Self::MemberTarget(..) => "member_target",
+            Self::MemberKeysRequest(..) => "member_keys_request",
             Self::Invite(_) => "invite",
             Self::Channel(..) => "channel",
             Self::Community(_) => "community",
@@ -60,7 +63,10 @@ impl Who {
     pub const fn scope(self) -> RateScope {
         match self {
             Self::Connection(_) => RateScope::Connection,
-            Self::Member(..) | Self::MemberKeys(..) | Self::MemberTarget(..) => RateScope::Member,
+            Self::Member(..)
+            | Self::MemberKeys(..)
+            | Self::MemberTarget(..)
+            | Self::MemberKeysRequest(..) => RateScope::Member,
             Self::Invite(_) => RateScope::Invite,
             Self::Channel(..) => RateScope::Channel,
             Self::Community(_) | Self::Probation(_) => RateScope::Community,

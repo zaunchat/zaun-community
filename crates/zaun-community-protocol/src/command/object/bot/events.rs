@@ -72,9 +72,17 @@ pub fn allowed(caps: &Capabilities, kind: &str) -> bool {
     }
 }
 
-/// Whether a bot subscribed to `events` (and holding `caps`) gets events of `kind`.
+/// Message deletions, which a bot that reads message content always gets.
+pub const DELETIONS: &[&str] = &["message.deleted", "messages.bulk_deleted"];
+
+/// Whether a bot subscribed to `events` (and holding `caps`) gets events of `kind`. A bot
+/// holding `message_content` may keep what it read (in its storage, say), so it gets every
+/// deletion whatever it subscribed to, the retention sweep's included, and can drop it too.
 #[must_use]
 pub fn wants(events: &[String], caps: &Capabilities, kind: &str) -> bool {
+    if caps.message_content && DELETIONS.contains(&kind) {
+        return true;
+    }
     let named = events
         .iter()
         .any(|e| e == "*" || e == kind || group_of(kind).is_some_and(|g| g == e));
@@ -110,5 +118,20 @@ mod tests {
         assert!(wants(&ev(&["*"]), &members, "member.joined"));
         assert!(!wants(&ev(&["typing"]), &caps, "signal.presence"));
         assert!(known("typing") && known("signal.typing") && !known("nope"));
+    }
+
+    #[test]
+    fn a_bot_that_reads_content_always_hears_of_deletions() {
+        let ev = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let reader = Capabilities {
+            message_content: true,
+            ..Capabilities::default()
+        };
+        for kind in DELETIONS {
+            assert!(wants(&ev(&["message.created"]), &reader, kind));
+            assert!(wants(&[], &reader, kind));
+            assert!(!wants(&[], &Capabilities::default(), kind));
+        }
+        assert!(!wants(&[], &reader, "message.created"));
     }
 }

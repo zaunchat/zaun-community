@@ -1,6 +1,6 @@
-//! The 0.1.0 imports, defined under their `@0.1.0` names and served by the 0.2.0
-//! implementation. Arguments and results are the 0.2.0 Rust types (the same shapes), except
-//! where a changed record comes back ([`super::shapes`]).
+//! The 0.1.0 imports, defined under their `@0.1.0` names and served by the 0.3.0
+//! implementation. Arguments and results are the 0.3.0 Rust types (the same shapes), except
+//! where a changed record comes back ([`super::shapes`], and channels without `retention`).
 
 use wasmtime::StoreContextMut;
 use wasmtime::component::Linker;
@@ -14,13 +14,13 @@ use crate::bindings::zaun::bot::{
 };
 use crate::state::State;
 
-/// Defines `$iface@0.1.0` functions: each calls the 0.2.0 host method of the same name.
+/// Defines `$iface@$version` functions: each calls the 0.3.0 host method of the same name.
 /// `unit` marks a function without a result.
 macro_rules! forward {
-    ($linker:expr, $iface:literal, $trait:path { $(
+    ($linker:expr, $version:literal, $iface:literal, $trait:path { $(
         $(#[$unit:ident])? $wit:literal => $f:ident ( $($a:ident : $t:ty),* );
     )* }) => {{
-        let mut inst = $linker.instance(concat!("zaun:bot/", $iface, "@0.1.0"))?;
+        let mut inst = $linker.instance(concat!("zaun:bot/", $iface, "@", $version))?;
         $( forward!(@one inst, $trait, $($unit)?, $wit, $f, ($($a : $t),*)); )*
     }};
     (@one $inst:ident, $trait:path, unit, $wit:literal, $f:ident, ($($a:ident : $t:ty),*)) => {
@@ -41,12 +41,13 @@ macro_rules! forward {
         )?;
     };
 }
+pub(crate) use forward;
 
 /// Adds every 0.1.0 import to `linker`.
 pub(crate) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> {
     // `types` declares only types; a bot still imports it as an instance.
     linker.instance("zaun:bot/types@0.1.0")?;
-    forward!(linker, "messages", messages::Host {
+    forward!(linker, "0.1.0", "messages", messages::Host {
         "send" => send(channel: String, body: MessageBody, reply_to: Option<String>);
         "edit" => edit(channel: String, message: String, body: MessageBody);
         "delete" => delete(channel: String, message: String);
@@ -56,40 +57,39 @@ pub(crate) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> 
         "upload" => upload(channel: String, name: String, mime: String, bytes: Vec<u8>);
         "dm" => dm(member: String, body: MessageBody);
     });
-    forward!(linker, "dms", dms::Host {
-        "open" => open(member: String);
+    forward!(linker, "0.1.0", "dms", dms::Host {
         "close" => close(channel: String);
-        "list-open" => list_open();
     });
-    forward!(linker, "interactions", interactions::Host {
+    crate::v2::old_channels(linker, "zaun:bot/community@0.1.0", "zaun:bot/dms@0.1.0")?;
+    forward!(linker, "0.1.0", "interactions", interactions::Host {
         "respond" => respond(id: String, response: Response);
         "followup" => followup(id: String, body: MessageBody);
         "edit-original" => edit_original(id: String, body: MessageBody);
         "delete-original" => delete_original(id: String);
     });
-    forward!(linker, "commands", commands::Host {
+    forward!(linker, "0.1.0", "commands", commands::Host {
         "set" => set(list: Vec<ApplicationCommand>);
     });
     community(linker)?;
-    forward!(linker, "storage", storage::Host {
+    forward!(linker, "0.1.0", "storage", storage::Host {
         "get" => get(key: String);
         "set" => set(key: String, value: Vec<u8>);
         "delete" => delete(key: String);
         "list-keys" => list_keys(prefix: String, after: Option<String>, limit: u32);
     });
-    forward!(linker, "http", http::Host {
+    forward!(linker, "0.1.0", "http", http::Host {
         "fetch" => fetch(req: http::Request);
     });
-    forward!(linker, "timers", timers::Host {
+    forward!(linker, "0.1.0", "timers", timers::Host {
         "after" => after(ms: u64, tag: String);
         "every" => every(ms: u64, tag: String);
         #[unit] "cancel" => cancel(id: u64);
     });
     voice(linker)?;
-    forward!(linker, "log", log::Host {
+    forward!(linker, "0.1.0", "log", log::Host {
         #[unit] "write" => write(level: log::Level, message: String);
     });
-    forward!(linker, "presence", presence::Host {
+    forward!(linker, "0.1.0", "presence", presence::Host {
         #[unit] "set" => set(status: presence::Status, activity: Option<Activity>);
         "set-status-text" => set_status_text(
             text: Option<String>, emoji: Option<String>, expires_at: Option<u64>
@@ -98,12 +98,11 @@ pub(crate) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> 
     Ok(())
 }
 
-/// `community`: members come back without their voice channel.
+/// `community`: members come back without their voice channel (and channels without
+/// `retention`, `old_channels`).
 fn community(linker: &mut Linker<State>) -> wasmtime::Result<()> {
     use community::Host as H;
-    forward!(linker, "community", community::Host {
-        "get-channel" => get_channel(id: String);
-        "list-channels" => list_channels();
+    forward!(linker, "0.1.0", "community", community::Host {
         "get-role" => get_role(id: String);
         "list-roles" => list_roles();
         "add-role" => add_role(member: String, role: String);
@@ -134,7 +133,7 @@ fn community(linker: &mut Linker<State>) -> wasmtime::Result<()> {
 
 /// `voice`: the state comes back without the 0.2.0 fields.
 fn voice(linker: &mut Linker<State>) -> wasmtime::Result<()> {
-    forward!(linker, "voice", voice::Host {
+    forward!(linker, "0.1.0", "voice", voice::Host {
         "join" => join(channel: String);
         #[unit] "leave" => leave();
         "play" => play(track: voice::Track);

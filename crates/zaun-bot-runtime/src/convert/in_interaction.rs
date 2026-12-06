@@ -165,11 +165,6 @@ pub(crate) fn interaction(v: &Value) -> Interaction {
     }
 }
 
-/// Whether the interaction JSON is a component click (auto-defer uses `DEFERRED_UPDATE`).
-pub(crate) fn is_component(v: &Value) -> bool {
-    v.u64_of("type") == 3
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;

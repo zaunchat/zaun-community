@@ -12,9 +12,9 @@ use crate::ids::{CommunityId, MemberId, RequestId};
 /// Whether a command `type` is mutating, hence idempotent and recorded (§7.3): every command
 /// except `session.hello`, `*.get`, `*.list`, `message.history`, `audit.list`, `member.bans`,
 /// `membership.pending`, `invite.uses`, `community.rotations`, `attachment.download`,
-/// `voice.join`, `voice.signal`, `voice.keys`, `sync.*` and `signal.*`. `voice.signal` and
-/// `voice.keys` change nothing at the host: they are relayed live, and a retry is relayed
-/// again. `voice.join` starts a stay that lasts only while its connection does: a stored
+/// `voice.join`, `voice.signal`, `voice.keys`, `voice.keys.request`, `sync.*` and `signal.*`.
+/// `voice.signal`, `voice.keys` and `voice.keys.request` change nothing at the host: they are
+/// relayed live, and a retry is relayed again. `voice.join` starts a stay that lasts only while its connection does: a stored
 /// reply would hand a retry a stay that has ended, and TURN credentials that expire, so a
 /// retry joins again.
 #[must_use]
@@ -32,6 +32,7 @@ pub fn is_mutating(kind: &str) -> bool {
             | "voice.join"
             | "voice.signal"
             | "voice.keys"
+            | "voice.keys.request"
     ) || kind.ends_with(".get")
         || kind.ends_with(".list")
         || kind.starts_with("sync.")

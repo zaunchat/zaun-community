@@ -137,6 +137,7 @@ macros::commands! {
     "voice.update" => VoiceUpdate(voice::Update) -> Empty;
     "voice.signal" => VoiceSignal(voice::Signal) -> Empty;
     "voice.keys" => VoiceKeys(voice::Keys) -> Empty;
+    "voice.keys.request" => VoiceKeysRequest(voice::KeysRequest) -> Empty;
     "voice.moderate" => VoiceModerate(voice::Moderate) -> Empty;
     "signal.typing" => SignalTyping(signal::Typing) -> signal::NoResponse;
     "signal.presence" => SignalPresence(signal::Presence) -> signal::NoResponse;

@@ -128,6 +128,15 @@ fn others_cannot_answer_and_late_answers_fail() {
         json!({"interaction_id": id, "type": 4, "data": {"content": "no"}}),
     );
     assert_eq!(err(&by_person), "FORBIDDEN");
+    // An external bot's silent interaction is deferred for it (interactions_auto_defer.rs);
+    // a hosted bot's is its runtime's to defer, and times out when it does not.
+    let db = rusqlite::Connection::open(&w.net.path).unwrap();
+    // A hosted bot's row names its package; none is needed here.
+    db.execute_batch(
+        "PRAGMA foreign_keys = OFF; \
+         UPDATE bots SET kind = 'hosted', package_sha3 = randomblob(32);",
+    )
+    .unwrap();
     w.net.advance(3_500);
     w.pull();
     let failed = w

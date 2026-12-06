@@ -53,6 +53,7 @@ mod sync_resume;
 mod types;
 mod views;
 mod voice;
+mod voice_keys_request;
 
 pub use actor::{Actor, CommunityScope};
 pub use attachment::{UploadOutcome, notify_uploader};
@@ -183,6 +184,7 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         C::VoiceUpdate(b) => voice::update(ctx, b),
         C::VoiceSignal(b) => voice::signal(ctx, b),
         C::VoiceKeys(b) => voice::keys(ctx, b),
+        C::VoiceKeysRequest(b) => voice_keys_request::request(ctx, b),
         C::VoiceModerate(b) => voice::moderate(ctx, b),
         // signals never get a response (§10.5); the pipeline drops them before dispatch.
         C::SignalTyping(_) | C::SignalPresence(_) => signal::route(ctx, command),

@@ -8,7 +8,11 @@ fn with(section: &str) -> Result<FileConfig, ConfigError> {
 fn bots_default_to_the_safe_ceiling() {
     let c = FileConfig::parse("data_dir = \"/d\"\n").unwrap();
     assert_eq!(c.bots, BotsConfig::default());
-    assert!(c.bots.enabled && c.bots.allow_remote_install);
+    assert!(c.bots.enabled);
+    assert!(
+        !c.bots.allow_remote_install,
+        "only the operator installs unless it opts in"
+    );
     assert!(!c.bots.allow_network && !c.bots.allow_unsigned && !c.bots.allow_update_checks);
     assert_eq!((c.bots.max_bots, c.bots.max_memory_mb), (20, 64));
     assert_eq!((c.bots.cpu_ms_per_call, c.bots.max_storage_mb), (500, 64));
@@ -17,7 +21,7 @@ fn bots_default_to_the_safe_ceiling() {
 #[test]
 fn every_bots_key_parses() {
     let c = with(
-        "enabled = false\nallow_remote_install = false\nallow_unsigned = true\nmax_bots = 50\n\
+        "enabled = false\nallow_remote_install = true\nallow_unsigned = true\nmax_bots = 50\n\
          allow_network = true\nnetwork_allow_list = [\"api.example.org\", \"*.example.net\"]\n\
          max_memory_mb = 128\ncpu_ms_per_call = 1000\nmax_storage_mb = 16\n\
          allow_update_checks = true\nvoice_direct = true\n\
@@ -25,7 +29,7 @@ fn every_bots_key_parses() {
     )
     .unwrap()
     .bots;
-    assert!(!c.enabled && !c.allow_remote_install && c.allow_unsigned && c.allow_network);
+    assert!(!c.enabled && c.allow_remote_install && c.allow_unsigned && c.allow_network);
     assert_eq!(c.network_allow_list.len(), 2);
     assert_eq!(c.max_bots, 50);
     assert!(c.voice_direct);

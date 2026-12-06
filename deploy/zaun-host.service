@@ -54,9 +54,12 @@ RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-# No MemoryDenyWriteExecute: hosted bots run on wasmtime's Cranelift JIT, which maps the
-# code it compiles executable. Under MemoryDenyWriteExecute=yes no bot loads (reproduced with
-# `systemd-run --user -p MemoryDenyWriteExecute=yes` on the runtime's guest test).
+# No writable memory ever becomes executable. Hosted bots run on wasmtime's Cranelift JIT,
+# which maps the code it compiles executable, so with this setting the host logs an error at
+# start and runs with bots off. To run bots, install the drop-in zaun-host-bots.conf, which
+# turns this off (deploy/README.md):
+#   sudo install -D -m 0644 zaun-host-bots.conf /etc/systemd/system/zaun-host.service.d/bots.conf
+MemoryDenyWriteExecute=yes
 RemoveIPC=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service

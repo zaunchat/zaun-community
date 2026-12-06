@@ -2,7 +2,7 @@
 //! with backoff after a trap, and disabling after 5 traps in 10 minutes.
 
 mod timers;
-mod watchdog;
+pub(crate) mod watchdog;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -13,14 +13,14 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use serde_json::{Value, json};
 
 use crate::convert::in_event::{event, events};
-use crate::convert::in_interaction::{interaction, is_component};
+use crate::convert::in_interaction::interaction;
 use crate::convert::out_command::choice;
 use crate::imports::set_commands;
 use crate::instance::{Instance, Parts};
 use crate::report::{BotInput, LogLevel, RuntimeReport};
-use crate::state::Guard;
 use timers::Timers;
-use watchdog::{AUTO_DEFER, Watch};
+pub(crate) use watchdog::Watch;
+use watchdog::Watchdog;
 
 /// Traps within [`TRAP_WINDOW`] that disable a bot.
 const TRAPS_TO_DISABLE: usize = 5;
@@ -72,14 +72,26 @@ impl Drop for BusyCall<'_> {
 
 /// Runs a bot until it is stopped (`stop`, or the sender dropped) or disabled. Once `stop`
 /// is set, queued inputs are dropped unhandled.
-pub(crate) fn run(parts: Parts, rx: &Receiver<Msg>, stop: &AtomicBool) {
-    let (watch, watch_rx) = crossbeam_channel::bounded(4);
+pub(crate) fn run(
+    parts: Parts,
+    rx: &Receiver<Msg>,
+    stop: &AtomicBool,
+    (watch, watch_rx): (Sender<Watch>, Receiver<Watch>),
+) {
     let watchdog = {
-        let (guard, link) = (Arc::clone(&parts.guard), Arc::clone(&parts.link));
+        let (guards, link) = (Arc::clone(&parts.guards), Arc::clone(&parts.link));
         let (reports, bot_id) = (parts.reports.clone(), parts.bot_id.clone());
         std::thread::Builder::new()
             .name("zaun-bot-watch".to_owned())
-            .spawn(move || watchdog::run(&watch_rx, &guard, &link, &reports, &bot_id))
+            .spawn(move || {
+                let w = Watchdog {
+                    guards: &guards,
+                    link: link.as_ref(),
+                    reports: &reports,
+                    bot_id: &bot_id,
+                };
+                watchdog::run(&watch_rx, &w);
+            })
     };
     let mut s = Supervisor {
         parts,
@@ -115,6 +127,7 @@ pub(crate) fn run(parts: Parts, rx: &Receiver<Msg>, stop: &AtomicBool) {
             Err(RecvTimeoutError::Timeout) => s.fire_timers(),
         }
     }
+    let _ = s.watch.send(Watch::Stop);
     drop(s);
     if let Ok(w) = watchdog {
         let _ = w.join();
@@ -332,24 +345,17 @@ impl Supervisor {
         }
     }
 
+    /// Runs `on-interaction`. Its auto-defer clock started when it reached the runtime
+    /// (`Runtime::deliver`), so the watchdog may already have deferred it; one handed over
+    /// another way starts its clock now.
     fn interaction(&mut self, v: &Value) {
         let it = interaction(v);
-        let guard = Arc::clone(&self.parts.guard);
-        if let Ok(mut g) = guard.lock() {
-            *g = Some(Guard {
-                id: it.interaction_id.clone(),
-                component: is_component(v),
-                ..Guard::default()
-            });
+        let guards = Arc::clone(&self.parts.guards);
+        if watchdog::arrive(&guards, v, crate::clock::now()).is_some() {
+            let _ = self.watch.try_send(Watch::Wake);
         }
-        let _ = self
-            .watch
-            .send(Watch::Arm(crate::clock::now() + AUTO_DEFER));
         self.with(|i| i.on_interaction(&it));
-        let _ = self.watch.send(Watch::Disarm);
-        if let Ok(mut g) = guard.lock() {
-            *g = None;
-        }
+        watchdog::done(&guards, &it.interaction_id);
     }
 
     /// New configuration: `on-config-change` for a running 0.2.0 instance; a 0.1.0 one is

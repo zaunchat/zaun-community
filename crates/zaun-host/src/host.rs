@@ -43,7 +43,14 @@ impl Host {
     /// # Errors
     /// [`HostError`] when the configuration is unusable, another host holds the store, the
     /// engine does not open, or the client cannot start or reach a relay.
-    pub fn start(config: HostConfig) -> Result<Self, HostError> {
+    pub fn start(mut config: HostConfig) -> Result<Self, HostError> {
+        // Before the engine reads `[bots]`: bots that could never load are off everywhere,
+        // `bot.*` over the protocol included, rather than failing one by one.
+        crate::bots::wx::bots_or_off(
+            &mut config.bots,
+            Logger::new(config.log_level),
+            zaun_bot_runtime::wx::executable_memory,
+        );
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let db = config.data_dir.join("host.db");
         let host_key = config.host_key.clone();

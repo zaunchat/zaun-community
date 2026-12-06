@@ -23,7 +23,9 @@ use crate::command::object::{
     PolicyView, Report, Role, Stream,
 };
 pub use crate::limits::BULK_DELETE_MAX;
-pub use voice::{VoiceJoined, VoiceKeys, VoiceLeft, VoiceLeftReason, VoiceSignal, VoiceUpdated};
+pub use voice::{
+    VoiceJoined, VoiceKeys, VoiceKeysRequest, VoiceLeft, VoiceLeftReason, VoiceSignal, VoiceUpdated,
+};
 
 macros::events! {
     "message.created" => MessageCreated(MessageCreated) [Channel];
@@ -63,6 +65,7 @@ macros::events! {
     "voice.updated" => VoiceUpdated(VoiceUpdated) [Live];
     "voice.signal" => VoiceSignal(VoiceSignal) [Live];
     "voice.keys" => VoiceKeys(VoiceKeys) [Live];
+    "voice.keys.request" => VoiceKeysRequest(VoiceKeysRequest) [Live];
     "signal.typing" => SignalTyping(TypingSignal) [Live];
     "signal.presence" => SignalPresence(PresenceSignals) [Live];
     // Bots (§8.13, §8.14).

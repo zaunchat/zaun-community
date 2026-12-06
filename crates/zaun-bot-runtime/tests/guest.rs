@@ -74,6 +74,12 @@ fn guest_v2() -> &'static [u8] {
     BYTES.get_or_init(|| build("echo2"))
 }
 
+/// The 0.3.0 guest.
+fn guest_v3() -> &'static [u8] {
+    static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
+    BYTES.get_or_init(|| build("echo3"))
+}
+
 fn build(name: &str) -> Vec<u8> {
     {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -404,6 +410,41 @@ fn a_0_2_0_guest_gets_config_voice_state_and_new_calls() {
         .deliver("bot1", BotInput::Voice(VoiceNotice::QueueEnded))
         .unwrap();
     bot.wait_report(|r| matches!(r, RuntimeReport::Log { line, .. } if line == "queue ended"));
+}
+
+/// `channel.updated` for `c1` with a retention of a day and no count limit.
+fn retention_event() -> BotInput {
+    BotInput::Event(
+        json!({"type": "channel.updated", "channel_id": "c1", "sequence": 1, "timestamp": 2,
+            "body": {"channel_id": "c1", "name": "logs", "kind": {"t": "text"}, "position": 0,
+                "retention": {"max_age_s": 86_400, "max_count": null}}})
+        .to_string(),
+    )
+}
+
+#[test]
+fn a_0_3_0_guest_sees_a_channels_retention_and_older_guests_still_run() {
+    if !enabled() {
+        return;
+    }
+    let limits = Limits {
+        cpu_ms_per_call: 4_000,
+        ..Limits::default()
+    };
+    let bot = start_with(guest_v3(), Capabilities::default(), limits, Vec::new());
+    bot.wait_sent(|k, _| k == "command.set");
+    bot.runtime.deliver("bot1", retention_event()).unwrap();
+    bot.wait_report(
+        |r| matches!(r, RuntimeReport::Log { line, .. } if line == "retention c1 Some((Some(86400), None))"),
+    );
+    assert!(bot.reply("a", "ping").starts_with("pong"));
+    // The 0.2.0 and 0.1.0 shapes of the same event leave the retention out.
+    for bytes in [guest_v2(), guest()] {
+        let old = start_with(bytes, Capabilities::default(), limits, Vec::new());
+        old.wait_sent(|k, _| k == "command.set");
+        old.runtime.deliver("bot1", retention_event()).unwrap();
+        assert!(old.reply("b", "ping").starts_with("pong"));
+    }
 }
 
 #[test]
