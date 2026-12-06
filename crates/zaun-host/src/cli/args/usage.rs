@@ -1,0 +1,75 @@
+//! The text `zaun-host help` prints.
+
+/// The text `zaun-host help` prints.
+pub const USAGE: &str = "\
+zaun-host: the Zaun community host over SimpleX (AGPL-3.0-only)
+
+USAGE:
+  zaun-host init --data-dir D [--smp smp://FP@HOST[:PORT]]... [--xftp xftp://...]... [--config F]
+      Create D (host.key, secret.key and simplex.key mode 0600, host.db) and a config
+      (default D/zaun-host.toml). Refuses to overwrite. Without --smp the host uses the
+      official SimpleX servers (simplex-client's presets). D defaults to $ZAUN_HOST_DATA_DIR.
+  zaun-host run     [--config F | --data-dir D] [--passphrase-file P]   Serve until killed
+                                                                        (alias: serve)
+  zaun-host address [--config F | --data-dir D]   Print the SimpleX address (after one run)
+  zaun-host id      [--config F | --data-dir D]   Print the host id and public key
+  zaun-host status  [--config F | --data-dir D] [--passphrase-file P]
+      Check config, files and permissions
+  zaun-host doctor  [--config F | --data-dir D] [--passphrase-file P]
+      Offline, read-only checks (config, data directory modes, keys, lock, host.db
+      schema and integrity, SimpleX store, relays, memory, disk encryption), each ok /
+      warn / FAIL; exits non-zero on any FAIL. Connects to nothing; safe while `run` is
+      serving.
+  zaun-host backup  [--config F | --data-dir D] DIR
+      Copy host.db and the SimpleX store (SQLite online backups), stored attachment
+      files, bot storage and the key files into the new directory DIR (mode 0700). Safe
+      while `run` is serving. The copy holds every secret: keep it encrypted.
+  zaun-host restore [--config F | --data-dir D] DIR
+      Put a backup back into the data directory, replacing what is there, and give
+      host.db a new incarnation so clients resync. Stop `run` first.
+  zaun-host export [--config F | --data-dir D] --community ID --out FILE --passphrase-file P
+      Write one community (its members, roles, channels, bans, admission policy, history,
+      audit log and stored attachment files) to a new bundle FILE, signed by this host and
+      encrypted with the passphrase in P (mode 0600, at least 16 bytes). Invitation secrets
+      never leave. Prints the manifest hash for the owner to approve. Stop `run` first.
+  zaun-host import [--config F | --data-dir D] --passphrase-file P --approval A [--descriptor F] [--dry-run] FILE
+      Load a bundle. A is the owner's export approval of this bundle (JSON `bytes`/`sig`,
+      signed by the community's current root key over the manifest hash export printed).
+      The owner's descriptor in force must delegate the community to this
+      host: it is in the bundle when the owner published it on the old host before the
+      export, else give it as F (JSON with `descriptor` and `delegation`). Stop `run` first.
+      --dry-run checks everything (the approval only when given) and prints who could run
+      the community and which bots come with what grants, then keeps nothing.
+  zaun-host purge [--config F | --data-dir D] --community ID --yes
+      Delete a community for good: every row (history, members, bans, audit log, bots),
+      its attachment files and its bots' storage, then compact host.db. Stop `run` first.
+      Copies members already received are not reachable from here.
+  zaun-host compact [--config F | --data-dir D]
+      VACUUM host.db and truncate its WAL, so deleted rows leave no copy in free pages.
+      Stop `run` first.
+  zaun-host bot install --community ID [--grant-all | --grant CAP,...] [--yes] FILE|https-URL
+      Without --grant, what the bot asks for is shown and granted on yes; --grant-all grants
+      it without asking; --yes alone grants nothing (add grants later with `bot grant`).
+  zaun-host bot list    [--community ID]
+  zaun-host bot info    --community ID BOT
+  zaun-host bot update  --community ID (BOT [FILE|https-URL] | --all)
+  zaun-host bot grant   --community ID BOT [--permissions DECIMAL] [--capabilities CAP,...]
+  zaun-host bot config  --community ID BOT [--set KEY=VALUE]... [--value-file KEY=FILE]...
+                        [--unset KEY]... [--list]
+      --value-file reads the value from FILE (- for stdin; one trailing newline dropped),
+      for secrets that should not sit in shell history or the process list.
+  zaun-host bot enable | disable | remove | logs [--follow]  --community ID BOT
+      Hosted bots (ADR-0019), through the running host's control socket
+      (<data_dir>/control.sock). BOT is its id or app id. install shows what the bot asks for
+      in plain words and asks first unless --yes. config sets the settings the bot's
+      manifest declares (secret values print as ••••). CAP: message_content, members,
+      presence, timers, attachments, voice, dms, storage:<MiB>, network:<host>,
+      local_network:<host:port>. Every bot option also takes --config F | --data-dir D.
+  zaun-host help | version
+
+The config defaults to $ZAUN_HOST_CONFIG, else /etc/zaun-host/zaun-host.toml.
+The store passphrase comes from --passphrase-file, else $ZAUN_HOST_PASSPHRASE, else
+$CREDENTIALS_DIRECTORY/zaun-host-passphrase (systemd), else passphrase_file (default
+<data_dir>/simplex.key), never the config itself. Nothing here prints keys, passphrases
+or message content.
+";

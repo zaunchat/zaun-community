@@ -5,10 +5,9 @@ use std::path::Path;
 
 use zaun_community_protocol::ids::CommunityId;
 
-use super::migrate::engine;
-use crate::config::FileConfig;
-use crate::error::HostError;
+use super::store::engine;
 use crate::files::FOLDER;
+use crate::prelude::*;
 
 /// Removes `dir` and everything in it; absent is fine.
 fn remove_tree(dir: &Path) -> Result<bool, HostError> {
@@ -55,23 +54,6 @@ pub(super) fn purge(config: &FileConfig, community: &str, yes: bool) -> Result<(
     }
     say!(
         "  copies members already received, and files on the XFTP servers until they expire, are not reachable from here"
-    );
-    Ok(())
-}
-
-/// `zaun-host compact`: `VACUUM` and a truncated WAL.
-pub(super) fn compact(config: &FileConfig) -> Result<(), HostError> {
-    let db = config.layout().host_db();
-    let size = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
-    let wal = db.with_extension("db-wal");
-    let before = size(&db) + size(&wal);
-    let (_lock, mut engine) = engine(config)?;
-    engine.compact()?;
-    drop(engine);
-    say!(
-        "compacted {}: {before} bytes before, {} after (with its WAL)",
-        db.display(),
-        size(&db) + size(&wal)
     );
     Ok(())
 }

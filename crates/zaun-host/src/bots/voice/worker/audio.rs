@@ -2,8 +2,8 @@
 
 use zaun_bot_runtime::{AudioFormat, AudioOptions, VoiceNotice, VoiceReply};
 
-use super::super::stream::{AudioStream, Refusal};
 use super::{Worker, refuse};
+use crate::bots::voice::stream::{AudioStream, Refusal};
 
 /// Opus's own sample rates (nothing is resampled).
 const RATES: [u32; 5] = [8_000, 12_000, 16_000, 24_000, 48_000];
