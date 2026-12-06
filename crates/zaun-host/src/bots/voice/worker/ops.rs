@@ -8,9 +8,9 @@ use zaun_bot_runtime::{
 use zaun_community_protocol::ids::ChannelId;
 use zaun_voice::{AudioPlayerStatus, AudioResource, SeekError, TrackEndReason};
 
-use super::super::queue::{Entry, Next, Src};
-use super::super::source::{self, Pushed};
 use super::{Worker, refuse};
+use crate::bots::voice::queue::{Entry, Next, Src};
+use crate::bots::voice::source::{self, Pushed};
 
 /// Highest volume, percent.
 const VOLUME_MAX: u16 = 200;

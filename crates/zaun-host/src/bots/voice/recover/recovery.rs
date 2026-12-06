@@ -1,39 +1,24 @@
-//! When a hosted bot's stay ends without anyone asking, the voice thread joins the same
-//! channel again, keeping the player (it pauses meanwhile and resumes where it was). Which
-//! ends are rejoined, the backoff between attempts and when to give up are decided here,
-//! without I/O; `worker/rejoin.rs` carries them out.
-//!
-//! Rejoined: the relay or the media went away (`Ended` without a reason: the relay ended
-//! the allocation, the stay was stranded, the host connection went), and `disconnected`
-//! (the engine saw the joining connection close or no longer bind the bot). Never rejoined:
-//! the bot left or joined elsewhere (`left`), a moderator disconnected it (`disconnect`), or
-//! it lost access (`access`: kicked, `CONNECT` revoked, the channel deleted). A moderator's
-//! move (`moved`) joins the channel it names at once, keeping the player and its queue.
-//!
-//! Attempts wait 1, 2, 4, 8 and 16 s; after [`ATTEMPTS`] the bot hears `ended` as before.
-//! A rejoined stay that ends again within [`STABLE_MS`] continues the count, so a stay that
-//! keeps failing right after joining gives up too. A refusal by the engine other than a
-//! transient one (`BUSY`, `RATE_LIMITED`, `INTERNAL`, no answer) gives up at once.
+//! [`Recovery`]: which ended stays are joined again, and when.
 
 use zaun_community_protocol::error_code::ErrorCode;
 use zaun_community_protocol::event::VoiceLeftReason;
 use zaun_community_protocol::ids::{ChannelId, MemberId};
 
 /// Rejoins tried before giving up.
-pub(super) const ATTEMPTS: u32 = 5;
+pub(in crate::bots::voice) const ATTEMPTS: u32 = 5;
 /// The wait before the first one; each next one waits twice as long.
 const FIRST_MS: u64 = 1_000;
 /// How long a rejoined stay must last before a new failure starts the count again.
-pub(super) const STABLE_MS: u64 = 120_000;
+pub(in crate::bots::voice) const STABLE_MS: u64 = 120_000;
 
 /// Whether a stay that ended for `reason` is joined again.
-pub(super) const fn recoverable(reason: Option<VoiceLeftReason>) -> bool {
+pub(in crate::bots::voice) const fn recoverable(reason: Option<VoiceLeftReason>) -> bool {
     matches!(reason, None | Some(VoiceLeftReason::Disconnected))
 }
 
 /// Whether a failed join is worth another attempt: the relay or the media could not start,
 /// the engine was busy, or it did not answer. A refusal (forbidden, not found) is final.
-pub(super) fn transient(e: &zaun_voice::Error) -> bool {
+pub(in crate::bots::voice) fn transient(e: &zaun_voice::Error) -> bool {
     match e {
         zaun_voice::Error::Voice(_) => true,
         zaun_voice::Error::Audio(_) => false,
@@ -54,7 +39,7 @@ pub(super) fn transient(e: &zaun_voice::Error) -> bool {
 
 /// The bot's rejoins: at most one pending at a time.
 #[derive(Debug, Default)]
-pub(super) struct Recovery {
+pub(in crate::bots::voice) struct Recovery {
     pending: Option<Pending>,
     /// Attempts made since the last stay that lasted.
     attempts: u32,
@@ -74,7 +59,7 @@ struct Pending {
 impl Recovery {
     /// A stay in `channel` with `members` ended for `reason`: whether a rejoin is scheduled
     /// (otherwise the bot hears `ended`).
-    pub(super) fn ended(
+    pub(in crate::bots::voice) fn ended(
         &mut self,
         channel: ChannelId,
         reason: Option<VoiceLeftReason>,
@@ -102,7 +87,12 @@ impl Recovery {
     /// A moderator moved the bot to `to` (`voice.left{moved}`, specification §8.12: the
     /// client then joins `moved_to`): its join is due at once, and a failed one backs off as
     /// a rejoin does. `members` are the ones the bot was told about in the channel it left.
-    pub(super) fn moved(&mut self, to: ChannelId, members: Vec<MemberId>, now: u64) {
+    pub(in crate::bots::voice) fn moved(
+        &mut self,
+        to: ChannelId,
+        members: Vec<MemberId>,
+        now: u64,
+    ) {
         self.attempts = 0;
         self.pending = Some(Pending {
             channel: to,
@@ -123,21 +113,25 @@ impl Recovery {
     }
 
     /// The channel to join now, when an attempt is due; counts it.
-    pub(super) fn due(&mut self, now: u64) -> Option<ChannelId> {
+    pub(in crate::bots::voice) fn due(&mut self, now: u64) -> Option<ChannelId> {
         let channel = self.pending.as_ref().filter(|p| p.at_ms <= now)?.channel;
         self.attempts += 1;
         Some(channel)
     }
 
     /// The attempt joined; the members the bot was told about before.
-    pub(super) fn rejoined(&mut self, now: u64) -> Vec<MemberId> {
+    pub(in crate::bots::voice) fn rejoined(&mut self, now: u64) -> Vec<MemberId> {
         self.rejoined_at = Some(now);
         self.pending.take().map(|p| p.members).unwrap_or_default()
     }
 
     /// The attempt failed: `Ok` when another is scheduled, else the reason the first stay
     /// ended, for the bot.
-    pub(super) fn failed(&mut self, now: u64, retry: bool) -> Result<(), Option<VoiceLeftReason>> {
+    pub(in crate::bots::voice) fn failed(
+        &mut self,
+        now: u64,
+        retry: bool,
+    ) -> Result<(), Option<VoiceLeftReason>> {
         let Some(p) = self.pending.take() else {
             return Err(None);
         };
@@ -150,13 +144,16 @@ impl Recovery {
     }
 
     /// The bot joined, left or stopped: nothing is rejoined.
-    pub(super) fn cancel(&mut self) {
+    pub(in crate::bots::voice) fn cancel(&mut self) {
         *self = Self::default();
     }
 }
 
 /// Who joined and who left between `before` and `after` (both sorted).
-pub(super) fn changes(before: &[MemberId], after: &[MemberId]) -> (Vec<MemberId>, Vec<MemberId>) {
+pub(in crate::bots::voice) fn changes(
+    before: &[MemberId],
+    after: &[MemberId],
+) -> (Vec<MemberId>, Vec<MemberId>) {
     let joined = after
         .iter()
         .filter(|m| before.binary_search(m).is_err())
@@ -169,6 +166,3 @@ pub(super) fn changes(before: &[MemberId], after: &[MemberId]) -> (Vec<MemberId>
         .collect();
     (joined, left)
 }
-
-#[cfg(test)]
-mod tests;

@@ -11,8 +11,8 @@ use zaun_community_protocol::event::VoiceLeftReason;
 use zaun_community_protocol::ids::{ChannelId, MemberId};
 use zaun_voice::{JoinConfig, TrustHost, VoiceLink, VoiceOptions, VoiceSession};
 
-use super::super::recover;
 use super::Worker;
+use crate::bots::voice::recover;
 
 /// How long every participant a bot's stay reached may be unreachable before the stay ends
 /// and is joined again (a TURN server that restarted; see [`VoiceOptions::end_when_stranded`]).

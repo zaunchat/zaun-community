@@ -7,11 +7,11 @@ use zaun_community_engine::bot_policy::{BotEffect, BotLoad};
 use zaun_community_engine::transport::{Control, FileRef, Inbound, TransportRef};
 use zaun_community_protocol::ids::BotId;
 
-use super::super::conn::BotConn;
-use super::super::link::Link;
-use super::super::voice::{BotVoice, VoiceSetup};
-use super::super::{convert, upload};
 use super::Bridge;
+use crate::bots::conn::BotConn;
+use crate::bots::link::Link;
+use crate::bots::voice::{BotVoice, VoiceSetup};
+use crate::bots::{convert, upload};
 use crate::runtime::LocalOutbound;
 
 impl Bridge {

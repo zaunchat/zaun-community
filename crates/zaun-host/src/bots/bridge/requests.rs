@@ -6,11 +6,11 @@ use zaun_community_protocol::client::ClientEvent;
 use zaun_community_protocol::command::Command;
 use zaun_community_protocol::ids::{BotId, ChannelId};
 
-use super::super::conn::Waiter;
-use super::super::convert;
-use super::super::link::{Answer, Request};
-use super::super::upload::{self, PendingUpload};
 use super::Bridge;
+use crate::bots::conn::Waiter;
+use crate::bots::convert;
+use crate::bots::link::{Answer, Request};
+use crate::bots::upload::{self, PendingUpload};
 
 fn refuse(code: &str, message: impl std::fmt::Display) -> String {
     serde_json::json!({ "code": code, "message": message.to_string() }).to_string()

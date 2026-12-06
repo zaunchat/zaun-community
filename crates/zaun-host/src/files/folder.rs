@@ -13,6 +13,7 @@ use zaun_community_engine::transport::FileRef;
 use super::disk::{measure, move_into};
 use super::prepare::Prepares;
 use super::sending::Sending;
+
 /// The folder name under the SimpleX store.
 pub const FOLDER: &str = "zaun-attachments";
 

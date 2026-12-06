@@ -6,6 +6,7 @@ use std::path::Path;
 
 use zaun_community_engine::transport::FileRef;
 use zaun_community_protocol::crypto::Sha3Hasher;
+
 /// The name `file`'s upload goes under in `simplex-client`, which puts it on the file servers
 /// once and sends that one upload to every member who downloads it. Derived from ids only, so
 /// a restarted host finds the same upload.

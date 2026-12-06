@@ -1,4 +1,8 @@
-use super::*;
+use zaun_community_protocol::error_code::ErrorCode;
+use zaun_community_protocol::event::VoiceLeftReason;
+use zaun_community_protocol::ids::{ChannelId, MemberId};
+
+use super::recovery::{ATTEMPTS, Recovery, STABLE_MS, changes, recoverable, transient};
 
 const CH: ChannelId = ChannelId::from_bytes([2; 16]);
 
