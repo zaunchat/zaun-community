@@ -8,7 +8,7 @@ use crate::limits::{ACK_CHANNELS, RESUME_CHANNELS};
 
 impl CursorTable {
     /// `sync.ack` bodies: the member cursor plus channels advanced since the last ack, at
-    /// most 100 per body (§10.5).
+    /// most 500 per body (§10.5).
     pub(in crate::client) fn ack_bodies(&mut self) -> Vec<Ack> {
         let dirty: Vec<ChannelCursor> = std::mem::take(&mut self.dirty)
             .into_iter()
@@ -42,7 +42,7 @@ impl CursorTable {
         self.dirty.extend(tracked);
     }
 
-    /// `sync.resume` bodies for every tracked stream, at most 100 channels each (§10.3).
+    /// `sync.resume` bodies for every tracked stream, at most 500 channels each (§10.3).
     #[must_use]
     pub fn resume_bodies(&self) -> Vec<Resume> {
         let all: Vec<ChannelAfter> = self

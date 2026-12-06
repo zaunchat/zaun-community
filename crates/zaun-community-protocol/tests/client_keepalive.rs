@@ -83,16 +83,16 @@ fn every_fragment_counts_toward_the_next_ack() {
     let (mut host, mut s, c) = bound_setup();
     // One member event, cut into many small fragments: each is a message of the window.
     let mut big = member_event(c, 1);
-    big["body"]["pad"] = json!("x".repeat(4_000));
+    big["body"]["pad"] = json!("x".repeat(8_000));
     let messages = frame(&big.to_string(), 400);
-    assert!(messages.len() >= 8, "{}", messages.len());
+    assert!(messages.len() >= 16, "{}", messages.len());
     feed(&mut s, messages, NOW);
     s.poll_timeouts(NOW + ACK_LINGER_MS);
     assert_eq!(kinds(&mut host, &mut s), ["sync.ack"]);
 }
 
 #[test]
-fn signals_do_not_count_toward_the_next_ack() {
+fn signals_count_on_their_own_and_make_an_ack_due_at_eight() {
     let (mut host, mut s, c) = bound_setup();
     let typing = event_value(
         c,
@@ -102,13 +102,26 @@ fn signals_do_not_count_toward_the_next_ack() {
         "signal.typing",
         json!({"channel_id": "AQEBAQEBAQEBAQEBAQEBAQ", "member_ids": []}),
     );
-    for _ in 0..20 {
-        feed(&mut s, whole(&typing), NOW);
+    // Sixteen frames (the welcome and 15 events) make an ack due; it resets both counts.
+    for seq in 1..=15 {
+        feed(&mut s, whole(&member_event(c, seq)), NOW);
     }
     s.poll_timeouts(NOW + ACK_LINGER_MS);
+    assert_eq!(kinds(&mut host, &mut s), ["sync.ack"]);
+    // Seven signal-only frames and ten frames: nothing is due yet.
+    let t = NOW + 1_000;
+    for _ in 0..7 {
+        feed(&mut s, whole(&typing), t);
+    }
+    for seq in 16..=25 {
+        feed(&mut s, whole(&member_event(c, seq)), t);
+    }
+    s.poll_timeouts(t + ACK_LINGER_MS);
     assert!(kinds(&mut host, &mut s).is_empty());
-    s.poll_timeouts(NOW + 30_000 + ACK_LINGER_MS);
-    assert!(kinds(&mut host, &mut s).is_empty());
+    // The host sends at most 8 signal-only messages without an ack (§10.5).
+    feed(&mut s, whole(&typing), t);
+    s.poll_timeouts(t + 2 * ACK_LINGER_MS);
+    assert_eq!(kinds(&mut host, &mut s), ["sync.ack"]);
 }
 
 #[test]

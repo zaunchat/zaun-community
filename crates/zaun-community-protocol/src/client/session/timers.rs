@@ -16,8 +16,8 @@ const ACK_IDS: usize = 16;
 impl Session {
     /// Drives timers at `now_ms`: discards stale fragment reassemblies, resends due requests
     /// with the same text (commands only once the welcome is verified), abandons requests
-    /// after the give-up time, and queues a `sync.ack` when 30 s passed with unacked frames or
-    /// when a refused ack's retry time has come.
+    /// after the give-up time, and queues a `sync.ack` when 15 s passed since the first
+    /// unacked frame or when a refused ack's retry time has come.
     pub fn poll_timeouts(&mut self, now_ms: u64) -> Vec<ClientEvent> {
         let mut out = Vec::new();
         self.reassembler.expire(now_ms);
@@ -116,7 +116,7 @@ impl Session {
     }
 
     /// Whether a `sync.ack` is due at `now_ms`: a refused ack's retry time has come, or, with
-    /// no retry pending, the 8-frame / 30 s cadence (§10.5). A pending retry holds back the
+    /// no retry pending, the 16-frame / 15 s cadence or 8 signal-only frames (§10.5). A pending retry holds back the
     /// cadence, so nothing is acked before the host's `retry_after_ms`.
     pub(super) fn ack_due(&self, now_ms: u64) -> bool {
         self.ack_retry_ms

@@ -58,9 +58,12 @@ pub struct SessionConfig {
     pub text_budget: usize,
     /// Retry schedule (§7.3).
     pub retry: RetryPolicy,
-    /// Ack after this many received frames (§10.5: at most 8).
+    /// Ack after this many received frames (§10.5: at most 16).
     pub ack_every_frames: u32,
-    /// Ack after this long while frames arrive (§10.5: at most 30 s).
+    /// Ack after this many received signal-only frames (§10.5: at most 8, the host's cap on
+    /// signals sent without an ack).
+    pub ack_every_signals: u32,
+    /// Ack this long after the first frame not yet acked (§10.5: at most 15 s).
     pub ack_every_ms: u64,
     /// Keep receiving live pushes while idle (§10.5): a `sync.ack` after
     /// [`super::KEEP_ALIVE_MS`] without sending anything, and a `sync.resume` after
@@ -71,7 +74,7 @@ pub struct SessionConfig {
 
 impl SessionConfig {
     /// Defaults for `host` and `community_id`: version 1, `frag`, the §7.3 schedule, the
-    /// §10.5 ack cadence (8 frames / 30 s) and the keep-alive.
+    /// §10.5 ack cadence (16 frames / 15 s, 8 signal-only frames) and the keep-alive.
     #[must_use]
     pub fn new(host: ExpectedHost, community_id: Option<CommunityId>) -> Self {
         Self {
@@ -88,8 +91,9 @@ impl SessionConfig {
                 .collect(),
             text_budget: DEFAULT_TEXT_BUDGET,
             retry: RetryPolicy::SPEC,
-            ack_every_frames: 8,
-            ack_every_ms: 30_000,
+            ack_every_frames: 16,
+            ack_every_signals: 8,
+            ack_every_ms: 15_000,
             keep_alive: true,
         }
     }

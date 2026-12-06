@@ -5,6 +5,7 @@ mod receive;
 mod respond;
 mod sync;
 mod timers;
+mod view;
 mod welcome;
 
 use std::collections::VecDeque;
@@ -33,7 +34,7 @@ pub enum SessionState {
 
 /// How long a due `sync.ack` waits for a command to go with (§10.5). A SimpleX connection
 /// sends one message at a time, so a command sent right after a lone ack would wait a relay
-/// round trip behind it; the cadence (8 frames or 30 s) has room for this. It is the §5.4
+/// round trip behind it; the cadence (16 frames or 15 s) has room for this. It is the §5.4
 /// packing hold, which no frame may exceed.
 pub const ACK_LINGER_MS: u64 = 100;
 
@@ -103,7 +104,11 @@ impl Session {
     /// A session that has sent nothing yet; call [`Session::hello`] first.
     #[must_use]
     pub fn new(config: SessionConfig) -> Self {
-        let ack = AckClock::new(config.ack_every_frames, config.ack_every_ms);
+        let ack = AckClock::new(
+            config.ack_every_frames,
+            config.ack_every_signals,
+            config.ack_every_ms,
+        );
         Self {
             binding: config.binding,
             config,

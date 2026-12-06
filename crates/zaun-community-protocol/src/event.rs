@@ -9,8 +9,8 @@ mod macros;
 mod voice;
 
 pub use body::{
-    BotRemoved, ChannelCreated, ChannelDeleted, ChannelsReordered, CommandsUpdated,
-    DescriptorUpdated, DmClosed, EphemeralOp, FailReason, InteractionAutocomplete,
+    ActivityEntry, BotRemoved, ChannelActivity, ChannelCreated, ChannelDeleted, ChannelsReordered,
+    CommandsUpdated, DescriptorUpdated, DmClosed, EphemeralOp, FailReason, InteractionAutocomplete,
     InteractionFailed, InteractionMessage, InteractionModal, MemberLeft, MemberRemoved,
     MemberRolesUpdated, MemberTimedOut, MembershipUpdated, MessageCreated, MessageDeleted,
     MessageUpdated, MessagesBulkDeleted, PresenceSignal, PresenceSignals, ReactionChanged,
@@ -80,6 +80,8 @@ macros::events! {
     // Flow control (§10.5): the host left out pushes (a stall, or a member gone inactive);
     // the client catches up with `sync.resume`.
     "sync.resume_hint" => SyncResumeHint(Empty) [Live];
+    // Tiered push (§10.5): the heads of channels whose events a non-viewer was not sent.
+    "channel.activity" => ChannelActivity(ChannelActivity) [Live];
 }
 
 /// The result of decoding an event: known, or an unknown `type` that the client ignores

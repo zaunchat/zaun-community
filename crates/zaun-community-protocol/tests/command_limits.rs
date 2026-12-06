@@ -136,11 +136,11 @@ fn list_limits() {
     ok("report.create", evidence(20));
     too_large("report.create", evidence(21), "evidence_message_ids", 20);
     let resume = |n: usize| json!({"member_after": 0, "channels": ids(n).iter().map(|c| json!({"channel_id": c, "after": 0})).collect::<Vec<_>>()});
-    ok("sync.resume", resume(100));
-    too_large("sync.resume", resume(101), "channels", 100);
+    ok("sync.resume", resume(500));
+    too_large("sync.resume", resume(501), "channels", 500);
     let ack = |n: usize| json!({"member": 0, "channels": ids(n).iter().map(|c| json!({"channel_id": c, "seq": 1})).collect::<Vec<_>>()});
-    ok("sync.ack", ack(100));
-    too_large("sync.ack", ack(101), "channels", 100);
+    ok("sync.ack", ack(500));
+    too_large("sync.ack", ack(501), "channels", 500);
     let hello = |caps: Vec<String>| json!({"versions": {"min": 1, "max": 1}, "client_nonce": "A".repeat(43), "capabilities": caps, "community_id": null});
     ok("session.hello", hello(vec!["c".repeat(64); 32]));
     too_large(
