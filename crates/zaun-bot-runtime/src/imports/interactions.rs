@@ -50,9 +50,9 @@ impl interactions::Host for State {
         interaction_id: String,
         r: Response,
     ) -> Result<Option<String>, HostError> {
-        let guard = std::sync::Arc::clone(&self.guard);
-        let mut current = guard.lock().map_err(|_| host_error("INTERNAL", None))?;
-        let this = current.as_mut().filter(|g| g.id == interaction_id);
+        let guards = std::sync::Arc::clone(&self.guards);
+        let mut all = guards.lock().map_err(|_| host_error("INTERNAL", None))?;
+        let this = all.get_mut(&interaction_id);
         if let Some(g) = this.as_ref().filter(|g| g.deferred) {
             let component = g.component;
             return match &r {

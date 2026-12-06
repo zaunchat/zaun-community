@@ -22,7 +22,7 @@ use crate::kv::Kv;
 use crate::limits::Limits;
 use crate::link::HostLink;
 use crate::report::{LogLevel, RuntimeReport};
-use crate::state::{Guard, LogSink, State, TimerCmd};
+use crate::state::{Guards, LogSink, State, TimerCmd};
 use crate::v1::World;
 
 /// Bytes of stderr one instance may write in its lifetime; writing more traps it.
@@ -47,7 +47,7 @@ pub(crate) struct Parts {
     pub(crate) limits: Limits,
     pub(crate) kv_path: Option<PathBuf>,
     pub(crate) reports: Sender<RuntimeReport>,
-    pub(crate) guard: Arc<Mutex<Option<Guard>>>,
+    pub(crate) guards: Guards,
     pub(crate) config: Vec<(String, String)>,
     /// The contract the component was built against.
     pub(crate) world: World,
@@ -108,7 +108,7 @@ impl Instance {
             log: LogSink::new(parts.bot_id.clone(), parts.reports.clone()),
             timers: Vec::new(),
             next_timer: 0,
-            guard: Arc::clone(&parts.guard),
+            guards: Arc::clone(&parts.guards),
             call_started: crate::clock::now(),
             waited: std::cell::Cell::default(),
         };

@@ -1,6 +1,7 @@
 //! The per-instance store data: WASI context, limits, grants, the host link, storage, log
 //! sink, pending timer requests and the auto-defer guard.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -74,11 +75,11 @@ pub(crate) enum TimerCmd {
     Cancel(u64),
 }
 
-/// The interaction an `on-interaction` call is handling, shared with the watchdog.
-#[derive(Debug, Default)]
+/// An interaction the bot has not finished handling, shared by the runtime (which adds it
+/// as it arrives), the watchdog (which defers it) and the bot's imports (which route a late
+/// answer).
+#[derive(Debug)]
 pub(crate) struct Guard {
-    /// Its id.
-    pub(crate) id: String,
     /// A component click (auto-defer with `DEFERRED_UPDATE_MESSAGE`; otherwise with an
     /// ephemeral `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE`).
     pub(crate) component: bool,
@@ -86,7 +87,13 @@ pub(crate) struct Guard {
     pub(crate) responded: bool,
     /// The watchdog sent the deferred response.
     pub(crate) deferred: bool,
+    /// When the watchdog defers it: 2.5 s after it reached the runtime.
+    pub(crate) due: Instant,
 }
+
+/// The bot's interactions by id. One is added when it reaches the runtime and removed when
+/// its handler returns; those still queued when the bot unloads go with the map.
+pub(crate) type Guards = Arc<Mutex<HashMap<String, Guard>>>;
 
 /// Store data of one bot instance.
 pub(crate) struct State {
@@ -100,7 +107,7 @@ pub(crate) struct State {
     pub(crate) log: LogSink,
     pub(crate) timers: Vec<TimerCmd>,
     pub(crate) next_timer: u64,
-    pub(crate) guard: Arc<Mutex<Option<Guard>>>,
+    pub(crate) guards: Guards,
     /// When the current export call started, and the time it has spent waiting on the host
     /// (engine answers, HTTP, joining voice), which does not count against its CPU limit.
     pub(crate) call_started: Instant,

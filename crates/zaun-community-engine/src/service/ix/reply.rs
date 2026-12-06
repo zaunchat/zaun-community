@@ -34,7 +34,7 @@ pub(super) fn channel(
         .ok_or_else(|| ErrorBody::not_found().into())
 }
 
-fn metadata(row: &InteractionRow) -> Result<InteractionMetadata, ServiceError> {
+pub(super) fn metadata(row: &InteractionRow) -> Result<InteractionMetadata, ServiceError> {
     let kind = InteractionType::try_from(row.kind).map_err(ServiceError::Internal)?;
     Ok(InteractionMetadata {
         interaction_id: row.id,

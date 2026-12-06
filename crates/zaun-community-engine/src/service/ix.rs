@@ -10,6 +10,7 @@
 //! - Interactions are charged like every command (`commands`); a separate `interactions`
 //!   rate category is not wired into the limiter yet.
 
+mod auto_defer;
 mod commands;
 mod create;
 mod deliver;
