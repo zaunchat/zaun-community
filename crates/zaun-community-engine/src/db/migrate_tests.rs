@@ -1,4 +1,4 @@
-use crate::db::migrate::*;
+use super::*;
 
 fn conn() -> Connection {
     let conn = Connection::open_in_memory().unwrap();

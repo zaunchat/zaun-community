@@ -7,7 +7,10 @@ use std::time::Duration;
 use rusqlite::config::DbConfig;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
-use crate::db::{BUSY_TIMEOUT_MS, DbError, MIGRATIONS, SCHEMA_VERSION, file, migrate};
+use crate::db::{DbError, MIGRATIONS, SCHEMA_VERSION, file, migrate};
+
+/// `busy_timeout` in milliseconds (`schema.md`, "Connection settings").
+pub const BUSY_TIMEOUT_MS: u64 = 5_000;
 
 /// Compiled statements kept per connection.
 const STATEMENT_CACHE: usize = 256;

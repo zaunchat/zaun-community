@@ -5,7 +5,7 @@ use zaun_community_protocol::limits::PAGE_BYTES;
 
 use crate::prelude::*;
 use crate::repo::members;
-use crate::repo::members::pages as mr_list;
+use crate::repo::members::pages;
 use crate::repo::members::pages::PageQuery;
 use crate::service::common::budget::{fit, json_len};
 use crate::service::common::views;
@@ -37,7 +37,7 @@ pub fn list(ctx: &mut Ctx<'_>, body: &List) -> Handled {
         order: body.order.unwrap_or_default(),
         joined_after: body.joined_after,
     };
-    let ids = mr_list::page(ctx.tx, c, &query)?;
+    let ids = pages::page(ctx.tx, c, &query)?;
     let next = (ids.len() > limit)
         .then(|| ids.get(limit.saturating_sub(1)).copied())
         .flatten();
