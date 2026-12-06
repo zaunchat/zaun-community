@@ -1,7 +1,7 @@
 //! `address`, `id` and `status`: read-only, safe while the daemon runs (they never open the
 //! SimpleX store), and never print secrets.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use zaun_community_engine::CreationPolicy;
 use zaun_community_protocol::b64;
@@ -11,7 +11,8 @@ use crate::config::FileConfig;
 use crate::error::HostError;
 use crate::keyfile;
 use crate::lock::StoreLock;
-use crate::passphrase::{PASSPHRASE_ENV, Passphrase};
+use crate::passphrase::PassphraseSource;
+use crate::secret_file;
 
 /// Prints the address the last `run` wrote.
 pub(super) fn address(config: &FileConfig) -> Result<(), HostError> {
@@ -30,7 +31,7 @@ pub(super) fn address(config: &FileConfig) -> Result<(), HostError> {
 
 /// Prints the host id and public key (base64url), for owners creating a delegation.
 pub(super) fn id(config: &FileConfig) -> Result<(), HostError> {
-    let key = keyfile::load(&config.layout().host_key())?;
+    let key = keyfile::load(&config.host_key_file)?;
     let public = key.public_key();
     drop(key);
     say!("host_id: {}", host_id(&public).to_b64());
@@ -54,7 +55,11 @@ fn check(ok: &mut bool, label: &str, result: Result<String, String>) {
 }
 
 /// Checks the configuration, files and permissions; fails when any check fails.
-pub(super) fn status(config_path: &Path) -> Result<(), HostError> {
+/// `passphrase_flag` is `--passphrase-file`.
+pub(super) fn status(
+    config_path: &Path,
+    passphrase_flag: Option<PathBuf>,
+) -> Result<(), HostError> {
     say!("config: {}", config_path.display());
     let config = FileConfig::load(config_path)?;
     let layout = config.layout();
@@ -62,17 +67,24 @@ pub(super) fn status(config_path: &Path) -> Result<(), HostError> {
     say!("data_dir: {}", config.data_dir.display());
     let running = StoreLock::is_held(&layout.simplex_dir());
     say!("running: {}", if running { "yes" } else { "no" });
-    let key = keyfile::load(&layout.host_key())
+    let key = keyfile::load(&config.host_key_file)
         .map(|k| format!("host id {}", host_id(&k.public_key()).to_b64()))
         .map_err(|e| e.to_string());
     check(&mut ok, "host.key", key);
-    let passphrase = if std::env::var_os(PASSPHRASE_ENV).is_some() {
-        Ok(format!("from ${PASSPHRASE_ENV}"))
-    } else {
-        Passphrase::read_file(&config.passphrase_file)
-            .map(|_| format!("{} (mode ok)", config.passphrase_file.display()))
+    // A missing secret.key is made by the next `run` (a host from before it existed).
+    let secret = if config.secret_key_file.exists() {
+        secret_file::load(&config.secret_key_file)
+            .map(|_| format!("{} (mode ok)", config.secret_key_file.display()))
             .map_err(|e| e.to_string())
+    } else {
+        Ok("not there yet: the next run makes it".to_owned())
     };
+    check(&mut ok, "secret.key", secret);
+    let source = PassphraseSource::current(passphrase_flag.as_deref(), &config.passphrase_file);
+    let passphrase = source
+        .read()
+        .map(|_| format!("from {} (ok)", source.describe()))
+        .map_err(|e| e.to_string());
     check(&mut ok, "store passphrase", passphrase);
     let db = std::fs::metadata(layout.host_db())
         .map(|m| format!("{} bytes", m.len()))

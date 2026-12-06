@@ -1,5 +1,6 @@
-//! The `simplex-client` store passphrase: from `ZAUN_HOST_PASSPHRASE`, or from a passphrase
-//! file (mode 0600). Never from the configuration file.
+//! The `simplex-client` store passphrase: from `--passphrase-file`, `ZAUN_HOST_PASSPHRASE`, a
+//! systemd credential, or a passphrase file (mode 0600), in that order ([`PassphraseSource`]).
+//! Never from the configuration file.
 
 use std::fmt;
 use std::path::Path;
@@ -7,6 +8,10 @@ use std::path::Path;
 use zeroize::Zeroizing;
 
 use crate::private_file::{self, PrivateFileError};
+
+mod source;
+
+pub use source::{CREDENTIAL_NAME, CREDENTIALS_DIR_ENV, PassphraseSource};
 
 /// The environment variable that overrides the passphrase file.
 pub const PASSPHRASE_ENV: &str = "ZAUN_HOST_PASSPHRASE";

@@ -76,6 +76,10 @@ pub enum WelcomeError {
     /// The delegation does not name this host or lacks `OPERATE` (§4.2).
     #[error("the delegation does not authorise this host")]
     Delegation,
+    /// The address the client dialled is not one of the delegation's `host_addresses`
+    /// (§4.2 field 5): another party relays the host, so no secret may go to it.
+    #[error("the dialled address is not delegated to this host")]
+    HostAddressNotDelegated,
     /// The rotation chain is longer than the client knows; fetch `community.rotations`.
     #[error("the rotation chain is incomplete")]
     ChainIncomplete,

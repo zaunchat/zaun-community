@@ -203,6 +203,12 @@ random_id!(
     /// A host-issued challenge that a signed proof must echo.
     Challenge, 32
 );
+random_id!(
+    /// One life of a host database (`host_meta` `incarnation`): new on first start, after
+    /// `zaun-host restore` and after `zaun-host import`. A client whose stored incarnation
+    /// differs drops its cursors and resyncs (specification §6.3).
+    Incarnation, 16
+);
 
 impl RoleId {
     /// The `@everyone` role of every community (specification §2, permissions §2.1).

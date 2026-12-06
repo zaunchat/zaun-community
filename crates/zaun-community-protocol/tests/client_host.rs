@@ -18,7 +18,7 @@ use zaun_community_protocol::envelope::{
     CommandEnvelope, ErrorBody, ResponseEnvelope, parse_command,
 };
 use zaun_community_protocol::framing::{Inbound, Pushed, Reassembler, classify};
-use zaun_community_protocol::ids::{Challenge, CommunityId, Nonce, RequestId};
+use zaun_community_protocol::ids::{Challenge, CommunityId, Incarnation, Nonce, RequestId};
 use zaun_community_protocol::signed::{HostSessionProof, SignedObject};
 
 #[derive(Debug)]
@@ -30,6 +30,8 @@ pub struct FakeHost {
     pub proof_key: Option<SecretKey>,
     /// `session.welcome.attachments`.
     pub attachments: Option<HostAttachments>,
+    /// `session.welcome.incarnation`.
+    pub incarnation: Incarnation,
     reassembler: Reassembler,
 }
 
@@ -47,6 +49,7 @@ impl FakeHost {
             budget: BUDGET,
             proof_key: None,
             attachments: None,
+            incarnation: Incarnation::from_bytes([0x1c; 16]),
             reassembler: Reassembler::new(),
         }
     }
@@ -121,6 +124,7 @@ impl FakeHost {
             host_public_key,
             host_id,
             host_challenge: self.challenge,
+            incarnation: self.incarnation,
             proof: proof
                 .sign(self.proof_key.as_ref().unwrap_or(&self.key))
                 .unwrap()
@@ -159,10 +163,7 @@ pub fn bound_session(host: &mut FakeHost, genesis: &Genesis) -> Session {
 
 /// [`bound_session`] without the keep-alive (§10.5): for tests that let hours pass.
 pub fn bound_quiet_session(host: &mut FakeHost, genesis: &Genesis) -> Session {
-    let mut config = zaun_community_protocol::client::SessionConfig::new(
-        zaun_community_protocol::client::ExpectedHost::Key(key(HOST).public_key()),
-        Some(genesis.community_id()),
-    );
+    let mut config = config(Some(genesis.community_id()));
     config.keep_alive = false;
     bound_with(host, genesis, Session::new(config))
 }

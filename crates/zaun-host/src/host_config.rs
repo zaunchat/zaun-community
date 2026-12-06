@@ -27,6 +27,10 @@ pub struct HostConfig {
     pub simplex_dir: PathBuf,
     /// The host signing key.
     pub host_key: SecretKey,
+    /// The host secret file (`secret.key`, default `<data_dir>/secret.key`): loaded at
+    /// start, made on the first start when missing. Invitation secrets and the sealing key
+    /// of secrets at rest derive from it, never from [`HostConfig::host_key`].
+    pub secret_key_file: PathBuf,
     /// The `simplex-client` store passphrase.
     pub passphrase: Passphrase,
     /// SMP relays. Empty means the official SimpleX servers: `simplex-client` falls back to
@@ -106,6 +110,7 @@ impl HostConfig {
         let data_dir = data_dir.into();
         Self {
             simplex_dir: data_dir.join("simplex"),
+            secret_key_file: data_dir.join("secret.key"),
             data_dir,
             host_key,
             passphrase,
@@ -125,15 +130,15 @@ impl HostConfig {
         }
     }
 
-    /// The daemon's configuration: `host.key` from the data directory, the passphrase from
-    /// `ZAUN_HOST_PASSPHRASE` or the passphrase file.
+    /// The daemon's configuration: the host key from `[keys] host_key_file`, the passphrase
+    /// as [`Passphrase::resolve`] finds it.
     ///
     /// # Errors
     /// [`HostError`] when the key or the passphrase is missing or unsafe.
     pub fn from_file(file: &FileConfig) -> Result<Self, HostError> {
         let layout = file.layout();
-        let key = keyfile::load(&layout.host_key())?;
-        let passphrase = Passphrase::from_env_or_file(&file.passphrase_file)?;
+        let key = keyfile::load(&file.host_key_file)?;
+        let (passphrase, _) = Passphrase::resolve(file)?;
         let mut config = Self::new(
             file.data_dir.clone(),
             key,
@@ -141,6 +146,7 @@ impl HostConfig {
             file.smp_servers.clone(),
         );
         config.simplex_dir = layout.simplex_dir();
+        config.secret_key_file.clone_from(&file.secret_key_file);
         config.xftp_servers.clone_from(&file.xftp_servers);
         config.max_connections = file.max_connections;
         config.in_flight_window = file.in_flight_window;

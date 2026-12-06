@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 use zaun_community_engine::clock::SystemClock;
 use zaun_community_engine::export::{Authority, ImportPreview};
-use zaun_community_engine::{Engine, EngineConfig};
+use zaun_community_engine::{Engine, EngineConfig, HostKeys};
 use zaun_community_protocol::ids::CommunityId;
 use zaun_community_protocol::json::SignedJson;
 use zeroize::Zeroizing;
@@ -19,7 +19,7 @@ use crate::error::HostError;
 use crate::files::Store;
 use crate::keyfile;
 use crate::lock::StoreLock;
-use crate::private_file;
+use crate::{private_file, secret_file};
 
 /// Longest bundle passphrase file, in bytes.
 const PASSPHRASE_FILE_MAX: usize = 1024;
@@ -38,14 +38,19 @@ fn passphrase(path: &Path) -> Result<Zeroizing<Vec<u8>>, HostError> {
     Ok(bytes)
 }
 
-/// The store lock (so `run` is not serving) and the engine on `host.db`.
+/// The store lock (so `run` is not serving) and the engine on `host.db`, as this host: its
+/// key files are where `[keys]` says (`secret.key` is made when a host from before it has
+/// none, as `run` would).
 pub(super) fn engine(config: &FileConfig) -> Result<(StoreLock, Engine), HostError> {
     let layout = config.layout();
     let lock = StoreLock::acquire(&layout.simplex_dir())?;
-    let key = keyfile::load(&layout.host_key())?;
+    let keys = HostKeys {
+        host: keyfile::load(&config.host_key_file)?,
+        secret: secret_file::load_or_create(&config.secret_key_file)?,
+    };
     let engine = Engine::open(
         &layout.host_db(),
-        key,
+        keys,
         EngineConfig::default(),
         Arc::new(SystemClock),
     )?;
@@ -164,6 +169,9 @@ pub(super) fn import(
     let mut store = Store::new(&config.layout().simplex_dir());
     let summary =
         engine.import_community(&mut opener, &mut store, authority.as_ref(), &approval)?;
+    // Streams this host numbered before mean nothing to the imported community's members,
+    // and the other way round: every client resyncs (§6.3).
+    engine.regenerate_incarnation()?;
     say!(
         "imported community {} (descriptor revision {}, delegation epoch {})",
         summary.community_id.to_b64(),

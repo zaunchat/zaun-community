@@ -58,4 +58,11 @@ pub enum DbError {
     /// Any other SQLite error.
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
+    /// `secret.key` is not the host secret `host.db`'s secrets were sealed under: a lost
+    /// or replaced file (restore it from the backup that holds this `host.db`).
+    #[error("secret.key does not match host.db (restore the secret.key that belongs to it)")]
+    SecretKeyMismatch,
+    /// The OS random source failed.
+    #[error("the random number generator failed")]
+    Rng,
 }

@@ -1,42 +1,50 @@
 //! Invitation secrets and links (specification §8.6).
 
+use hkdf::SimpleHkdf;
 use rusqlite::Connection;
 use serde_json::{Map, Value};
+use sha3::Sha3_256;
 use zaun_community_protocol::command::object::{AdmissionOverrides, AdmissionPolicy};
-use zaun_community_protocol::crypto::{SecretKey, Sha3Hasher, content_hash};
+use zaun_community_protocol::crypto::content_hash;
 use zaun_community_protocol::encoding::Writer;
 use zaun_community_protocol::ids::{CommunityId, HostId, InviteId, InviteSecret, RequestId};
 use zaun_community_protocol::signed::{CommunityDescriptor, HostDelegation, SignedObject};
 
 use super::{Ctx, HostInfo, ServiceError};
+use crate::HostSecret;
 use crate::repo::{communities, invites};
 
 /// The command whose stored response carries an invitation secret.
 const CREATE: &str = "invite.create";
 
 /// The secret of invitation `invite` of community `c`, created by request `request`:
-/// `SHA3-256("zaun/v1/invite-secret" ‖ 0x00 ‖ host secret key ‖ c ‖ invite ‖ request)`.
+/// `HKDF-SHA3-256(salt = "zaun/v1/invite-secret", ikm = host secret, info = c ‖ invite ‖
+/// request)`, 32 bytes.
 ///
-/// SPEC: §8.6 asks only for 32 unpredictable bytes. Derived from the host's own key and the
-/// command's `request_id`, the secret can be computed again for a retried `invite.create`
-/// (§7.3) while the idempotency record, which holds that `request_id` for 24 h, keeps no
-/// secret (schema.md: only `secret_hash` is stored). Without `host.key` it is as
-/// unpredictable as a random one, and once the record is gone not even the host can
-/// compute it again.
+/// SPEC: §8.6 asks only for 32 unpredictable bytes. Derived from the host secret
+/// (`secret.key`, never the signing key) and the command's `request_id`, the secret can be
+/// computed again for a retried `invite.create` (§7.3) while the idempotency record, which
+/// holds that `request_id` for 24 h, keeps no secret (schema.md: only `secret_hash` is
+/// stored). Without `secret.key` it is as unpredictable as a random one, and once the record
+/// is gone not even the host can compute it again.
 #[must_use]
 pub fn derive_secret(
-    host: &SecretKey,
+    secret: &HostSecret,
     c: CommunityId,
     invite: InviteId,
     request: RequestId,
 ) -> InviteSecret {
-    let mut h = Sha3Hasher::new();
-    h.update(b"zaun/v1/invite-secret\0");
-    h.update(host.expose_secret());
-    h.update(c.as_bytes());
-    h.update(invite.as_bytes());
-    h.update(request.as_bytes());
-    InviteSecret::from_bytes(h.finalize())
+    let mut info = Vec::with_capacity(32 + 16 + 16);
+    info.extend_from_slice(c.as_bytes());
+    info.extend_from_slice(invite.as_bytes());
+    info.extend_from_slice(request.as_bytes());
+    let mut out = [0u8; 32];
+    // 32 bytes is far below HKDF's limit (255 × 32), so `expand` cannot fail.
+    let _ = SimpleHkdf::<Sha3_256>::new(Some(b"zaun/v1/invite-secret"), secret.expose_secret())
+        .expand(&info, &mut out);
+    let derived = InviteSecret::from_bytes(out);
+    zeroize::Zeroize::zeroize(&mut out);
+    derived
 }
 
 /// The response JSON of `command` as its idempotency record stores it: an `invite.create`
@@ -89,7 +97,7 @@ pub(crate) fn restore_response(
     else {
         return Ok(json);
     };
-    let secret = derive_secret(&host.key, c, invite, request);
+    let secret = derive_secret(&host.secret, c, invite, request);
     let matches =
         invites::get(conn, c, invite)?.is_some_and(|r| r.secret_hash == secret_hash(&secret));
     if !matches {

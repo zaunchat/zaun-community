@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use crossbeam_channel::Sender;
 use zaun_community_engine::bot_policy::{BotLoad, bot_ref};
 use zaun_community_engine::transport::TransportRef;
-use zaun_community_protocol::client::{ExpectedHost, Session, SessionConfig};
+use zaun_community_protocol::client::{Dialled, ExpectedHost, Session, SessionConfig};
 use zaun_community_protocol::command::object::Binding;
 use zaun_community_protocol::command::object::Capabilities;
 use zaun_community_protocol::ids::{BotId, CommunityId, MemberId, RequestId};
@@ -53,6 +53,8 @@ impl BotConn {
             community_id: load.community,
             member_id: load.member_id,
         });
+        // The local link reaches this host itself: there is no address to check (§4.2).
+        config.dialled = Dialled::Local;
         // Nothing is relayed: large frames are fine, and acks can wait for 32 frames.
         config.ack_every_frames = 8;
         Self {

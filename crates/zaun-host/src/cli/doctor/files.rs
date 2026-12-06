@@ -3,14 +3,10 @@
 use std::fs::File;
 use std::path::Path;
 
-use zaun_community_protocol::crypto::host_id;
-
 use super::{Report, sqlite};
 use crate::config::FileConfig;
-use crate::keyfile;
 use crate::layout::Layout;
 use crate::lock::{self, LockState};
-use crate::passphrase::{PASSPHRASE_ENV, Passphrase};
 use crate::private_file;
 
 /// The `simplex-client` store file in `simplex/` (`client/spawn.rs`, `STORE_FILE`).
@@ -104,32 +100,6 @@ fn dir_mode(report: &mut Report, label: &str, dir: &Path, meta: &std::fs::Metada
         ),
         Some(m) => report.ok(label, format!("{} (mode {m:o})", dir.display())),
         None => report.ok(label, format!("{} exists", dir.display())),
-    }
-}
-
-/// The host key and the store passphrase, through the loaders `run` uses (mode 0600 or
-/// stricter, size). Only the host id, which is public, is shown.
-pub(super) fn secrets(config: &FileConfig, passphrase_env: bool, report: &mut Report) {
-    match keyfile::load(&config.layout().host_key()) {
-        Ok(key) => report.ok(
-            "host.key",
-            format!(
-                "mode ok, 64 bytes, host id {}",
-                host_id(&key.public_key()).to_b64()
-            ),
-        ),
-        Err(e) => report.fail("host.key", e.to_string()),
-    }
-    let passphrase = if passphrase_env {
-        Passphrase::from_env_or_file(&config.passphrase_file)
-            .map(|_| format!("from ${PASSPHRASE_ENV} (the file is not read)"))
-    } else {
-        Passphrase::read_file(&config.passphrase_file)
-            .map(|_| format!("{} (mode ok)", config.passphrase_file.display()))
-    };
-    match passphrase {
-        Ok(detail) => report.ok("store passphrase", detail),
-        Err(e) => report.fail("store passphrase", e.to_string()),
     }
 }
 

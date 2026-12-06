@@ -21,7 +21,7 @@ use std::sync::Arc;
 use tempfile::TempDir;
 use zaun_community_engine::clock::ManualClock;
 use zaun_community_engine::transport::{Inbound, MemoryTransport};
-use zaun_community_engine::{CreationPolicy, Engine, EngineConfig};
+use zaun_community_engine::{CreationPolicy, Engine, EngineConfig, HostKeys, HostSecret};
 use zaun_community_protocol::crypto::{SECRET_KEY_LEN, SecretKey};
 
 /// 2026-11-24T00:00:00Z.
@@ -35,6 +35,8 @@ pub struct Net {
     pub dir: TempDir,
     pub path: PathBuf,
     host_key: [u8; SECRET_KEY_LEN],
+    /// The host secret (`secret.key`).
+    pub secret: HostSecret,
     pub config: EngineConfig,
 }
 
@@ -52,14 +54,13 @@ impl Net {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("host.db");
         let host_key = *SecretKey::generate().unwrap().expose_secret();
+        let secret = HostSecret::generate().unwrap();
         let clock = Arc::new(ManualClock::new(T0));
-        let engine = Engine::open(
-            &path,
-            SecretKey::from_bytes(&host_key),
-            config.clone(),
-            clock.clone(),
-        )
-        .unwrap();
+        let keys = HostKeys {
+            host: SecretKey::from_bytes(&host_key),
+            secret: secret.clone(),
+        };
+        let engine = Engine::open(&path, keys, config.clone(), clock.clone()).unwrap();
         Self {
             engine,
             clock,
@@ -67,6 +68,7 @@ impl Net {
             dir,
             path,
             host_key,
+            secret,
             config,
         }
     }
@@ -75,7 +77,7 @@ impl Net {
     pub fn restart(&mut self) {
         let fresh = Engine::open(
             &self.path,
-            SecretKey::from_bytes(&self.host_key),
+            self.keys(),
             self.config.clone(),
             self.clock.clone(),
         )
@@ -116,6 +118,14 @@ impl Net {
     /// The host's secret key, to forge what only this host could sign.
     pub fn host_key(&self) -> SecretKey {
         SecretKey::from_bytes(&self.host_key)
+    }
+
+    /// The host's keys, to open its database again.
+    pub fn keys(&self) -> HostKeys {
+        HostKeys {
+            host: self.host_key(),
+            secret: self.secret.clone(),
+        }
     }
 }
 

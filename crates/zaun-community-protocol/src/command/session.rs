@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 
 use super::object::Binding;
 use super::{BodyError, Validate, check};
-use crate::ids::{Challenge, CommunityId, DescriptorHash, HostId, Nonce};
+use crate::ids::{Challenge, CommunityId, DescriptorHash, HostId, Incarnation, Nonce};
 use crate::json::SignedJson;
 use crate::keys::PublicKey;
 use crate::limits::CAPABILITIES;
@@ -67,6 +67,9 @@ pub struct Welcome {
     pub host_id: HostId,
     /// Fresh; valid until the next hello or 10 minutes.
     pub host_challenge: Challenge,
+    /// The host database's incarnation (§6.3): a client that stored another one drops its
+    /// cursors and resyncs.
+    pub incarnation: Incarnation,
     /// Signed `HostSessionProof` (§4.5).
     pub proof: SignedJson,
     /// Intersection of both sides' capabilities.

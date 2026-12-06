@@ -28,7 +28,7 @@ use e2e::posts::{self, Community};
 use e2e::report::{Report, assert_no_presets};
 use e2e::{local_smp, restart, run_dir};
 use zaun_community_protocol::client::owner::{self, HostInfo};
-use zaun_community_protocol::client::{ExpectedHost, SessionConfig, member};
+use zaun_community_protocol::client::{Dialled, ExpectedHost, SessionConfig, member};
 use zaun_community_protocol::crypto;
 
 #[test]
@@ -56,7 +56,8 @@ fn an_owner_and_two_members_talk_through_a_restarted_host_over_a_local_relay() {
     ));
 
     // 3–4. The owner: connect, hello, genesis + delegation for the host key, create.
-    let expected = SessionConfig::new(ExpectedHost::Key(host_key.clone()), None);
+    let mut expected = SessionConfig::new(ExpectedHost::Key(host_key.clone()), None);
+    expected.dialled = Dialled::Address(address.clone());
     let mut owner = Peer::start("Owner", run.join("owner"), &smp, session(expected));
     let connect_ms = owner.connect(&address);
     let hello_ms = hello(&mut owner, 90);

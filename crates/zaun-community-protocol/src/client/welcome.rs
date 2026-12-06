@@ -1,6 +1,9 @@
 //! Verification of `session.welcome` (§4.3, §4.5, §6.2).
 
 mod chain;
+mod dialled;
+
+pub use dialled::Dialled;
 
 use serde_json::{Map, Value};
 
@@ -9,7 +12,7 @@ use crate::command::object::Binding;
 use crate::command::session::{HostAttachments, Welcome};
 use crate::crypto;
 use crate::envelope::VersionRange;
-use crate::ids::{Challenge, CommunityId, HostId, Nonce};
+use crate::ids::{Challenge, CommunityId, HostId, Incarnation, Nonce};
 use crate::json::SignedJson;
 use crate::keys::PublicKey;
 use crate::signed::{
@@ -28,6 +31,8 @@ pub struct VerifiedWelcome {
     pub host_public_key: PublicKey,
     /// The challenge to sign into a `MemberKeyRegistration` (§4.4), from the decoded proof.
     pub host_challenge: Challenge,
+    /// The host database's incarnation (§6.3).
+    pub incarnation: Incarnation,
     /// Capabilities both sides support.
     pub capabilities: Vec<String>,
     /// Effective limits (§12); the keys are not defined by the specification.
@@ -49,6 +54,8 @@ pub(super) struct Expectation<'a> {
     pub(super) nonce: &'a Nonce,
     pub(super) offered: VersionRange,
     pub(super) host: &'a ExpectedHost,
+    /// The address the session reached the host at.
+    pub(super) dialled: &'a Dialled,
     pub(super) community: Option<CommunityId>,
     pub(super) accepted: Option<&'a AcceptedState>,
     pub(super) rotations: &'a [SignedRootRotation],
@@ -57,7 +64,8 @@ pub(super) struct Expectation<'a> {
 
 /// Checks, in order: version, host identity (pinned by the caller, since the proof only
 /// shows possession of the key in the welcome), the binding, the descriptor/delegation pair
-/// (§4.3) and its authorisation of this host (§4.2), then the session proof (§4.5).
+/// (§4.3), its authorisation of this host and the dialled address (§4.2), then the session
+/// proof (§4.5).
 ///
 /// # Errors
 /// The first failing check.
@@ -89,6 +97,15 @@ pub(super) fn verify(
         Some(community) => Some(verify_pair(&welcome, community, exp)?),
         None => None,
     };
+    // §4.2 field 5: a host proven for a community is reached at one of its delegated
+    // addresses, or it may be a relay; nothing secret goes out before this holds.
+    if let Some(p) = &pair
+        && !exp
+            .dialled
+            .delegated(&p.delegation().object().host_addresses)
+    {
+        return Err(WelcomeError::HostAddressNotDelegated);
+    }
     let proof = HostSessionProof::verify_for_client(&welcome.proof, key, exp.nonce, pair.as_ref())?;
     let proof = proof.object();
     if target.is_some() && proof.community_id != target {
@@ -101,6 +118,7 @@ pub(super) fn verify(
         version: welcome.version,
         host_id: welcome.host_id,
         host_challenge: proof.host_challenge,
+        incarnation: welcome.incarnation,
         host_public_key: welcome.host_public_key,
         capabilities: welcome.capabilities,
         limits: welcome.limits,

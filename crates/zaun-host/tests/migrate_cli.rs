@@ -45,10 +45,13 @@ fn init(dir: &Path) {
 }
 
 fn open(dir: &Path) -> Engine {
-    let key = keyfile::load(&dir.join("host.key")).unwrap();
+    let keys = zaun_community_engine::HostKeys {
+        host: keyfile::load(&dir.join("host.key")).unwrap(),
+        secret: zaun_host::secret_file::load(&dir.join("secret.key")).unwrap(),
+    };
     Engine::open(
         &dir.join("host.db"),
-        key,
+        keys,
         EngineConfig {
             creation: CreationPolicy::Open,
             ..EngineConfig::default()
@@ -307,6 +310,7 @@ fn a_community_moves_through_the_command_line() {
     // Never overwrites.
     assert_eq!(cli(&export), ExitCode::FAILURE);
 
+    let incarnation = open(&b).incarnation();
     // A dry run verifies and keeps nothing: the real import below still succeeds.
     assert_eq!(
         cli(&[
@@ -343,6 +347,8 @@ fn a_community_moves_through_the_command_line() {
         ExitCode::FAILURE
     );
     assert_eq!(import(pass_s, Some(approval_s)), ExitCode::SUCCESS);
+    // Every client of B resyncs: the import gave host.db a new incarnation (§6.3).
+    assert_ne!(open(&b).incarnation(), incarnation);
     // Twice is refused.
     assert_eq!(import(pass_s, Some(approval_s)), ExitCode::FAILURE);
 

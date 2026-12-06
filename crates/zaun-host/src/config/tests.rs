@@ -24,6 +24,29 @@ fn a_minimal_file_takes_the_defaults() {
 }
 
 #[test]
+fn key_files_default_to_the_data_dir_and_can_live_elsewhere() {
+    let c = FileConfig::parse(&minimal()).unwrap();
+    assert_eq!(
+        c.host_key_file,
+        PathBuf::from("/var/lib/zaun-host/host.key")
+    );
+    assert_eq!(
+        c.secret_key_file,
+        PathBuf::from("/var/lib/zaun-host/secret.key")
+    );
+    let text = format!(
+        "{}[keys]\nhost_key_file = \"/keys/h.key\"\nsecret_key_file = \"/keys/s.key\"\n",
+        minimal()
+    );
+    let c = FileConfig::parse(&text).unwrap();
+    assert_eq!(c.host_key_file, PathBuf::from("/keys/h.key"));
+    assert_eq!(c.secret_key_file, PathBuf::from("/keys/s.key"));
+    assert!(c.passphrase_flag.is_none(), "never from the file");
+    let bad = format!("{}[keys]\nkey = \"x\"\n", minimal());
+    assert!(FileConfig::parse(&bad).is_err());
+}
+
+#[test]
 fn every_key_parses() {
     let id = "A".repeat(43);
     let text = format!(

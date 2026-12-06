@@ -3,7 +3,7 @@
 use zeroize::Zeroizing;
 
 use crate::b64;
-use crate::client::{ExpectedHost, SessionConfig};
+use crate::client::{Dialled, ExpectedHost, SessionConfig};
 use crate::command::object::InviteLink;
 use crate::encoding::{DecodeError, EncodeError, Reader, Writer};
 use crate::envelope::VersionRange;
@@ -149,9 +149,13 @@ impl InvitePayload {
         self.protocol_min <= ours.max && ours.min <= self.protocol_max
     }
 
-    /// A session configuration that pins the link's host and community (§8.6).
+    /// A session configuration that pins the link's host and community (§8.6), dialled at
+    /// the link's `host_address`: the welcome's delegation must list it (§4.2 field 5).
     #[must_use]
     pub fn session_config(&self) -> SessionConfig {
-        SessionConfig::new(ExpectedHost::Id(self.host_id), Some(self.community_id))
+        let mut config =
+            SessionConfig::new(ExpectedHost::Id(self.host_id), Some(self.community_id));
+        config.dialled = Dialled::Address(self.host_address.clone());
+        config
     }
 }

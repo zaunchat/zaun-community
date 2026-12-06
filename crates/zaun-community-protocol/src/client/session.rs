@@ -1,5 +1,6 @@
 //! One connection to one host (§6): state, outbound queue and accessors.
 
+mod incarnation;
 mod outbound;
 mod receive;
 mod respond;
@@ -56,6 +57,9 @@ pub struct Session {
     /// The `held_descriptor` the latest hello named (§6.2).
     held_sent: Option<crate::ids::DescriptorHash>,
     binding: Option<Binding>,
+    /// The host, and its database's incarnation, the cursors belong to (§6.3), kept across
+    /// hellos.
+    incarnation: Option<(crate::ids::HostId, crate::ids::Incarnation)>,
     pending: PendingTable,
     reassembler: Reassembler,
     cursors: CursorTable,
@@ -111,6 +115,7 @@ impl Session {
             welcome: None,
             hello_sent: None,
             held_sent: None,
+            incarnation: None,
             pending: PendingTable::default(),
             reassembler: Reassembler::new(),
             cursors: CursorTable::default(),

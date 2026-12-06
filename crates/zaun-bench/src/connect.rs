@@ -2,7 +2,7 @@
 //! member `sync.resume` from its persisted cursors.
 
 use zaun_community_engine::transport::Inbound;
-use zaun_community_protocol::client::{ExpectedHost, Response, Session, SessionConfig};
+use zaun_community_protocol::client::{Dialled, ExpectedHost, Response, Session, SessionConfig};
 use zaun_community_protocol::ids::{Challenge, RequestId};
 
 use crate::Result;
@@ -16,6 +16,10 @@ impl Sim {
     /// When the hello cannot be sent or the welcome does not verify.
     pub fn connect(&mut self, i: usize, mut config: SessionConfig) -> Result<Challenge> {
         config.text_budget = self.budget;
+        // The simulated transport is an in-process link: no address was dialled.
+        if config.dialled == Dialled::Unknown {
+            config.dialled = Dialled::Local;
+        }
         let mut session = Session::new(config);
         session.hello(self.now())?;
         self.nodes[i].session = Some(session);
@@ -38,6 +42,7 @@ impl Sim {
         let mut config =
             SessionConfig::new(ExpectedHost::Key(self.host_key.clone()), self.community);
         config.binding = self.nodes[i].binding;
+        config.dialled = Dialled::Local;
         config.text_budget = self.budget;
         let mut session = Session::new(config);
         session.cursors_mut().set_member(self.nodes[i].member_seq);

@@ -7,14 +7,15 @@ use zaun_community_protocol::ids::Challenge;
 use zaun_community_protocol::signed::{HostSessionProof, SignedObject};
 
 use super::{Ctx, Handled, HelloProof, defaults, ok, views};
-use crate::repo::communities;
-use crate::repo::delivery;
+use crate::repo::{communities, connections, delivery};
 
 /// Negotiates the version, issues a fresh challenge and proves the host key over the client's
 /// nonce. A retry of the same hello (same `request_id` and body) keeps the challenge it was
 /// given, so a registration signed over the first welcome stays valid whichever welcome
 /// reaches the client first. A bound connection keeps its binding: the welcome names it and
-/// its community's descriptor and delegation (binding resumption, §6.3).
+/// its community's descriptor and delegation (binding resumption, §6.3). Every hello marks
+/// the connection seen (`connections.last_seen_at`), which `migration.reauth` reads to tell
+/// a binding still in use from a stale one (§8.9).
 ///
 /// # Errors
 /// `UNSUPPORTED_VERSION` (the connection stays unnegotiated), `INTERNAL`.
@@ -79,6 +80,7 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
         host_public_key: ctx.host.public.clone(),
         host_id: ctx.host.id,
         host_challenge: challenge,
+        incarnation: ctx.host.incarnation,
         proof: proof.clone(),
         capabilities,
         limits: defaults::limits(ctx.host.window),
@@ -101,6 +103,7 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
     if let Some((c, m)) = ctx.session.binding {
         delivery::start_none_sessions(ctx.tx, c, m)?;
     }
+    connections::touch(ctx.tx, ctx.session.conn_id, ctx.now_ms)?;
     ctx.changes.hello = Some((version, challenge));
     ctx.changes.hello_proof = Some(HelloProof {
         community_id,

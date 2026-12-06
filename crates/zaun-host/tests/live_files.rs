@@ -21,7 +21,7 @@ use serde_json::json;
 use simplex_client::types::{self, model::ChatRef};
 use zaun_community_protocol::b64;
 use zaun_community_protocol::client::owner::{self, HostInfo};
-use zaun_community_protocol::client::{ClientEvent, ExpectedHost, SessionConfig};
+use zaun_community_protocol::client::{ClientEvent, Dialled, ExpectedHost, SessionConfig};
 use zaun_community_protocol::command::attachment::{self, Download, Upload};
 use zaun_community_protocol::command::message;
 use zaun_community_protocol::command::object::Availability;
@@ -147,7 +147,8 @@ fn two_members_download_one_attachment_from_a_single_host_upload() {
     let (_, host_key) = host.id();
     let (address, _) = host.start();
 
-    let expected = SessionConfig::new(ExpectedHost::Key(host_key.clone()), None);
+    let mut expected = SessionConfig::new(ExpectedHost::Key(host_key.clone()), None);
+    expected.dialled = Dialled::Address(address.clone());
     let x = Some(xftp.as_str());
     let mut owner = Peer::start_with("Owner", run.join("owner"), &smp, x, session(expected));
     owner.connect(&address);

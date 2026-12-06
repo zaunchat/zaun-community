@@ -5,7 +5,7 @@ use std::sync::Arc;
 use simplex_client::{Client, ClientBuilder};
 
 use zaun_community_engine::clock::{Clock, SystemClock};
-use zaun_community_engine::{Engine, IceCredentialSource};
+use zaun_community_engine::{Engine, HostKeys, IceCredentialSource};
 use zaun_community_protocol::crypto::host_id;
 use zaun_community_protocol::ids::HostId;
 use zaun_community_protocol::keys::PublicKey;
@@ -46,7 +46,8 @@ impl Host {
     pub fn start(config: HostConfig) -> Result<Self, HostError> {
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let db = config.data_dir.join("host.db");
-        let key = config.host_key.clone();
+        let host_key = config.host_key.clone();
+        let secret_file = config.secret_key_file.clone();
         let engine_config = config.engine_config();
         let engine_clock = Arc::clone(&clock);
         let packages = Files::new(&config.simplex_dir);
@@ -67,7 +68,13 @@ impl Host {
             _ => None,
         };
         Self::start_with(config, clock, move || {
-            let mut engine = Engine::open(&db, key, engine_config, engine_clock)?;
+            // Opened here, once the data directory exists and the store lock is held: the
+            // first start of a host made before `secret.key` writes it.
+            let keys = HostKeys {
+                host: host_key,
+                secret: crate::secret_file::load_or_create(&secret_file)?,
+            };
+            let mut engine = Engine::open(&db, keys, engine_config, engine_clock)?;
             engine.set_package_files(Box::new(crate::bots::AttachmentPackages(packages)));
             if let Some(ice) = ice {
                 engine.set_ice_credentials(ice);
