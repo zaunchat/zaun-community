@@ -1,5 +1,5 @@
 //! Joining a channel, and joining it again when the stay ends without anyone asking
-//! (`recover.rs` decides when). A rejoin keeps the player, its queue and the bot's channel;
+//! (`recover/` decides when). A rejoin keeps the player, its queue and the bot's channel;
 //! only the stay is replaced, so a transparent one tells the bot nothing but the members who
 //! came or went meanwhile. The last failed attempt tells it `ended`, as a lost stay always did.
 

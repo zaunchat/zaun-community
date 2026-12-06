@@ -3,7 +3,7 @@
 //!
 //! Each hosted bot gets a protocol client session over the local link, exactly like a member
 //! over SimpleX, so the engine checks its commands, sends it events and expects its acks the
-//! same way. The bridge thread owns the sessions and the [`Runtime`]; a bot's calls arrive as
+//! same way. The bridge thread owns the sessions and the [`Runtime`](zaun_bot_runtime::Runtime); a bot's calls arrive as
 //! [`Request`]s from its [`HostLink`](zaun_bot_runtime::HostLink) and wait for the engine's
 //! answer.
 

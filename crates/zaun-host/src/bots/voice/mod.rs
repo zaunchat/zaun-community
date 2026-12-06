@@ -4,7 +4,7 @@
 //!
 //! A stay that ends without the bot or a moderator asking (the relay went away, the media
 //! stranded, the engine saw the connection go) is joined again a few times with backoff,
-//! keeping the player and its queue (`recover.rs`); only when that fails does the bot hear
+//! keeping the player and its queue (`recover/`); only when that fails does the bot hear
 //! `ended`.
 //!
 //! A host restart is different: the engine opens with nobody in voice, and the bots start

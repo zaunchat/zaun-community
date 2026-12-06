@@ -1,6 +1,6 @@
 //! Attachment files at the host (specification §8.5): where they live, how a received file
 //! is moved in and measured, and how one is removed. The engine only names files
-//! ([`FileRef`]); this module touches the disk.
+//! ([`FileRef`](zaun_community_engine::transport::FileRef)); this module touches the disk.
 //!
 //! The folder is `<simplex dir>/zaun-attachments/` because `simplex-client` only sends files
 //! from inside its own folder. A file's path is `<community b64>/<attachment b64>` below it,
