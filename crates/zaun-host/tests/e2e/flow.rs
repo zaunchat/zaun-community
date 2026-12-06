@@ -64,12 +64,14 @@ pub fn answer(peers: &mut [&mut Peer], who: usize, sent: &Sent, secs: u64) -> (u
 pub fn create(
     owner: &mut Peer,
     root: &SecretKey,
+    recovery: &SecretKey,
     key: &SecretKey,
     host: &HostInfo,
 ) -> (ChannelId, u64, usize) {
     let challenge = owner.session.host_challenge().unwrap();
     let content = DescriptorContent::new("Zaun live test");
-    let genesis = owner::genesis(root, &key.public_key(), content, host, now_ms()).unwrap();
+    let (recovery, key_pk) = (recovery.public_key(), key.public_key());
+    let genesis = owner::genesis(root, &recovery, &key_pk, content, host, now_ms()).unwrap();
     let body = owner::create_body(&genesis, key, challenge, "Owner", now_ms()).unwrap();
     let sent = send(owner, &body, Some(genesis.community_id()), None);
     let (at, r) = answer(&mut [owner], 0, &sent, 120);

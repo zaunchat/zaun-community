@@ -119,7 +119,7 @@ macro_rules! random_id {
 }
 
 byte_id!(
-    /// `SHA3-256("zaun/community-id/v1" ‖ 0x00 ‖ genesis root public key)`.
+    /// `SHA3-256("zaun/community-id/v2" ‖ 0x00 ‖ genesis root public key ‖ genesis_next_hash)`.
     CommunityId, 32
 );
 byte_id!(

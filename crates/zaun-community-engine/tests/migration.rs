@@ -13,7 +13,7 @@ use admin_common::{Root, raw, role, set};
 use serde_json::{Value, json};
 use support::{Client, Fixture, Net, code, community, invite, ok};
 use zaun_community_engine::export::{
-    Authority, FileSink, FileSource, ImportError, Record, RecordSink, RecordSource,
+    Authority, FileSink, FileSource, ImportError, ImportSummary, Record, RecordSink, RecordSource,
 };
 use zaun_community_engine::service::AdoptError;
 use zaun_community_engine::transport::{Control, FileRef, Inbound};
@@ -24,6 +24,7 @@ use zaun_community_protocol::client::owner::{self, delegate, next_revision, publ
 use zaun_community_protocol::command::attachment::caption;
 use zaun_community_protocol::crypto::{SecretKey, content_hash};
 use zaun_community_protocol::ids::{AttachmentId, ChannelId, CommunityId, MemberId, RoleId};
+use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::signed::{ExportManifest, SignedObject};
 
 const PHOTO: &[u8] = b"the bytes of a photo that moves with its community";
@@ -299,6 +300,88 @@ fn export(b: &mut Before) -> Bundle {
     bundle
 }
 
+impl Bundle {
+    /// `SHA3-256` of the manifest's canonical bytes (what `zaun-host export` prints), or
+    /// zeros when the bundle has none.
+    fn manifest_hash(&self) -> [u8; 32] {
+        let Some(Record::Manifest(record)) = self.records.last() else {
+            return [0; 32];
+        };
+        let len = u32::from_be_bytes(record[..4].try_into().unwrap()) as usize;
+        record.get(4..4 + len).map_or([0; 32], content_hash)
+    }
+}
+
+/// The owner's export approval of `bundle`, signed by `root` (§4.10).
+fn approval_by(root: &SecretKey, c: CommunityId, bundle: &Bundle) -> SignedJson {
+    owner::approve_export(root, c, bundle.manifest_hash(), 0)
+        .unwrap()
+        .to_json()
+}
+
+/// Imports `bundle` into `new` with the owner's approval of it (the root key in force).
+fn import(
+    new: &mut Net,
+    b: &Before,
+    bundle: &mut Bundle,
+    disk: &mut Disk,
+    authority: Option<&Authority>,
+) -> Result<ImportSummary, ImportError> {
+    let approval = approval_by(&b.root.key, b.f.genesis.community_id, bundle);
+    new.engine
+        .import_community(bundle, disk, authority, &approval)
+}
+
+/// §4.10: a bundle signed by a host the root delegated to is not enough; the root key in
+/// force must approve this very bundle.
+#[test]
+fn an_import_without_a_valid_root_approval_is_refused() {
+    let mut b = before();
+    let c = b.f.genesis.community_id;
+    let mut new = host();
+    let authority = hand_off(&b, &new);
+    publish(&mut b, &authority);
+    let bundle = export(&mut b);
+    let mut other = bundle.clone();
+    resign_manifest(&mut other, &b.old.host_key(), |m| m.exported_at += 1);
+    let host_key = b.old.host_key();
+    let stranger = SecretKey::generate().unwrap();
+    let refusals = [
+        // Signed by the old host's key, which signed the manifest.
+        approval_by(&host_key, c, &bundle),
+        // Signed by some other key.
+        approval_by(&stranger, c, &bundle),
+        // The root's approval of another bundle of the same community.
+        approval_by(&b.root.key, c, &other),
+        // The root's approval naming another community.
+        approval_by(&b.root.key, CommunityId::from_bytes([3; 32]), &bundle),
+        // Not a signed object at all.
+        SignedJson {
+            bytes: vec![1],
+            sig: vec![1],
+        },
+    ];
+    for approval in refusals {
+        let mut source = bundle.clone();
+        let mut disk = Disk::default();
+        let err = new
+            .engine
+            .import_community(&mut source, &mut disk, None, &approval)
+            .unwrap_err();
+        assert!(matches!(err, ImportError::Approval), "{err}");
+        assert!(disk.files.is_empty());
+    }
+    // The preview without an approval runs; with a bad one it is refused too.
+    let mut source = bundle.clone();
+    new.engine.preview_import(&mut source, None, None).unwrap();
+    let mut source = bundle.clone();
+    let bad = approval_by(&stranger, c, &bundle);
+    let err = new.engine.preview_import(&mut source, None, Some(&bad));
+    assert!(matches!(err, Err(ImportError::Approval)));
+    let mut source = bundle;
+    import(&mut new, &b, &mut source, &mut Disk::default(), None).unwrap();
+}
+
 /// A connection to `net` that proves `key` for `c` with `migration.reauth`.
 fn reauth(
     net: &mut Net,
@@ -362,10 +445,7 @@ fn a_community_moves_with_its_bans_policy_roles_messages_and_files() {
 
     let mut disk = Disk::default();
     let mut source = bundle.clone();
-    let summary = new
-        .engine
-        .import_community(&mut source, &mut disk, None)
-        .unwrap();
+    let summary = import(&mut new, &b, &mut source, &mut disk, None).unwrap();
     assert_eq!((summary.revision, summary.epoch), (2, 2));
     assert_eq!(summary.members, 4);
     assert_eq!(summary.attachments, 1);
@@ -488,10 +568,7 @@ fn a_community_moves_with_its_bans_policy_roles_messages_and_files() {
 
     // A second import of the same community is refused.
     let mut again = bundle;
-    let err = new
-        .engine
-        .import_community(&mut again, &mut Disk::default(), None)
-        .unwrap_err();
+    let err = import(&mut new, &b, &mut again, &mut Disk::default(), None).unwrap_err();
     assert!(matches!(err, ImportError::Exists), "{err}");
 }
 
@@ -503,20 +580,21 @@ fn a_bundle_taken_before_the_hand_off_imports_with_the_owners_new_pair() {
     // Exported while the old host still operated the community: its own delegation names it.
     let bundle = export(&mut b);
     let mut source = bundle.clone();
-    let err = new
-        .engine
-        .import_community(&mut source, &mut Disk::default(), None)
-        .unwrap_err();
+    let err = import(&mut new, &b, &mut source, &mut Disk::default(), None).unwrap_err();
     assert!(
         matches!(err, ImportError::Adopt(AdoptError::NotDelegatedHere)),
         "{err}"
     );
     let authority = hand_off(&b, &new);
     let mut source = bundle;
-    let summary = new
-        .engine
-        .import_community(&mut source, &mut Disk::default(), Some(&authority))
-        .unwrap();
+    let summary = import(
+        &mut new,
+        &b,
+        &mut source,
+        &mut Disk::default(),
+        Some(&authority),
+    )
+    .unwrap();
     assert_eq!((summary.revision, summary.epoch), (2, 2));
     let (_, resp) = reauth(&mut new, "m1-new", &b.f.members[1].key, c, 2);
     assert_eq!(
@@ -538,10 +616,7 @@ fn a_host_the_owner_did_not_name_cannot_import() {
     let mut third = host();
     let mut source = bundle;
     let mut disk = Disk::default();
-    let err = third
-        .engine
-        .import_community(&mut source, &mut disk, None)
-        .unwrap_err();
+    let err = import(&mut third, &b, &mut source, &mut disk, None).unwrap_err();
     assert!(
         matches!(err, ImportError::Adopt(AdoptError::NotDelegatedHere)),
         "{err}"
@@ -549,10 +624,14 @@ fn a_host_the_owner_did_not_name_cannot_import() {
     assert!(disk.discarded && disk.files.is_empty());
     // The owner's pair for the new host does not help a third host either.
     let mut source = export(&mut b);
-    let err = third
-        .engine
-        .import_community(&mut source, &mut Disk::default(), Some(&authority))
-        .unwrap_err();
+    let err = import(
+        &mut third,
+        &b,
+        &mut source,
+        &mut Disk::default(),
+        Some(&authority),
+    )
+    .unwrap_err();
     assert!(matches!(err, ImportError::Adopt(_)), "{err}");
 }
 
@@ -604,7 +683,7 @@ fn any_change_to_a_chunk_or_the_manifest_is_refused_and_nothing_is_written() {
     ];
     for (what, mut t) in cases {
         let mut disk = Disk::default();
-        let err = new.engine.import_community(&mut t, &mut disk, None);
+        let err = import(&mut new, &b, &mut t, &mut disk, None);
         assert!(err.is_err(), "{what} was accepted");
         assert!(disk.files.is_empty(), "{what}: files left behind");
         let rows: i64 = raw(&new)
@@ -632,18 +711,13 @@ fn any_change_to_a_chunk_or_the_manifest_is_refused_and_nothing_is_written() {
         resigned.extend_from_slice(part);
     }
     rogue.records.push(Record::Manifest(resigned));
-    let err = new
-        .engine
-        .import_community(&mut rogue, &mut Disk::default(), None)
-        .unwrap_err();
+    let err = import(&mut new, &b, &mut rogue, &mut Disk::default(), None).unwrap_err();
     assert!(
         matches!(err, ImportError::Adopt(AdoptError::ExporterNotDelegated)),
         "{err}"
     );
     let mut fine = bundle;
-    new.engine
-        .import_community(&mut fine, &mut Disk::default(), None)
-        .unwrap();
+    import(&mut new, &b, &mut fine, &mut Disk::default(), None).unwrap();
 }
 
 #[test]
@@ -757,10 +831,14 @@ fn a_suspended_bundle_keeps_its_delegation_epoch_floor() {
         descriptor: d.to_json(),
         delegation: g.to_json(),
     };
-    let err = new
-        .engine
-        .import_community(&mut bundle, &mut Disk::default(), Some(&older))
-        .unwrap_err();
+    let err = import(
+        &mut new,
+        &b,
+        &mut bundle,
+        &mut Disk::default(),
+        Some(&older),
+    )
+    .unwrap_err();
     assert!(
         matches!(err, ImportError::Adopt(AdoptError::Invalid(_))),
         "{err}"
@@ -798,10 +876,7 @@ fn a_manifest_naming_another_revision_or_epoch_is_refused() {
     for edit in edits {
         let mut forged = bundle.clone();
         resign_manifest(&mut forged, &exporter, edit);
-        let err = new
-            .engine
-            .import_community(&mut forged, &mut Disk::default(), None)
-            .unwrap_err();
+        let err = import(&mut new, &b, &mut forged, &mut Disk::default(), None).unwrap_err();
         assert!(matches!(err, ImportError::Format(_)), "{err}");
     }
     let rows: i64 = raw(&new)
@@ -824,9 +899,7 @@ fn reauth_against_a_corrupt_stored_descriptor_is_internal() {
     let authority = hand_off(&b, &new);
     publish(&mut b, &authority);
     let mut bundle = export(&mut b);
-    new.engine
-        .import_community(&mut bundle, &mut Disk::default(), None)
-        .unwrap();
+    import(&mut new, &b, &mut bundle, &mut Disk::default(), None).unwrap();
     raw(&new)
         .execute(
             "UPDATE communities SET descriptor = x'01' WHERE community_id = ?1",

@@ -9,7 +9,8 @@
 //! [`Engine::import_community`] reads a bundle twice. The first pass checks the manifest's
 //! signature and every chunk's hash before anything is written; the second re-checks each
 //! chunk and loads it in one transaction, then requires a descriptor in force that delegates
-//! the community to this host and a manifest signer the community's root delegated to.
+//! the community to this host, a manifest signer the community's root delegated to, and an
+//! `ExportApproval` of this bundle signed by the root key in force (§4.10).
 //!
 //! The container (where the records are kept, and their encryption at rest) is the caller's:
 //! records go out through a [`RecordSink`] and come back through a [`RecordSource`].
@@ -30,7 +31,9 @@ use rusqlite::types::Value;
 use zaun_community_protocol::crypto::{Sha3Hasher, content_hash};
 use zaun_community_protocol::ids::{AttachmentId, CommunityId};
 use zaun_community_protocol::json::SignedJson;
-use zaun_community_protocol::signed::{ExportManifest, ManifestEntry, Signed, SignedObject};
+use zaun_community_protocol::signed::{
+    ExportApproval, ExportManifest, ManifestEntry, Signed, SignedObject,
+};
 
 use codec::{Chunk, FileChunk, TableChunk};
 use tables::Kind;
@@ -142,6 +145,9 @@ pub struct ExportSummary {
     pub attachments: u64,
     /// Stored attachments left out because their file was missing or had another length.
     pub missing_files: u64,
+    /// `SHA3-256` of the signed manifest's canonical bytes: what the owner's
+    /// `ExportApproval` names (§4.10).
+    pub manifest_hash: [u8; 32],
 }
 
 /// What an import loaded.
@@ -193,6 +199,10 @@ pub enum ImportError {
     /// The manifest's signature does not verify.
     #[error("the manifest signature does not verify")]
     Signature,
+    /// The export approval is missing, or is not the current root key's approval of this
+    /// bundle (§4.10).
+    #[error("the bundle has no valid export approval by the community's current root key")]
+    Approval,
     /// A chunk does not match the manifest (named by its manifest entry).
     #[error("chunk {0} does not match the manifest")]
     Chunk(String),
@@ -237,7 +247,9 @@ impl Engine {
     }
 
     /// Imports a bundle (see the [module](self) documentation). `authority` is the owner's
-    /// newer pair when the bundle does not carry the one naming this host.
+    /// newer pair when the bundle does not carry the one naming this host. `approval` is the
+    /// owner's signed `ExportApproval` of this bundle (§4.10): it must verify under the root
+    /// key of the descriptor in force and name the community and the manifest's hash.
     ///
     /// # Errors
     /// [`ImportError`]; nothing is written then, and `files` is discarded.
@@ -246,14 +258,19 @@ impl Engine {
         source: &mut dyn RecordSource,
         files: &mut dyn FileSink,
         authority: Option<&Authority>,
+        approval: &SignedJson,
     ) -> Result<ImportSummary, ImportError> {
         let manifest = verify(source)?;
         source.rewind()?;
         let now = self.clock.now_ms();
         let host = &self.host;
+        let checks = Checks {
+            authority,
+            approval: Some(approval),
+        };
         let result = self
             .db
-            .transaction(|tx| load(tx, host, &manifest, source, files, authority, now));
+            .transaction(|tx| load(tx, host, &manifest, source, files, &checks, now));
         if result.is_err() {
             files.discard();
         }
@@ -269,7 +286,9 @@ impl Engine {
 impl Engine {
     /// What [`Engine::import_community`] would load, without keeping any of it: the same two
     /// passes in a transaction that is rolled back, with no attachment file written
-    /// (`zaun-host import --dry-run`).
+    /// (`zaun-host import --dry-run`). The export approval is checked when given; without
+    /// one the preview still runs, so an operator can inspect a bundle before the owner
+    /// approves it, but the import itself will require it.
     ///
     /// # Errors
     /// [`ImportError`], as the import itself would fail.
@@ -277,14 +296,19 @@ impl Engine {
         &mut self,
         source: &mut dyn RecordSource,
         authority: Option<&Authority>,
+        approval: Option<&SignedJson>,
     ) -> Result<ImportPreview, ImportError> {
         let manifest = verify(source)?;
         source.rewind()?;
         let now = self.clock.now_ms();
         let host = &self.host;
+        let checks = Checks {
+            authority,
+            approval,
+        };
         let preview = self.db.rolled_back(|tx| {
             let mut files = preview::Discard;
-            let summary = load(tx, host, &manifest, source, &mut files, authority, now)?;
+            let summary = load(tx, host, &manifest, source, &mut files, &checks, now)?;
             Ok(preview::read(tx, summary)?)
         });
         // The rolled-back rows (secrets, messages) may have spilled into the WAL.
@@ -362,6 +386,7 @@ fn export(
         messages: 0,
         attachments: 0,
         missing_files: 0,
+        manifest_hash: [0; 32],
     };
     let mut attached: Vec<(AttachmentId, u64, [u8; 32])> = Vec::new();
     for (table, kind) in TABLES {
@@ -448,6 +473,7 @@ fn export(
     let record = codec::encode_manifest(manifest.bytes(), manifest.signature().as_bytes())
         .map_err(encoded)?;
     out.sink.manifest(&record)?;
+    summary.manifest_hash = manifest.hash();
     Ok(summary)
 }
 
@@ -635,13 +661,20 @@ struct Loader<'a> {
     messages: u64,
 }
 
+/// What authorises an import besides the bundle: the owner's newer pair, if any, and the
+/// root key's export approval (required for an import, optional for a preview).
+struct Checks<'a> {
+    authority: Option<&'a Authority>,
+    approval: Option<&'a SignedJson>,
+}
+
 fn load(
     tx: &Connection,
     host: &HostInfo,
     manifest: &Signed<ExportManifest>,
     source: &mut dyn RecordSource,
     files: &mut dyn FileSink,
-    authority: Option<&Authority>,
+    checks: &Checks<'_>,
     now: u64,
 ) -> Result<ImportSummary, ImportError> {
     let m = manifest.object();
@@ -705,12 +738,24 @@ fn load(
     // every bot, hosted or external, arrives disabled, and starts once the owner or the
     // operator enables it, under this host's ceiling and package checks.
     crate::repo::bots::disable_all(tx, c)?;
-    let authority = authority.map(|a| (&a.descriptor, &a.delegation));
+    let authority = checks.authority.map(|a| (&a.descriptor, &a.delegation));
     let adopted = crate::service::adopt(tx, host, c, &m.host_public_key, authority, now)?;
     // §3.3: the manifest was verified before the community's `min_suite` was known; a
     // signature below the `min_suite` in force is refused now.
     if manifest.signature().suite().byte() < adopted.min_suite {
         return Err(ImportError::Signature);
+    }
+    // §4.10: a host signature alone does not move a community; the current root key must
+    // have approved this very bundle.
+    if let Some(approval) = checks.approval {
+        ExportApproval::verify_for_import(
+            approval,
+            &adopted.root,
+            &c,
+            &manifest.hash(),
+            adopted.min_suite,
+        )
+        .map_err(|_| ImportError::Approval)?;
     }
     let broken: i64 = tx.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
         r.get(0)

@@ -60,7 +60,9 @@ fn two_participants_join_and_relay_signalling_and_keys_over_a_local_relay() {
     let run = run_dir();
     let report = Report::new(&run);
     let root = owner::generate_root_key().unwrap();
-    let community = crypto::community_id(&root.public_key());
+    let recovery = owner::generate_recovery_key().unwrap();
+    let next = crypto::next_root_hash(&recovery.public_key());
+    let community = crypto::community_id(&root.public_key(), &next);
     let mut host = HostProc::init(&run.join("host"), &smp, community);
     let (_, host_key) = host.id();
     let (address, _) = host.start();
@@ -71,7 +73,7 @@ fn two_participants_join_and_relay_signalling_and_keys_over_a_local_relay() {
     hello(&mut owner, 90);
     let info = HostInfo::new(host_key, vec![address.clone()]);
     let owner_key = member::generate_member_key().unwrap();
-    create(&mut owner, &root, &owner_key, &info);
+    create(&mut owner, &root, &recovery, &owner_key, &info);
     let link = invite(&mut owner, community);
     let mut m = Peer::start(
         "Member",

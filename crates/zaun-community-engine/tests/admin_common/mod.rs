@@ -25,9 +25,12 @@ use zaun_community_protocol::crypto::SecretKey;
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, RoleId};
 use zaun_community_protocol::signed::{CommunityDescriptor, HostDelegation, Signed, SignedObject};
 
-/// The owner's root key and the descriptor and delegation the host last accepted.
+/// The owner's root and recovery keys and the descriptor and delegation the host last
+/// accepted.
 pub struct Root {
     pub key: SecretKey,
+    /// The recovery (next root) key the current descriptor's `next_root_hash` commits to.
+    pub recovery: SecretKey,
     pub current: CommunityDescriptor,
     pub delegation: Signed<HostDelegation>,
 }
@@ -36,11 +39,13 @@ impl Root {
     /// From the genesis pair of a fixture.
     pub fn of(g: &Genesis) -> Self {
         let key = SecretKey::from_bytes(g.root.expose_secret());
+        let recovery = SecretKey::from_bytes(g.recovery.expose_secret());
         let current = CommunityDescriptor::decode_unverified(&g.descriptor.bytes).unwrap();
         let delegation =
             Signed::<HostDelegation>::from_json(&g.delegation, &key.public_key(), 1).unwrap();
         Self {
             key,
+            recovery,
             current,
             delegation,
         }

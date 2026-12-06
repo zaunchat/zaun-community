@@ -111,4 +111,11 @@ pub enum BuildError {
     /// The command body breaks a state-free rule (§12).
     #[error("invalid body: {0}")]
     Body(BodyError),
+    /// The key is not the recovery (next root) key the descriptor's `next_root_hash`
+    /// commits to (§4.6).
+    #[error("the key is not the committed recovery key")]
+    WrongRecoveryKey,
+    /// The OS CSPRNG failed while making a key.
+    #[error("the OS random generator failed")]
+    Rng,
 }

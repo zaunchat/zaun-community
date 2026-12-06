@@ -265,6 +265,7 @@ impl Host {
         let host = HostInfo::new(host_pk, vec!["simplex:/contact#/?v=2&smp=test".to_owned()]);
         let g = genesis(
             &SecretKey::generate().unwrap(),
+            &SecretKey::generate().unwrap().public_key(),
             &owner_key.public_key(),
             DescriptorContent::new("Bots"),
             &host,

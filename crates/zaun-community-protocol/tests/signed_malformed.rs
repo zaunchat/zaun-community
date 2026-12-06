@@ -145,9 +145,9 @@ fn oversize_lengths_and_counts_are_rejected() {
     let mut bad = bytes;
     bad[2054..2058].copy_from_slice(&u32::MAX.to_be_bytes());
     assert!(HostDelegation::decode_unverified(&bad).is_err());
-    // Descriptor `rotations` count at 41 + 1985 = 2026: 2 > 1.
+    // Descriptor `rotations` count at 41 + 1985 + 2 × 32 = 2090: 2 > 1.
     let mut bad = descriptor(ROOT0, 1, vec![], None).to_bytes().unwrap();
-    bad[2026..2030].copy_from_slice(&2u32.to_be_bytes());
+    bad[2090..2094].copy_from_slice(&2u32.to_be_bytes());
     assert_eq!(
         CommunityDescriptor::decode_unverified(&bad),
         Err(DecodeError::OverLimit { len: 2, max: 1 })
@@ -156,23 +156,23 @@ fn oversize_lengths_and_counts_are_rejected() {
 
 #[test]
 fn signed_root_rotation_encoding() {
-    let signed = sign_rotation(&rotation(1, ROOT0, ROOT1), ROOT0, ROOT1);
+    let signed = sign_rotation(&rotation(1, ROOT0, ROOT1), ROOT1);
     let bytes = encoding::to_bytes(&signed).unwrap();
-    // bytes ‖ sig_old ‖ sig_new, each with a u32 length prefix.
-    assert_eq!(bytes.len(), 4 + 4_020 + 2 * (4 + 3_374));
-    assert_eq!(&bytes[..4], &4_020u32.to_be_bytes());
+    // bytes ‖ sig, each with a u32 length prefix; the rotation is 4 051 bytes.
+    assert_eq!(bytes.len(), 4 + 4_051 + 4 + 3_374);
+    assert_eq!(&bytes[..4], &4_051u32.to_be_bytes());
     assert_eq!(
         encoding::from_bytes::<SignedRootRotation>(&bytes).unwrap(),
         signed
     );
     let mut bad = bytes.clone();
-    bad[4 + 4_020 + 4] = 0x02; // sig_old suite
+    bad[4 + 4_051 + 4] = 0x02; // sig suite
     assert_eq!(
         encoding::from_bytes::<SignedRootRotation>(&bad),
         Err(DecodeError::UnknownSuite(2))
     );
     let mut bad = bytes.clone();
-    bad[4 + 4_020..4 + 4_024].copy_from_slice(&3_375u32.to_be_bytes());
+    bad[4 + 4_051..4 + 4_055].copy_from_slice(&3_375u32.to_be_bytes());
     assert!(matches!(
         encoding::from_bytes::<SignedRootRotation>(&bad),
         Err(DecodeError::OverLimit { .. })
@@ -180,8 +180,8 @@ fn signed_root_rotation_encoding() {
     let json = serde_json::to_string(&signed).unwrap();
     assert!(
         json.starts_with(r#"{"bytes":""#)
-            && json.contains(r#""sig_old":""#)
-            && json.contains(r#""sig_new":""#)
+            && json.contains(r#""sig":""#)
+            && !json.contains("sig_old")
     );
     assert_eq!(
         serde_json::from_str::<SignedRootRotation>(&json).unwrap(),

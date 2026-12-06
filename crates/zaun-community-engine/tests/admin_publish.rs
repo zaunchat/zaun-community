@@ -14,7 +14,9 @@ fn owner_only_commands_refuse_other_members_before_anything_else() {
     let mut net = Net::new();
     let mut f = community(&mut net, "OwnerOnly", 1);
     // Refused for who sends it, before the body is even read (permissions §6).
-    for kind in ["community.descriptor.publish", "bot.install", "bot.remove"] {
+    // `community.descriptor.publish` is not here: a recovery (§4.6) may come from a member
+    // who is not the owner yet, so its handler decides (see `publish_is_owner_only…`).
+    for kind in ["bot.install", "bot.remove"] {
         let resp = f.members[0].call(&mut net, kind, None, json!({ "nonsense": true }));
         assert_eq!(code(&resp), "FORBIDDEN", "{kind}: {resp}");
     }

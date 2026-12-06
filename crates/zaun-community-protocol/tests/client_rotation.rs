@@ -16,9 +16,16 @@ use zaun_community_protocol::signed::{HostDelegation, validate_pair};
 fn rotation_and_republish_stay_valid() {
     let g = make_genesis();
     let current = g.descriptor.object();
-    let rotation = owner::rotate_root(current, &key(ROOT), &key(ROOT2), NOW + 1).unwrap();
-    let next =
-        owner::rotated_revision(current, rotation.clone(), &key(ROOT2).public_key(), NOW + 1);
+    // Only the committed recovery key rotates; the current root key does not.
+    let refused = owner::rotate_root(current, &key(ROOT), NOW + 1);
+    assert_eq!(refused.unwrap_err(), BuildError::WrongRecoveryKey);
+    let rotated = owner::rotate_root(current, &key(ROOT2), NOW + 1).unwrap();
+    assert_eq!(
+        rotated.next_root_hash,
+        crypto::next_root_hash(&rotated.recovery.public_key())
+    );
+    let rotation = rotated.link.clone();
+    let next = owner::rotated_revision(current, &rotated, NOW + 1);
     let delegation = owner::resign_delegation(&key(ROOT2), g.delegation.object()).unwrap();
     assert_eq!(delegation.hash(), g.delegation.hash());
     // The old root can no longer sign the rotated descriptor.
@@ -103,19 +110,16 @@ fn a_new_delegation_is_referenced_by_the_published_descriptor() {
 #[test]
 fn a_session_keeps_the_rotation_chain_it_verified() {
     let g = make_genesis();
-    let first = owner::rotate_root(g.descriptor.object(), &key(ROOT), &key(ROOT2), NOW).unwrap();
-    let rev2 = owner::rotated_revision(
-        g.descriptor.object(),
-        first.clone(),
-        &key(ROOT2).public_key(),
-        NOW,
-    );
+    let first = owner::rotate_root(g.descriptor.object(), &key(ROOT2), NOW).unwrap();
+    let rev2 = owner::rotated_revision(g.descriptor.object(), &first, NOW);
     let d2 = owner::resign_delegation(&key(ROOT2), g.delegation.object()).unwrap();
     let (rev2, _) = owner::publish_body(rev2, &key(ROOT2), Some(&d2), None).unwrap();
-    let second = owner::rotate_root(rev2.object(), &key(ROOT2), &key(OTHER), NOW + 1).unwrap();
-    let rev3 = owner::rotated_revision(rev2.object(), second, &key(OTHER).public_key(), NOW + 1);
-    let d3 = owner::resign_delegation(&key(OTHER), g.delegation.object()).unwrap();
-    let (rev3, _) = owner::publish_body(rev3, &key(OTHER), Some(&d3), None).unwrap();
+    let third = &first.recovery;
+    let second = owner::rotate_root(rev2.object(), third, NOW + 1).unwrap();
+    let rev3 = owner::rotated_revision(rev2.object(), &second, NOW + 1);
+    let d3 = owner::resign_delegation(third, g.delegation.object()).unwrap();
+    let (rev3, _) = owner::publish_body(rev3, third, Some(&d3), None).unwrap();
+    let first = first.link;
 
     let mut host = FakeHost::new();
     let mut s = session(Some(g.community_id()));

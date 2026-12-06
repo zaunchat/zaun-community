@@ -51,7 +51,8 @@ pub enum Command {
         /// The file holding the bundle passphrase (mode 0600).
         passphrase_file: PathBuf,
     },
-    /// `import --passphrase-file P [--descriptor F] [--dry-run] FILE`: a bundle into this host.
+    /// `import --passphrase-file P --approval A [--descriptor F] [--dry-run] FILE`: a bundle
+    /// into this host.
     Import {
         /// The host's configuration.
         source: ConfigSource,
@@ -62,6 +63,9 @@ pub enum Command {
         /// The owner's descriptor and delegation naming this host, when the bundle predates
         /// them.
         descriptor: Option<PathBuf>,
+        /// The owner's `ExportApproval` of this bundle (JSON `{bytes, sig}`); required
+        /// unless `dry_run`.
+        approval: Option<PathBuf>,
         /// `--dry-run`: verify the bundle and print what it would bring in, keeping nothing.
         dry_run: bool,
     },
@@ -139,6 +143,9 @@ pub fn parse(args: &[String]) -> Result<Command, ArgError> {
                 set_once(&mut opts.descriptor, value()?.into(), flag)?;
             }
             "--dry-run" if command == "import" => opts.dry_run = true,
+            "--approval" if command == "import" => {
+                set_once(&mut opts.approval, value()?.into(), flag)?;
+            }
             "--yes" | "-y" if command == "purge" => opts.yes = true,
             "-h" | "--help" => return Ok(Command::Help),
             other if command == "import" && !other.starts_with('-') => {
@@ -184,6 +191,7 @@ struct Options {
     bundle: Option<PathBuf>,
     dry_run: bool,
     yes: bool,
+    approval: Option<PathBuf>,
 }
 
 impl Options {
@@ -237,12 +245,17 @@ impl Options {
             return err("import needs --passphrase-file and the bundle file");
         };
         let descriptor = self.descriptor.take();
+        let approval = self.approval.take();
         let dry_run = self.dry_run;
+        if approval.is_none() && !dry_run {
+            return err("import needs --approval (the owner's signed export approval)");
+        }
         Ok(Command::Import {
             source: self.source()?,
             bundle,
             passphrase_file,
             descriptor,
+            approval,
             dry_run,
         })
     }
@@ -285,13 +298,15 @@ USAGE:
       Write one community (its members, roles, channels, bans, admission policy, history,
       audit log and stored attachment files) to a new bundle FILE, signed by this host and
       encrypted with the passphrase in P (mode 0600, at least 16 bytes). Invitation secrets
-      never leave. Stop `run` first.
-  zaun-host import [--config F | --data-dir D] --passphrase-file P [--descriptor F] [--dry-run] FILE
-      Load a bundle. The owner's descriptor in force must delegate the community to this
+      never leave. Prints the manifest hash for the owner to approve. Stop `run` first.
+  zaun-host import [--config F | --data-dir D] --passphrase-file P --approval A [--descriptor F] [--dry-run] FILE
+      Load a bundle. A is the owner's export approval of this bundle (JSON `bytes`/`sig`,
+      signed by the community's current root key over the manifest hash export printed).
+      The owner's descriptor in force must delegate the community to this
       host: it is in the bundle when the owner published it on the old host before the
       export, else give it as F (JSON with `descriptor` and `delegation`). Stop `run` first.
-      --dry-run checks everything and prints who could run the community and which bots
-      come with what grants, then keeps nothing.
+      --dry-run checks everything (the approval only when given) and prints who could run
+      the community and which bots come with what grants, then keeps nothing.
   zaun-host purge [--config F | --data-dir D] --community ID --yes
       Delete a community for good: every row (history, members, bans, audit log, bots),
       its attachment files and its bots' storage, then compact host.db. Stop `run` first.

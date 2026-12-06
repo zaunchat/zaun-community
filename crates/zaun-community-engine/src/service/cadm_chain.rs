@@ -1,9 +1,11 @@
-//! The stored descriptor and the rotation chain (specification §4.1 field 5, §4.6).
+//! The stored descriptor and the rotation chain (specification §4.1 field 7, §4.6).
 //!
 //! The host keeps no separate rotation table: every accepted descriptor revision is in
 //! `community_descriptor_history`, and `community.descriptor.publish` accepts a chain that
 //! grows by at most the new descriptor's embedded rotation. The full chain is therefore the
-//! distinct embedded rotations of the stored revisions, in order.
+//! distinct embedded rotations of the stored revisions, by `rotation_seq`.
+
+use std::collections::BTreeMap;
 
 use rusqlite::Connection;
 use zaun_community_protocol::command::object::SignedRotation;
@@ -26,13 +28,18 @@ pub(super) fn decode(bytes: &[u8]) -> Result<CommunityDescriptor, ServiceError> 
 
 /// The full rotation chain of `c` from its genesis key, in `rotation_seq` order.
 ///
+/// Revision order is not rotation order: a recovery (§4.6) may carry a lower revision than
+/// descriptors of the root key it replaced. So the rotations are collected by `rotation_seq`
+/// (every stored revision embedding seq `k` embeds the same accepted rotation `k`), and the
+/// chain is the contiguous run from 1.
+///
 /// # Errors
 /// SQLite errors or a corrupt stored descriptor (`INTERNAL`).
 pub(super) fn stored(
     conn: &Connection,
     c: CommunityId,
 ) -> Result<Vec<SignedRootRotation>, ServiceError> {
-    let mut chain: Vec<SignedRootRotation> = Vec::new();
+    let mut by_seq: BTreeMap<u64, SignedRootRotation> = BTreeMap::new();
     for bytes in store::revisions(conn, c)? {
         let Some(link) = decode(&bytes)?.rotations.pop() else {
             continue;
@@ -40,10 +47,14 @@ pub(super) fn stored(
         let seq = RootRotation::decode_unverified(&link.bytes)
             .map_err(SignedError::from)?
             .rotation_seq;
-        // Later revisions repeat the latest rotation until the next one.
-        if u64::try_from(chain.len()).is_ok_and(|n| seq == n + 1) {
-            chain.push(link);
+        by_seq.entry(seq).or_insert(link);
+    }
+    let mut chain = Vec::with_capacity(by_seq.len());
+    for (seq, link) in by_seq {
+        if u64::try_from(chain.len()).is_ok_and(|n| seq != n + 1) {
+            break;
         }
+        chain.push(link);
     }
     Ok(chain)
 }
@@ -53,7 +64,6 @@ pub(super) fn stored(
 pub(super) fn wire(link: &SignedRootRotation) -> SignedRotation {
     SignedRotation {
         bytes: link.bytes.clone(),
-        sig_old: link.sig_old.as_bytes().to_vec(),
-        sig_new: link.sig_new.as_bytes().to_vec(),
+        sig: link.sig.as_bytes().to_vec(),
     }
 }

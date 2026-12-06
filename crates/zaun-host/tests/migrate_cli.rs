@@ -9,13 +9,15 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use zaun_community_engine::clock::SystemClock;
+use zaun_community_engine::export::{Record, RecordSource};
 use zaun_community_engine::transport::{Inbound, TransportRef};
 use zaun_community_engine::{CreationPolicy, Engine, EngineConfig};
 use zaun_community_protocol::client::member::{ReauthTarget, reauth_body};
 use zaun_community_protocol::client::owner::{
-    DescriptorContent, HostInfo, create_body, delegate, genesis, next_revision, publish_body,
+    DescriptorContent, HostInfo, approve_export, create_body, delegate, genesis, next_revision,
+    publish_body,
 };
-use zaun_community_protocol::crypto::SecretKey;
+use zaun_community_protocol::crypto::{SecretKey, content_hash};
 use zaun_community_protocol::framing::{
     FragId, Inbound as Frame, Pushed, Reassembler, classify, encode,
 };
@@ -153,7 +155,31 @@ fn private(path: &Path, text: &str) {
 struct Made {
     c: CommunityId,
     owner: SecretKey,
+    root: SecretKey,
     general: ChannelId,
+}
+
+/// The bundle passphrase of [`dirs`], without its trailing newline.
+const PASSPHRASE: &[u8] = b"a long bundle passphrase for tests";
+
+/// `SHA3-256` of the bundle's manifest bytes: what `zaun-host export` prints.
+fn manifest_hash(bundle: &Path) -> [u8; 32] {
+    let mut opener = zaun_host::bundle::Opener::open(bundle, PASSPHRASE).unwrap();
+    while let Some(record) = opener.next_record().unwrap() {
+        if let Record::Manifest(r) = record {
+            let len = u32::from_be_bytes(r[..4].try_into().unwrap()) as usize;
+            return content_hash(&r[4..4 + len]);
+        }
+    }
+    panic!("no manifest")
+}
+
+/// An `--approval` file: `signer`'s export approval of `bundle` (§4.10).
+fn approval_file(made: &Made, bundle: &Path, signer: &SecretKey, name: &str) -> PathBuf {
+    let approval = approve_export(signer, made.c, manifest_hash(bundle), now()).unwrap();
+    let path = bundle.with_file_name(name);
+    std::fs::write(&path, serde_json::to_vec(&approval.to_json()).unwrap()).unwrap();
+    path
 }
 
 /// On host `a`: a community with one message, then handed off to host `b`.
@@ -166,6 +192,7 @@ fn make_and_hand_off(a: &Path, b: &Path) -> Made {
     let host_a = HostInfo::new(engine.host_public_key().clone(), vec![ADDRESS.into()]);
     let g = genesis(
         &root,
+        &SecretKey::generate().unwrap().public_key(),
         &owner.public_key(),
         DescriptorContent::new("Moving house"),
         &host_a,
@@ -207,7 +234,12 @@ fn make_and_hand_off(a: &Path, b: &Path) -> Made {
         None,
         serde_json::to_value(&publish).unwrap(),
     ));
-    Made { c, owner, general }
+    Made {
+        c,
+        owner,
+        root,
+        general,
+    }
 }
 
 fn dirs() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
@@ -288,43 +320,31 @@ fn a_community_moves_through_the_command_line() {
         ]),
         ExitCode::SUCCESS
     );
+    let approval = approval_file(&made, &bundle, &made.root, "approval.json");
+    let approval_s = approval.to_str().unwrap();
+    let import = |pass: &str, approval: Option<&str>| {
+        let mut args = vec!["import", "--data-dir", b_s, "--passphrase-file", pass];
+        if let Some(a) = approval {
+            args.extend(["--approval", a]);
+        }
+        args.push(bundle_s);
+        cli(&args)
+    };
     // A wrong passphrase imports nothing.
     let wrong = root.path().join("wrong.key");
     private(&wrong, "not the bundle passphrase at all");
+    let wrong_s = wrong.to_str().unwrap();
+    assert_eq!(import(wrong_s, Some(approval_s)), ExitCode::FAILURE);
+    // §4.10: without the owner's approval, or with one not by the root key, nothing moves.
+    assert_ne!(import(pass_s, None), ExitCode::SUCCESS);
+    let by_owner = approval_file(&made, &bundle, &made.owner, "by-owner.json");
     assert_eq!(
-        cli(&[
-            "import",
-            "--data-dir",
-            b_s,
-            "--passphrase-file",
-            wrong.to_str().unwrap(),
-            bundle_s
-        ]),
+        import(pass_s, Some(by_owner.to_str().unwrap())),
         ExitCode::FAILURE
     );
-    assert_eq!(
-        cli(&[
-            "import",
-            "--data-dir",
-            b_s,
-            "--passphrase-file",
-            pass_s,
-            bundle_s
-        ]),
-        ExitCode::SUCCESS
-    );
+    assert_eq!(import(pass_s, Some(approval_s)), ExitCode::SUCCESS);
     // Twice is refused.
-    assert_eq!(
-        cli(&[
-            "import",
-            "--data-dir",
-            b_s,
-            "--passphrase-file",
-            pass_s,
-            bundle_s
-        ]),
-        ExitCode::FAILURE
-    );
+    assert_eq!(import(pass_s, Some(approval_s)), ExitCode::FAILURE);
 
     // On B the owner binds by member key and finds the history.
     let mut engine = open(&b);
@@ -378,6 +398,7 @@ fn a_host_the_owner_did_not_name_refuses_the_bundle() {
         ]),
         ExitCode::SUCCESS
     );
+    let approval = approval_file(&made, &bundle, &made.root, "approval.json");
     assert_eq!(
         cli(&[
             "import",
@@ -385,6 +406,8 @@ fn a_host_the_owner_did_not_name_refuses_the_bundle() {
             third.to_str().unwrap(),
             "--passphrase-file",
             pass_s,
+            "--approval",
+            approval.to_str().unwrap(),
             bundle_s
         ]),
         ExitCode::FAILURE

@@ -14,8 +14,8 @@ use zaun_community_protocol::ids::{CommunityId, HostId};
 use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::keys::{PublicKey, Signature};
 use zaun_community_protocol::signed::{
-    BotPackage, CommunityDescriptor, ExportManifest, HostDelegation, HostSessionProof,
-    MemberKeyRegistration, MemberReauth, RootRotation, Signed, SignedObject,
+    BotPackage, CommunityDescriptor, ExportApproval, ExportManifest, HostDelegation,
+    HostSessionProof, MemberKeyRegistration, MemberReauth, RootRotation, Signed, SignedObject,
 };
 
 const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/signed-golden.json");
@@ -50,8 +50,7 @@ fn computed() -> Vec<Vector> {
             descriptor(ROOT0, 1, vec![], Some(&delegation)),
         ),
         vector("delegation", ROOT0, delegation),
-        vector("root-rotation-old", ROOT0, rotation.clone()),
-        vector("root-rotation-new", ROOT1, rotation),
+        vector("root-rotation", ROOT1, rotation),
         vector("member-key", MEMBER, registration([0xc3; 32])),
         vector(
             "host-session",
@@ -61,6 +60,7 @@ fn computed() -> Vec<Vector> {
         vector("member-reauth", MEMBER, reauth([0xc4; 32], 2)),
         vector("export-manifest", HOST, manifest(2)),
         vector("bot-package", PUBLISHER, bot_package()),
+        vector("export-approval", ROOT0, approval()),
     ]
 }
 
@@ -141,6 +141,7 @@ fn decoding_then_reencoding_yields_the_original_bytes() {
             Context::MemberReauth => reencodes::<MemberReauth>(v),
             Context::ExportManifest => reencodes::<ExportManifest>(v),
             Context::BotPackage => reencodes::<BotPackage>(v),
+            Context::ExportApproval => reencodes::<ExportApproval>(v),
             other => panic!("unexpected {other:?}"),
         }
     }
@@ -248,4 +249,23 @@ fn export_manifest_layout_is_hand_derived() {
     assert_eq!(&list[8..23], b"table/members/0");
     assert_eq!(&list[23..31], &1_000u64.to_be_bytes());
     assert_eq!(&list[31..], &[0u8; 32]);
+}
+
+#[test]
+fn export_approval_and_rotation_layouts_are_hand_derived() {
+    // ExportApproval: format 01 ‖ community_id ‖ manifest_hash ‖ issued_at u64.
+    let bytes = approval().to_bytes().unwrap();
+    assert_eq!(bytes[0], 0x01);
+    assert_eq!(&bytes[1..33], genesis_community().as_bytes());
+    let manifest_hash = crypto::content_hash(&manifest(2).to_bytes().unwrap());
+    assert_eq!(&bytes[33..65], &manifest_hash);
+    assert_eq!(&bytes[65..], &NOW.to_be_bytes());
+    // RootRotation: format ‖ community_id ‖ seq ‖ old_root ‖ new_root ‖ next_root_hash ‖ u64.
+    let bytes = rotation(1, ROOT0, ROOT1).to_bytes().unwrap();
+    assert_eq!(&bytes[1..33], genesis_community().as_bytes());
+    assert_eq!(&bytes[33..41], &1u64.to_be_bytes());
+    assert_eq!(&bytes[41..2_026], key(ROOT0).public_key().as_bytes());
+    assert_eq!(&bytes[2_026..4_011], key(ROOT1).public_key().as_bytes());
+    assert_eq!(&bytes[4_011..4_043], &commit(ROOT2));
+    assert_eq!(&bytes[4_043..], &(NOW - 1_000).to_be_bytes());
 }

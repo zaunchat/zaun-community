@@ -20,7 +20,7 @@ pub mod voice;
 pub use composite::{LABEL, PREFIX, message_prime, sign, sign_deterministic, verify, verify_raw};
 pub use context::{Context, ContextStatus};
 pub use error::{SignError, VerifyError};
-pub use hash::{Sha3Hasher, community_id, content_hash, host_id, publisher_id};
+pub use hash::{Sha3Hasher, community_id, content_hash, host_id, next_root_hash, publisher_id};
 pub use secret::{SECRET_KEY_LEN, SecretKey};
 
 #[cfg(test)]

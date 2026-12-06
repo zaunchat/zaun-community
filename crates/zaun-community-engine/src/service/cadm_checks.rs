@@ -35,6 +35,7 @@ pub(super) fn accepted_state(
         delegation: current.delegation.or(Some(kept)),
         rotation_seq: u64::try_from(chain.len()).unwrap_or(u64::MAX),
         root_key_hash: content_hash(current.root_public_key.as_bytes()),
+        next_root_hash: current.next_root_hash,
         min_suite: current.min_suite,
     }
 }
@@ -81,7 +82,7 @@ pub(super) fn owner_of(
     }
 }
 
-/// PNG or WebP (§4.1 field 9).
+/// PNG or WebP (§4.1 field 11).
 fn is_image(b: &[u8]) -> bool {
     b.starts_with(b"\x89PNG\r\n\x1a\n")
         || (b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP".as_slice()))

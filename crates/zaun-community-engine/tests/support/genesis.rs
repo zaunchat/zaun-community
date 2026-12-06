@@ -12,6 +12,8 @@ use zaun_community_protocol::signed::{
 /// A community's signed genesis pair.
 pub struct Genesis {
     pub root: SecretKey,
+    /// The recovery (next root) key the genesis commits to.
+    pub recovery: SecretKey,
     pub community_id: CommunityId,
     pub descriptor: SignedJson,
     pub delegation: SignedJson,
@@ -37,7 +39,9 @@ pub fn genesis_with_root(
     now: u64,
 ) -> Genesis {
     let root_pk = root.public_key();
-    let community_id = crypto::community_id(&root_pk);
+    let recovery = SecretKey::generate().unwrap();
+    let genesis_next_hash = crypto::next_root_hash(&recovery.public_key());
+    let community_id = crypto::community_id(&root_pk, &genesis_next_hash);
     let delegation = HostDelegation {
         community_id,
         host_id: crypto::host_id(host),
@@ -55,6 +59,8 @@ pub fn genesis_with_root(
         community_id,
         revision: 1,
         root_public_key: root_pk,
+        genesis_next_hash,
+        next_root_hash: genesis_next_hash,
         rotations: Vec::new(),
         min_suite: 1,
         name: name.to_owned(),
@@ -85,6 +91,7 @@ pub fn genesis_with_root(
     .unwrap();
     Genesis {
         root,
+        recovery,
         community_id,
         descriptor: descriptor.to_json(),
         delegation: delegation.to_json(),

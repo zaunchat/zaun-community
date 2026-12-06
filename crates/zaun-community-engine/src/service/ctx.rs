@@ -216,9 +216,13 @@ mod tests {
 
     #[test]
     fn an_owner_only_row_refuses_everyone_else() {
+        let install = row("bot.install").unwrap();
+        assert!(!owner_admits(install, false));
+        assert!(owner_admits(install, true));
+        // A recovery (§4.6) may come from a member who is not the owner yet; the handler
+        // decides.
         let publish = row("community.descriptor.publish").unwrap();
-        assert!(!owner_admits(publish, false));
-        assert!(owner_admits(publish, true));
+        assert!(owner_admits(publish, false));
         let send = row("message.send").unwrap();
         assert!(owner_admits(send, false));
     }

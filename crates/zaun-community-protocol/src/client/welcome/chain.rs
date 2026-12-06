@@ -6,13 +6,14 @@ use crate::signed::{SignedRootRotation, claimed_embedded_rotation};
 /// The full chain from the genesis key: the caller's known chain, extended by the
 /// descriptor's embedded latest rotation when that is the next one.
 ///
-/// Only the embedded rotation (§4.1 field 5) and its `rotation_seq` are read from the
+/// Only the embedded rotation (§4.1 field 7) and its `rotation_seq` are read from the
 /// **unverified** bytes, at their fixed offsets, and only to choose the chain; nothing else
 /// is decoded. The chain and the descriptor are then authenticated by `validate_pair`
-/// (genesis key derives the community id, every rotation signed by both keys, descriptor
-/// signed by the last key) before the descriptor is decoded (§3.6).
+/// (genesis key and commitment derive the community id, every rotation signed by the key
+/// the previous commitment named, descriptor signed by the last key) before the descriptor
+/// is decoded (§3.6).
 ///
-/// The descriptor carries only the latest rotation (§4.1 field 5); the full chain is served
+/// The descriptor carries only the latest rotation (§4.1 field 7); the full chain is served
 /// by `community.rotations`, bound or unbound (§8.1). A client that holds no chain, or one
 /// more than a rotation behind, gets [`WelcomeError::ChainIncomplete`] rather than trusting
 /// a partial chain: it fetches the chain, sets [`crate::client::SessionConfig::rotations`]

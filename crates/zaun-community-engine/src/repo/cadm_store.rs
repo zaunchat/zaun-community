@@ -72,6 +72,23 @@ pub(super) fn revisions(conn: &Connection, c: CommunityId) -> rusqlite::Result<V
     stmt.query_map([c.as_bytes()], |row| row.get(0))?.collect()
 }
 
+/// Whether descriptor revision `revision` of `c` is already stored.
+///
+/// # Errors
+/// SQLite errors (a revision over `i64::MAX` cannot be stored, so it is an error too).
+pub(super) fn has_revision(
+    conn: &Connection,
+    c: CommunityId,
+    revision: u64,
+) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM community_descriptor_history \
+         WHERE community_id = ?1 AND revision = ?2)",
+        params![c.as_bytes(), int(revision)?],
+        |row| row.get(0),
+    )
+}
+
 /// The stored icon: `(icon_hash, icon)`.
 ///
 /// # Errors

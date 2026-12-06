@@ -102,6 +102,7 @@ pub fn main_with(args: &[String]) -> ExitCode {
             bundle,
             passphrase_file,
             descriptor,
+            approval,
             dry_run,
         } => load(&source).and_then(|(_, c)| {
             migrate::import(
@@ -109,6 +110,7 @@ pub fn main_with(args: &[String]) -> ExitCode {
                 &bundle,
                 &passphrase_file,
                 descriptor.as_deref(),
+                approval.as_deref(),
                 dry_run,
             )
         }),

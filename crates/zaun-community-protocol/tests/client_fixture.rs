@@ -35,6 +35,7 @@ pub fn make_genesis() -> Genesis {
     let content = DescriptorContent::new("Zaun Test");
     owner::genesis(
         &key(ROOT),
+        &key(ROOT2).public_key(),
         &key(MEMBER).public_key(),
         content,
         &host_info(),
