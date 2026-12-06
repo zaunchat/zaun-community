@@ -15,10 +15,11 @@ use crate::repo::members::MemberRecord;
 use crate::repo::{
     admission, channels, communities, connections, counters, delivery, members, roles,
 };
+use crate::service::common::defaults;
 use crate::service::community::setup::{
     creation_allowed, everyone, general_channel, validity_object,
 };
-use crate::service::{Ctx, Handled, ServiceError, common::defaults, ok};
+use crate::service::{Ctx, Handled, ServiceError, ok};
 
 /// Verifies the owner's signed pair for this host, applies the creation policy and creates the
 /// community: owner member, `@everyone`, a `general` text channel, counters, and the binding.

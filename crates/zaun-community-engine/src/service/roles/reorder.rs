@@ -9,8 +9,7 @@ use zaun_community_protocol::permissions::Role;
 use zaun_community_protocol::permissions::roles::role_reorder;
 
 use crate::repo::roles;
-use crate::repo::roles::admin as mr_roles;
-use crate::service::roles::{announce_moves, hierarchy_role};
+use crate::service::roles::shared::{announce_moves, hierarchy_role};
 use crate::service::{Ctx, Handled, ok};
 
 /// The final positions after `moves`: every role but `@everyone`, ordered by its requested
@@ -56,7 +55,7 @@ pub fn reorder(ctx: &mut Ctx<'_>, body: &Reorder) -> Handled {
         .collect();
     role_reorder(&party, &table, &moves).map_err(|r| ctx.refuse(&r))?;
     let changed = dense(&table, &moves);
-    mr_roles::set_positions(ctx.tx, c, &changed)?;
+    roles::admin::set_positions(ctx.tx, c, &changed)?;
     let old: Vec<RolePosition> = changed
         .iter()
         .filter_map(|(id, _)| table.iter().find(|r| r.id == *id))

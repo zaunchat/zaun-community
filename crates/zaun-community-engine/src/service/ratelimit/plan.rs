@@ -1,12 +1,10 @@
 //! What a command costs (specification §11 categories, §12 layering): the member or
 //! connection scope plus the invitation, channel, community and host aggregates.
 
-use zaun_community_protocol::command::Command as C;
-use zaun_community_protocol::command::{Body, sync};
+use zaun_community_protocol::command::{Body, Command as C, sync};
 use zaun_community_protocol::crypto::content_hash;
 use zaun_community_protocol::envelope::RateCategory as K;
-use zaun_community_protocol::ids::InviteSecret;
-use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
+use zaun_community_protocol::ids::{ChannelId, CommunityId, InviteSecret, MemberId};
 
 use crate::service::ratelimit::bill::Bill;
 use crate::service::ratelimit::limiter::{Charge, Who};

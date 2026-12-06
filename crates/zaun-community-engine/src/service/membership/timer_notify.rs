@@ -8,8 +8,8 @@ use zaun_community_protocol::event::{Event, MembershipUpdated};
 use zaun_community_protocol::ids::{AuditId, CommunityId, MemberId};
 use zaun_community_protocol::model::MembershipState as S;
 
-use crate::repo::audit::{self, AuditRecord};
-use crate::repo::{counters, events};
+use crate::repo::audit::AuditRecord;
+use crate::repo::{audit, counters, events};
 use crate::service::{Audience, ServiceError, event_envelope, resolve_audience};
 
 /// An audit entry of a host timer about member `m`: no actor, because the host itself acted

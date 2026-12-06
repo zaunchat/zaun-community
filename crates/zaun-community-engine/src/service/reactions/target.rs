@@ -3,7 +3,8 @@
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::MessageId;
 
-use crate::repo::messages::{self, MessageRecord};
+use crate::repo::messages;
+use crate::repo::messages::MessageRecord;
 use crate::service::messages::send::channel_of;
 use crate::service::{Actor, ChannelView, Ctx, ServiceError};
 

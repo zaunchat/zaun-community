@@ -12,10 +12,11 @@ use zaun_community_protocol::signed::{
     CommunityDescriptor, MemberReauth, ReauthExpectation, SignedObject,
 };
 
-use crate::repo::communities;
-use crate::repo::{connections, delivery, members, members::state as member_state};
+use crate::repo::members::state as member_state;
+use crate::repo::{communities, connections, delivery, members};
+use crate::service::common::views;
 use crate::service::invites::join::cursors;
-use crate::service::{Ctx, Handled, ServiceError, common::views, ok};
+use crate::service::{Ctx, Handled, ServiceError, ok};
 
 /// How long a bound connection must have gone unseen (no hello) before `migration.reauth`
 /// replaces it: 30 days. A member whose old connection died without the host noticing (a

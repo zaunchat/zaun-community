@@ -1,0 +1,54 @@
+//! `attachment.download` (specification §8.5, "Attachments").
+
+use zaun_community_protocol::bits::Permissions;
+use zaun_community_protocol::command::attachment::Download;
+use zaun_community_protocol::envelope::ErrorBody;
+
+use crate::repo::attachments::State;
+use crate::repo::{attachments, messages};
+use crate::service::attachments::upload::{busy, limits};
+use crate::service::messages::history::readable;
+use crate::service::messages::send::channel_of;
+use crate::service::{Ctx, Handled, ServiceError, ok};
+use crate::transport::FileRef;
+
+/// `attachment.download`: answers the attachment object, then the host sends the file.
+///
+/// # Errors
+/// `UNSUPPORTED_FEATURE`, `NOT_FOUND`, `FORBIDDEN`, `CONFLICT{limit_reached}`, `INTERNAL`.
+pub fn download(ctx: &mut Ctx<'_>, body: &Download) -> Handled {
+    let limits = limits(ctx)?;
+    let ch = channel_of(ctx)?;
+    let actor = ctx.actor()?.clone();
+    // A channel the member cannot view does not exist for it (§11, permissions §6).
+    let view = ctx.visible_channel(ch)?;
+    ctx.require(Some(&view), false, Permissions::empty())?;
+    let not_found = || ServiceError::from(ErrorBody::not_found());
+    let rec = attachments::get(ctx.tx, actor.community, body.attachment_id)?
+        .filter(|r| r.channel == ch && r.state == State::Stored)
+        .ok_or_else(not_found)?;
+    let message = rec.message.ok_or_else(not_found)?;
+    let m = messages::get(ctx.tx, actor.community, message)?.ok_or_else(not_found)?;
+    if !readable(ctx, &actor, &view, &m)? {
+        return Err(not_found());
+    }
+    if attachments::member_sends(ctx.tx, actor.community, actor.id())? >= limits.member_downloads
+        || attachments::transfers(ctx.tx)? >= limits.transfers
+    {
+        return Err(busy());
+    }
+    let conn_ref = ctx.session.conn_id.to_string();
+    attachments::add_send(
+        ctx.tx,
+        actor.community,
+        rec.id,
+        &conn_ref,
+        actor.id(),
+        ctx.now_ms,
+    )?;
+    ctx.changes.send_file = Some(FileRef {
+        community: actor.community,
+        attachment: rec.id,
+    });
+    ok(&rec.object())
+}

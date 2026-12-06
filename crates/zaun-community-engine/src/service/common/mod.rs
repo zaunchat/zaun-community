@@ -9,6 +9,7 @@ pub(crate) mod defaults;
 pub(crate) mod emit;
 pub(crate) mod error;
 pub(crate) mod event_json;
+pub(crate) mod handled;
 pub(crate) mod scope;
 pub(crate) mod types;
 pub(crate) mod views;

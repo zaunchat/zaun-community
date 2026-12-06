@@ -1,7 +1,7 @@
 //! The `lockdowns` table (specification §8.10, `schema.md`): at most one open row per
 //! community (`ended_at IS NULL`); ended rows are history. Rows written here read back
 //! identically through `repo::audit::active_lockdown`, which the resolver uses. Ending,
-//! expiry lookups and retention are in `mod_lockdown_ops`.
+//! expiry lookups and retention are in [`super::lockdown_expiry`].
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use zaun_community_protocol::bits::Permissions;

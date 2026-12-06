@@ -10,7 +10,7 @@ use zaun_community_protocol::command::voice::KeysRequest;
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{Event, VoiceKeysRequest};
 
-use crate::service::voice::peer;
+use crate::service::voice::shared::peer;
 use crate::service::{Audience, Ctx, Handled, ok};
 
 /// `voice.keys.request`: relays the request to `to`, another participant of the same

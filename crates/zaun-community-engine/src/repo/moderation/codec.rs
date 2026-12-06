@@ -1,4 +1,4 @@
-//! Column codecs for the moderation repositories (`mod_lockdowns`, `mod_reports`); the
+//! Column codecs for the moderation repositories ([`super::lockdowns`], [`super::reports`]); the
 //! shared `repo::sql` codecs are private to `repo`.
 
 use rusqlite::types::Type;

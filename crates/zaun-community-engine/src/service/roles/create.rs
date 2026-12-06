@@ -9,10 +9,11 @@ use zaun_community_protocol::ids::RoleId;
 use zaun_community_protocol::limits::ROLES_PER_COMMUNITY;
 use zaun_community_protocol::permissions::roles::role_create;
 
-use crate::repo::roles::admin as mr_roles;
-use crate::repo::roles::{self, RoleRecord};
-use crate::service::roles::{announce_moves, broadcast, moved};
-use crate::service::{Ctx, Handled, common::views, ok};
+use crate::repo::roles;
+use crate::repo::roles::RoleRecord;
+use crate::service::common::views;
+use crate::service::roles::shared::{announce_moves, broadcast, moved};
+use crate::service::{Ctx, Handled, ok};
 
 /// `role.create`: `MANAGE_ROLES`; bits held by the actor (H3) unless owner/`ADMINISTRATOR`.
 /// The role takes the actor's top position and every role at or above it moves up one (the
@@ -37,7 +38,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
         u32::try_from(top).unwrap_or(u32::MAX),
     )
     .map_err(|r| ctx.refuse(&r))?;
-    mr_roles::shift_up(ctx.tx, c, position)?;
+    roles::admin::shift_up(ctx.tx, c, position)?;
     let rec = RoleRecord {
         role_id: ctx.new_id(RoleId::random)?,
         name: body.name.clone(),

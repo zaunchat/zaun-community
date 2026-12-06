@@ -16,16 +16,14 @@ use zaun_community_protocol::signed::{
     SignedObject,
 };
 
-use crate::repo::communities;
-use crate::repo::members::MemberRecord;
-use crate::repo::{
-    admission, connections, counters, delivery, members, members::state as member_state, rejections,
-};
+use crate::repo::members::{MemberRecord, state as member_state};
+use crate::repo::{admission, communities, connections, counters, delivery, members, rejections};
 use crate::service::channels::view::grant_floors;
+use crate::service::common::views;
 use crate::service::invites::join::cursors;
 use crate::service::lockdown::query::active_restrictions;
-use crate::service::membership::{queue as mbr_queue, view as mbr_view};
-use crate::service::{Actor, Audience, Ctx, Handled, ServiceError, common::views, ok};
+use crate::service::membership::{queue, view};
+use crate::service::{Actor, Audience, Ctx, Handled, ServiceError, ok};
 
 /// Admits the requester: verifies the purpose-3 registration, refuses closed admission,
 /// banned keys and paused joins with one code (`ADMISSION_CLOSED`, §11), decides the state
@@ -119,9 +117,9 @@ pub fn request(ctx: &mut Ctx<'_>, body: &Request) -> Handled {
         let ttl = policy.pending_ttl_s.saturating_mul(1000);
         member_state::request(ctx.tx, c, member_id, None, now, now.saturating_add(ttl))?;
         if let Some(note) = &body.note {
-            mbr_queue::set_note(ctx.tx, c, member_id, note)?;
+            queue::set_note(ctx.tx, c, member_id, note)?;
         }
-        let mut object = mbr_view::moderated(ctx.tx, c, &member)?;
+        let mut object = view::moderated(ctx.tx, c, &member)?;
         object.note.clone_from(&body.note);
         ctx.emit_member(
             &Audience::Permission(Permissions::APPROVE_MEMBERS),

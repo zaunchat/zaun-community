@@ -13,7 +13,8 @@ use zaun_community_protocol::ids::InteractionId;
 use crate::repo::interactions;
 use crate::service::interactions::create::Prepared;
 use crate::service::interactions::entities::Lookup;
-use crate::service::interactions::{invalid_state, select};
+use crate::service::interactions::select;
+use crate::service::interactions::shared::invalid_state;
 use crate::service::{Actor, ChannelView, Ctx, ServiceError};
 
 /// A modal as stored on the interaction that opened it.

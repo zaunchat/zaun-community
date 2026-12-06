@@ -7,12 +7,12 @@ use zaun_community_protocol::event::{Event, RolesReordered};
 use zaun_community_protocol::ids::{BotId, CommunityId, MemberId, RoleId};
 use zaun_community_protocol::model::MembershipState;
 
-use crate::repo::members::{self, MemberRecord};
-use crate::repo::roles::admin as mr_roles;
-use crate::repo::roles::{self, RoleRecord};
-use crate::repo::{counters, delivery, members::roles as member_roles};
+use crate::repo::members::{MemberRecord, roles as member_roles};
+use crate::repo::roles::RoleRecord;
+use crate::repo::{counters, delivery, members, roles};
 use crate::service::channels::view::grant_floors;
-use crate::service::{Actor, Audience, Ctx, ServiceError, common::views};
+use crate::service::common::views;
+use crate::service::{Actor, Audience, Ctx, ServiceError};
 
 /// Inserts an active bot member named `name` with a fresh key. A hosted bot binds through its
 /// local connection, never with this key; the caller keeps the secret only to sign the bot's
@@ -60,7 +60,7 @@ pub(crate) fn managed_role(
             position: u32::try_from(r.position + 1).unwrap_or(0),
         })
         .collect();
-    mr_roles::shift_up(ctx.tx, c, u32::try_from(at).unwrap_or(1))?;
+    roles::admin::shift_up(ctx.tx, c, u32::try_from(at).unwrap_or(1))?;
     let rec = RoleRecord {
         role_id: ctx.new_id(RoleId::random)?,
         name: name.to_owned(),

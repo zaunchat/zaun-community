@@ -1,8 +1,9 @@
 //! Wire objects (specification §8) built from stored rows.
 
 use rusqlite::Connection;
+use zaun_community_protocol::command::object as wire;
 use zaun_community_protocol::command::object::{
-    self as wire, Channel, CommunityProfile, Member, Message, ReactionCount, Retention, Role,
+    Channel, CommunityProfile, Member, Message, ReactionCount, Retention, Role,
 };
 use zaun_community_protocol::ids::{CommunityId, DescriptorHash, MemberId};
 use zaun_community_protocol::json::SignedJson;
@@ -10,10 +11,10 @@ use zaun_community_protocol::model::{ChannelKind, DistributionMode};
 use zaun_community_protocol::permissions::{Override, OverrideTarget};
 
 use crate::repo::communities::CommunityRecord;
-use crate::repo::members::MemberRecord;
+use crate::repo::members::{MemberRecord, roles as member_roles};
+use crate::repo::messages;
 use crate::repo::messages::MessageRecord;
 use crate::repo::roles::RoleRecord;
-use crate::repo::{members::roles as member_roles, messages};
 use crate::service::ChannelView;
 
 /// A wire override from a stored one.
@@ -104,7 +105,7 @@ pub fn member(
     own: bool,
 ) -> rusqlite::Result<Member> {
     let (status_text, status_emoji, status_expires_at) =
-        crate::service::presence::set::fields(conn, c, r.member_id)?;
+        crate::service::presence::timers::fields(conn, c, r.member_id)?;
     Ok(Member {
         member_id: r.member_id,
         display_name: r.nickname.clone().unwrap_or_default(),

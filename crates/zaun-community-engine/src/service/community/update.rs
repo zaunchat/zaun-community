@@ -11,8 +11,9 @@ use zaun_community_protocol::json::Patch;
 use zaun_community_protocol::model::ChannelKind;
 
 use crate::repo::communities;
-use crate::service::{Audience, Ctx, Handled, ServiceError, common::views, ok};
-use crate::{repo::communities::admin as store, service::community::operated};
+use crate::service::common::views;
+use crate::service::community::checks::operated;
+use crate::service::{Audience, Ctx, Handled, ServiceError, ok};
 
 /// `community.update`: `MANAGE_COMMUNITY`; `system_channel_id` must name a non-category
 /// channel the actor can view (`null` clears it). Emits `community.updated` and audits.
@@ -84,7 +85,7 @@ fn save(
             map.insert(key.clone(), value.clone());
         }
     }
-    store::set_settings(ctx.tx, c, &Value::Object(map).to_string())?;
+    communities::admin::set_settings(ctx.tx, c, &Value::Object(map).to_string())?;
     // SPEC: §9.2 gives no audience; every admitted member (the actor included, for its other
     // devices). Pending and suspended members re-read the profile with `community.get`.
     ctx.emit_member(

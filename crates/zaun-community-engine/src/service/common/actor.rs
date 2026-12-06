@@ -11,8 +11,8 @@ use zaun_community_protocol::ids::{CommunityId, MemberId, RoleId};
 use zaun_community_protocol::model::MembershipState;
 use zaun_community_protocol::permissions::{Context, Lockdown, Party, Resolver, Role, Subject};
 
-use crate::repo::members::MemberRecord;
-use crate::repo::{admission, audit, communities, members, members::roles as member_roles, roles};
+use crate::repo::members::{MemberRecord, roles as member_roles};
+use crate::repo::{admission, audit, communities, members, roles};
 
 /// A loaded member with everything resolution needs (permissions §3).
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -5,9 +5,11 @@ use zaun_community_protocol::command::object::{MessageBody, assign_ids, flags};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{Event, InteractionAutocomplete, InteractionModal};
 
-use crate::repo::interactions::{self, InteractionRow};
+use crate::repo::interactions;
+use crate::repo::interactions::InteractionRow;
+use crate::service::interactions::shared::{invalid_state, own_interaction};
 use crate::service::interactions::submit::StoredModal;
-use crate::service::interactions::{invalid_state, original, own_interaction, reply};
+use crate::service::interactions::{original, reply};
 use crate::service::{Audience, Ctx, Handled, ok};
 
 /// Whether response `r` answers an interaction of type `kind`.

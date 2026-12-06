@@ -1,15 +1,18 @@
-//! `member.list` and `member.get` (specification §8.3).
+//! `member.list` (specification §8.3).
 
 use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::command::member::{Get, List, Page};
+use zaun_community_protocol::command::member::{List, Page};
 use zaun_community_protocol::limits::PAGE_BYTES;
 
 use crate::repo::members;
-use crate::repo::members::pages::{self as mr_list, PageQuery};
+use crate::repo::members::pages as mr_list;
+use crate::repo::members::pages::PageQuery;
 use crate::service::common::budget::{fit, json_len};
+use crate::service::common::views;
 use crate::service::lockdown::query::member_page_limit;
-use crate::service::members::view::{self, Viewer};
-use crate::service::{Ctx, Handled, common::views, ok};
+use crate::service::members::view;
+use crate::service::members::view::Viewer;
+use crate::service::{Ctx, Handled, ok};
 
 /// `member.list`: members by id (or by join time with `order: "joined"`, only those joined
 /// after `joined_after` when given), as the viewer may see them; `pending` members only for
@@ -53,18 +56,4 @@ pub fn list(ctx: &mut Ctx<'_>, body: &List) -> Handled {
         next
     };
     ok(&Page { members: out, next })
-}
-
-/// `member.get`: `NOT_FOUND` for a member that left, was banned, or is `pending` and the
-/// viewer lacks `APPROVE_MEMBERS`.
-///
-/// # Errors
-/// `NOT_FOUND`, `INTERNAL`.
-pub fn get(ctx: &mut Ctx<'_>, body: &Get) -> Handled {
-    ctx.require(None, false, Permissions::empty())?;
-    let viewer = Viewer::of(ctx)?;
-    let target = view::target(ctx, body.member_id)?;
-    let mut m = view::object(ctx.tx, target.community, &target.member, viewer)?;
-    views::with_voice(ctx.tx, target.community, ctx.actor()?, &mut m, ctx.now_ms)?;
-    ok(&m)
 }

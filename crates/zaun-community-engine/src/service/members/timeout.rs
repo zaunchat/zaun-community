@@ -7,8 +7,8 @@ use zaun_community_protocol::event::{Event, MemberTimedOut};
 use zaun_community_protocol::permissions::members as checks;
 
 use crate::repo::members;
-use crate::repo::members::admin as mr_members;
-use crate::service::members::view::{self, Viewer};
+use crate::service::members::view;
+use crate::service::members::view::Viewer;
 use crate::service::{Audience, Ctx, Handled, ServiceError, ok};
 
 /// `member.timeout`: `TIMEOUT_MEMBERS`, H1, H2, never the owner or an `ADMINISTRATOR`
@@ -33,7 +33,7 @@ pub fn timeout(ctx: &mut Ctx<'_>, body: &Timeout) -> Handled {
     .map_err(|r| ctx.refuse(&r))?;
     view::require_member(ctx, &target)?;
     let (c, m) = (actor.community, target.id());
-    mr_members::set_timeout(ctx.tx, c, m, body.until)?;
+    members::admin::set_timeout(ctx.tx, c, m, body.until)?;
     let to = view::with_holders(ctx, Some(m), &[Permissions::TIMEOUT_MEMBERS])?;
     let event = Event::MemberTimedOut(MemberTimedOut {
         member_id: m,

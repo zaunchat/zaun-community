@@ -14,17 +14,16 @@ use zaun_community_protocol::signed::{
     CommunityDescriptor, MemberKeyRegistration, Purpose, RegistrationExpectation, SignedObject,
 };
 
-use crate::repo::communities;
-use crate::repo::invites::{self, InviteRecord};
-use crate::repo::members::{AdmissionOverride, MemberRecord};
+use crate::repo::invites::InviteRecord;
+use crate::repo::members::{AdmissionOverride, MemberRecord, state as member_state};
 use crate::repo::{
-    admission, audit, connections, counters, delivery, members, members::state as member_state,
-    rejections,
+    admission, audit, communities, connections, counters, delivery, invites, members, rejections,
 };
 use crate::service::channels::view::grant_floors;
+use crate::service::common::views;
 use crate::service::invites::join::{apply_default_roles, cursors};
 use crate::service::invites::link::secret_hash;
-use crate::service::{Actor, Audience, Ctx, Handled, ServiceError, common::views, ok};
+use crate::service::{Actor, Audience, Ctx, Handled, ServiceError, ok};
 
 /// Admits the holder of a valid invitation: verifies its member-key registration, refuses
 /// banned keys and paused admission, decides the state (`pending` / `probation` / `active`),

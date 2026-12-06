@@ -9,8 +9,7 @@ use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::{ConflictReason, Refusal};
 
-use crate::repo::members::MemberRecord;
-use crate::repo::members::roles as member_roles;
+use crate::repo::members::{MemberRecord, roles as member_roles};
 use crate::service::{Actor, Audience, Ctx, ServiceError, resolve_audience};
 
 /// What a viewer may see of other members (§8.3).
@@ -72,7 +71,7 @@ pub fn object(
         approved_by: r.approved_by,
     });
     let (status_text, status_emoji, status_expires_at) =
-        crate::service::presence::set::fields(conn, c, r.member_id)?;
+        crate::service::presence::timers::fields(conn, c, r.member_id)?;
     Ok(Member {
         member_id: r.member_id,
         display_name: r.nickname.clone().unwrap_or_default(),

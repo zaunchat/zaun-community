@@ -11,9 +11,8 @@ use zaun_community_protocol::limits::MESSAGE_JSON_MAX;
 use zaun_community_protocol::model::ChannelKind;
 use zaun_community_protocol::permissions::Resolved;
 
-use crate::repo::attachments::{self, AttachmentRecord, State as AttachmentState};
-use crate::repo::messages;
-use crate::repo::{delivery, interactions};
+use crate::repo::attachments::{AttachmentRecord, State as AttachmentState};
+use crate::repo::{attachments, delivery, interactions, messages};
 use crate::service::common::error::body_error;
 use crate::service::interactions::post::{Post, component_files, post};
 use crate::service::messages::history::within_history;

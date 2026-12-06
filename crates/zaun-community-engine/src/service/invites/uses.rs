@@ -1,24 +1,12 @@
 //! `invite.uses` (specification §8.6).
 
 use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::command::Command;
 use zaun_community_protocol::command::invite::{UsePage, Uses};
 use zaun_community_protocol::command::object::InviteUse;
 use zaun_community_protocol::envelope::ErrorBody;
 
 use crate::repo::invites;
 use crate::service::{Ctx, Handled, ok};
-
-/// Routes this group's commands.
-///
-/// # Errors
-/// The handler's error.
-pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
-    match command {
-        Command::InviteUses(b) => uses(ctx, b),
-        _ => crate::service::not_yet(),
-    }
-}
 
 /// `invite.uses`: `MANAGE_INVITES`; the members admitted through the invitation (pending
 /// requests included, as they count as uses), by member id, with `next`. Revoked and expired

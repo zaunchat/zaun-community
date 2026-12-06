@@ -1,23 +1,22 @@
-//! `membership.approve` and `membership.reject` (specification §8.9; `schema.md` "Approval
+//! `membership.approve` (specification §8.9; `schema.md` "Approval
 //! is one transaction").
 
 use serde_json::json;
 use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::command::membership::{Approve, Reject};
-use zaun_community_protocol::command::object::Empty;
-use zaun_community_protocol::event::{Event, MemberRemoved, RemovalReason};
+use zaun_community_protocol::command::membership::Approve;
+use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::{CommunityId, InviteId};
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::{ConflictReason, Refusal, Role, members};
 
-use crate::repo::{admission, connections, invites, members::roles as member_roles, rejections};
+use crate::repo::members::roles as member_roles;
+use crate::repo::{admission, invites};
 use crate::service::channels::view::grant_floors;
+use crate::service::common::views;
 use crate::service::invites::join::redeemable_defaults;
-use crate::service::membership::{queue as mbr_queue, transitions as mbr_sql, view as mbr_view};
+use crate::service::membership::{queue, transitions, view};
 use crate::service::roles::grants::Grants;
-use crate::service::{
-    Actor, Audience, Ctx, Handled, REMOVED_KEEP_MS, ServiceError, common::views, event_envelope, ok,
-};
+use crate::service::{Actor, Audience, Ctx, Handled, ServiceError, ok};
 
 /// Approves a `pending` member (→ `probation`, or `active` with `skip_probation` or no
 /// probation period) or ends a `probation` early (→ `active`).
@@ -27,9 +26,9 @@ use crate::service::{
 pub fn approve(ctx: &mut Ctx<'_>, body: &Approve) -> Handled {
     ctx.require(None, true, Permissions::empty())?;
     let (c, now) = (ctx.community()?, ctx.now_ms);
-    let subject = mbr_view::target(ctx, body.member_id)?;
+    let subject = view::target(ctx, body.member_id)?;
     let state = subject.state();
-    let request = mbr_queue::request_of(ctx.tx, c, body.member_id)?;
+    let request = queue::request_of(ctx.tx, c, body.member_id)?;
     let defaults = match (state, request) {
         (S::Pending, Some((via, _, expires))) if expires > now => default_roles(ctx, c, via)?,
         (S::Pending, _) => {
@@ -50,13 +49,13 @@ pub fn approve(ctx: &mut Ctx<'_>, body: &Approve) -> Handled {
         let skip = body.skip_probation == Some(true) || probation == 0;
         let new = if skip { S::Active } else { S::Probation };
         let until = (new == S::Probation).then(|| now.saturating_add(probation));
-        mbr_sql::admit(ctx.tx, c, m, new, until, party.id, now)?;
+        transitions::admit(ctx.tx, c, m, new, until, party.id, now)?;
         for role in defaults {
             member_roles::add(ctx.tx, c, m, role.id)?;
         }
         new
     } else {
-        mbr_sql::promote(ctx.tx, c, m)?;
+        transitions::promote(ctx.tx, c, m)?;
         S::Active
     };
     let after = Actor::load(ctx.tx, c, m, now)?
@@ -73,7 +72,7 @@ pub fn approve(ctx: &mut Ctx<'_>, body: &Approve) -> Handled {
             &Event::MemberJoined(object),
         )?;
     }
-    mbr_view::emit_updated(ctx, m, new_state, None)?;
+    view::emit_updated(ctx, m, new_state, None)?;
     let change = json!({ "state": [state, new_state] });
     ctx.audit(
         "membership.approve",
@@ -82,42 +81,7 @@ pub fn approve(ctx: &mut Ctx<'_>, body: &Approve) -> Handled {
         None,
         &change,
     )?;
-    ok(&mbr_view::moderated(ctx.tx, c, &after.member)?)
-}
-
-/// Rejects a `pending` member: it moves to `left` (`rejected`), its binding ends (§6.1); the
-/// member key is not banned, but cannot request membership or redeem an invitation here
-/// until `cooldown_s` (default one day) has passed (S9). After commit the subject's connection gets `member.removed`
-/// and closes.
-///
-/// # Errors
-/// `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `INTERNAL`.
-pub fn reject(ctx: &mut Ctx<'_>, body: &Reject) -> Handled {
-    ctx.require(None, true, Permissions::empty())?;
-    let (c, now, m) = (ctx.community()?, ctx.now_ms, body.member_id);
-    let subject = mbr_view::target(ctx, m)?;
-    members::reject(subject.state()).map_err(|r| ctx.refuse(&r))?;
-    mbr_sql::reject(ctx.tx, c, m, now)?;
-    // S9: the key cannot apply again before the cooldown ends.
-    rejections::set(ctx.tx, c, m, now.saturating_add(body.cooldown_ms()))?;
-    let reason = RemovalReason::Rejected;
-    let keep = now.saturating_add(REMOVED_KEEP_MS);
-    connections::end_removed(ctx.tx, c, m, &serde_json::to_string(&reason)?, keep)?;
-    let removed = Event::MemberRemoved(MemberRemoved { reason });
-    let actor = Some(ctx.actor()?.id());
-    let text = event_envelope(&removed, c, None, "live", now, actor)?;
-    ctx.changes.removed.push((c, m, reason, vec![text]));
-    mbr_view::emit_updated(ctx, m, S::Left, None)?;
-    let change = json!({ "state": [S::Pending, S::Left] });
-    let target = ("member", Some(m.as_bytes().to_vec()));
-    ctx.audit(
-        "membership.reject",
-        target,
-        None,
-        body.reason.clone(),
-        &change,
-    )?;
-    ok(&Empty {})
+    ok(&view::moderated(ctx.tx, c, &after.member)?)
 }
 
 /// The probation period for a member leaving `pending`: the policy's, or the stricter one its

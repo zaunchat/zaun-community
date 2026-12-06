@@ -1,9 +1,7 @@
-//! `sync.snapshot` and `sync.ack` (specification §10.1, §10.5). Stream reads are in
-//! `sync_read.rs`.
+//! `sync.snapshot` (specification §10.1). Stream reads are in [`super::events`].
 
-use zaun_community_protocol::command::object::Empty;
 use zaun_community_protocol::command::sync::{
-    Ack, CommunitySnapshot, PageCursor, Snapshot, SnapshotItem, SnapshotPage, SnapshotPart,
+    CommunitySnapshot, PageCursor, Snapshot, SnapshotItem, SnapshotPage, SnapshotPart,
 };
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::limits::{PAGE_BYTES, SNAPSHOT_PAGE};
@@ -11,7 +9,8 @@ use zaun_community_protocol::model::ChannelKind;
 
 use crate::repo::{communities, counters, roles};
 use crate::service::common::budget::{Budget, json_len};
-use crate::service::{ChannelView, Ctx, Handled, common::views, ok};
+use crate::service::common::views;
+use crate::service::{ChannelView, Ctx, Handled, ok};
 
 /// `sync.snapshot`: one part, paged by id (§10.1): at most `limit` items, cut sooner when
 /// their JSON would pass `PAGE_BYTES` (the first always goes), `next` resuming after the
@@ -113,21 +112,4 @@ impl Page {
         self.items.push((id, item));
         true
     }
-}
-
-/// `sync.ack`: frees the in-flight window with the cursors (forward only, §10.5); the member
-/// cursor is written later (`pipeline/ack.rs`). Not idempotency-recorded. A bound, live
-/// connection's ack does not come here (`Engine::fast_ack`); this answers the others.
-///
-/// # Errors
-/// `INTERNAL`.
-pub fn ack(ctx: &mut Ctx<'_>, body: &Ack) -> Handled {
-    ctx.actor()?;
-    let channels: Vec<_> = body
-        .channels
-        .iter()
-        .map(|x| (x.channel_id, x.seq))
-        .collect();
-    ctx.changes.ack = Some((body.member, channels));
-    ok(&Empty {})
 }

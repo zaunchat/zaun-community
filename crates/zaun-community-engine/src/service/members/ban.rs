@@ -10,12 +10,11 @@ use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::{Event, MessagesBulkDeleted};
 use zaun_community_protocol::ids::{BanId, ChannelId, MemberId, MessageId};
 use zaun_community_protocol::model::MembershipState as S;
-use zaun_community_protocol::permissions::members as checks;
-use zaun_community_protocol::permissions::{ConflictReason, Refusal, Top};
+use zaun_community_protocol::permissions::{ConflictReason, Refusal, Top, members as checks};
 
-use crate::repo::bans::{self as mr_bans, NewBan};
-use crate::repo::messages;
-use crate::service::members::kick as end;
+use crate::repo::bans::NewBan;
+use crate::repo::{bans, messages};
+use crate::service::members::end;
 use crate::service::{Actor, Ctx, Handled, ServiceError, ok};
 
 /// Most message ids in one `messages.bulk_deleted` event (§9.2).
@@ -101,15 +100,15 @@ fn apply(
             Top::Position(p) => Some(p),
         },
     };
-    mr_bans::insert(ctx.tx, c, &record, now)?;
+    bans::insert(ctx.tx, c, &record, now)?;
     if body.delete_messages_s > 0 {
         let since = now.saturating_sub(body.delete_messages_s.saturating_mul(1000));
-        delete_messages(ctx, mr_bans::messages_since(ctx.tx, c, m, since)?)?;
+        delete_messages(ctx, bans::messages_since(ctx.tx, c, m, since)?)?;
     }
     // SPEC: the body's `revoke_invites` (default true) decides; `admission_policy`'s
     // `revoke_invites_on_ban` column has no command that sets it.
     if body.revoke_invites {
-        mr_bans::revoke_invites(ctx.tx, c, m, now)?;
+        bans::revoke_invites(ctx.tx, c, m, now)?;
     }
     end::end(ctx, target, true)?;
     ctx.audit(

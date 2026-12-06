@@ -103,7 +103,7 @@ pub(crate) fn member_read(
 }
 
 /// Where the channel page starts, above `max(after, floor)`, and the floor reported with it
-/// (the stream floor of `history_rule`, which also withholds history a policy change must not
+/// (the stream floor of [`crate::service::channels::history`], which also withholds history a policy change must not
 /// expose). The start is `None` when the cursor is older than the retained range or ahead of
 /// the head, and when a lockdown's `restrict_expensive` hides the cursor's range from `actor`.
 pub(crate) fn channel_start(

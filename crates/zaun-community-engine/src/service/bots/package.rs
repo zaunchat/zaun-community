@@ -9,7 +9,8 @@ use zaun_community_protocol::signed::{
     PackageError, SUPPORTED_WORLDS, parse_package, verify_package,
 };
 
-use crate::repo::attachments::{self, State};
+use crate::repo::attachments;
+use crate::repo::attachments::State;
 use crate::service::{Ctx, ServiceError, body_error};
 use crate::transport::FileRef;
 

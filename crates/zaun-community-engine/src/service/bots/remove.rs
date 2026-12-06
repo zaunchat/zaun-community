@@ -6,12 +6,12 @@ use zaun_community_protocol::event::{Event, MemberLeft, RoleDeleted};
 use zaun_community_protocol::ids::{BotId, CommunityId};
 
 use crate::bot_policy::BotEffect;
-use crate::repo::bots::{self, BotRow};
+use crate::repo::bots::BotRow;
 use crate::repo::members::state as member_state;
-use crate::repo::roles::admin as mr_roles;
+use crate::repo::{bots, roles};
 use crate::service::bots::card::unload_effects;
 use crate::service::bots::events::{announce_commands, announce_removed};
-use crate::service::bots::{found, owner_community};
+use crate::service::bots::shared::{found, owner_community};
 use crate::service::{Audience, Ctx, Handled, ServiceError, ok};
 
 /// `bot.remove`: the member leaves (its messages stay), the managed role and commands go, and
@@ -40,7 +40,7 @@ pub(crate) fn remove_row(
     bots::delete(ctx.tx, c, row.bot_id)?;
     bots::mark_member(ctx.tx, c, row.member_id, None)?;
     if let Some(role) = row.role_id {
-        mr_roles::delete(ctx.tx, c, role)?;
+        roles::admin::delete(ctx.tx, c, role)?;
         ctx.emit_member(
             &Audience::Admitted { except: None },
             &Event::RoleDeleted(RoleDeleted { role_id: role }),

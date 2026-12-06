@@ -14,7 +14,7 @@ use crate::repo::{admission, invites};
 use crate::service::Actor;
 use crate::service::ratelimit::limiter::Limiter;
 use crate::service::ratelimit::plan::{Sender, charges, commands, invite_hash};
-use crate::service::ratelimit::quota::{self as rl_quota, Quota};
+use crate::service::ratelimit::quota::{self, Quota};
 use crate::service::ratelimit::standing::Standing;
 use crate::transport::TransportRef;
 use crate::{CreationPolicy, Engine};
@@ -92,7 +92,7 @@ pub(super) fn before(
         _ => {}
     }
     for q in &quotas {
-        rl_quota::check(tx, *q, &limiter.rules, inp.host.id, inp.now)?.map_err(TxErr::Early)?;
+        quota::check(tx, *q, &limiter.rules, inp.host.id, inp.now)?.map_err(TxErr::Early)?;
     }
     Ok(quotas)
 }
@@ -130,7 +130,7 @@ pub(super) fn after(
         }
     }
     for q in quotas {
-        rl_quota::add(tx, *q, &limiter.rules, inp.host.id, inp.now)?;
+        quota::add(tx, *q, &limiter.rules, inp.host.id, inp.now)?;
     }
     Ok(())
 }

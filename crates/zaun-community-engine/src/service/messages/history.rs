@@ -7,12 +7,13 @@ use zaun_community_protocol::limits::PAGE_BYTES;
 use crate::repo::messages;
 use crate::service::channels::history::Window;
 use crate::service::common::budget::{Budget, json_len};
+use crate::service::common::views;
 use crate::service::lockdown::query::{expensive_cut, lockdown_denial};
 use crate::service::messages::send::channel_of;
-use crate::service::{Actor, ChannelView, Ctx, Handled, ServiceError, common::views, ok};
+use crate::service::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// Whether `actor` may read live message `m` of `view`'s channel now under the history rules
-/// of `message.history` (§10.6, `history_rule`), and within a lockdown's
+/// of `message.history` (§10.6, [`crate::service::channels::history`]), and within a lockdown's
 /// `restrict_expensive` window (§8.10). Every path that hands a member a message it names
 /// (reactions, report evidence, attachments, interactions) uses this, so none reveals more
 /// than `message.history` would. The caller has checked `VIEW_CHANNEL` +

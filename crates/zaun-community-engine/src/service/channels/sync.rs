@@ -5,8 +5,7 @@ use zaun_community_protocol::model::{ChannelKind, MembershipState};
 use zaun_community_protocol::permissions::overrides::{OverrideSubject, adopt_parent};
 use zaun_community_protocol::permissions::{Override, OverrideTarget, Resolved};
 
-use crate::repo::channels::admin as store;
-use crate::repo::{overrides, roles};
+use crate::repo::{channels, overrides, roles};
 use crate::service::{Actor, ChannelView, Ctx, ServiceError};
 
 /// Whether the channel currently follows its parent's overrides.
@@ -34,7 +33,7 @@ pub(crate) fn store_overrides(
     list: &[Override],
 ) -> Result<(), ServiceError> {
     let c = ctx.community()?;
-    store::clear_overrides(ctx.tx, c, view.id())?;
+    channels::admin::clear_overrides(ctx.tx, c, view.id())?;
     for o in list {
         overrides::upsert(ctx.tx, c, view.id(), o)?;
     }

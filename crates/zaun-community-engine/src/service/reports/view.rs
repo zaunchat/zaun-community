@@ -8,7 +8,8 @@ use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::limits::REPORT_SNAPSHOT_BYTES;
 
-use crate::repo::moderation::evidence::{self as mod_evidence, EvidenceRow};
+use crate::repo::moderation::evidence;
+use crate::repo::moderation::evidence::EvidenceRow;
 use crate::repo::moderation::reports::ReportRow;
 use crate::service::common::budget::Budget;
 use crate::service::lockdown::emit::Groups;
@@ -85,7 +86,7 @@ pub(crate) fn render(
     from: usize,
 ) -> rusqlite::Result<Report> {
     let mut items = Vec::new();
-    for e in mod_evidence::list(tx, c, row.id)? {
+    for e in evidence::list(tx, c, row.id)? {
         items.push(evidence(tx, c, viewer.0, now, e)?);
     }
     let evidence_next = fit_snapshots(&mut items, from);

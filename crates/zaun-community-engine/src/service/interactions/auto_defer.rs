@@ -15,7 +15,8 @@ use zaun_community_protocol::event::{EphemeralOp, Event, InteractionMessage};
 use zaun_community_protocol::ids::MessageId;
 use zaun_community_protocol::limits::INTERACTION_ANSWER_MS;
 
-use crate::repo::interactions::{self, InteractionRow};
+use crate::repo::interactions;
+use crate::repo::interactions::InteractionRow;
 use crate::service::common::event_json::envelope;
 use crate::service::interactions::reply::metadata;
 use crate::service::{Audience, LiveEvent, ServiceError};

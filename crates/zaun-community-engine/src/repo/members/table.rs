@@ -4,9 +4,8 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::ids::{BotId, CommunityId, InviteId, MemberId};
 
-use crate::repo::sql;
-
 use crate::repo::members::record::{AdmissionOverride, ExitReason, MemberRecord};
+use crate::repo::sql;
 
 /// Every column a load reads: not `member_key`, which only [`key`] reads.
 const COLUMNS: &str = "member_id, member_key_hash, nickname, state, \

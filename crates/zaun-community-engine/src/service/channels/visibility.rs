@@ -15,11 +15,11 @@ use zaun_community_protocol::event::{ChannelCreated, ChannelDeleted, Event, Visi
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 use zaun_community_protocol::model::MembershipState;
 
-use crate::repo::{counters, delivery, members::state as member_state};
+use crate::repo::members::state as member_state;
+use crate::repo::{counters, delivery};
 use crate::service::channels::view::initial_floor_seq;
-use crate::service::{
-    Actor, Audience, ChannelView, CommunityScope, Ctx, ServiceError, common::views,
-};
+use crate::service::common::views;
+use crate::service::{Actor, Audience, ChannelView, CommunityScope, Ctx, ServiceError};
 
 /// Who among the admitted members can view each captured channel.
 #[derive(Debug, Clone, Default)]

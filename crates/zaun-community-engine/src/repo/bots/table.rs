@@ -1,10 +1,9 @@
 //! The `bots` rows: save, get, list, find and delete.
 
-use crate::repo::bots::row::BotRow;
-
 use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::ids::{BotId, CommunityId, MemberId};
 
+use crate::repo::bots::row::BotRow;
 use crate::repo::sql;
 
 const COLUMNS: &str = "bot_id, member_id, role_id, kind, app_id, name, description, version, \

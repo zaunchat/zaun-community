@@ -6,8 +6,8 @@ use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 use zaun_community_protocol::model::HistoryAccess;
 use zaun_community_protocol::permissions::{Channel, Override};
 
-use crate::repo::channels::{self, ChannelRecord};
-use crate::repo::{counters, delivery, dms, overrides};
+use crate::repo::channels::ChannelRecord;
+use crate::repo::{channels, counters, delivery, dms, overrides};
 use crate::service::Actor;
 
 /// A channel row, its own overrides and its parent's.

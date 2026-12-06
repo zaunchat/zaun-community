@@ -6,9 +6,12 @@
 pub(crate) mod admission;
 pub(crate) mod approve;
 pub(crate) mod defaults;
+pub(crate) mod pending;
 pub(crate) mod policy;
 pub(crate) mod queue;
+pub(crate) mod reject;
 pub(crate) mod request;
+pub(crate) mod restore;
 pub(crate) mod suspend;
 pub(crate) mod timer_item;
 pub(crate) mod timer_notify;
@@ -32,10 +35,10 @@ pub(crate) fn route(
     match command {
         C::MembershipRequest(b) => request::request(ctx, b),
         C::MembershipApprove(b) => approve::approve(ctx, b),
-        C::MembershipReject(b) => approve::reject(ctx, b),
+        C::MembershipReject(b) => reject::reject(ctx, b),
         C::MembershipSuspend(b) => suspend::suspend(ctx, b),
-        C::MembershipRestore(b) => suspend::restore(ctx, b),
-        C::MembershipPending(b) => suspend::pending(ctx, b),
+        C::MembershipRestore(b) => restore::restore(ctx, b),
+        C::MembershipPending(b) => pending::pending(ctx, b),
         C::AdmissionPolicyGet(_) => policy::get(ctx),
         C::AdmissionPolicyUpdate(b) => policy::update(ctx, b),
         _ => crate::service::not_yet(),

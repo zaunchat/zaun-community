@@ -11,13 +11,12 @@ use zaun_community_protocol::event::{ChannelsReordered, Event};
 use zaun_community_protocol::ids::MemberId;
 use zaun_community_protocol::model::ChannelKind;
 
+use crate::repo::channels;
 use crate::repo::channels::ChannelRecord;
+use crate::service::channels::shared::audit;
+use crate::service::channels::sync;
 use crate::service::channels::visibility::{Change, Viewers, settle};
 use crate::service::{Audience, ChannelView, Ctx, Handled, ServiceError, ok};
-use crate::{
-    repo::channels::admin as store,
-    service::channels::{audit, sync},
-};
 
 /// `channel.reorder`: `VIEW_CHANNEL` on every listed channel (else `NOT_FOUND`), and
 /// `VIEW_CHANNEL` + `MANAGE_CHANNELS` on each one whose position or parent changes (and in
@@ -30,7 +29,7 @@ pub(crate) fn reorder(ctx: &mut Ctx<'_>, body: &Reorder) -> Handled {
     let c = ctx.community()?;
     let mut moved = Vec::new();
     for p in &body.positions {
-        let view = crate::service::channels::not_dm(ctx.visible_channel(p.channel_id)?)?;
+        let view = crate::service::channels::shared::not_dm(ctx.visible_channel(p.channel_id)?)?;
         if view.rec.position == p.position && view.rec.parent_id == p.parent_id {
             continue;
         }
@@ -53,7 +52,7 @@ pub(crate) fn reorder(ctx: &mut Ctx<'_>, body: &Reorder) -> Handled {
         if rec.parent_id != view.rec.parent_id {
             sync::detach(ctx, view)?;
         }
-        store::update(ctx.tx, c, rec)?;
+        channels::admin::update(ctx.tx, c, rec)?;
     }
     let diff = match &before {
         Some(before) => settle(ctx, before)?,

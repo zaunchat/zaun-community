@@ -17,8 +17,8 @@ use serde_json::{Map, Value, json};
 use zaun_community_protocol::ids::{CommunityId, MessageId};
 
 use crate::repo::events::streams::text;
-use crate::repo::messages::{self, MessageRecord};
-use crate::repo::sql;
+use crate::repo::messages::MessageRecord;
+use crate::repo::{messages, sql};
 
 /// The `host_meta` key asking for [`backfill`] (written by migration 0015).
 const BACKFILL_KEY: &str = "backfill.message_events";

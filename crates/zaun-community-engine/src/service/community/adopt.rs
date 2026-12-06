@@ -11,9 +11,9 @@ use zaun_community_protocol::signed::{
 };
 
 use crate::repo::communities;
+use crate::service::community::chain;
 use crate::service::community::checks::{accepted_state, icon, operates, owner_of, record};
 use crate::service::{HostInfo, ServiceError};
-use crate::{repo::communities::admin as store, service::community::chain};
 
 /// Why an imported community cannot be taken over.
 #[derive(Debug, thiserror::Error)]
@@ -131,12 +131,12 @@ pub(crate) fn adopt(
         owner,
         true,
     );
-    store::replace(tx, c, &new)?;
+    communities::admin::replace(tx, c, &new)?;
     // A recovery (§4.6) may carry a lower revision than the bundle's row, so "new" is
     // decided by the bytes, not by the revision order.
     if pair.descriptor().bytes() == rec.descriptor.as_slice() {
         communities::insert_delegation(tx, c, &new, now)?;
-    } else if store::has_revision(tx, c, d.revision)? {
+    } else if communities::admin::has_revision(tx, c, d.revision)? {
         return Err(AdoptError::Mismatch("revision already stored"));
     } else {
         communities::insert_history(tx, c, &new, now)?;

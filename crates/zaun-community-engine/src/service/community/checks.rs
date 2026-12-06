@@ -10,10 +10,10 @@ use zaun_community_protocol::signed::{
     SignedRootRotation, ValidityError,
 };
 
-use crate::repo::communities::admin as store;
 use crate::repo::communities::{CommunityRecord, CommunityState};
-use crate::repo::{members, members::state as member_state};
-use crate::service::{HostInfo, ServiceError};
+use crate::repo::members::state as member_state;
+use crate::repo::{communities, members};
+use crate::service::{Ctx, HostInfo, ServiceError};
 
 /// The stored anti-rollback state (§4.3 rule 5) of the accepted descriptor `current`.
 ///
@@ -103,13 +103,13 @@ pub(crate) fn icon(
 ) -> Result<(), ServiceError> {
     let bad = || ServiceError::from(ErrorBody::bad_request(Some("icon")));
     match (hash, bytes) {
-        (None, None) => Ok(store::drop_icon(conn, c)?),
+        (None, None) => Ok(communities::admin::drop_icon(conn, c)?),
         (None, Some(_)) => Err(bad()),
         (Some(h), Some(b)) if content_hash(b) == h && is_image(b) => {
-            Ok(store::put_icon(conn, c, &h, b)?)
+            Ok(communities::admin::put_icon(conn, c, &h, b)?)
         }
         (Some(_), Some(_)) => Err(bad()),
-        (Some(h), None) => match store::icon(conn, c)? {
+        (Some(h), None) => match communities::admin::icon(conn, c)? {
             Some((stored, _)) if stored == h => Ok(()),
             _ => Err(bad()),
         },
@@ -151,5 +151,31 @@ pub(crate) fn record(
         },
         settings: rec.settings.clone(),
         created_at: rec.created_at,
+    }
+}
+
+/// The community the command is about (the binding, or for an unbound `community.rotations`
+/// the envelope's `community_id`) and its row, when this host operates it.
+// SPEC: §4.3 says a host that learned of a descriptor replacing its delegation answers
+// `HOST_NOT_AUTHORIZED`; the pipeline does not look at `communities.state`, so the
+// administration handlers do. An unbound connection naming a community this host does not
+// operate (unknown, or no longer delegated) gets `NOT_FOUND`, never an actor-dependent check.
+///
+/// # Errors
+/// `BAD_REQUEST{community_id}` (unbound, none named), `NOT_FOUND` (unbound),
+/// `HOST_NOT_AUTHORIZED` (bound), `INTERNAL`.
+pub(crate) fn operated(ctx: &Ctx<'_>) -> Result<(CommunityId, CommunityRecord), ServiceError> {
+    let (c, refused) = match ctx.session.binding {
+        Some((c, _)) => (c, ErrorBody::host_not_authorized()),
+        None => (
+            ctx.envelope
+                .community_id
+                .ok_or_else(|| ErrorBody::bad_request(Some("community_id")))?,
+            ErrorBody::not_found(),
+        ),
+    };
+    match communities::get(ctx.tx, c)? {
+        Some(rec) if rec.state == CommunityState::Active => Ok((c, rec)),
+        _ => Err(refused.into()),
     }
 }

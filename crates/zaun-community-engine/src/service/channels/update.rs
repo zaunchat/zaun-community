@@ -9,13 +9,11 @@ use zaun_community_protocol::model::{ChannelKind, HistoryAccess};
 use zaun_community_protocol::permissions::Resolved;
 
 use crate::repo::channels::ChannelRecord;
-use crate::repo::{counters, delivery, overrides};
+use crate::repo::{channels, counters, delivery, overrides};
+use crate::service::channels::shared::{announce, audit, changes, object, reload, target};
+use crate::service::channels::sync;
 use crate::service::channels::visibility::{Viewers, settle};
 use crate::service::{ChannelView, Ctx, Handled, ServiceError, ok};
-use crate::{
-    repo::channels::admin as store,
-    service::channels::{announce, audit, changes, object, reload, sync, target},
-};
 
 /// `channel.update`: `VIEW_CHANNEL` + `MANAGE_CHANNELS` in the channel; a new parent must be
 /// a category where the actor has `MANAGE_CHANNELS`; `sync_with_parent: true` follows §2.4;
@@ -76,7 +74,7 @@ pub(crate) fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
     {
         set_history(ctx, &mut rec, h)?;
     }
-    store::update(ctx.tx, c, &rec)?;
+    channels::admin::update(ctx.tx, c, &rec)?;
     let diff = match &before {
         Some(before) => settle(ctx, before)?,
         None => Viewers::capture(ctx.tx, c, &[ch], ctx.now_ms)?.unchanged(),
@@ -161,9 +159,9 @@ fn set_history(
     let leaving_none = rec.history == HistoryAccess::None;
     rec.history = h;
     rec.history_rev = rec.history_rev.saturating_add(1);
-    store::add_policy(ctx.tx, c, rec.channel_id, (rec.history_rev, h), ctx.now_ms)?;
+    channels::admin::add_policy(ctx.tx, c, rec.channel_id, (rec.history_rev, h), ctx.now_ms)?;
     if matches!(h, HistoryAccess::SinceJoined | HistoryAccess::None) {
-        store::raise_floors_to_access(ctx.tx, c, rec.channel_id)?;
+        channels::admin::raise_floors_to_access(ctx.tx, c, rec.channel_id)?;
     }
     if leaving_none {
         // What was posted under `none` was live-only; the stricter stamp keeps it out of

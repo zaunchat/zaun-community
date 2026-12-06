@@ -10,7 +10,8 @@ use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::model::MembershipState;
 
 use crate::repo::members::MemberRecord;
-use crate::service::{Actor, Audience, Ctx, ServiceError, common::views, resolve_audience};
+use crate::service::common::views;
+use crate::service::{Actor, Audience, Ctx, ServiceError, resolve_audience};
 
 /// How `r` was admitted (§8.3), for `APPROVE_MEMBERS` viewers.
 #[must_use]

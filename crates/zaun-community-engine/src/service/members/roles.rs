@@ -9,9 +9,10 @@ use zaun_community_protocol::ids::RoleId;
 use zaun_community_protocol::permissions::roles::member_role_change;
 use zaun_community_protocol::permissions::{Grant, Role};
 
-use crate::repo::{members, members::roles as member_roles, roles};
-use crate::service::members::view::{self, Viewer};
-use crate::service::members::visibility;
+use crate::repo::members::roles as member_roles;
+use crate::repo::{members, roles};
+use crate::service::members::view::Viewer;
+use crate::service::members::{view, visibility};
 use crate::service::roles::grants::Grants;
 use crate::service::{Audience, Ctx, Handled, ServiceError, ok};
 

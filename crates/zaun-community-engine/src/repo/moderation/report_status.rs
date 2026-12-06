@@ -5,8 +5,7 @@ use rusqlite::{Connection, params};
 use zaun_community_protocol::command::object::Outcome;
 use zaun_community_protocol::ids::{CommunityId, MemberId, ReportId};
 
-use crate::repo::moderation::codec as sql;
-use crate::repo::moderation::report_text as t;
+use crate::repo::moderation::{codec as sql, report_text as t};
 
 /// Moves report `id` to `reviewing` by `by`.
 ///

@@ -3,17 +3,18 @@
 //! 0.1.0 bot); values never reach the bot card, the log or the audit log.
 
 use serde_json::json;
+use zaun_community_protocol::command::Validate;
 use zaun_community_protocol::command::bot::{Configure, Configured, MASKED};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::CommunityId;
 
 use crate::bot_policy::{BotEffect, ConfigValues};
-use crate::repo::bots::{self, BotRow};
+use crate::repo::bots;
+use crate::repo::bots::BotRow;
 use crate::service::bots::card::{config_values, manifest};
-use crate::service::bots::{found, owner_community};
+use crate::service::bots::shared::{found, owner_community};
 use crate::service::{Ctx, Handled, ServiceError, body_error, ok};
 use crate::transport::Control;
-use zaun_community_protocol::command::Validate;
 
 /// `bot.configure`.
 ///

@@ -8,15 +8,13 @@ use zaun_community_protocol::event::{DescriptorUpdated, Event};
 use zaun_community_protocol::json::SignedJson;
 use zaun_community_protocol::signed::{Signed, claimed_embedded_rotation, validate_descriptor};
 
-use crate::repo::communities::{self, CommunityRecord};
+use crate::repo::communities;
+use crate::repo::communities::CommunityRecord;
+use crate::service::community::chain;
 use crate::service::community::checks::{
-    accepted_state, icon, operates, owner_of, record, refusal,
+    accepted_state, icon, operated, operates, owner_of, record, refusal,
 };
 use crate::service::{Audience, Ctx, END_GRACE_MS, Handled, ServiceError, ok};
-use crate::{
-    repo::communities::admin as store,
-    service::community::{chain, operated},
-};
 
 /// `community.descriptor.publish`: the owner, or (recovery) the member whose key a
 /// descriptor that extends the rotation chain names as owner. The new descriptor (and the
@@ -78,8 +76,8 @@ pub(crate) fn publish(ctx: &mut Ctx<'_>, body: &DescriptorPublish) -> Handled {
     // their revision (the old root may have raised it out of reach). The revision must
     // still be one this host has not stored (the history is keyed by revision, and keeps
     // the superseded revisions).
-    let stale =
-        (!rotated && d.revision <= rec.revision) || store::has_revision(ctx.tx, c, d.revision)?;
+    let stale = (!rotated && d.revision <= rec.revision)
+        || communities::admin::has_revision(ctx.tx, c, d.revision)?;
     if stale {
         return Err(ErrorBody::conflict(Reason::StaleRevision).into());
     }
@@ -94,7 +92,7 @@ pub(crate) fn publish(ctx: &mut Ctx<'_>, body: &DescriptorPublish) -> Handled {
         .as_ref()
         .is_some_and(|g| operates(ctx.host, g.object()));
     let new = record(&rec, &descriptor, delegation.as_ref(), owner, operating);
-    store::replace(ctx.tx, c, &new)?;
+    communities::admin::replace(ctx.tx, c, &new)?;
     communities::insert_history(ctx.tx, c, &new, ctx.now_ms)?;
     let event = Event::DescriptorUpdated(DescriptorUpdated {
         descriptor: descriptor.to_json(),
@@ -105,7 +103,7 @@ pub(crate) fn publish(ctx: &mut Ctx<'_>, body: &DescriptorPublish) -> Handled {
     ctx.emit_member(&Audience::Admitted { except: None }, &event)?;
     audit(ctx, &rec, &new)?;
     if !operating {
-        store::end_bindings(ctx.tx, c, ctx.now_ms.saturating_add(END_GRACE_MS))?;
+        communities::admin::end_bindings(ctx.tx, c, ctx.now_ms.saturating_add(END_GRACE_MS))?;
         ctx.changes.end_community = Some(c);
     }
     ok(&Published {

@@ -1,10 +1,9 @@
-//! `audit.list` (specification §8.8). Routed by [`route`]. Entries are written by
+//! `audit.list` (specification §8.8). Entries are written by
 //! [`crate::service::Ctx::audit`].
 
 use std::collections::HashMap;
 
 use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::command::Command;
 use zaun_community_protocol::command::audit::{List, Page};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::ChannelId;
@@ -12,17 +11,6 @@ use zaun_community_protocol::limits::PAGE_BYTES;
 
 use crate::service::common::budget::{fit, json_len};
 use crate::service::{ChannelView, Ctx, Handled, ServiceError, ok};
-
-/// Routes this group's commands.
-///
-/// # Errors
-/// The handler's error.
-pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
-    match command {
-        Command::AuditList(b) => list(ctx, b),
-        _ => crate::service::not_yet(),
-    }
-}
 
 /// Whether the actor may see entries about channel `ch` (permissions §7).
 ///

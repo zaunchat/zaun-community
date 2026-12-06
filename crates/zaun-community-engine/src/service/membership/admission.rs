@@ -2,17 +2,19 @@
 //! `probation_activity_min` from its `policy` JSON, presets and the public summary.
 
 use rusqlite::{Connection, params};
-use zaun_community_protocol::command::object::{AdmissionPolicy, JoinRate, PolicyLevel};
-use zaun_community_protocol::command::object::{InviteCreation, PolicySummary};
+use zaun_community_protocol::command::object::{
+    AdmissionPolicy, InviteCreation, JoinRate, PolicyLevel, PolicySummary,
+};
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::signed::{
     AdmissionMode, AdmissionSummary, CommunityDescriptor, SignedObject, VerificationLevel,
 };
 
-use crate::repo::admission::{self, PolicyRecord};
-use crate::repo::communities;
+use crate::repo::admission::PolicyRecord;
+use crate::repo::{admission, communities};
+use crate::service::ServiceError;
+use crate::service::common::defaults;
 use crate::service::membership::transitions::int;
-use crate::service::{ServiceError, common::defaults};
 use crate::tick::default_activity;
 
 fn level_of(preset: &str) -> PolicyLevel {

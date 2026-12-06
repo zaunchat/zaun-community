@@ -1,5 +1,5 @@
 //! The handler context: the transaction, the clock, the actor and its permission checks.
-//! Event, audit and id helpers are in `emit.rs`.
+//! Event, audit and id helpers are in [`super::emit`].
 
 use rusqlite::Connection;
 use zaun_community_protocol::bits::Permissions;
@@ -9,8 +9,10 @@ use zaun_community_protocol::permissions::{
     Access, Denial, Party, Refusal, Requirement, Resolved, required,
 };
 
-use crate::service::{Actor, ChannelView, ServiceError, denial, refusal};
-use crate::service::{EnvelopeInfo, HostInfo, LiveEvent, SessionChanges, SessionInfo};
+use crate::service::{
+    Actor, ChannelView, EnvelopeInfo, HostInfo, LiveEvent, ServiceError, SessionChanges,
+    SessionInfo, denial, refusal,
+};
 
 /// Everything a handler gets. See `HANDLERS.md`.
 #[derive(Debug)]

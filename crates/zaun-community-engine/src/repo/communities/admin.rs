@@ -2,8 +2,7 @@
 //! descriptor row, the accepted revisions (the rotation chain is derived from them), the icon
 //! and the bindings of a community this host stops operating.
 //!
-//! Mounted under `service::community_admin` (the shared `repo/mod.rs` is not edited), so the
-//! integer conversions of `repo::sql` are repeated here.
+//! The integer conversions of `repo::sql` are repeated here.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::ids::{CommunityId, MemberId};

@@ -1,5 +1,5 @@
-//! Command handlers (specification §8, §10), one file per command group, behind one
-//! [`dispatch`] match. See `HANDLERS.md` for how to add one.
+//! Command handlers (specification §8, §10), one folder per resource and one file per
+//! command, behind one [`dispatch`] match. See `HANDLERS.md` for how to add one.
 //!
 //! A handler runs inside the command's single SQLite transaction with a [`Ctx`]. It returns
 //! the response body as JSON, or a [`ServiceError`]: [`ServiceError::Reply`] carries the
@@ -41,44 +41,23 @@ pub use common::audience::{
 pub use common::ctx::Ctx;
 pub use common::error::{ServiceError, body_error, denial, refusal};
 pub use common::event_json::{envelope as event_envelope, render as render_event};
+pub use common::handled::{Handled, not_yet, ok};
 pub use common::types::{
     EnvelopeInfo, HelloProof, HostInfo, LiveEvent, SessionChanges, SessionInfo,
 };
-pub(crate) use community::adopt;
-pub use community::get::{END_GRACE_MS, REMOVED_KEEP_MS};
+pub(crate) use community::adopt::adopt;
+pub use community::leave::{END_GRACE_MS, REMOVED_KEEP_MS};
 pub use community::{AdoptError, Adopted};
 pub(crate) use interactions::timers::interaction_timers;
 pub(crate) use invites::link::{redact_response, restore_response};
 pub(crate) use lockdown::expire::moderation_tick;
 pub use migration::reauth::REAUTH_STALE_MS;
-pub(crate) use presence::set::status_timers;
-pub use voice::{probe as voice_probe, reconcile as voice_reconcile, roster as voice_roster};
+pub(crate) use presence::timers::status_timers;
+pub use voice::probe::probe as voice_probe;
+pub use voice::reconcile::reconcile as voice_reconcile;
+pub use voice::roster::roster as voice_roster;
 
-use serde::Serialize;
 use zaun_community_protocol::command::Command;
-use zaun_community_protocol::envelope::ErrorBody;
-
-/// What a handler returns: the response body, or why not.
-pub type Handled = Result<serde_json::Value, ServiceError>;
-
-/// Serialises a typed response body.
-///
-/// # Errors
-/// [`ServiceError::Internal`] if serialisation fails.
-pub fn ok<T: Serialize>(body: &T) -> Handled {
-    Ok(serde_json::to_value(body)?)
-}
-
-/// The answer of every command not implemented yet: `UNSUPPORTED_FEATURE{feature:
-/// "not_implemented"}`. Replace the command's match arm in [`dispatch`] to implement it.
-///
-/// # Errors
-/// Always.
-pub fn not_yet() -> Handled {
-    Err(ServiceError::Reply(ErrorBody::unsupported_feature(
-        "not_implemented",
-    )))
-}
 
 /// Runs the handler of `command`.
 ///
@@ -93,7 +72,7 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         // community
         C::CommunityCreate(b) => community::create::create(ctx, b),
         C::CommunityGet(_) => community::get::get(ctx),
-        C::CommunityLeave(_) => community::get::leave(ctx),
+        C::CommunityLeave(_) => community::leave::leave(ctx),
         C::CommunityIconGet(_)
         | C::CommunityRotations(_)
         | C::CommunityUpdate(_)
@@ -121,24 +100,24 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         // message
         C::MessageSend(b) => messages::send::send(ctx, b),
         C::MessageEdit(b) => messages::edit::edit(ctx, b),
-        C::MessageDelete(b) => messages::edit::delete(ctx, b),
+        C::MessageDelete(b) => messages::delete::delete(ctx, b),
         C::MessageHistory(b) => messages::history::history(ctx, b),
         C::ReactionAdd(_) | C::ReactionRemove(_) => reactions::route(ctx, command),
         C::AttachmentUpload(b) => attachments::upload::upload(ctx, b),
-        C::AttachmentDownload(b) => attachments::upload::download(ctx, b),
+        C::AttachmentDownload(b) => attachments::download::download(ctx, b),
         // invite
         C::InviteCreate(b) => invites::create::create(ctx, b),
         C::InviteRedeem(b) => invites::redeem::redeem(ctx, b),
-        C::InviteRevoke(b) => invites::create::revoke(ctx, b),
-        C::InviteList(b) => invites::create::list(ctx, b),
-        C::InviteUses(_) => invites::uses::route(ctx, command),
+        C::InviteRevoke(b) => invites::revoke::revoke(ctx, b),
+        C::InviteList(b) => invites::list::list(ctx, b),
+        C::InviteUses(b) => invites::uses::uses(ctx, b),
         // audit
-        C::AuditList(_) => audit::list::route(ctx, command),
+        C::AuditList(b) => audit::list::list(ctx, b),
         // sync
         C::SyncSnapshot(b) => sync::snapshot::snapshot(ctx, b),
         C::SyncEvents(b) => sync::events::events(ctx, b),
         C::SyncResume(b) => sync::resume::resume(ctx, b),
-        C::SyncAck(b) => sync::snapshot::ack(ctx, b),
+        C::SyncAck(b) => sync::ack::ack(ctx, b),
         // membership and admission
         C::MembershipRequest(_)
         | C::MembershipApprove(_)
@@ -149,27 +128,27 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         | C::AdmissionPolicyGet(_)
         | C::AdmissionPolicyUpdate(_) => membership::route(ctx, command),
         // moderation: lockdown and reports
-        C::LockdownGet(_)
-        | C::LockdownEnable(_)
-        | C::LockdownDisable(_)
-        | C::ReportCreate(_)
+        C::LockdownGet(_) | C::LockdownEnable(_) | C::LockdownDisable(_) => {
+            lockdown::route(ctx, command)
+        }
+        C::ReportCreate(_)
         | C::ReportList(_)
         | C::ReportGet(_)
         | C::ReportReview(_)
-        | C::ReportResolve(_) => lockdown::route(ctx, command),
+        | C::ReportResolve(_) => reports::route(ctx, command),
         // voice
-        C::VoiceJoin(b) => voice::join(ctx, b),
-        C::VoiceLeave(_) => voice::leave(ctx),
-        C::VoiceUpdate(b) => voice::update(ctx, b),
-        C::VoiceSignal(b) => voice::signal(ctx, b),
-        C::VoiceKeys(b) => voice::keys(ctx, b),
+        C::VoiceJoin(b) => voice::join::join(ctx, b),
+        C::VoiceLeave(_) => voice::leave::leave(ctx),
+        C::VoiceUpdate(b) => voice::update::update(ctx, b),
+        C::VoiceSignal(b) => voice::signal::signal(ctx, b),
+        C::VoiceKeys(b) => voice::keys::keys(ctx, b),
         C::VoiceKeysRequest(b) => voice::keys_request::request(ctx, b),
-        C::VoiceModerate(b) => voice::moderate(ctx, b),
+        C::VoiceModerate(b) => voice::moderate::moderate(ctx, b),
         // signals never get a response (§10.5); the pipeline drops them before dispatch.
-        C::SignalTyping(_) | C::SignalPresence(_) => signals::route::route(ctx, command),
+        C::SignalTyping(_) | C::SignalPresence(_) => signals::route(ctx, command),
         // presence (§10.5) and custom status (§8.3)
         C::MemberStatusSet(b) => presence::set::set(ctx, b),
-        C::PresenceList(_) => presence::set::list(ctx),
+        C::PresenceList(_) => presence::list::list(ctx),
         // host migration
         C::MigrationReauth(b) => migration::reauth::reauth(ctx, b),
         // bots (§8.13): BOTS-X

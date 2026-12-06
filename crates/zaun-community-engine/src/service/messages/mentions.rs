@@ -7,7 +7,8 @@ use zaun_community_protocol::ids::MessageId;
 use zaun_community_protocol::model::MembershipState;
 use zaun_community_protocol::permissions::Resolved;
 
-use crate::repo::{members::state as member_state, messages, roles};
+use crate::repo::members::state as member_state;
+use crate::repo::{messages, roles};
 use crate::service::{Actor, Ctx, ServiceError};
 
 /// Mentions the host honours (§8.5): `everyone` and non-mentionable roles only with

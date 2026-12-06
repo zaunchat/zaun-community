@@ -5,11 +5,9 @@
 use rusqlite::Connection;
 use zaun_community_protocol::ids::{AuditId, CommunityId};
 
-use crate::repo::audit::{self, AuditRecord};
-use crate::repo::moderation::{
-    lockdown_expiry as mod_lockdown_ops, lockdowns as mod_lockdowns,
-    report_status as mod_report_ops,
-};
+use crate::repo::audit;
+use crate::repo::audit::AuditRecord;
+use crate::repo::moderation::{lockdown_expiry, lockdowns, report_status};
 use crate::service::ServiceError;
 use crate::service::lockdown::view::announce;
 
@@ -30,13 +28,13 @@ const LOCKDOWN_RETENTION_MS: u64 = 180 * DAY_MS;
 /// # Errors
 /// SQLite, RNG or serialisation errors (`INTERNAL`).
 pub(crate) fn end_if_due(tx: &Connection, c: CommunityId, now: u64) -> Result<bool, ServiceError> {
-    let Some(row) = mod_lockdowns::open(tx, c)? else {
+    let Some(row) = lockdowns::open(tx, c)? else {
         return Ok(false);
     };
     if row.expires_at > now {
         return Ok(false);
     }
-    mod_lockdown_ops::end(tx, c, row.id, row.expires_at, None)?;
+    lockdown_expiry::end(tx, c, row.id, row.expires_at, None)?;
     // The host itself ends it (§8.8: `actor_id` null); `ended_by` also stays NULL on the
     // lockdown row, which marks expiry.
     let rec = AuditRecord {
@@ -64,12 +62,12 @@ pub(crate) fn end_if_due(tx: &Connection, c: CommunityId, now: u64) -> Result<bo
 /// SQLite, RNG or serialisation errors.
 pub(crate) fn moderation_tick(tx: &Connection, now: u64) -> Result<usize, ServiceError> {
     let mut n = 0;
-    for c in mod_lockdown_ops::due(tx, now)? {
+    for c in lockdown_expiry::due(tx, now)? {
         if end_if_due(tx, c, now)? {
             n += 1;
         }
     }
-    n += mod_lockdown_ops::purge(tx, now.saturating_sub(LOCKDOWN_RETENTION_MS))?;
-    n += mod_report_ops::purge(tx, now.saturating_sub(REPORT_RETENTION_MS))?;
+    n += lockdown_expiry::purge(tx, now.saturating_sub(LOCKDOWN_RETENTION_MS))?;
+    n += report_status::purge(tx, now.saturating_sub(REPORT_RETENTION_MS))?;
     Ok(n)
 }

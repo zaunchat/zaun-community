@@ -10,7 +10,8 @@ use zaun_community_protocol::ids::CommunityId;
 use crate::bot_policy::{
     BotEffect, BotLoad, BotPolicy, ComponentBytes, ConfigValues, VoiceKey, effective,
 };
-use crate::repo::bots::{self, BotRow};
+use crate::repo::bots;
+use crate::repo::bots::BotRow;
 use crate::service::ServiceError;
 use crate::transport::Control;
 

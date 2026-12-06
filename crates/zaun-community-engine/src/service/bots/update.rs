@@ -10,14 +10,14 @@ use zaun_community_protocol::ids::{AttachmentId, BotId, CommunityId};
 use zaun_community_protocol::signed::compare_versions;
 
 use crate::bot_policy::BotPolicy;
-use crate::repo::bots::{self, BotRow};
-use crate::repo::{members, roles};
-use crate::repo::{members::admin as mr_members, roles::admin as mr_roles};
+use crate::repo::bots::BotRow;
+use crate::repo::{bots, members, roles};
 use crate::service::bots::card::{card_for, load_effect};
 use crate::service::bots::events::announce;
 use crate::service::bots::package::from_attachment;
-use crate::service::bots::{found, owner_community};
-use crate::service::{Audience, Ctx, Handled, ServiceError, common::views, ok};
+use crate::service::bots::shared::{found, owner_community};
+use crate::service::common::views;
+use crate::service::{Audience, Ctx, Handled, ServiceError, ok};
 
 pub(crate) fn hosted(ctx: &Ctx<'_>, c: CommunityId, bot: BotId) -> Result<BotRow, ServiceError> {
     let row = found(ctx, c, bot)?;
@@ -139,13 +139,13 @@ pub(crate) fn sync_member(
     {
         role.permissions = row.grants.permissions;
         role.name.clone_from(&row.name);
-        mr_roles::update(ctx.tx, c, &role)?;
+        roles::admin::update(ctx.tx, c, &role)?;
         ctx.emit_member(&everyone, &Event::RoleUpdated(views::role(&role)))?;
     }
     if let Some(member) = members::get(ctx.tx, c, row.member_id)?
         && member.nickname.as_deref() != Some(row.name.as_str())
     {
-        mr_members::set_nickname(ctx.tx, c, row.member_id, &row.name)?;
+        members::admin::set_nickname(ctx.tx, c, row.member_id, &row.name)?;
         let updated = members::get(ctx.tx, c, row.member_id)?
             .ok_or_else(|| ServiceError::Internal("bot member vanished".into()))?;
         let object = views::member(ctx.tx, c, &updated, false)?;

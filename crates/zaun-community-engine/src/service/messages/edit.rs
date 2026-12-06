@@ -1,24 +1,22 @@
-//! `message.edit` and `message.delete` (specification §8.5).
+//! `message.edit` (specification §8.5), and the live-message lookup `message.delete` shares.
 
-use serde_json::json;
 use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::command::message::{Delete, Edit, Sequenced};
+use zaun_community_protocol::command::message::{Edit, Sequenced};
 use zaun_community_protocol::command::object::{assign_ids, check_message_components, flags};
 use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::{Event, MessageDeleted, MessageUpdated};
+use zaun_community_protocol::event::{Event, MessageUpdated};
 use zaun_community_protocol::ids::MessageId;
-use zaun_community_protocol::permissions::members as checks;
 
-use crate::repo::messages::{self, MessageRecord};
-use crate::repo::{attachments, interactions};
+use crate::repo::messages::MessageRecord;
+use crate::repo::{attachments, interactions, messages};
 use crate::service::common::error::body_error;
 use crate::service::interactions::post::component_files;
 use crate::service::messages::mentions::replace_on_edit;
 use crate::service::messages::send::{channel_of, embed_pictures, within_json_max};
-use crate::service::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
+use crate::service::{ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// Loads a live message of the envelope's channel; `NOT_FOUND` otherwise.
-fn live_message(
+pub(crate) fn live_message(
     ctx: &Ctx<'_>,
     id: MessageId,
 ) -> Result<(ChannelView, MessageRecord), ServiceError> {
@@ -116,39 +114,4 @@ fn components_of_bot(
     }
     let v2 = msg.wire_flags & flags::IS_COMPONENTS_V2 != 0;
     check_message_components(new, v2).map_err(|e| body_error(&e).into())
-}
-
-/// `message.delete`: the author, or `MANAGE_MESSAGES` with H1 (audited).
-///
-/// # Errors
-/// `NOT_FOUND`, `FORBIDDEN`, `TIMED_OUT`, `INTERNAL`.
-pub fn delete(ctx: &mut Ctx<'_>, body: &Delete) -> Handled {
-    let (view, msg) = live_message(ctx, body.message_id)?;
-    let actor = ctx.actor()?.clone();
-    let other = msg.author != actor.id();
-    ctx.require(Some(&view), other, Permissions::empty())?;
-    if other {
-        let author = Actor::load(ctx.tx, actor.community, msg.author, ctx.now_ms)?
-            .ok_or_else(|| ServiceError::Internal("author missing".into()))?;
-        checks::moderate_content(&actor.party(ctx.now_ms), &author.party(ctx.now_ms))
-            .map_err(|r| ctx.refuse(&r))?;
-    }
-    messages::tombstone(ctx.tx, actor.community, msg.message_id, ctx.now_ms)?;
-    let sequence = ctx.emit_channel(
-        view.id(),
-        &Event::MessageDeleted(MessageDeleted {
-            message_id: msg.message_id,
-        }),
-    )?;
-    if other {
-        let target = ("message", Some(msg.message_id.as_bytes().to_vec()));
-        ctx.audit(
-            "message.delete",
-            target,
-            Some(view.id()),
-            body.reason.clone(),
-            &json!({}),
-        )?;
-    }
-    ok(&Sequenced { sequence })
 }

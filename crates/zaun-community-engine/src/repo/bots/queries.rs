@@ -4,7 +4,8 @@ use rusqlite::{Connection, params};
 use zaun_community_protocol::command::object::{ApplicationCommand, BotKind, BotState};
 use zaun_community_protocol::ids::{BotId, CommunityId, MemberId};
 
-use crate::repo::{bots::BotRow, sql};
+use crate::repo::bots::BotRow;
+use crate::repo::sql;
 
 /// The stored commands of `bot`, with ids and `bot_id` (read-only; `command.set` writes them).
 ///

@@ -7,11 +7,11 @@ use zaun_community_protocol::envelope::{ErrorBody, RateCategory, RateScope};
 use zaun_community_protocol::ids::{MessageId, ReportId};
 use zaun_community_protocol::model::MembershipState as S;
 
-use crate::repo::members;
-use crate::repo::messages::{self, MessageRecord};
-use crate::repo::moderation::evidence::{self as mod_evidence, EvidenceRow};
-use crate::repo::moderation::report_status as mod_report_ops;
-use crate::repo::moderation::reports::{self as mod_reports, ReportRow};
+use crate::repo::messages::MessageRecord;
+use crate::repo::moderation::evidence::EvidenceRow;
+use crate::repo::moderation::reports::ReportRow;
+use crate::repo::moderation::{evidence, report_status, reports};
+use crate::repo::{members, messages};
 use crate::service::messages::history::readable as readable_message;
 use crate::service::reports::view::announce;
 use crate::service::{Actor, ChannelView, Ctx, Handled, ServiceError, ok};
@@ -34,15 +34,15 @@ fn limits(ctx: &Ctx<'_>, actor: &Actor) -> Result<(), ServiceError> {
     let (c, now) = (actor.community, ctx.now_ms);
     let limited = |retry, scope| ErrorBody::rate_limited(retry, scope, Some(RateCategory::Reports));
     let since = now.saturating_sub(DAY_MS);
-    let (filed, oldest) = mod_report_ops::filed_since(ctx.tx, c, actor.id(), since)?;
+    let (filed, oldest) = report_status::filed_since(ctx.tx, c, actor.id(), since)?;
     if filed >= PER_DAY {
         let retry = oldest.map_or(DAY_MS, |o| o.saturating_add(DAY_MS).saturating_sub(now));
         return Err(limited(retry.max(1), RateScope::Member).into());
     }
-    if mod_report_ops::unresolved(ctx.tx, c, Some(actor.id()))? >= OPEN_PER_REPORTER {
+    if report_status::unresolved(ctx.tx, c, Some(actor.id()))? >= OPEN_PER_REPORTER {
         return Err(limited(CAP_RETRY_MS, RateScope::Member).into());
     }
-    if mod_report_ops::unresolved(ctx.tx, c, None)? >= OPEN_PER_COMMUNITY {
+    if report_status::unresolved(ctx.tx, c, None)? >= OPEN_PER_COMMUNITY {
         return Err(limited(CAP_RETRY_MS, RateScope::Community).into());
     }
     Ok(())
@@ -125,9 +125,9 @@ pub(crate) fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
         created_at: now,
         closed_at: None,
     };
-    mod_reports::insert(ctx.tx, c, &row)?;
+    reports::insert(ctx.tx, c, &row)?;
     for (i, e) in evidence.iter().enumerate() {
-        mod_evidence::insert(ctx.tx, c, row.id, i, e)?;
+        evidence::insert(ctx.tx, c, row.id, i, e)?;
     }
     announce(ctx.tx, c, now, actor.id(), &row, true)?;
     ok(&Created { report_id: row.id })

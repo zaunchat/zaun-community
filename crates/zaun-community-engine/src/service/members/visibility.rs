@@ -8,7 +8,8 @@ use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 
 use crate::repo::{counters, delivery};
 use crate::service::channels::view::initial_floor_seq;
-use crate::service::{Actor, Audience, ChannelView, Ctx, ServiceError, common::views};
+use crate::service::common::views;
+use crate::service::{Actor, Audience, ChannelView, Ctx, ServiceError};
 
 /// The channels each member could view before the change.
 #[derive(Debug, Clone, Default)]

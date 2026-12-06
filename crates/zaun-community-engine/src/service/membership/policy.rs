@@ -9,7 +9,7 @@ use zaun_community_protocol::event::Event;
 use zaun_community_protocol::json::Patch;
 use zaun_community_protocol::permissions::safety;
 
-use crate::service::membership::admission as mbr_store;
+use crate::service::membership::admission;
 use crate::service::membership::transitions::int;
 use crate::service::{Audience, Ctx, Handled, ServiceError, ok, resolve_audience};
 
@@ -20,9 +20,9 @@ use crate::service::{Audience, Ctx, Handled, ServiceError, ok, resolve_audience}
 /// `INTERNAL`.
 pub fn get(ctx: &mut Ctx<'_>) -> Handled {
     let c = ctx.community()?;
-    let policy = mbr_store::load(ctx.tx, c)?;
+    let policy = admission::load(ctx.tx, c)?;
     let full = ctx.cp()?.has(Permissions::MANAGE_SAFETY);
-    let open = mbr_store::open(ctx.tx, c)?;
+    let open = admission::open(ctx.tx, c)?;
     ok(&if full {
         PolicyResponse {
             policy: Some(policy),
@@ -31,7 +31,7 @@ pub fn get(ctx: &mut Ctx<'_>) -> Handled {
     } else {
         PolicyResponse {
             policy: None,
-            summary: Some(mbr_store::summary(&policy, open)),
+            summary: Some(admission::summary(&policy, open)),
         }
     })
 }
@@ -46,7 +46,7 @@ pub fn get(ctx: &mut Ctx<'_>) -> Handled {
 pub fn update(ctx: &mut Ctx<'_>, body: &PolicyUpdate) -> Handled {
     ctx.require(None, false, Permissions::empty())?;
     let (c, now) = (ctx.community()?, ctx.now_ms);
-    let old = mbr_store::load(ctx.tx, c)?;
+    let old = admission::load(ctx.tx, c)?;
     let new = merge(&old, body)?;
     let cp = ctx.cp()?.effective;
     safety::admission_policy_update(
@@ -57,7 +57,7 @@ pub fn update(ctx: &mut Ctx<'_>, body: &PolicyUpdate) -> Handled {
     )
     .map_err(|r| ctx.refuse(&r))?;
     let by = ctx.actor()?.id();
-    mbr_store::save(ctx.tx, c, &new, by, now)?;
+    admission::save(ctx.tx, c, &new, by, now)?;
     ctx.tx.execute(
         "UPDATE members SET probation_until = COALESCE(approved_at, joined_at) + \
          max(?2, coalesce(admission_probation_s, 0) * 1000) \
@@ -90,7 +90,7 @@ fn merge(old: &AdmissionPolicy, b: &PolicyUpdate) -> Result<AdmissionPolicy, Ser
         Patch::Set(l) => *l,
         _ => old.level,
     };
-    let mut p = match (&b.level, mbr_store::preset(level)) {
+    let mut p = match (&b.level, admission::preset(level)) {
         (Patch::Set(_), Some(preset)) => preset,
         _ => old.clone(),
     };
@@ -106,7 +106,7 @@ fn merge(old: &AdmissionPolicy, b: &PolicyUpdate) -> Result<AdmissionPolicy, Ser
     if p.join_rate.per_hour == 0 {
         return Err(ErrorBody::bad_request(Some("join_rate.per_hour")).into());
     }
-    if mbr_store::preset(level).is_some_and(|preset| preset != p) {
+    if admission::preset(level).is_some_and(|preset| preset != p) {
         p.level = PolicyLevel::Custom;
     }
     Ok(p)
@@ -126,7 +126,7 @@ fn emit(ctx: &mut Ctx<'_>, p: &AdmissionPolicy) -> Result<(), ServiceError> {
         .into_iter()
         .filter(|m| !holders.contains(m))
         .collect();
-    let summary = mbr_store::summary(p, mbr_store::open(ctx.tx, c)?);
+    let summary = admission::summary(p, admission::open(ctx.tx, c)?);
     ctx.emit_member(
         &Audience::Members(holders),
         &Event::AdmissionPolicyUpdated(PolicyView::Full(p.clone())),

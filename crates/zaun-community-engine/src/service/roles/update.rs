@@ -1,24 +1,23 @@
-//! `role.update` and `role.delete` (specification §8.4, permissions §4.2).
+//! `role.update` (specification §8.4, permissions §4.2), and the role loading `role.delete`
+//! shares.
 
 use serde_json::{Map, Value, json};
 use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::command::object::Empty;
-use zaun_community_protocol::command::role::{Delete, Update};
+use zaun_community_protocol::command::role::Update;
 use zaun_community_protocol::envelope::ErrorBody;
-use zaun_community_protocol::event::{Event, RoleDeleted};
+use zaun_community_protocol::event::Event;
 use zaun_community_protocol::json::Patch;
-use zaun_community_protocol::permissions::roles::{role_delete, role_update};
+use zaun_community_protocol::permissions::roles::role_update;
 
-use crate::repo::roles::{self, RoleRecord};
-use crate::service::roles::{announce_moves, broadcast, hierarchy_role, moved};
-use crate::service::{Audience, Ctx, Handled, ServiceError, common::views, ok, resolve_audience};
-use crate::{
-    repo::{members::admin as mr_members, roles::admin as mr_roles},
-    service::members::visibility,
-};
+use crate::repo::roles::RoleRecord;
+use crate::repo::{members, roles};
+use crate::service::common::views;
+use crate::service::members::visibility;
+use crate::service::roles::shared::{broadcast, hierarchy_role};
+use crate::service::{Audience, Ctx, Handled, ServiceError, ok, resolve_audience};
 
 /// Loads role `id` of the bound community; `NOT_FOUND` when missing.
-fn load(
+pub(crate) fn load(
     ctx: &Ctx<'_>,
     id: zaun_community_protocol::ids::RoleId,
 ) -> Result<RoleRecord, ServiceError> {
@@ -72,10 +71,10 @@ pub fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
         let all = Audience::Admitted { except: None };
         resolve_audience(ctx.tx, c, &all, ctx.now_ms)?
     } else {
-        mr_members::holders(ctx.tx, c, old.role_id)?
+        members::admin::holders(ctx.tx, c, old.role_id)?
     };
     let before = visibility::before(ctx, &affected)?;
-    mr_roles::update(ctx.tx, c, &rec)?;
+    roles::admin::update(ctx.tx, c, &rec)?;
     visibility::apply(ctx, before)?;
     let object = views::role(&rec);
     broadcast(ctx, &Event::RoleUpdated(object.clone()))?;
@@ -90,7 +89,7 @@ pub fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
 }
 
 /// `{"field": [old, new]}` for every changed field.
-fn changes(old: &RoleRecord, new: &RoleRecord) -> Map<String, Value> {
+pub(crate) fn changes(old: &RoleRecord, new: &RoleRecord) -> Map<String, Value> {
     let mut out = Map::new();
     let mut put = |field: &str, a: Value, b: Value| {
         if a != b {
@@ -111,41 +110,4 @@ fn changes(old: &RoleRecord, new: &RoleRecord) -> Map<String, Value> {
         json!(new.permissions),
     );
     out
-}
-
-/// `role.delete`: `MANAGE_ROLES`, H4, not `@everyone`. Its assignments, invitation defaults
-/// and overrides go in the same transaction; positions above it close the gap. Holders get
-/// their visibility changes, viewers of channels that lost an override `channel.updated`.
-/// Audited.
-///
-/// # Errors
-/// `FORBIDDEN`, `TIMED_OUT`, `NOT_FOUND`, `BAD_REQUEST`, `INTERNAL`.
-pub fn delete(ctx: &mut Ctx<'_>, body: &Delete) -> Handled {
-    ctx.require(None, false, Permissions::empty())?;
-    let party = ctx.party()?;
-    let c = ctx.community()?;
-    let rec = load(ctx, body.role_id)?;
-    role_delete(&party, &hierarchy_role(&rec)).map_err(|r| ctx.refuse(&r))?;
-    let all = roles::list(ctx.tx, c)?;
-    let holders = mr_members::holders(ctx.tx, c, rec.role_id)?;
-    let before = visibility::before(ctx, &holders)?;
-    let channels = mr_roles::delete(ctx.tx, c, rec.role_id)?;
-    mr_roles::close_gap(ctx.tx, c, rec.position)?;
-    visibility::apply(ctx, before)?;
-    visibility::channels_updated(ctx, &channels)?;
-    broadcast(
-        ctx,
-        &Event::RoleDeleted(RoleDeleted {
-            role_id: rec.role_id,
-        }),
-    )?;
-    announce_moves(ctx, moved(&all, rec.position + 1, -1))?;
-    ctx.audit(
-        "role.delete",
-        ("role", Some(rec.role_id.as_bytes().to_vec())),
-        None,
-        None,
-        &json!({ "name": [rec.name, null] }),
-    )?;
-    ok(&Empty {})
 }

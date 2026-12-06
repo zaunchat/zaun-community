@@ -7,8 +7,8 @@ use zaun_community_protocol::event::Event;
 use zaun_community_protocol::permissions::members as checks;
 
 use crate::repo::members;
-use crate::repo::members::admin as mr_members;
-use crate::service::members::view::{self, Viewer};
+use crate::service::members::view;
+use crate::service::members::view::Viewer;
 use crate::service::{Audience, Ctx, Handled, ServiceError, ok};
 
 /// `member.update`: one's own name with `CHANGE_NICKNAME`; another's with `MANAGE_NICKNAMES`,
@@ -25,7 +25,7 @@ pub fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
     checks::nickname(&actor.party(now), &target.party(now)).map_err(|r| ctx.refuse(&r))?;
     view::require_member(ctx, &target)?;
     let c = actor.community;
-    mr_members::set_nickname(ctx.tx, c, target.id(), &body.display_name)?;
+    members::admin::set_nickname(ctx.tx, c, target.id(), &body.display_name)?;
     let rec = members::get(ctx.tx, c, target.id())?
         .ok_or_else(|| ServiceError::Internal("member vanished".into()))?;
     let public = view::object(ctx.tx, c, &rec, Viewer::PUBLIC)?;

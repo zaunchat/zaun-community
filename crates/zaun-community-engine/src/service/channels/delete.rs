@@ -8,13 +8,11 @@ use zaun_community_protocol::event::{ChannelDeleted, Event};
 use zaun_community_protocol::model::ChannelKind;
 
 use crate::repo::channels;
+use crate::service::channels::shared::{announce, audit, object, reload, target};
+use crate::service::channels::sync;
 use crate::service::channels::visibility::{Viewers, settle};
-use crate::service::community::clear_system_channel;
+use crate::service::community::update::clear_system_channel;
 use crate::service::{Audience, ChannelView, Ctx, Handled, ok};
-use crate::{
-    repo::channels::admin as store,
-    service::channels::{announce, audit, object, reload, sync, target},
-};
 
 /// `channel.delete`: `VIEW_CHANNEL` + `MANAGE_CHANNELS` in the channel. Its viewers get
 /// `channel.deleted`; a category's children move to the top level with copies of their
@@ -48,10 +46,10 @@ pub(crate) fn delete(ctx: &mut Ctx<'_>, body: &Delete) -> Handled {
         let mut rec = child.rec.clone();
         rec.parent_id = None;
         rec.sync_with_parent = false;
-        store::update(ctx.tx, c, &rec)?;
+        channels::admin::update(ctx.tx, c, &rec)?;
     }
     clear_system_channel(ctx, ch)?;
-    store::delete(ctx.tx, c, ch)?;
+    channels::admin::delete(ctx.tx, c, ch)?;
     let diff = settle(ctx, &before)?;
     for child in &children {
         let id = child.id();

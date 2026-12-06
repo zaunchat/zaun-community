@@ -12,12 +12,12 @@ use zaun_community_protocol::permissions::overrides::{
 };
 use zaun_community_protocol::permissions::{Override, OverrideTarget};
 
+use crate::repo::channels;
+use crate::service::channels::shared::{announce, audit, object, reload, target};
+use crate::service::channels::sync;
 use crate::service::channels::visibility::{Viewers, settle};
-use crate::service::{ChannelView, Ctx, Handled, ServiceError, common::views, ok};
-use crate::{
-    repo::channels::admin as store,
-    service::channels::{announce, audit, object, reload, sync, target},
-};
+use crate::service::common::views;
+use crate::service::{ChannelView, Ctx, Handled, ServiceError, ok};
 
 /// `channel.permissions.update`: `VIEW_CHANNEL` + `MANAGE_ROLES` in the channel; each edit is
 /// validated (§2.2) and checked against the hierarchy and the actor's bits in the channel
@@ -77,7 +77,7 @@ pub(crate) fn update(ctx: &mut Ctx<'_>, body: &PermissionsUpdate) -> Handled {
     if view.rec.sync_with_parent {
         let mut rec = view.rec.clone();
         rec.sync_with_parent = false;
-        store::update(ctx.tx, c, &rec)?;
+        channels::admin::update(ctx.tx, c, &rec)?;
     }
     let diff = settle(ctx, &before)?;
     let new = object(&reload(ctx, ch)?);

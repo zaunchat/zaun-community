@@ -1,6 +1,6 @@
 //! Timers run by [`Engine::tick`]: unbound and closing deadlines, the stall timeout, fragment
 //! expiry, periodic retention and lockdown expiry, the membership timers (probation end,
-//! pending expiry, suspension end; `service/mbr_timers.rs`), coalesced typing signals, the
+//! pending expiry, suspension end; `service/membership/timers.rs`), coalesced typing signals, the
 //! digest and member-event batch deadlines (sent by the distributor) and
 //! the sweeps of the in-memory rate limiter and signal state. Each pass touches only what is
 //! due.
@@ -8,8 +8,8 @@
 pub(crate) use crate::service::membership::defaults::default_activity;
 
 use crate::Engine;
-use crate::pipeline::rl_quota;
 use crate::repo::{connections, retention};
+use crate::service::ratelimit::quota;
 use crate::transport::{Control, Effects};
 
 /// How often retention runs (`schema.md`, "Retention and eviction").
@@ -53,7 +53,7 @@ impl Engine {
             if let Err(e) = self.db.checkpoint() {
                 self.note(format!("checkpoint: {e}"));
             }
-            if let Err(e) = self.db.transaction(|tx| rl_quota::prune(tx, now)) {
+            if let Err(e) = self.db.transaction(|tx| quota::prune(tx, now)) {
                 self.note(format!("rate counters: {e}"));
             }
         }

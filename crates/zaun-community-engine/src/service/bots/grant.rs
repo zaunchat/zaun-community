@@ -7,10 +7,11 @@ use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::ids::CommunityId;
 
 use crate::bot_policy::BotPolicy;
-use crate::repo::bots::{self, BotRow};
+use crate::repo::bots;
+use crate::repo::bots::BotRow;
 use crate::service::bots::card::{card_for, load_effect, manifest};
 use crate::service::bots::events::{announce, check_grants};
-use crate::service::bots::owner_community;
+use crate::service::bots::shared::owner_community;
 use crate::service::bots::update::{activate, hosted, sync_member};
 use crate::service::{Ctx, Handled, ServiceError, ok};
 
@@ -21,7 +22,7 @@ use crate::service::{Ctx, Handled, ServiceError, ok};
 /// `FORBIDDEN{ceiling}`, `NOT_FOUND`, `CONFLICT{invalid_state}`, `INTERNAL`.
 pub(crate) fn grant(ctx: &mut Ctx<'_>, policy: &BotPolicy, body: &Grant) -> Handled {
     let c = owner_community(ctx)?;
-    let row = crate::service::bots::found(ctx, c, body.bot_id)?;
+    let row = crate::service::bots::shared::found(ctx, c, body.bot_id)?;
     if row.kind == BotKind::External {
         let row = grant_external(ctx, c, policy, row, body)?;
         return ok(&card_for(&row, Some(policy), true));

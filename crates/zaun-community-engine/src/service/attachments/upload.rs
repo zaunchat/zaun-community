@@ -1,31 +1,29 @@
-//! `attachment.upload` and `attachment.download` (specification §8.5, "Attachments"), and
+//! `attachment.upload` (specification §8.5, "Attachments"), the limits `attachment.download`
+//! shares, and
 //! the `attachment.updated` event the host sends the uploader without a command.
 
 use rusqlite::Connection;
 use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::command::attachment::{Download, Upload, Uploading};
+use zaun_community_protocol::command::attachment::{Upload, Uploading};
 use zaun_community_protocol::command::object::{Attachment, Availability, UploadFailure};
 use zaun_community_protocol::envelope::{ErrorBody, Reason};
 use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::AttachmentId;
 use zaun_community_protocol::model::ChannelKind;
 
-use crate::service::messages::history::readable;
+use crate::AttachmentLimits;
+use crate::repo::attachments::{AttachmentRecord, State};
+use crate::repo::{attachments, counters, events};
 use crate::service::messages::send::channel_of;
 use crate::service::{Audience, Ctx, Handled, ServiceError, event_envelope, ok, resolve_audience};
 
-use crate::AttachmentLimits;
-use crate::repo::attachments::{self, AttachmentRecord, State};
-use crate::repo::{counters, events, messages};
-use crate::transport::FileRef;
-
-fn limits(ctx: &Ctx<'_>) -> Result<AttachmentLimits, ServiceError> {
+pub(crate) fn limits(ctx: &Ctx<'_>) -> Result<AttachmentLimits, ServiceError> {
     ctx.host
         .attachments
         .ok_or_else(|| ErrorBody::unsupported_feature("attachments").into())
 }
 
-fn busy() -> ServiceError {
+pub(crate) fn busy() -> ServiceError {
     ErrorBody::conflict(Reason::LimitReached).into()
 }
 
@@ -79,47 +77,6 @@ pub fn upload(ctx: &mut Ctx<'_>, body: &Upload) -> Handled {
         attachment_id: id,
         expires_at,
     })
-}
-
-/// `attachment.download`: answers the attachment object, then the host sends the file.
-///
-/// # Errors
-/// `UNSUPPORTED_FEATURE`, `NOT_FOUND`, `FORBIDDEN`, `CONFLICT{limit_reached}`, `INTERNAL`.
-pub fn download(ctx: &mut Ctx<'_>, body: &Download) -> Handled {
-    let limits = limits(ctx)?;
-    let ch = channel_of(ctx)?;
-    let actor = ctx.actor()?.clone();
-    // A channel the member cannot view does not exist for it (§11, permissions §6).
-    let view = ctx.visible_channel(ch)?;
-    ctx.require(Some(&view), false, Permissions::empty())?;
-    let not_found = || ServiceError::from(ErrorBody::not_found());
-    let rec = attachments::get(ctx.tx, actor.community, body.attachment_id)?
-        .filter(|r| r.channel == ch && r.state == State::Stored)
-        .ok_or_else(not_found)?;
-    let message = rec.message.ok_or_else(not_found)?;
-    let m = messages::get(ctx.tx, actor.community, message)?.ok_or_else(not_found)?;
-    if !readable(ctx, &actor, &view, &m)? {
-        return Err(not_found());
-    }
-    if attachments::member_sends(ctx.tx, actor.community, actor.id())? >= limits.member_downloads
-        || attachments::transfers(ctx.tx)? >= limits.transfers
-    {
-        return Err(busy());
-    }
-    let conn_ref = ctx.session.conn_id.to_string();
-    attachments::add_send(
-        ctx.tx,
-        actor.community,
-        rec.id,
-        &conn_ref,
-        actor.id(),
-        ctx.now_ms,
-    )?;
-    ctx.changes.send_file = Some(FileRef {
-        community: actor.community,
-        attachment: rec.id,
-    });
-    ok(&rec.object())
 }
 
 /// What the uploader hears about an upload.

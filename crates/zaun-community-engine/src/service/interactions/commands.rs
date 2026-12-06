@@ -5,7 +5,7 @@ use zaun_community_protocol::event::{CommandsUpdated, Event};
 use zaun_community_protocol::ids::CommandId;
 
 use crate::repo::app_commands;
-use crate::service::interactions::bot_actor;
+use crate::service::interactions::shared::bot_actor;
 use crate::service::{Audience, Ctx, Handled, ok};
 
 /// `command.set`: the bot replaces its commands; names keep their ids. Every admitted member

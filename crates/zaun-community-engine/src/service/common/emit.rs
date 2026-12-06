@@ -6,8 +6,9 @@ use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::{AuditId, ChannelId, CommunityId, MemberId};
 
-use crate::repo::audit::{self, AuditRecord};
-use crate::repo::{counters, events, messages::events as message_events};
+use crate::repo::audit::AuditRecord;
+use crate::repo::messages::events as message_events;
+use crate::repo::{audit, counters, events};
 use crate::service::common::event_json::{envelope, related_channel};
 use crate::service::{Audience, Ctx, LiveEvent, ServiceError, resolve_audience};
 

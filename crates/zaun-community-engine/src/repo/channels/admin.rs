@@ -1,7 +1,7 @@
 //! SQL of channel administration (specification §8.2, permissions §2.4, ADR-0014): the
 //! channel row, history policy revisions, overrides and floors.
 //!
-//! Mounted under `service::channel_admin` (the shared `repo/mod.rs` is not edited), so the
+//! As in [`crate::repo::communities::admin`], the
 //! integer conversions of `repo::sql` are repeated here.
 
 use rusqlite::{Connection, params};

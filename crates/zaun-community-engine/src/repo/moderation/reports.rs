@@ -1,6 +1,6 @@
 //! The `reports` table (specification §8.10, `schema.md`): insert and reads. Status changes,
-//! counters and retention are in `mod_report_ops`, evidence rows in `mod_evidence`, and the
-//! category, status and outcome text in `mod_report_text`.
+//! counters and retention are in [`super::report_status`], evidence rows in [`super::evidence`],
+//! and the category, status and outcome text in [`super::report_text`].
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use zaun_community_protocol::command::object::{
@@ -8,8 +8,7 @@ use zaun_community_protocol::command::object::{
 };
 use zaun_community_protocol::ids::{CommunityId, MemberId, MessageId, ReportId};
 
-use crate::repo::moderation::codec as sql;
-use crate::repo::moderation::report_text as t;
+use crate::repo::moderation::{codec as sql, report_text as t};
 
 /// One report row.
 #[derive(Debug, Clone, PartialEq, Eq)]

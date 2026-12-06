@@ -14,7 +14,7 @@ use zaun_community_protocol::signed::{
     CommunityDescriptor, RootRotation, SignedError, SignedObject, SignedRootRotation,
 };
 
-use crate::repo::communities::admin as store;
+use crate::repo::communities;
 use crate::service::ServiceError;
 
 /// Decodes stored descriptor bytes. They were verified when accepted (ADR-0006), so a
@@ -40,7 +40,7 @@ pub(crate) fn stored(
     c: CommunityId,
 ) -> Result<Vec<SignedRootRotation>, ServiceError> {
     let mut by_seq: BTreeMap<u64, SignedRootRotation> = BTreeMap::new();
-    for bytes in store::revisions(conn, c)? {
+    for bytes in communities::admin::revisions(conn, c)? {
         let Some(link) = decode(&bytes)?.rotations.pop() else {
             continue;
         };
