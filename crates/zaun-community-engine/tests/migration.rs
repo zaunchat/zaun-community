@@ -935,9 +935,7 @@ fn an_import_never_keeps_a_registry_source_from_the_bundle() {
     let authority = hand_off(&b, &new);
     publish(&mut b, &authority);
     let mut source = export(&mut b);
-    new.engine
-        .import_community(&mut source, &mut Disk::default(), None)
-        .unwrap();
+    import(&mut new, &b, &mut source, &mut Disk::default(), None).unwrap();
     let db = rusqlite::Connection::open(&new.path).unwrap();
     let kind: Option<String> = db
         .query_row("SELECT source_kind FROM bots", [], |r| r.get(0))
