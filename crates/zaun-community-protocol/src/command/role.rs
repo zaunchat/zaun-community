@@ -1,13 +1,10 @@
 //! Role commands (specification §8.4, permissions §4.2). Responses are
 //! [`Role`](super::object::Role) or `{}`.
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use super::object::{COLOR_MAX, RolePosition};
 use super::{BodyError, Validate, check};
-use crate::bits::Permissions;
-use crate::ids::RoleId;
-use crate::json::Patch;
 use crate::limits::{ROLE_NAME, ROLES_PER_COMMUNITY};
 
 /// `role.create` (§8.4).

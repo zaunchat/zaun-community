@@ -5,7 +5,7 @@
 use rusqlite::{Connection, params};
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 
-use super::sql;
+use crate::repo::sql;
 
 /// Sets the end of member `m`'s rejection cooldown, ms.
 ///

@@ -1,8 +1,6 @@
 //! Streams and cursors (specification §9.1, §10).
 
-use serde::{Deserialize, Serialize};
-
-use crate::ids::ChannelId;
+use crate::prelude::*;
 
 /// An event stream (§9.1). SPEC: a plain string, as in the §7.4 `stream` field and the
 /// §10.3 example (`"stream": "channel"`), not `{t}`.

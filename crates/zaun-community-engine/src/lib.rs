@@ -15,31 +15,29 @@
 //! - `distrib`: the outbox distributor with coalescing and the in-flight window;
 //! - [`transport`]: the frozen adapter seam;
 //! - [`export`]: moving a community to another host (`zaun-export/v1` bundles);
-//! - [`Engine::purge_community`] and [`Engine::compact`]: deleting a community for good.
+//! - [`Engine::purge_community`] and [`Engine::compact`]: deleting a community for good;
+//! - `engine`: the engine itself, its configuration, timers, file transfers and bot API.
 //!
 //! Synchronous `rusqlite` only: no async runtime (ADR-0002).
 
 pub mod bot_policy;
 pub mod bot_source;
-mod engine_bots;
-pub use engine_bots::{HostedBot, OperatorBotOp};
 pub mod clock;
 pub mod conn;
 pub mod db;
 mod distrib;
 mod engine;
 pub mod export;
-pub use engine::{
-    AttachmentLimits, CreationPolicy, Engine, EngineConfig, EngineError, IceCredentialSlot,
-    IceCredentialSource, VoiceConfig,
-};
-mod files;
 mod host_keys;
-pub use host_keys::{HOST_SECRET_LEN, HostKeys, HostSecret};
 mod pipeline;
-mod purge;
-pub use purge::{PurgeError, PurgeSummary};
+mod prelude;
 pub mod repo;
 pub mod service;
-mod tick;
 pub mod transport;
+
+pub use engine::purge::{PurgeError, PurgeSummary};
+pub use engine::{
+    AttachmentLimits, CreationPolicy, Engine, EngineConfig, EngineError, HostedBot,
+    IceCredentialSlot, IceCredentialSource, OperatorBotOp, VoiceConfig,
+};
+pub use host_keys::{HOST_SECRET_LEN, HostKeys, HostSecret};

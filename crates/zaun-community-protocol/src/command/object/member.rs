@@ -1,8 +1,8 @@
 //! The member object and ban records (specification §8.3).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
-use crate::ids::{BanId, BotId, ChannelId, InviteId, MemberId, RoleId};
+use crate::ids::{BanId, InviteId};
 use crate::model::MembershipState;
 
 /// A member as visible to the viewer (§8.3). Optional fields depend on the viewer's

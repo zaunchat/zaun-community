@@ -402,7 +402,7 @@ fn bots_from_before_0021_keep_running_and_have_no_source() {
         (None, None)
     );
     assert_eq!(
-        crate::service::bot::card_for(&row, None, false).source,
+        crate::service::bots::card_for(&row, None, false).source,
         None
     );
     // The new columns store what the host decided, and read back the same.

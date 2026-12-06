@@ -12,8 +12,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::{BotControl, BotRequest, MAX_LINE};
-use crate::error::HostError;
-use crate::log::Logger;
+use crate::prelude::*;
 
 /// How long one client may take to send its request.
 const READ_TIMEOUT: Duration = Duration::from_secs(10);

@@ -5,9 +5,9 @@ use zaun_community_protocol::envelope::{
 };
 use zaun_community_protocol::ids::RequestId;
 
-use super::step::{self, Input, Step, TxErr};
 use crate::Engine;
 use crate::conn::{IssuedHello, UnboundRecord};
+use crate::pipeline::step::{self, Input, Step, TxErr};
 use crate::service::{EnvelopeInfo, LiveEvent, SessionChanges, SessionInfo};
 use crate::transport::TransportRef;
 
@@ -126,9 +126,9 @@ impl Engine {
         if mutating && failure.is_recorded() {
             match session.binding {
                 Some(key) => {
-                    let saved = self
-                        .db
-                        .transaction(|tx| super::idem::record(tx, &input, key, &reply.json));
+                    let saved = self.db.transaction(|tx| {
+                        crate::pipeline::idem::record(tx, &input, key, &reply.json)
+                    });
                     if let Err(TxErr::Internal(e)) = saved {
                         self.note(format!("record failure: {e}"));
                     }

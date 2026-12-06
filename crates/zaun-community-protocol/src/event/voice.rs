@@ -2,10 +2,10 @@
 //! and never stored, because a voice channel's participants only exist while they are
 //! connected. `sync.snapshot` lists each voice channel's current participants.
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use crate::command::object::{Opaque, VoiceParticipant};
-use crate::ids::{ChannelId, MemberId, VoiceSessionId};
+use crate::ids::VoiceSessionId;
 
 /// `voice.joined`: a member entered a voice channel. Its `key_package` is present only for the
 /// channel's other participants.

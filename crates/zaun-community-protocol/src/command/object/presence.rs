@@ -1,10 +1,9 @@
 //! Activities shown with a member's presence (specification §10.5), in Discord's model:
 //! "Playing X", "Listening to X", … Plain data: no pictures, and a link only for streaming.
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use super::embed::link;
-use crate::command::{BodyError, check};
 use crate::limits::ACTIVITY_MAX;
 
 /// What the member is doing.

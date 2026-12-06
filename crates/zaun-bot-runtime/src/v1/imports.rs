@@ -2,17 +2,16 @@
 //! implementation. Arguments and results are the 0.3.0 Rust types (the same shapes), except
 //! where a changed record comes back ([`super::shapes`], and channels without `retention`).
 
+use crate::prelude::*;
+
 use wasmtime::StoreContextMut;
 use wasmtime::component::Linker;
 
 use super::shapes;
-use crate::bindings::zaun::bot::types::{
-    Activity, ApplicationCommand, HostError, MessageBody, Response,
-};
+use crate::bindings::zaun::bot::types::{Activity, ApplicationCommand, MessageBody, Response};
 use crate::bindings::zaun::bot::{
     commands, community, dms, http, interactions, log, messages, presence, storage, timers, voice,
 };
-use crate::state::State;
 
 /// Defines `$iface@$version` functions: each calls the 0.3.0 host method of the same name.
 /// `unit` marks a function without a result.

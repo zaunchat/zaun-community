@@ -8,7 +8,7 @@ use zaun_community_protocol::ids::PublisherId;
 use zaun_registry::keys::public_key_from_b64;
 use zaun_registry::spec::{HttpsUrl, RegistryKey};
 
-use super::ConfigError;
+use crate::config::ConfigError;
 
 /// Names kept for the built-in registries.
 pub const RESERVED_NAMES: [&str; 2] = ["official", "community"];

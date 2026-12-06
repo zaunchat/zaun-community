@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use zaun_community_engine::{HostedBot, OperatorBotOp};
 use zaun_community_protocol::ids::CommunityId;
 
-use super::{ANSWER_WAIT, EngineBotControl, refuse};
+use super::engine::{ANSWER_WAIT, EngineBotControl, refuse};
 use crate::log::Logger;
 use crate::registry::RegistryClient;
 use crate::registry::check::{BotReport, check};

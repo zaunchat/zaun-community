@@ -1,17 +1,16 @@
 //! `voice.join` and the stay's threads.
 
+use crate::prelude::*;
+
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crossbeam_channel::{bounded, unbounded};
-use zaun_community_protocol::command::object::Opaque;
 use zaun_community_protocol::command::voice::Join;
-use zaun_community_protocol::ids::MemberId;
 
 use super::{JoinConfig, VoiceLink, VoiceSession};
 use crate::error::{Error, Result};
-use crate::keys::StayKeys;
 use crate::media::{self, Input};
 use crate::{policy, relay, worker};
 
@@ -64,7 +63,7 @@ impl VoiceSession {
             match relay::servers(&joined.ice_servers) {
                 Ok(servers) => servers,
                 Err(why) if paths.host => {
-                    paths = policy::Paths::DIRECT;
+                    paths = Paths::DIRECT;
                     notice = Some(format!("{}; using the direct path only", why.text()));
                     Vec::new()
                 }

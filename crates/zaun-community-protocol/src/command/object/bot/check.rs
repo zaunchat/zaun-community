@@ -1,8 +1,9 @@
 //! State-free rules of manifests and grants (§4.9, §8.13).
 
+use crate::prelude::*;
+
 use super::{Capabilities, ConfigKey, Grants, Manifest};
 use crate::command::object::embed::link;
-use crate::command::{BodyError, Validate, check};
 use crate::limits::{
     BOT_CONFIG_KEYS, BOT_CONFIG_VALUE_MAX, BOT_DESCRIPTION_MAX, BOT_LOCAL_NETWORK,
     BOT_NETWORK_HOSTS, BOT_STORAGE_MAX, DISPLAY_NAME,

@@ -1,0 +1,146 @@
+//! Attachment transfers on the transport: files received, downloads and uploads started,
+//! files removed, and the reports the engine gets when one fails to start.
+
+use crossbeam_channel::Sender;
+use zaun_community_engine::transport::{Control, FileRef, Inbound};
+use zaun_community_protocol::command::object::UploadFailure;
+
+use super::refs::friend_id;
+use crate::files::{Files, Prepares, upload_name};
+use crate::log::Logger;
+use crate::transport::{Port, ReceiveError};
+
+/// A received file: moved into the attachment folder and measured, for the engine.
+pub(super) fn arrived(
+    files: &Files,
+    friend: i64,
+    item: i64,
+    path: &std::path::Path,
+    log: Logger,
+) -> Option<Inbound> {
+    let Some(file) = files.arrived(friend, item) else {
+        log.debug(format_args!(
+            "connection {friend}: a file the host did not ask for"
+        ));
+        return None;
+    };
+    Some(match files.take_in(path, file) {
+        Ok((size, sha3_256)) => {
+            log.debug(format_args!(
+                "connection {friend}: attachment received, {size} bytes"
+            ));
+            Inbound::FileReceived {
+                file,
+                size,
+                sha3_256,
+            }
+        }
+        Err(e) => {
+            log.warn(format_args!(
+                "connection {friend}: attachment not stored: {}",
+                e.kind()
+            ));
+            Inbound::FileFailed {
+                file,
+                reason: UploadFailure::Transfer,
+            }
+        }
+    })
+}
+
+/// Tells the engine about a transfer that failed to start; never blocks (the engine may be
+/// waiting for this thread), so a full queue drops the report and the engine's own deadline
+/// frees the slot instead.
+pub(super) fn report(inbound: &Sender<Inbound>, input: Inbound, log: Logger) {
+    if inbound.try_send(input).is_err() {
+        log.warn(format_args!(
+            "engine queue full: a transfer report was dropped"
+        ));
+    }
+}
+
+pub(super) fn file_control(
+    control: Control,
+    port: &impl Port,
+    files: &Files,
+    inbound: &Sender<Inbound>,
+    log: Logger,
+) {
+    match control {
+        Control::ReceiveFile { from, offer, file } => {
+            let (Some(friend), Ok(item)) = (friend_id(&from), offer.parse::<i64>()) else {
+                return;
+            };
+            files.expect(friend, item, file);
+            if let Err(e) = port.receive_file(friend, item) {
+                log.warn(format_args!("connection {friend}: receive failed: {e}"));
+                files.arrived(friend, item);
+                let reason = match e {
+                    ReceiveError::UnknownServer => UploadFailure::FileServer,
+                    ReceiveError::Failed(_) => UploadFailure::Transfer,
+                };
+                report(inbound, Inbound::FileFailed { file, reason }, log);
+            }
+        }
+        Control::SendFile { to, file, caption } => {
+            let Some(friend) = friend_id(&to) else {
+                return;
+            };
+            log.debug(format_args!("connection {friend}: sending an attachment"));
+            files.sending(friend, file);
+            let upload = upload_name(file);
+            match port.send_file(friend, &upload, &files.path(file), &caption) {
+                Ok(handle) => {
+                    if files.sent_as(friend, file, handle) {
+                        report(inbound, Inbound::FileSent { to, file }, log);
+                    }
+                }
+                Err(e) => {
+                    log.warn(format_args!("connection {friend}: file send failed: {e}"));
+                    files.sent(friend, file.attachment);
+                    report(inbound, Inbound::FileSent { to, file }, log);
+                }
+            }
+        }
+        Control::RemoveFile(file) => {
+            // Out of the prepares before the upload is deleted, under their lock: the reader
+            // thread cannot start it after its `DeleteUpload`.
+            prepare(port, files, log, |p, now| {
+                let start = p.forget(file, now);
+                port.drop_upload(&upload_name(file));
+                start
+            });
+            remove(files, file, log);
+        }
+        Control::PrepareFile(file) => prepare(port, files, log, |p, now| p.add(file, now)),
+        // Routed to the local bot runtime before this point.
+        Control::Close(_) | Control::Bot(_) => {}
+    }
+}
+
+/// Runs `step` on the prepares ([`crate::files::Prepares`]) and starts the uploads it frees,
+/// ahead of their first download, all under the prepares' lock. A refused one is only logged
+/// (the first download makes it) and lets the next one start.
+pub(super) fn prepare(
+    port: &impl Port,
+    files: &Files,
+    log: Logger,
+    step: impl FnOnce(&mut Prepares, u64) -> Vec<FileRef>,
+) {
+    files.with_prepares(|p, now| {
+        let mut start = std::collections::VecDeque::from(step(p, now));
+        while let Some(file) = start.pop_front() {
+            let upload = upload_name(file);
+            if let Err(e) = port.prepare_upload(&upload, &files.path(file)) {
+                log.warn(format_args!("an attachment upload not started: {e}"));
+                start.extend(p.ended(&upload, now));
+            }
+        }
+    });
+}
+
+pub(super) fn remove(files: &Files, file: FileRef, log: Logger) {
+    if let Err(e) = files.remove(file) {
+        log.warn(format_args!("attachment not removed: {}", e.kind()));
+    }
+}

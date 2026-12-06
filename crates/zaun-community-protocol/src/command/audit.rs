@@ -1,11 +1,10 @@
 //! `audit.list` (specification §8.8).
 
-use serde::{Deserialize, Serialize};
+use crate::prelude::*;
 
 use super::object::{AUDIT_ACTIONS, AuditEntry};
 use super::{BodyError, Validate, check};
 use crate::ids::AuditId;
-use crate::limits::PAGE_SMALL;
 
 /// `audit.list` (§8.8).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

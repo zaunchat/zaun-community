@@ -1,6 +1,8 @@
 //! The per-instance store data: WASI context, limits, grants, the host link, storage, log
 //! sink, pending timer requests and the auto-defer guard.
 
+use crate::prelude::*;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -10,10 +12,7 @@ use wasmtime::StoreLimits;
 use wasmtime::component::ResourceTable;
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
-use crate::grants::Grants;
-use crate::http::HttpConfig;
 use crate::kv::Kv;
-use crate::link::HostLink;
 use crate::report::{LogLevel, RuntimeReport};
 
 /// Longest log line, bytes.

@@ -2,7 +2,7 @@
 
 use crate::bits::Permissions as P;
 
-use super::super::requirement::{Access, Requirement as R, Scope};
+use crate::permissions::requirement::{Access, Requirement as R, Scope};
 
 const fn co(p: P) -> R {
     R::bits(Scope::Community, p)

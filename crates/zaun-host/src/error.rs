@@ -5,12 +5,12 @@ use zaun_community_engine::export::{ExportError, ImportError};
 use zaun_community_engine::{EngineError, PurgeError};
 
 use crate::bundle::BundleError;
-use crate::private_file::PrivateFileError;
+use crate::keys::private_file::PrivateFileError;
 
 use crate::config::ConfigError;
-use crate::keyfile::KeyFileError;
+use crate::keys::keyfile::KeyFileError;
+use crate::keys::passphrase::PassphraseError;
 use crate::lock::LockError;
-use crate::passphrase::PassphraseError;
 use crate::transport::TransportError;
 
 /// A host failure. Messages carry paths, ids and codes, never secrets or links.

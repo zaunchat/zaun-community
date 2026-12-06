@@ -5,7 +5,7 @@ use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::InviteCreation;
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 
-use super::sql;
+use crate::repo::sql;
 
 /// The hot fields of a community's admission policy.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,12 +1,10 @@
 //! Community-level shapes: the host-managed profile, profiles of new members, bindings and
 //! signed root rotations (specification §4.6, §6.2, §8.1).
 
+use crate::prelude::*;
+
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
-
-use crate::command::{BodyError, check};
-use crate::ids::{ChannelId, CommunityId, MemberId};
 use crate::limits::DISPLAY_NAME;
 
 /// An empty body or response, `{}`. Unknown fields are ignored.

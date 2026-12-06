@@ -3,7 +3,7 @@
 use crate::bits::Permissions;
 
 use super::denial::{Denial, DenialReason};
-use super::resolved::Resolved;
+use super::resolve::Resolved;
 
 /// Who may send the command at all, before any bit is checked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

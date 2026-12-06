@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::*;
 
 fn with(section: &str) -> Result<FileConfig, ConfigError> {

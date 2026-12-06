@@ -12,8 +12,8 @@ use zaun_community_protocol::crypto::SecretKey;
 use zaun_community_protocol::ids::{BotId, ChannelId, CommunityId, MemberId};
 use zaun_voice::{AudioPlayerEvent, TrackEndReason};
 
-use super::super::link::SessionLink;
 use super::{VoiceSetup, Worker};
+use crate::bots::voice::link::SessionLink;
 
 /// A worker in a channel (no stay: the calls under test never reach the host), and the
 /// notices it gives the bot. Tracks are Ogg bytes, so nothing is fetched.

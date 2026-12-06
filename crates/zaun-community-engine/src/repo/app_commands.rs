@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use zaun_community_protocol::command::object::ApplicationCommand;
 use zaun_community_protocol::ids::{BotId, CommandId, CommunityId};
 
-use super::sql;
+use crate::repo::sql;
 
 fn decode(row: &Row<'_>) -> rusqlite::Result<ApplicationCommand> {
     let bot: BotId = sql::id(row, 0)?;

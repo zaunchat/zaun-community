@@ -11,9 +11,9 @@ use zaun_community_protocol::ids::ChannelId;
 use zaun_community_protocol::model::TypingMode;
 use zaun_community_protocol::permissions::gate;
 
-use super::guard::rl_plan::{Sender, commands};
 use crate::Engine;
 use crate::conn::Viewing;
+use crate::service::ratelimit::plan::{Sender, commands};
 use crate::service::{Actor, Ctx, EnvelopeInfo, SessionInfo, dispatch};
 use crate::transport::{Effects, TransportRef};
 
@@ -91,7 +91,7 @@ impl Engine {
                     let live = self
                         .conns
                         .get(tref)
-                        .is_some_and(|s| super::signal_push::presence_live(s, now));
+                        .is_some_and(|s| crate::pipeline::signal_push::presence_live(s, now));
                     self.host.presences.borrow_mut().set(
                         c,
                         m,

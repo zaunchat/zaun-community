@@ -3,7 +3,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::ids::{CommunityId, MemberId, RequestId};
 
-use super::sql;
+use crate::repo::sql;
 
 /// The most records kept per member (`schema.md`, "Retention and eviction").
 pub const PER_MEMBER: i64 = 1_000;
@@ -91,7 +91,7 @@ pub fn put(
     Ok(())
 }
 
-/// Deletes up to [`BATCH`](super::retention::BATCH) expired records; returns how many.
+/// Deletes up to [`BATCH`](crate::repo::retention::BATCH) expired records; returns how many.
 ///
 /// # Errors
 /// SQLite errors.
@@ -100,5 +100,8 @@ pub fn purge(conn: &Connection, now: u64) -> rusqlite::Result<usize> {
         "DELETE FROM idempotency WHERE rowid IN (SELECT rowid FROM idempotency \
          WHERE expires_at <= ?1 LIMIT ?2)",
     )?
-    .execute(params![sql::int(now)?, super::retention::BATCH as i64])
+    .execute(params![
+        sql::int(now)?,
+        crate::repo::retention::BATCH as i64
+    ])
 }

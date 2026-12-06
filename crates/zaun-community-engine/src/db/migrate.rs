@@ -2,8 +2,8 @@
 
 use rusqlite::{Connection, TransactionBehavior};
 
-use super::DbError;
-use super::backfill::BACKFILLS;
+use crate::db::DbError;
+use crate::db::backfill::BACKFILLS;
 
 /// One schema migration. `version` is the `user_version` after it is applied.
 #[derive(Debug, Clone, Copy)]

@@ -1,6 +1,31 @@
 //! Version rules (§1.1).
 
-use super::{ErrorBody, VersionRange};
+use serde::{Deserialize, Serialize};
+
+use super::ErrorBody;
+
+/// An inclusive protocol version range (`session.hello.versions`, `UNSUPPORTED_VERSION`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct VersionRange {
+    /// Lowest supported version.
+    pub min: u16,
+    /// Highest supported version.
+    pub max: u16,
+}
+
+impl VersionRange {
+    /// The range this crate implements: exactly [`crate::limits::PROTOCOL_VERSION`].
+    pub const CURRENT: Self = Self {
+        min: crate::limits::PROTOCOL_VERSION,
+        max: crate::limits::PROTOCOL_VERSION,
+    };
+
+    /// Whether `v` lies in the range.
+    #[must_use]
+    pub const fn contains(&self, v: u16) -> bool {
+        self.min <= v && v <= self.max
+    }
+}
 
 /// Chooses the highest version in both ranges (`session.hello`, §6.2).
 ///

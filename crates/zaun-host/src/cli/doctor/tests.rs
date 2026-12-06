@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 
 use super::{Env, Level, Report, checks, memory, render, servers};
 use crate::cli::init::init;
+use crate::keys::passphrase::Passphrase;
 use crate::layout::Layout;
 use crate::lock::StoreLock;
-use crate::passphrase::Passphrase;
 
 /// A syntactically valid fingerprint (32 bytes, base64url) that is no real server's.
 const FP: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -473,7 +473,7 @@ fn a_real_host_on_the_in_memory_server_passes_while_running_and_after() {
         f.layout.host_db(),
         zaun_community_engine::HostKeys {
             host: config.host_key.clone(),
-            secret: crate::secret_file::load(&config.secret_key_file).unwrap(),
+            secret: crate::keys::secret_file::load(&config.secret_key_file).unwrap(),
         },
         config.engine_config(),
         Arc::clone(&clock),
@@ -528,7 +528,7 @@ fn a_real_host_on_the_in_memory_server_passes_while_running_and_after() {
     assert_eq!(stopped.count(Level::Fail), 0, "{stopped:?}");
     assert_eq!(snapshot(f.layout.dir()), before, "doctor wrote nothing");
     // Restored with the host stopped, the store and host.db open again.
-    crate::cli::backup::restore(&file, &saved).unwrap();
+    crate::cli::restore::restore(&file, &saved).unwrap();
     assert_eq!(f.run().count(Level::Fail), 0);
 }
 

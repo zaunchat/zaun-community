@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::DbError;
+use crate::db::DbError;
 
 /// Creates `path` with mode 0600 if it does not exist, then checks that its mode is exactly
 /// 0600. An existing file with a wider mode is refused, not silently changed: the operator

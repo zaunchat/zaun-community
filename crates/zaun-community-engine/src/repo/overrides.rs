@@ -5,7 +5,7 @@ use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::ids::{ChannelId, CommunityId};
 use zaun_community_protocol::permissions::{Override, OverrideTarget};
 
-use super::sql;
+use crate::repo::sql;
 
 /// Stores `o` on `channel`, replacing an override for the same target.
 ///

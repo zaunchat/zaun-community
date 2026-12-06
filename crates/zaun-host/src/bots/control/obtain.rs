@@ -2,11 +2,13 @@
 //! or a registry release (`integration.md` sections 3 and 4).
 
 use serde_json::{Map, Value, json};
+use zaun_community_engine::OperatorBotOp;
 use zaun_community_protocol::command::object::BotSource;
 use zaun_community_protocol::crypto::content_hash;
+use zaun_community_protocol::ids::CommunityId;
 use zaun_registry::spec::Sha3Hex;
 
-use super::{EngineBotControl, refuse};
+use super::engine::{EngineBotControl, refuse};
 use crate::control::{Find, PackageArg};
 use crate::registry::resolve::{self, Want};
 
@@ -106,6 +108,39 @@ impl EngineBotControl {
         slot.as_ref()
             .filter(|(k, _)| k == key)
             .map(|(_, b)| b.clone())
+    }
+
+    /// `bot update <bot> <file or URL>`: the given package replaces bot `bot` of `c`.
+    pub(super) fn update_from_file(
+        &self,
+        community: &str,
+        c: CommunityId,
+        bot: &str,
+        source: &str,
+        sha3: Option<String>,
+    ) -> Result<Value, Value> {
+        let (_, b) = self.ids(community, Some(bot))?;
+        let find = Find {
+            sha3,
+            ..Find::default()
+        };
+        if matches!(PackageArg::parse(source), PackageArg::App { .. }) {
+            return Err(refuse(
+                "bot update takes a file or URL; without one it uses the bot's registry",
+            ));
+        }
+        let got = self.obtain(source, &find)?;
+        let package = self.package(got.bytes)?;
+        self.forget();
+        let answer = self.run(
+            c,
+            OperatorBotOp::Update {
+                bot: b.ok_or_else(|| refuse("bot"))?,
+                package,
+                source: Some(got.source),
+            },
+        );
+        Ok(with_extra(answer, got.extra))
     }
 
     /// Drops the kept package once it is installed.

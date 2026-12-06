@@ -15,7 +15,4 @@ mod writer;
 
 pub use error::DbError;
 pub use migrate::{MIGRATIONS, Migration, SCHEMA_VERSION};
-pub use writer::Writer;
-
-/// `busy_timeout` in milliseconds (`schema.md`, "Connection settings").
-pub const BUSY_TIMEOUT_MS: u64 = 5_000;
+pub use writer::{BUSY_TIMEOUT_MS, Writer};

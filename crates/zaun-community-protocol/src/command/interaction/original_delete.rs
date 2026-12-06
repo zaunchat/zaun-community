@@ -1,0 +1,18 @@
+//! `interaction.original.delete` (§8.14).
+
+use crate::prelude::*;
+
+use crate::ids::InteractionId;
+
+/// `interaction.original.delete`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OriginalDelete {
+    /// The interaction.
+    pub interaction_id: InteractionId,
+}
+
+impl Validate for OriginalDelete {
+    fn validate(&self) -> Result<(), BodyError> {
+        Ok(())
+    }
+}

@@ -51,7 +51,7 @@ mod tests {
 
     #[test]
     fn off_by_default() {
-        let base = super::super::now();
+        let base = crate::media::input::now();
         let mut s = Stranded::new(None);
         assert!(!s.check(0, 3, base));
         assert!(!s.check(0, 3, at(base, 3_600)));
@@ -59,7 +59,7 @@ mod tests {
 
     #[test]
     fn ends_once_every_reached_peer_is_down_long_enough() {
-        let base = super::super::now();
+        let base = crate::media::input::now();
         let mut s = Stranded::new(Some(AFTER));
         assert!(!s.check(0, 2, base));
         assert!(!s.check(0, 2, at(base, 19)));
@@ -68,7 +68,7 @@ mod tests {
 
     #[test]
     fn one_connection_up_resets_the_wait() {
-        let base = super::super::now();
+        let base = crate::media::input::now();
         let mut s = Stranded::new(Some(AFTER));
         assert!(!s.check(0, 1, base));
         assert!(!s.check(1, 0, at(base, 15)));
@@ -79,7 +79,7 @@ mod tests {
 
     #[test]
     fn peers_never_reached_or_an_empty_channel_never_strand() {
-        let base = super::super::now();
+        let base = crate::media::input::now();
         let mut s = Stranded::new(Some(AFTER));
         // A newcomer still connecting, or nobody left in the channel.
         assert!(!s.check(0, 0, base));

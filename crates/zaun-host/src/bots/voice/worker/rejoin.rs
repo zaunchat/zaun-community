@@ -1,5 +1,5 @@
 //! Joining a channel, and joining it again when the stay ends without anyone asking
-//! (`recover.rs` decides when). A rejoin keeps the player, its queue and the bot's channel;
+//! (`recover/` decides when). A rejoin keeps the player, its queue and the bot's channel;
 //! only the stay is replaced, so a transparent one tells the bot nothing but the members who
 //! came or went meanwhile. The last failed attempt tells it `ended`, as a lost stay always did.
 
@@ -11,8 +11,8 @@ use zaun_community_protocol::event::VoiceLeftReason;
 use zaun_community_protocol::ids::{ChannelId, MemberId};
 use zaun_voice::{JoinConfig, TrustHost, VoiceLink, VoiceOptions, VoiceSession};
 
-use super::super::recover;
 use super::Worker;
+use crate::bots::voice::recover;
 
 /// How long every participant a bot's stay reached may be unreachable before the stay ends
 /// and is joined again (a TURN server that restarted; see [`VoiceOptions::end_when_stranded`]).

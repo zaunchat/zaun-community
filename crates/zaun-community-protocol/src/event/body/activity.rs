@@ -2,9 +2,7 @@
 //! instead of that channel's events. A hint only: unread state comes from the cursors, and
 //! a lost digest loses nothing.
 
-use serde::{Deserialize, Serialize};
-
-use crate::ids::ChannelId;
+use crate::prelude::*;
 
 /// `channel.activity`: `{channels: [{channel_id, head_seq}]}`, sorted by channel id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
