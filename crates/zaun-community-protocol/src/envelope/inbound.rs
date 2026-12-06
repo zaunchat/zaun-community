@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 
-use super::command_envelope::SIGNAL_PREFIX;
+use super::command::SIGNAL_PREFIX;
 use super::{CommandEnvelope, ErrorBody, ResponseEnvelope, check_version, raw};
 use crate::ids::RequestId;
 use crate::limits::{MAX_COMMAND, MAX_FRAME};

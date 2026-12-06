@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{RateCategory, RateScope, Reason, Stream, VersionRange};
+use super::{RateCategory, RateScope, Reason};
+use crate::envelope::{Stream, VersionRange};
 use crate::error_code::ErrorCode;
 use crate::ids::ChannelId;
 

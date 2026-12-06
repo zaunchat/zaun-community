@@ -2,7 +2,8 @@
 
 use std::borrow::Cow;
 
-use super::{ErrorBody, RateCategory, RateScope, Reason, Stream, VersionRange};
+use super::{ErrorBody, RateCategory, RateScope, Reason};
+use crate::envelope::{Stream, VersionRange};
 use crate::error_code::ErrorCode;
 use crate::ids::ChannelId;
 

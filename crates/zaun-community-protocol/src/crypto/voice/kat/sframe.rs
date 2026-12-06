@@ -1,25 +1,13 @@
-//! Known-answer tests: RFC 9605 Appendix C.1 (every header vector) and C.3 (suite `0x0005`),
-//! and the draft-connolly-cfrg-xwing-kem test vectors (as shipped with RustCrypto `x-wing`).
+//! RFC 9605 Appendix C.1 (every header vector) and C.3 (suite `0x0005`).
 
 use hkdf::Hkdf;
-use hpke::kem::XWing;
-use hpke::{Deserializable, Kem};
-use serde::Deserialize;
 use sha2::Sha512;
 
-use super::identity::VoiceIdentity;
-use super::sframe::{FrameOpener, FrameSealer, Header, derive_key_salt};
-use super::{KEM_CIPHERTEXT_LEN, KEM_PUBLIC_LEN, VoiceError};
+use super::hex::unhex;
+use crate::crypto::voice::VoiceError;
+use crate::crypto::voice::sframe::{FrameOpener, FrameSealer, Header, derive_key_salt};
 
-fn unhex(s: &str) -> Vec<u8> {
-    let s: String = s.split_whitespace().collect();
-    (0..s.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
-        .collect()
-}
-
-const HEADERS: &[(u64, u64, &str)] = &include!("kat/sframe-headers.rs");
+const HEADERS: &[(u64, u64, &str)] = &include!("sframe-headers.rs");
 
 #[test]
 fn rfc9605_c1_every_header_encodes_and_decodes() {
@@ -83,43 +71,4 @@ fn rfc9605_c3_aes_256_gcm_sha512_128() {
     let mut opener = FrameOpener::from_raw(&base_key, kid);
     assert_eq!(opener.open(&metadata, &ct).unwrap(), pt);
     assert_eq!(opener.open(&metadata, &ct), Err(VoiceError::Replay));
-}
-
-#[derive(Deserialize)]
-struct XWingVector {
-    seed: String,
-    eseed: String,
-    ss: String,
-    sk: String,
-    pk: String,
-    ct: String,
-}
-
-#[test]
-fn xwing_draft_vectors_through_hpke_and_voice_identity() {
-    let vectors: Vec<XWingVector> =
-        serde_json::from_str(include_str!("kat/xwing-test-vectors.json")).unwrap();
-    assert_eq!(vectors.len(), 3);
-    for v in vectors {
-        // Key generation: the decapsulation key is the 32-byte seed (draft §5.2).
-        let seed: [u8; 32] = unhex(&v.seed).try_into().unwrap();
-        assert_eq!(seed.to_vec(), unhex(&v.sk));
-        let identity = VoiceIdentity::from_seed(&seed).unwrap();
-        let pk = unhex(&v.pk);
-        assert_eq!(pk.len(), KEM_PUBLIC_LEN);
-        assert_eq!(identity.public_key().as_bytes().to_vec(), pk);
-
-        // Encapsulation with the vector's randomness.
-        let eseed: [u8; 64] = unhex(&v.eseed).try_into().unwrap();
-        let ek = x_wing::EncapsulationKey::try_from(pk.as_slice()).unwrap();
-        let (ct, ss) = ek.encapsulate_deterministic(&eseed.into());
-        assert_eq!(ct.to_vec(), unhex(&v.ct));
-        assert_eq!(ct.len(), KEM_CIPHERTEXT_LEN);
-        assert_eq!(ss.to_vec(), unhex(&v.ss));
-
-        // Decapsulation through HPKE's X-Wing KEM, the path `SenderKey::unwrap` uses.
-        let enc = <XWing as Kem>::EncappedKey::from_bytes(&unhex(&v.ct)).unwrap();
-        let shared = XWing::decap(identity.secret(), None, &enc).unwrap();
-        assert_eq!(shared.0.to_vec(), unhex(&v.ss));
-    }
 }

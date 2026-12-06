@@ -1,14 +1,12 @@
-//! The canonical decoder.
+//! Fixed-width reads of the canonical decoder.
 
-mod variable;
-
-use super::{Decode, DecodeError};
+use crate::encoding::{Decode, DecodeError};
 
 /// Reads canonical encodings from a byte slice. Lengths and counts are checked against the
 /// field's limit and the remaining input before anything is allocated.
 #[derive(Debug, Clone)]
 pub struct Reader<'a> {
-    input: &'a [u8],
+    pub(super) input: &'a [u8],
 }
 
 impl<'a> Reader<'a> {

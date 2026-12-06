@@ -1,5 +1,5 @@
 //! One constructor per error code (§11), so the engine never builds error JSON by hand. Codes
-//! with extra fields are in `error_extras.rs`.
+//! with extra fields are in `extras.rs`.
 //!
 //! Messages are fixed English strings. Extras are typed values or protocol labels (field and
 //! feature names), so nothing taken from a secret, a connection or another member can reach
