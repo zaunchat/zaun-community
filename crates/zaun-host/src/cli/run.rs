@@ -13,8 +13,7 @@ use crate::bots::EngineBotControl;
 use crate::config::FileConfig;
 use crate::control::ControlServer;
 use crate::error::HostError;
-use crate::host::Host;
-use crate::host_config::HostConfig;
+use crate::host::{Host, HostConfig};
 use crate::keys::private_file;
 use crate::log::Logger;
 

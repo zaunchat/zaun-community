@@ -5,3 +5,4 @@ pub mod keyfile;
 pub mod passphrase;
 pub mod private_file;
 pub mod secret_file;
+pub(crate) mod secrets;

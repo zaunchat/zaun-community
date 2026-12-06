@@ -30,7 +30,6 @@ pub mod control;
 mod error;
 pub mod files;
 mod host;
-mod host_config;
 pub mod keys;
 pub mod layout;
 pub mod lock;
@@ -40,7 +39,6 @@ pub mod transport;
 mod turn;
 
 pub use error::HostError;
-pub use host::Host;
-pub use host_config::{DEFAULT_DISPLAY_NAME, HostConfig};
+pub use host::{DEFAULT_DISPLAY_NAME, Host, HostConfig};
 pub use keys::passphrase::Passphrase;
 pub use keys::{keyfile, passphrase, private_file, secret_file};
