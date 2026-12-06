@@ -18,7 +18,6 @@ pub mod args;
 mod args_tests;
 mod backup;
 mod bot;
-mod bot_args;
 #[cfg(test)]
 mod bot_args_tests;
 mod doctor;
