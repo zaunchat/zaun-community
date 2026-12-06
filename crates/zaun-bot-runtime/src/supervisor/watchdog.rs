@@ -41,7 +41,7 @@ pub(crate) fn arrive(guards: &Guards, v: &Value, at: Instant) -> Option<String> 
     if kind == 4 {
         return None;
     }
-    let mut all = guards.lock().ok()?;
+    let mut all = guards.map.lock().ok()?;
     all.entry(id.to_owned()).or_insert(Guard {
         component: kind == 3,
         responded: false,
@@ -53,7 +53,7 @@ pub(crate) fn arrive(guards: &Guards, v: &Value, at: Instant) -> Option<String> 
 
 /// The bot is done with interaction `id` (its handler returned, or it was never queued).
 pub(crate) fn done(guards: &Guards, id: &str) {
-    if let Ok(mut all) = guards.lock() {
+    if let Ok(mut all) = guards.map.lock() {
         all.remove(id);
     }
 }
@@ -71,6 +71,7 @@ pub(crate) fn run(rx: &Receiver<Watch>, w: &Watchdog<'_>) {
     loop {
         let next = w
             .guards
+            .map
             .lock()
             .ok()
             .and_then(|all| all.values().filter(|g| !g.responded).map(|g| g.due).min());
@@ -86,26 +87,49 @@ pub(crate) fn run(rx: &Receiver<Watch>, w: &Watchdog<'_>) {
 }
 
 impl Watchdog<'_> {
-    /// Defers every interaction past its deadline that nobody answered. The lock is held
-    /// across the call, so the bot's own answer cannot cross it.
+    /// Defers every interaction past its deadline that nobody answered. `answering` is held
+    /// across the calls, so the bot's own answer cannot cross one; the map is locked only
+    /// to read and mark, so a delivery never waits for the engine.
     fn defer_due(&self) {
-        let Ok(mut all) = self.guards.lock() else {
+        let Ok(_answering) = self.guards.answering.lock() else {
             return;
         };
         let now = crate::clock::now();
-        for (id, g) in all.iter_mut().filter(|(_, g)| !g.responded && g.due <= now) {
-            let body = if g.component {
+        let due: Vec<(String, bool)> = match self.guards.map.lock() {
+            Ok(all) => all
+                .iter()
+                .filter(|(_, g)| !g.responded && g.due <= now)
+                .map(|(id, g)| (id.clone(), g.component))
+                .collect(),
+            Err(_) => return,
+        };
+        for (id, component) in due {
+            // Gone meanwhile: its handler returned, or the bot unloaded and dropped it.
+            let still = self
+                .guards
+                .map
+                .lock()
+                .is_ok_and(|all| all.get(&id).is_some_and(|g| !g.responded));
+            if !still {
+                continue;
+            }
+            let body = if component {
                 json!({ "interaction_id": id, "type": 6 })
             } else {
                 json!({ "interaction_id": id, "type": 5, "data": { "flags": 64 } })
             };
+            let deferred = call(self.link, "interaction.respond", None, &body).is_ok();
             // Refused: it was answered or failed meanwhile; either way it is not tried again.
-            g.responded = true;
-            if call(self.link, "interaction.respond", None, &body).is_ok() {
-                g.deferred = true;
+            if let Ok(mut all) = self.guards.map.lock()
+                && let Some(g) = all.get_mut(&id)
+            {
+                g.responded = true;
+                g.deferred = deferred;
+            }
+            if deferred {
                 let _ = self.reports.try_send(RuntimeReport::AutoDeferred {
                     bot_id: self.bot_id.to_owned(),
-                    interaction_id: id.clone(),
+                    interaction_id: id,
                 });
             }
         }

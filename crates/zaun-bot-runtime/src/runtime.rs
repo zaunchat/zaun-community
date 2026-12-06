@@ -260,6 +260,10 @@ impl Runtime {
         let loaded = self.bots.lock().ok().and_then(|mut b| b.remove(bot_id));
         let Some(mut bot) = loaded else { return };
         bot.stop.store(true, Ordering::SeqCst);
+        // Its queued interactions are dropped unhandled: the watchdog defers none of them.
+        if let Ok(mut all) = bot.guards.map.lock() {
+            all.clear();
+        }
         // Dropping the sender wakes a thread waiting for input.
         drop(bot.tx);
         if let (Some(t), Ok(mut retiring)) = (bot.thread.take(), self.retiring.lock()) {

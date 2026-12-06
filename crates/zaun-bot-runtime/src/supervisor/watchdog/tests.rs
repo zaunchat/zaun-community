@@ -89,8 +89,25 @@ fn an_interaction_queued_behind_a_slow_call_is_deferred_from_its_arrival() {
         json!({"interaction_id": "cmd", "type": 5, "data": {"flags": 64}})
     );
     // The handlers, when they run, find their interactions deferred.
-    let all = guards.lock().unwrap();
+    let all = guards.map.lock().unwrap();
     assert!(all["cmd"].deferred && all["click"].deferred);
+}
+
+#[test]
+fn an_arrival_never_waits_for_an_answer_on_its_way() {
+    let guards = Guards::default();
+    // The bot is inside a call to the engine with its answer (as `respond` holds it).
+    let _answering = guards.answering.lock().unwrap();
+    let (tx, rx) = crossbeam_channel::bounded(1);
+    let g = Arc::clone(&guards);
+    std::thread::spawn(move || {
+        let id = arrive(&g, &interaction("next", 2), crate::clock::now());
+        let _ = tx.send(id);
+    });
+    let got = rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("not blocked");
+    assert_eq!(got.as_deref(), Some("next"));
 }
 
 #[test]
@@ -104,6 +121,7 @@ fn an_answered_or_young_interaction_is_left_alone() {
         .expect("a monotonic clock past 2.5 s");
     arrive(&guards, &interaction("answered", 2), then);
     guards
+        .map
         .lock()
         .unwrap()
         .get_mut("answered")
@@ -117,5 +135,5 @@ fn an_answered_or_young_interaction_is_left_alone() {
     assert!(sent(&link).is_empty());
     // Done with it: its entry goes.
     done(&guards, "young");
-    assert!(!guards.lock().unwrap().contains_key("young"));
+    assert!(!guards.map.lock().unwrap().contains_key("young"));
 }

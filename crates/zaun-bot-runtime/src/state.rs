@@ -91,9 +91,20 @@ pub(crate) struct Guard {
     pub(crate) due: Instant,
 }
 
-/// The bot's interactions by id. One is added when it reaches the runtime and removed when
-/// its handler returns; those still queued when the bot unloads go with the map.
-pub(crate) type Guards = Arc<Mutex<HashMap<String, Guard>>>;
+/// The bot's interactions by id, and the lock that keeps the bot's own answer and the
+/// watchdog's deferral from crossing.
+#[derive(Debug, Default)]
+pub(crate) struct GuardSet {
+    /// One entry is added when an interaction reaches the runtime and removed when its handler
+    /// returns; those still queued when the bot unloads go with the set. Held only briefly,
+    /// never across a call to the host, so delivering never waits on the bot.
+    pub(crate) map: Mutex<HashMap<String, Guard>>,
+    /// Held across the initial answer to an interaction (the bot's or the watchdog's).
+    pub(crate) answering: Mutex<()>,
+}
+
+/// The bot's [`GuardSet`], shared.
+pub(crate) type Guards = Arc<GuardSet>;
 
 /// Store data of one bot instance.
 pub(crate) struct State {
