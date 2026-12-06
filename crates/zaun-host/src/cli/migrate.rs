@@ -17,9 +17,9 @@ use crate::bundle::{DEFAULT_COSTS, Opener, Sealer};
 use crate::config::FileConfig;
 use crate::error::HostError;
 use crate::files::Store;
-use crate::keyfile;
+use crate::keys::keyfile;
+use crate::keys::{private_file, secret_file};
 use crate::lock::StoreLock;
-use crate::{private_file, secret_file};
 
 /// Longest bundle passphrase file, in bytes.
 const PASSPHRASE_FILE_MAX: usize = 1024;

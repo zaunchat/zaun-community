@@ -6,7 +6,7 @@ use std::path::Path;
 use zaun_community_protocol::crypto::{SECRET_KEY_LEN, SecretKey};
 use zeroize::Zeroizing;
 
-use crate::private_file::{self, PrivateFileError};
+use crate::keys::private_file::{self, PrivateFileError};
 
 /// The host key file could not be made or used.
 #[derive(Debug, thiserror::Error)]

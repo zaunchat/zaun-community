@@ -10,8 +10,8 @@ use zaun_community_engine::IceCredentialSource;
 
 use crate::config::IceCredentials;
 use crate::error::HostError;
+use crate::keys::private_file::{self, PrivateFileError};
 use crate::log::Logger;
-use crate::private_file::{self, PrivateFileError};
 
 /// Largest TURN credentials file.
 const ICE_CREDENTIALS_MAX: usize = 4_096;

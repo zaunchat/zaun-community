@@ -7,8 +7,8 @@ use std::path::Path;
 use zaun_community_engine::{HOST_SECRET_LEN, HostSecret};
 use zeroize::Zeroizing;
 
-use crate::keyfile::KeyFileError;
-use crate::private_file::{self, PrivateFileError};
+use crate::keys::keyfile::KeyFileError;
+use crate::keys::private_file::{self, PrivateFileError};
 
 /// Generates a fresh host secret and writes it to `path` (mode 0600, never overwriting).
 ///

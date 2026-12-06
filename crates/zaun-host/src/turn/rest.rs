@@ -23,7 +23,7 @@ use zaun_community_protocol::b64;
 use zeroize::Zeroizing;
 
 use crate::error::HostError;
-use crate::private_file;
+use crate::keys::private_file;
 
 /// Largest secret file.
 const SECRET_MAX: usize = 4_096;

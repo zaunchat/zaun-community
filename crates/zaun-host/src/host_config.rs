@@ -10,9 +10,9 @@ use zaun_community_protocol::crypto::SecretKey;
 use crate::budget::TEXT_BUDGET;
 use crate::config::{BotsConfig, DEFAULT_MAX_CONNECTIONS, FileConfig, VoiceFile, is_turn};
 use crate::error::HostError;
-use crate::keyfile;
+use crate::keys::keyfile;
+use crate::keys::passphrase::Passphrase;
 use crate::log::Level;
-use crate::passphrase::Passphrase;
 
 /// The SimpleX display name a new host store starts with.
 pub const DEFAULT_DISPLAY_NAME: &str = "Zaun community host";
@@ -77,7 +77,7 @@ pub fn voice_config(file: &VoiceFile) -> Result<VoiceConfig, HostError> {
     let credentials = file
         .ice_credentials_file
         .as_deref()
-        .map(crate::ice_credentials::read)
+        .map(crate::turn::ice_credentials::read)
         .transpose()?;
     let ice_servers = file
         .ice_servers
@@ -310,7 +310,7 @@ mod tests {
         use zaun_community_protocol::command::object::IcePolicy;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("turn.toml");
-        crate::private_file::create(&path, b"username = \"zaun\"\ncredential = \"s3cret\"\n")
+        crate::keys::private_file::create(&path, b"username = \"zaun\"\ncredential = \"s3cret\"\n")
             .unwrap();
         let file = VoiceFile {
             mesh_max: 6,
@@ -341,7 +341,7 @@ mod tests {
             Err(HostError::IceCredentials(_))
         ));
         let bad = dir.path().join("bad.toml");
-        crate::private_file::create(&bad, b"password = \"s3cret\"\n").unwrap();
+        crate::keys::private_file::create(&bad, b"password = \"s3cret\"\n").unwrap();
         let file = VoiceFile {
             ice_credentials_file: Some(bad),
             ..file

@@ -44,7 +44,7 @@ pub(super) fn sqlite_copy(from: &Path, to: &Path, in_use: bool) -> Result<(), Ho
     let conn = crate::cli::doctor::sqlite::open_read_only(from, in_use).map_err(failed)?;
     // Made first so the copy is never readable by others, even for a moment; SQLite writes
     // into an empty file.
-    crate::private_file::create(to, &[]).map_err(|e| failed(e.to_string()))?;
+    crate::keys::private_file::create(to, &[]).map_err(|e| failed(e.to_string()))?;
     let into = to
         .to_str()
         .ok_or_else(|| failed("the path is not UTF-8".into()))?;

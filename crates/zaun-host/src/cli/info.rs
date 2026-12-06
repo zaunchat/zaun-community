@@ -9,10 +9,10 @@ use zaun_community_protocol::crypto::host_id;
 
 use crate::config::FileConfig;
 use crate::error::HostError;
-use crate::keyfile;
+use crate::keys::keyfile;
+use crate::keys::passphrase::PassphraseSource;
+use crate::keys::secret_file;
 use crate::lock::StoreLock;
-use crate::passphrase::PassphraseSource;
-use crate::secret_file;
 
 /// Prints the address the last `run` wrote.
 pub(super) fn address(config: &FileConfig) -> Result<(), HostError> {

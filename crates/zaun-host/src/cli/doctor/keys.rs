@@ -6,9 +6,9 @@ use zaun_community_protocol::crypto::host_id;
 
 use super::Report;
 use crate::config::FileConfig;
-use crate::keyfile;
-use crate::passphrase::PassphraseSource;
-use crate::secret_file;
+use crate::keys::keyfile;
+use crate::keys::passphrase::PassphraseSource;
+use crate::keys::secret_file;
 
 /// Checks `host.key`, `secret.key` and the store passphrase from `source`.
 pub(super) fn secrets(config: &FileConfig, source: &PassphraseSource, report: &mut Report) {

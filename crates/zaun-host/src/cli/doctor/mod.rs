@@ -23,7 +23,9 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::error::HostError;
-use crate::passphrase::{CREDENTIAL_NAME, CREDENTIALS_DIR_ENV, PASSPHRASE_ENV, PassphraseSource};
+use crate::keys::passphrase::{
+    CREDENTIAL_NAME, CREDENTIALS_DIR_ENV, PASSPHRASE_ENV, PassphraseSource,
+};
 
 /// How one check came out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

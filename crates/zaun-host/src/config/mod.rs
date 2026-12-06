@@ -130,7 +130,7 @@ pub struct FileConfig {
     /// `[keys] secret_key_file`: the host secret (default `<data_dir>/secret.key`).
     pub secret_key_file: PathBuf,
     /// `--passphrase-file` on the command line: the store passphrase file, ahead of every
-    /// other source ([`crate::passphrase::Passphrase::resolve`]). Never read from the file.
+    /// other source ([`crate::keys::passphrase::Passphrase::resolve`]). Never read from the file.
     pub passphrase_flag: Option<PathBuf>,
     /// Attachment limits (`[attachments]`); `None` when `enabled = false`.
     pub attachments: Option<AttachmentLimits>,

@@ -13,12 +13,12 @@ use zaun_community_protocol::keys::PublicKey;
 use crate::error::HostError;
 use crate::files::Files;
 use crate::host_config::HostConfig;
-use crate::ice_credentials::CredentialsFile;
 use crate::lock::StoreLock;
 use crate::log::Logger;
 use crate::runtime::{Core, LocalLink, Pipeline};
 use crate::transport::SimplexTransport;
-use crate::turn_rest::TurnRest;
+use crate::turn::ice_credentials::CredentialsFile;
+use crate::turn::rest::TurnRest;
 
 /// A running community host: the engine, its SimpleX client and the threads between them.
 /// Embedded and standalone hosts run this same type with the same engine.
@@ -79,7 +79,7 @@ impl Host {
             // first start of a host made before `secret.key` writes it.
             let keys = HostKeys {
                 host: host_key,
-                secret: crate::secret_file::load_or_create(&secret_file)?,
+                secret: crate::keys::secret_file::load_or_create(&secret_file)?,
             };
             let mut engine = Engine::open(&db, keys, engine_config, engine_clock)?;
             engine.set_package_files(Box::new(crate::bots::AttachmentPackages(packages)));

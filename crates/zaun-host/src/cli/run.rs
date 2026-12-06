@@ -15,8 +15,8 @@ use crate::control::ControlServer;
 use crate::error::HostError;
 use crate::host::Host;
 use crate::host_config::HostConfig;
+use crate::keys::private_file;
 use crate::log::Logger;
-use crate::private_file;
 
 /// Writes the address for `zaun-host address`, replacing the previous one.
 fn write_address(config: &FileConfig, address: &str) -> Result<(), HostError> {
@@ -71,7 +71,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
-    use crate::private_file::PrivateFileError;
+    use crate::keys::private_file::PrivateFileError;
 
     #[test]
     fn run_refuses_a_data_directory_open_to_others_before_starting() {

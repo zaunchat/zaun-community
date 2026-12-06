@@ -10,9 +10,9 @@ use zaun_community_engine::{Engine, HostKeys};
 
 use crate::config::{FileConfig, render};
 use crate::error::HostError;
+use crate::keys::passphrase::{Passphrase, PassphraseSource};
+use crate::keys::{keyfile, private_file, secret_file};
 use crate::layout::Layout;
-use crate::passphrase::{Passphrase, PassphraseSource};
-use crate::{keyfile, private_file, secret_file};
 
 fn io(path: &Path) -> impl FnOnce(std::io::Error) -> HostError + '_ {
     move |source| HostError::Io {

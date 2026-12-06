@@ -9,8 +9,8 @@ use simplex_client::{
 use zeroize::Zeroizing;
 
 use super::{Port, ReceiveError, TransportError, TransportEvent, UploadEnd, wire};
+use crate::keys::passphrase::Passphrase;
 use crate::log::{Logger, SimplexLogSink};
-use crate::passphrase::Passphrase;
 
 /// The host's SimpleX client: its own store, its own address.
 #[derive(Debug, Clone)]
