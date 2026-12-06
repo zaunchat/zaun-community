@@ -8,6 +8,8 @@ use std::collections::{BTreeMap, VecDeque};
 
 use zaun_community_protocol::ids::ChannelId;
 
+use super::digest::Digest;
+
 /// A member is active while it sent a command or ack within this many ms (§10.5).
 pub const ACTIVE_MS: u64 = 5 * 60_000;
 /// A member with frames in flight and no ack for this long is stalled (§10.5).
@@ -17,6 +19,13 @@ pub const QUEUE_MAX: usize = 1_000;
 /// A member still owed a catch-up is told again after this long (its resume may have been
 /// lost, or refused while it was pending or suspended).
 pub const HINT_AGAIN_MS: u64 = 60_000;
+/// An ack that leaves uncovered a frame sent this long ago means the frame was lost (a
+/// client acks within 15 s of receiving one): the member is sent `sync.resume_hint` at once
+/// (§10.5).
+pub const LOST_MS: u64 = 30_000;
+/// Signal-only messages sent to a connection since its last ack or command, at most; more
+/// are dropped (§10.5): a member that went away cannot be sent past its SMP queue.
+pub const SIGNALS_UNACKED_MAX: u32 = 8;
 /// The acknowledged member cursor is written to `delivery_state` at most this often while
 /// the connection lasts, and when it closes.
 pub const PERSIST_ACK_MS: u64 = 30_000;
@@ -69,6 +78,12 @@ pub struct Flow {
     pub last_ack_ms: u64,
     /// Events waiting for window space.
     pub queue: VecDeque<Queued>,
+    /// What the connection views and the channels for its next digest (§10.5).
+    pub digest: Digest,
+    /// Signal-only messages sent since its last ack or command ([`SIGNALS_UNACKED_MAX`]).
+    pub signals_unacked: u32,
+    /// A lost frame was hinted ([`LOST_MS`]); not again until the member catches up.
+    lost_hinted: bool,
 }
 
 impl Flow {
@@ -88,6 +103,9 @@ impl Flow {
             last_active_ms: 0,
             last_ack_ms: 0,
             queue: VecDeque::new(),
+            digest: Digest::default(),
+            signals_unacked: 0,
+            lost_hinted: false,
         }
     }
 
@@ -101,6 +119,12 @@ impl Flow {
         self.stalled = false;
         self.last_active_ms = now;
         self.last_ack_ms = now;
+    }
+
+    /// A command arrived at `now`: the member is active and reads what it is sent.
+    pub const fn commanded(&mut self, now: u64) {
+        self.last_active_ms = now;
+        self.signals_unacked = 0;
     }
 
     /// Whether the member sent a command or ack within [`ACTIVE_MS`].
@@ -192,11 +216,28 @@ impl Flow {
         self.used = self.used.saturating_sub(freed);
         self.last_ack_ms = now;
         self.last_active_ms = now;
+        self.signals_unacked = 0;
+        self.note_lost(now);
         let acked = std::mem::take(&mut self.acked_channels);
         self.acked_channels = acked
             .into_iter()
             .filter(|(ch, _)| self.carries(*ch))
             .collect();
+    }
+
+    /// Owes a `sync.resume_hint` at once when the oldest frame still in flight went more
+    /// than [`LOST_MS`] before `now`: the ack that just came should have covered it. Once
+    /// per episode, which ends when the member catches up ([`Flow::resync`]).
+    fn note_lost(&mut self, now: u64) {
+        let lost = self
+            .entries
+            .front()
+            .is_some_and(|f| now.saturating_sub(f.sent_ms) > LOST_MS);
+        if lost && !self.lost_hinted {
+            self.lost_hinted = true;
+            self.missed = true;
+            self.hinted_ms = None;
+        }
     }
 
     /// Whether an event of channel `ch` is in flight or queued.
@@ -229,6 +270,7 @@ impl Flow {
         self.stalled = false;
         self.missed = false;
         self.hinted_ms = None;
+        self.lost_hinted = false;
         self.last_ack_ms = now;
         self.last_active_ms = now;
     }

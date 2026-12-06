@@ -224,6 +224,7 @@ pub struct Engine {
     pub(crate) diagnostics: Vec<String>,
     pub(crate) next_sweep_ms: u64,
     pub(crate) guard: crate::pipeline::Guard,
+    pub(crate) batches: crate::distrib::MemberBatches,
 }
 
 impl std::fmt::Debug for Engine {
@@ -299,6 +300,7 @@ impl Engine {
             diagnostics,
             next_sweep_ms,
             guard: crate::pipeline::Guard::default(),
+            batches: crate::distrib::MemberBatches::default(),
         })
     }
 

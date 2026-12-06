@@ -1,6 +1,7 @@
 //! Timers run by [`Engine::tick`]: unbound and closing deadlines, the stall timeout, fragment
 //! expiry, periodic retention and lockdown expiry, the membership timers (probation end,
-//! pending expiry, suspension end; `service/mbr_timers.rs`), coalesced typing signals and
+//! pending expiry, suspension end; `service/mbr_timers.rs`), coalesced typing signals, the
+//! digest and member-event batch deadlines (sent by the distributor) and
 //! the sweeps of the in-memory rate limiter and signal state. Each pass touches only what is
 //! due.
 
@@ -153,6 +154,8 @@ impl Engine {
             .chain(std::iter::once(self.next_sweep_ms))
             .chain(self.guard.signals.next_due())
             .chain(self.next_presence_deadline(now))
+            .chain(self.next_digest_deadline(now))
+            .chain(self.batches.next_due())
             .chain(self.next_attachment_deadline())
             .min()
     }

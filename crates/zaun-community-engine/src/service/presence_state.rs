@@ -4,7 +4,7 @@
 //! `offline` too.
 //!
 //! Changes are collected per community and sent as one `signal.presence` list at most every
-//! `SIGNAL_MS`: a list carries only members whose public view differs from the one last
+//! [`presence_ms`] (3 s per started 100 active members, at most 30 s): a list carries only members whose public view differs from the one last
 //! sent, so a change and its undoing inside one window (a flap) send nothing, and an
 //! `invisible` member's updates never repeat `offline`. A list goes out at once when the
 //! community's previous one is older than the window; a member going offline waits one
@@ -19,6 +19,20 @@ use zaun_community_protocol::ids::{CommunityId, MemberId};
 
 use crate::pipeline::SIGNAL_MS;
 
+/// The longest interval between two presence lists of one community, ms.
+pub const PRESENCE_MAX_MS: u64 = 30_000;
+
+/// The interval between a community's presence lists with `active` active members:
+/// `3 s × ceil(active / 100)`, at least 3 s and at most 30 s (§10.5). A list goes to every
+/// active member, so its cost grows with their number twice over.
+#[must_use]
+pub fn presence_ms(active: usize) -> u64 {
+    let hundreds = u64::try_from(active.div_ceil(100))
+        .unwrap_or(u64::MAX)
+        .max(1);
+    SIGNAL_MS.saturating_mul(hundreds).min(PRESENCE_MAX_MS)
+}
+
 /// What a member set, and whether its connection is live.
 #[derive(Debug, Clone)]
 struct Entry {
@@ -32,6 +46,8 @@ struct Entry {
 struct Window {
     /// When the previous list went out.
     flushed_at: Option<u64>,
+    /// The interval in force since then ([`presence_ms`]).
+    interval: u64,
     /// Members whose presence may have changed since.
     dirty: BTreeSet<MemberId>,
     /// When a member started to go offline, held for a window.
@@ -44,8 +60,8 @@ impl Window {
         if self.dirty.is_empty() {
             return None;
         }
-        let after = |at: Option<u64>| at.map_or(0, |t| t.saturating_add(SIGNAL_MS));
-        Some(after(self.flushed_at).max(after(self.held_since)))
+        let after = |at: Option<u64>, ms: u64| at.map_or(0, |t| t.saturating_add(ms));
+        Some(after(self.flushed_at, self.interval).max(after(self.held_since, SIGNAL_MS)))
     }
 }
 
@@ -200,8 +216,12 @@ impl Presences {
 
     /// The lists due at `now`: per community, every collected member whose public view differs
     /// from the one last sent, which becomes the one sent. A community with nothing to send
-    /// keeps its window open.
-    pub fn take_due(&mut self, now: u64) -> Vec<PresenceFlush> {
+    /// keeps its window open. `interval(c)` is how long `c`'s next list then waits.
+    pub fn take_due(
+        &mut self,
+        now: u64,
+        interval: impl Fn(CommunityId) -> u64,
+    ) -> Vec<PresenceFlush> {
         let due: Vec<CommunityId> = self
             .windows
             .iter()
@@ -234,6 +254,7 @@ impl Presences {
             if !changed.is_empty() {
                 if let Some(w) = self.windows.get_mut(&c) {
                     w.flushed_at = Some(now);
+                    w.interval = interval(c);
                 }
                 out.push((c, changed));
             }
@@ -241,13 +262,13 @@ impl Presences {
         out
     }
 
-    /// Drops the windows of communities with nothing collected and no list in the last
-    /// `SIGNAL_MS`.
+    /// Drops the windows of communities with nothing collected and no list within their
+    /// interval.
     pub fn sweep(&mut self, now: u64) {
         self.windows.retain(|_, w| {
             !w.dirty.is_empty()
                 || w.flushed_at
-                    .is_some_and(|f| now < f.saturating_add(SIGNAL_MS))
+                    .is_some_and(|f| now < f.saturating_add(w.interval))
         });
     }
 }
@@ -283,7 +304,7 @@ mod tests {
             emoji: None,
         };
         p.set(c(), m, PresenceStatus::Dnd, Some(game.clone()), true, 0);
-        let sent = p.take_due(0);
+        let sent = p.take_due(0, |_| SIGNAL_MS);
         assert_eq!(sent.len(), 1);
         let shown = &sent[0].1[0];
         assert_eq!(
@@ -294,41 +315,48 @@ mod tests {
         p.set(c(), m, PresenceStatus::Invisible, Some(game), true, 10);
         assert!(p.list(c()).is_empty());
         // Held one window, then one `offline` without the activity.
-        assert!(p.take_due(SIGNAL_MS).is_empty());
-        let sent = p.take_due(10 + SIGNAL_MS);
+        assert!(p.take_due(SIGNAL_MS, |_| SIGNAL_MS).is_empty());
+        let sent = p.take_due(10 + SIGNAL_MS, |_| SIGNAL_MS);
         assert_eq!(sent[0].1[0].activity, None);
         assert_eq!(statuses(&sent[0].1), [PresenceStatus::Offline]);
         // Invisible again: nothing changes for others.
         p.set(c(), m, PresenceStatus::Invisible, None, true, 20_000);
-        assert!(p.take_due(30_000).is_empty());
+        assert!(p.take_due(30_000, |_| SIGNAL_MS).is_empty());
         p.remove(c(), m, 40_000);
-        assert!(p.take_due(50_000).is_empty(), "already offline to others");
+        assert!(
+            p.take_due(50_000, |_| SIGNAL_MS).is_empty(),
+            "already offline to others"
+        );
     }
 
     #[test]
     fn one_list_per_window_and_flaps_are_dropped() {
         let mut p = Presences::default();
         p.set(c(), member(1), PresenceStatus::Online, None, true, 0);
-        assert_eq!(p.take_due(0).len(), 1, "the first change goes out at once");
+        assert_eq!(
+            p.take_due(0, |_| SIGNAL_MS).len(),
+            1,
+            "the first change goes out at once"
+        );
         p.set(c(), member(2), PresenceStatus::Idle, None, true, 1);
         p.set(c(), member(3), PresenceStatus::Online, None, true, 2);
         assert_eq!(p.next_due(), Some(SIGNAL_MS));
-        assert!(p.take_due(SIGNAL_MS - 1).is_empty());
-        let sent = p.take_due(SIGNAL_MS);
+        assert!(p.take_due(SIGNAL_MS - 1, |_| SIGNAL_MS).is_empty());
+        let sent = p.take_due(SIGNAL_MS, |_| SIGNAL_MS);
         let ids: Vec<MemberId> = sent[0].1.iter().map(|s| s.member_id).collect();
         assert_eq!(ids, [member(2), member(3)]);
         // Member 1 drops off and comes back inside a window: nothing to send.
         p.remove(c(), member(1), 10_000);
         p.set(c(), member(1), PresenceStatus::Online, None, true, 10_500);
-        assert!(p.take_due(20_000).is_empty());
+        assert!(p.take_due(20_000, |_| SIGNAL_MS).is_empty());
         assert_eq!(p.next_due(), None);
         // Inactive, then live again.
         p.set_live(c(), member(2), false, 30_000);
         assert_eq!(p.next_due(), Some(30_000 + SIGNAL_MS));
-        let sent = p.take_due(30_000 + SIGNAL_MS);
+        let sent = p.take_due(30_000 + SIGNAL_MS, |_| SIGNAL_MS);
         assert_eq!(statuses(&sent[0].1), [PresenceStatus::Offline]);
         p.set_live(c(), member(2), true, 40_000);
-        let sent = p.take_due(40_000);
+        let sent = p.take_due(40_000, |_| SIGNAL_MS);
         assert_eq!(statuses(&sent[0].1), [PresenceStatus::Idle]);
     }
 
@@ -337,10 +365,10 @@ mod tests {
         let mut p = Presences::default();
         p.set(c(), member(1), PresenceStatus::Online, None, true, 0);
         p.set(c(), member(2), PresenceStatus::Dnd, None, true, 0);
-        p.take_due(0);
+        p.take_due(0, |_| SIGNAL_MS);
         // Member 1's connection went without `on_closed`; member 2's is still live.
         p.reconcile(|_, m| (m == member(2)).then_some(true), 10_000);
-        let sent = p.take_due(10_000 + SIGNAL_MS);
+        let sent = p.take_due(10_000 + SIGNAL_MS, |_| SIGNAL_MS);
         assert_eq!(sent[0].1.len(), 1);
         assert_eq!(sent[0].1[0].member_id, member(1));
         assert_eq!(statuses(&sent[0].1), [PresenceStatus::Offline]);

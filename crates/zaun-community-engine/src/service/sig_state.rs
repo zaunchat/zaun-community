@@ -1,6 +1,7 @@
 //! Ephemeral signal state (specification §10.5), in memory only and never stored: the
-//! per-member throttle, the channel each member views, and each channel's typers waiting for
-//! the next coalesced `signal.typing`.
+//! per-member throttle and each channel's typers waiting for the next coalesced
+//! `signal.typing`. The channel a connection views is kept with its flow
+//! (`conn::Digest`), so it ends with the session.
 
 use std::collections::HashMap;
 
@@ -20,7 +21,6 @@ struct Typing {
 #[derive(Debug, Default)]
 pub struct Signals {
     last: HashMap<(CommunityId, MemberId, Option<ChannelId>), u64>,
-    viewing: HashMap<(CommunityId, MemberId), ChannelId>,
     typing: HashMap<(CommunityId, ChannelId), Typing>,
 }
 
@@ -38,23 +38,8 @@ impl Signals {
         true
     }
 
-    /// Records the channel `m` views (`None`: none). Never forwarded.
-    pub fn set_viewing(&mut self, c: CommunityId, m: MemberId, ch: Option<ChannelId>) {
-        match ch {
-            Some(ch) => self.viewing.insert((c, m), ch),
-            None => self.viewing.remove(&(c, m)),
-        };
-    }
-
-    /// The channel `m` views.
-    #[must_use]
-    pub fn viewing(&self, c: CommunityId, m: MemberId) -> Option<ChannelId> {
-        self.viewing.get(&(c, m)).copied()
-    }
-
     /// Forgets a member whose connection closed.
     pub fn forget(&mut self, c: CommunityId, m: MemberId) {
-        self.viewing.remove(&(c, m));
         self.last.retain(|k, _| (k.0, k.1) != (c, m));
     }
 

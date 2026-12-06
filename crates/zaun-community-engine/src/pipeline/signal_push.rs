@@ -17,8 +17,9 @@ use zaun_community_protocol::model::TypingMode;
 use super::frame;
 use crate::Engine;
 use crate::bot_policy::BOT_REF_PREFIX;
-use crate::conn::{ACTIVE_MS, ConnState};
+use crate::conn::{ACTIVE_MS, ConnState, SIGNALS_UNACKED_MAX};
 use crate::repo::member_state;
+use crate::service::presence_state::presence_ms;
 use crate::service::{ChannelView, CommunityScope, event_envelope};
 use crate::transport::{Effects, Outbound, TransportRef};
 
@@ -96,7 +97,9 @@ impl Engine {
     /// Sends the `signal.presence` lists that are due: per community one list per admitted,
     /// active member, without its own entry.
     pub(crate) fn flush_presence(&mut self, now: u64, out: &mut Effects) {
-        let due = self.host.presences.borrow_mut().take_due(now);
+        let active = self.active_counts(now);
+        let interval = |c| presence_ms(active.get(&c).copied().unwrap_or(0));
+        let due = self.host.presences.borrow_mut().take_due(now, interval);
         for (c, changed) in due {
             let db = self.db.conn();
             let targets: Vec<(TransportRef, MemberId)> = self
@@ -143,7 +146,10 @@ impl Engine {
             let mut bots: Option<HashSet<MemberId>> = None;
             let mut looking = Vec::new();
             for (tref, id) in online {
-                let viewing = self.guard.signals.viewing(c, id) == Some(ch);
+                let viewing = self
+                    .conns
+                    .get(&tref)
+                    .is_some_and(|s| s.flow.digest.viewing == crate::conn::Viewing::Channel(ch));
                 let wants = !viewing && {
                     let bots = bots.get_or_insert_with(|| {
                         crate::repo::bots::list(db, c)
@@ -200,16 +206,20 @@ impl Engine {
             .collect()
     }
 
-    /// Sends a signal outside the in-flight window; dropped under backpressure.
+    /// Sends a signal outside the in-flight window; dropped under backpressure, and once
+    /// [`SIGNALS_UNACKED_MAX`] signal-only messages went since the member's last ack or
+    /// command (§10.5): a member that went away is not sent past its SMP queue.
     fn send_signal(&mut self, tref: &TransportRef, json: &str, out: &mut Effects) {
         let messages = frame(json, self.host.text_budget);
         let cost = u32::try_from(messages.len()).unwrap_or(u32::MAX);
-        let Some(conn) = self.conns.get(tref) else {
+        let Some(conn) = self.conns.get_mut(tref) else {
             return;
         };
-        if !conn.flow.queue.is_empty() || !conn.flow.fits(cost) {
+        let capped = conn.flow.signals_unacked.saturating_add(cost) > SIGNALS_UNACKED_MAX;
+        if capped || !conn.flow.queue.is_empty() || !conn.flow.fits(cost) {
             return;
         }
+        conn.flow.signals_unacked += cost;
         out.send.extend(messages.into_iter().map(|text| Outbound {
             to: tref.clone(),
             text,

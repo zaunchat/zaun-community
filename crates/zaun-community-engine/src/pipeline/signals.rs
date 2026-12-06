@@ -13,6 +13,7 @@ use zaun_community_protocol::permissions::gate;
 
 use super::guard::rl_plan::{Sender, commands};
 use crate::Engine;
+use crate::conn::Viewing;
 use crate::service::{Actor, Ctx, EnvelopeInfo, SessionInfo, dispatch};
 use crate::transport::{Effects, TransportRef};
 
@@ -77,7 +78,10 @@ impl Engine {
                 };
                 if let Some(v) = outcome.get("viewing") {
                     let ch = serde_json::from_value::<ChannelId>(v.clone()).ok();
-                    self.guard.signals.set_viewing(c, m, ch);
+                    let viewing = ch.map_or(Viewing::None, Viewing::Channel);
+                    if let Some(conn) = self.conns.get_mut(tref) {
+                        conn.flow.digest.set_viewing(viewing, now);
+                    }
                 }
                 if let Some(status) = b.status
                     && self.guard.signals.allow(c, m, None, now)
