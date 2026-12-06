@@ -110,7 +110,9 @@ fn ban_and_audit_pages_of_the_largest_reasons_fit_a_frame() {
     let mut banned = Vec::new();
     for m in &f.members {
         let body = json!({ "member_id": m.member, "reason": reason, "delete_messages_s": 0 });
-        banned.push(ok(&f.owner.call(&mut net, "member.ban", None, body))["ban_id"].clone());
+        banned.push(
+            ok(&f.owner.call(&mut net, "member.ban", None, body))["banned"][0]["ban_id"].clone(),
+        );
         net.advance(1_100);
     }
 

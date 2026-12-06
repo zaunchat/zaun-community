@@ -13,6 +13,7 @@ use zaun_community_protocol::permissions::Role;
 use zaun_community_protocol::permissions::invites::{InviteCreation, InviteRequest, invite_create};
 
 use super::invite_link::{derive_secret, link, secret_hash, stricter};
+use super::role_grants::Grants;
 use super::{Ctx, Handled, ok};
 use crate::repo::invites::{self, InviteRecord};
 use crate::repo::roles;
@@ -46,6 +47,9 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
             position: u32::try_from(r.position).unwrap_or(0),
         });
     }
+    // F2: each default role's channel overrides must be held by the issuer too.
+    let grants = Grants::load(ctx.tx, c, &actor, default_roles, ctx.now_ms)?;
+    let default_roles = grants.list();
     // An override that requires approval makes the invitation require it (§8.6); with
     // `pre_approved` that is the same conflict as `requires_approval: true`.
     let requires_approval = body.requires_approval.unwrap_or(false)

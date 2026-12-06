@@ -29,8 +29,10 @@ pub struct Report {
     /// `omitted: true`): `report.get` with `evidence_from` set to this index returns them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence_next: Option<u32>,
-    /// The reporter.
-    pub reporter_id: MemberId,
+    /// The reporter; `null` unless the viewer is the reporter, the owner, or ranks above the
+    /// reported member (`top(viewer) > top(reported)`, permissions §4.6). Always sent.
+    #[serde(default)]
+    pub reporter_id: Option<MemberId>,
     /// Workflow status.
     pub status: ReportStatus,
     /// Set once resolved.

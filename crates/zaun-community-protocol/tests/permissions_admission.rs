@@ -10,7 +10,7 @@ use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::invites::{
     InviteCreation, InviteRequest, invite_create, redeemable_roles,
 };
-use zaun_community_protocol::permissions::{ALL, Denial, DenialReason, Invalid, Refusal};
+use zaun_community_protocol::permissions::{ALL, Denial, DenialReason, Grant, Invalid, Refusal};
 
 const E: P = P::empty();
 
@@ -18,10 +18,7 @@ fn hierarchy() -> Refusal {
     Refusal::Forbidden(Denial::hierarchy())
 }
 
-fn request(
-    rule: InviteCreation,
-    roles: &[zaun_community_protocol::permissions::Role],
-) -> InviteRequest<'_> {
+fn request<'a>(rule: InviteCreation, roles: &'a [Grant<'a>]) -> InviteRequest<'a> {
     InviteRequest {
         rule,
         default_roles: roles,
@@ -80,7 +77,7 @@ fn invite_creation_rules() {
 
 #[test]
 fn invite_cannot_grant_role_above_issuer() {
-    let high = [role(4, E, 5)];
+    let high = [Grant::from(role(4, E, 5))];
     let r = invite_create(
         &party(1, 5),
         S::Active,
@@ -96,7 +93,8 @@ fn invite_default_role_above_issuer_is_dropped_at_redemption() {
         role(2, P::KICK_MEMBERS, 2),
         role(3, E, 7),
         role(4, P::BAN_MEMBERS, 1),
-    ];
+    ]
+    .map(Grant::from);
     let issuer = party(1, 5);
     let cp = P::MANAGE_ROLES | P::KICK_MEMBERS;
     let kept: Vec<_> = redeemable_roles(&issuer, cp, &roles).collect();

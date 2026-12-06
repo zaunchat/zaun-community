@@ -1,8 +1,8 @@
 //! A lockdown's `restrict_expensive` (specification §8.10, §12): history beyond the newest
 //! 100 channel sequences and `member.list` paging are refused with
 //! `FORBIDDEN{reason:"lockdown"}` (the channel streams resync instead) for every member but
-//! the owner, administrators and `MANAGE_SAFETY` holders included; nothing is limited
-//! outside a lockdown.
+//! the owner and the holders of `BAN_MEMBERS` or `MANAGE_SAFETY` (S11; an administrator holds
+//! every bit, so it is exempt too); nothing is limited outside a lockdown.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod lockdown_util;
@@ -112,7 +112,7 @@ fn history_beyond_the_line_is_refused_only_during_the_lockdown() {
         public["lockdown"]["restrictions_affecting_you"],
         json!([{ "t": "restrict_expensive" }])
     );
-    for i in 0..3 {
+    for i in 0..1 {
         let who = &mut f.members[i];
         let (first, older) = two_pages(&mut net, who, g);
         assert!(seqs(&first).iter().all(|s| *s > cut), "member {i}");
@@ -151,8 +151,11 @@ fn history_beyond_the_line_is_refused_only_during_the_lockdown() {
         let resync = &resume(&mut net, who, g)["resync"];
         assert_eq!(resync, &json!([{ "stream": "channel", "channel_id": g }]));
     }
-    // The owner is exempt.
+    // The owner is exempt, and so are a `MANAGE_SAFETY` holder cleaning up a raid and an
+    // administrator (S11).
     reads_everything(&mut net, &mut f.owner, g, cut);
+    reads_everything(&mut net, &mut f.members[1], g, cut);
+    reads_everything(&mut net, &mut f.members[2], g, cut);
 
     net.advance(60_000);
     lift(&mut net, &mut f);
@@ -219,11 +222,12 @@ fn listed(page: &Value) -> usize {
 #[test]
 fn member_list_paging_is_refused_only_during_the_lockdown() {
     let mut net = Net::new();
-    let mut f = community(&mut net, "Roll", 3);
+    let mut f = community(&mut net, "Roll", 4);
     grant(&net, &f.members[1], P::ADMINISTRATOR, 2);
     grant(&net, &f.members[2], P::MANAGE_SAFETY, 1);
+    grant(&net, &f.members[3], P::BAN_MEMBERS, 3);
     seed_members(&net, &f.owner, 60);
-    let total = 64;
+    let total = 65;
 
     // No lockdown: one large page, or small pages followed with `after`.
     let all = ok(&list(&mut net, &mut f.members[0], json!({ "limit": 200 })));
@@ -234,7 +238,7 @@ fn member_list_paging_is_refused_only_during_the_lockdown() {
     ok(&list(&mut net, &mut f.members[0], next.clone()));
 
     restrict(&mut net, &mut f);
-    for i in 0..3 {
+    for i in 0..1 {
         let who = &mut f.members[i];
         let first = ok(&list(&mut net, who, json!({ "limit": 200 })));
         assert_eq!(listed(&first), MEMBER_PAGE, "member {i}");
@@ -243,10 +247,15 @@ fn member_list_paging_is_refused_only_during_the_lockdown() {
         assert_eq!(listed(&small), 2);
         assert_lockdown(&list(&mut net, who, next.clone()));
     }
-    // The owner is exempt.
-    let owner = ok(&list(&mut net, &mut f.owner, json!({ "limit": 200 })));
-    assert_eq!(listed(&owner), total);
-    ok(&list(&mut net, &mut f.owner, next.clone()));
+    // The owner is exempt, and so are administrators, `MANAGE_SAFETY` and `BAN_MEMBERS`
+    // holders (S11).
+    for who in std::iter::once(&mut f.owner).chain(f.members.iter_mut().skip(1)) {
+        let page = ok(&list(&mut net, who, json!({ "limit": 200 })));
+        assert_eq!(listed(&page), total);
+        ok(&list(&mut net, who, next.clone()));
+    }
+    let public = ok(&f.members[3].call(&mut net, "moderation.lockdown.get", None, json!({})));
+    assert_eq!(public["lockdown"]["restrictions_affecting_you"], json!([]));
 
     lift(&mut net, &mut f);
     let all = ok(&list(&mut net, &mut f.members[0], json!({ "limit": 200 })));

@@ -12,11 +12,12 @@ use zaun_community_protocol::permissions::{ConflictReason, Refusal, Role, member
 
 use super::super::chan::grant_floors;
 use super::super::invite_join::redeemable_defaults;
+use super::super::role_grants::Grants;
 use super::super::{
     Actor, Audience, Ctx, Handled, REMOVED_KEEP_MS, ServiceError, event_envelope, ok, views,
 };
 use super::{mbr_queue, mbr_sql, mbr_view};
-use crate::repo::{admission, connections, invites, member_roles};
+use crate::repo::{admission, connections, invites, member_roles, rejections};
 
 /// Approves a `pending` member (→ `probation`, or `active` with `skip_probation` or no
 /// probation period) or ends a `probation` early (→ `active`).
@@ -38,8 +39,11 @@ pub fn approve(ctx: &mut Ctx<'_>, body: &Approve) -> Handled {
     };
     let party = ctx.party()?;
     let cp = ctx.cp()?.effective;
-    members::approve(&party, cp, &subject.party(now), state, &defaults)
+    // F2: the approver must hold each default role's channel overrides too.
+    let grants = Grants::load(ctx.tx, c, ctx.actor()?, defaults, now)?;
+    members::approve(&party, cp, &subject.party(now), state, &grants.list())
         .map_err(|r| ctx.refuse(&r))?;
+    let defaults = grants.roles();
     let m = body.member_id;
     let new_state = if state == S::Pending {
         let probation = probation_ms(ctx, c, &subject)?;
@@ -47,7 +51,7 @@ pub fn approve(ctx: &mut Ctx<'_>, body: &Approve) -> Handled {
         let new = if skip { S::Active } else { S::Probation };
         let until = (new == S::Probation).then(|| now.saturating_add(probation));
         mbr_sql::admit(ctx.tx, c, m, new, until, party.id, now)?;
-        for role in &defaults {
+        for role in defaults {
             member_roles::add(ctx.tx, c, m, role.id)?;
         }
         new
@@ -82,7 +86,8 @@ pub fn approve(ctx: &mut Ctx<'_>, body: &Approve) -> Handled {
 }
 
 /// Rejects a `pending` member: it moves to `left` (`rejected`), its binding ends (§6.1); the
-/// member key is not banned. After commit the subject's connection gets `member.removed`
+/// member key is not banned, but cannot request membership or redeem an invitation here
+/// until `cooldown_s` (default one day) has passed (S9). After commit the subject's connection gets `member.removed`
 /// and closes.
 ///
 /// # Errors
@@ -93,6 +98,8 @@ pub fn reject(ctx: &mut Ctx<'_>, body: &Reject) -> Handled {
     let subject = mbr_view::target(ctx, m)?;
     members::reject(subject.state()).map_err(|r| ctx.refuse(&r))?;
     mbr_sql::reject(ctx.tx, c, m, now)?;
+    // S9: the key cannot apply again before the cooldown ends.
+    rejections::set(ctx.tx, c, m, now.saturating_add(body.cooldown_ms()))?;
     let reason = RemovalReason::Rejected;
     let keep = now.saturating_add(REMOVED_KEEP_MS);
     connections::end_removed(ctx.tx, c, m, &serde_json::to_string(&reason)?, keep)?;

@@ -23,7 +23,7 @@ use super::super::{Actor, Audience, Ctx, Handled, ServiceError, ok, views};
 use super::{mbr_queue, mbr_view};
 use crate::repo::communities;
 use crate::repo::members::MemberRecord;
-use crate::repo::{admission, connections, counters, delivery, member_state, members};
+use crate::repo::{admission, connections, counters, delivery, member_state, members, rejections};
 
 /// Admits the requester: verifies the purpose-3 registration, refuses closed admission,
 /// banned keys and paused joins with one code (`ADMISSION_CLOSED`, §11), decides the state
@@ -69,7 +69,11 @@ pub fn request(ctx: &mut Ctx<'_>, body: &Request) -> Handled {
     let key = body.member_public_key.as_bytes().to_vec();
     let hash = content_hash(&key);
     let lockdown = active_restrictions(ctx.tx, c, now)?;
-    if member_state::is_banned(ctx.tx, c, &hash, now)? || lockdown.contains(L::PAUSE_JOINS) {
+    // A ban, a rejection's cooldown (S9) and paused joins answer alike: not an oracle.
+    if member_state::is_banned(ctx.tx, c, &hash, now)?
+        || rejections::cooling_down(ctx.tx, c, &hash, now)?
+        || lockdown.contains(L::PAUSE_JOINS)
+    {
         return Err(ErrorBody::admission_closed().into());
     }
     let existing = member_state::by_key_hash(ctx.tx, c, &hash)?;

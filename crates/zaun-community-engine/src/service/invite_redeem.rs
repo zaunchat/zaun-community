@@ -21,7 +21,9 @@ use super::{Actor, Audience, Ctx, Handled, ServiceError, ok, views};
 use crate::repo::communities;
 use crate::repo::invites::{self, InviteRecord};
 use crate::repo::members::{AdmissionOverride, MemberRecord};
-use crate::repo::{admission, audit, connections, counters, delivery, member_state, members};
+use crate::repo::{
+    admission, audit, connections, counters, delivery, member_state, members, rejections,
+};
 
 /// Admits the holder of a valid invitation: verifies its member-key registration, refuses
 /// banned keys and paused admission, decides the state (`pending` / `probation` / `active`),
@@ -72,6 +74,10 @@ pub fn redeem(ctx: &mut Ctx<'_>, body: &Redeem) -> Handled {
     }
     let lockdown = audit::active_lockdown(ctx.tx, c, now)?.map(|(l, _)| l.restrictions);
     if lockdown.is_some_and(|r| r.intersects(L::PAUSE_JOINS | L::DISABLE_INVITE_REDEEM)) {
+        return Err(ErrorBody::admission_closed().into());
+    }
+    // S9: a rejected key waits out its cooldown, answered as a closed admission.
+    if rejections::cooling_down(ctx.tx, c, &hash, now)? {
         return Err(ErrorBody::admission_closed().into());
     }
     let existing = member_state::by_key_hash(ctx.tx, c, &hash)?;

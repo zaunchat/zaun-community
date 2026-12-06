@@ -16,6 +16,8 @@ mod edit;
 mod end;
 #[path = "../repo/mr_bans.rs"]
 mod mr_bans;
+#[path = "../repo/mr_list.rs"]
+mod mr_list;
 #[path = "../repo/mr_members.rs"]
 pub(super) mod mr_members;
 #[path = "../repo/mr_roles.rs"]
@@ -53,7 +55,7 @@ pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
         }
         // A kicked or banned hosted bot is disabled and stopped (§8.13).
         Command::MemberKick(b) => end::kick(ctx, b).and_then(|r| bot_gone(ctx, b.member_id, r)),
-        Command::MemberBan(b) => ban::ban(ctx, b).and_then(|r| bot_gone(ctx, b.member_id, r)),
+        Command::MemberBan(b) => ban::ban(ctx, b),
         Command::MemberUnban(b) => bans::unban(ctx, b),
         Command::MemberBans(b) => bans::list(ctx, b),
         Command::MemberTimeout(b) => timeout::timeout(ctx, b),

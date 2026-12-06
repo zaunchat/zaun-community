@@ -95,4 +95,8 @@ pub enum RateCategory {
     /// `profile`: changes every online member is told about (`member.status.set`, one's own
     /// `member.update`).
     Profile,
+    /// `moderation`: kick, ban, unban, timeout, role assignment, lockdown, reports,
+    /// approvals and rejections, and deleting another member's message (§12). Limited per
+    /// member and host-wide only, never per community, so a raid cannot drain it.
+    Moderation,
 }

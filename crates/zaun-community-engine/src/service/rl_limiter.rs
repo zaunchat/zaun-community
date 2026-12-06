@@ -31,6 +31,9 @@ pub enum Who {
     Channel(CommunityId, ChannelId),
     /// One community.
     Community(CommunityId),
+    /// One community's probation members together: a slice of each community aggregate
+    /// ([`Rules::get`] derives it), so a probation raid leaves the rest intact (F6).
+    Probation(CommunityId),
     /// The whole host.
     Host,
 }
@@ -47,6 +50,7 @@ impl Who {
             Self::Invite(_) => "invite",
             Self::Channel(..) => "channel",
             Self::Community(_) => "community",
+            Self::Probation(_) => "probation",
             Self::Host => "host",
         }
     }
@@ -59,7 +63,7 @@ impl Who {
             Self::Member(..) | Self::MemberKeys(..) | Self::MemberTarget(..) => RateScope::Member,
             Self::Invite(_) => RateScope::Invite,
             Self::Channel(..) => RateScope::Channel,
-            Self::Community(_) => RateScope::Community,
+            Self::Community(_) | Self::Probation(_) => RateScope::Community,
             Self::Host => RateScope::Host,
         }
     }

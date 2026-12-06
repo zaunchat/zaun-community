@@ -43,19 +43,19 @@ fn member_commands_trip_and_recover_and_are_not_recorded() {
 #[test]
 fn messages_are_limited_per_member_and_per_channel() {
     let mut net = Net::new();
-    let mut f = community(&mut net, "Msg", 1);
+    let mut f = community(&mut net, "Msg", 2);
     let general = Some(f.general);
     net.engine.set_rate_limit("member.messages", 2, 60_000);
     net.engine.set_rate_limit("channel.messages", 3, 60_000);
     for i in 0..2 {
-        ok(&f.owner.call(
+        ok(&f.members[1].call(
             &mut net,
             "message.send",
             general,
             json!({ "content": format!("o{i}") }),
         ));
     }
-    let own = f.owner.call(
+    let own = f.members[1].call(
         &mut net,
         "message.send",
         general,

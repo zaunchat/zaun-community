@@ -6,6 +6,7 @@ use zaun_community_protocol::permissions::Role;
 use zaun_community_protocol::permissions::invites::redeemable_roles;
 
 use super::chan::floor_of;
+use super::role_grants::Grants;
 use super::{Actor, ChannelView, Ctx, ServiceError};
 use crate::repo::invites::{self, InviteRecord};
 use crate::repo::{counters, member_roles, roles};
@@ -50,8 +51,11 @@ pub(super) fn redeemable_defaults(
     }
     let resolver = issuer.resolver(ctx.now_ms);
     let (party, cp) = (resolver.party(), resolver.community().effective);
-    let keep: Vec<_> = redeemable_roles(&party, cp, &held).collect();
-    Ok(held.into_iter().filter(|r| keep.contains(&r.id)).collect())
+    // F2: the issuer's permissions now in every channel where a role has an override.
+    let grants = Grants::load(ctx.tx, c, &issuer, held, ctx.now_ms)?;
+    let keep: Vec<_> = redeemable_roles(&party, cp, &grants.list()).collect();
+    let roles = grants.roles().iter().filter(|r| keep.contains(&r.id));
+    Ok(roles.copied().collect())
 }
 
 /// The new member's starting cursors: its member-stream head and, per visible channel, its

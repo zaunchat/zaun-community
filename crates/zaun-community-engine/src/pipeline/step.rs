@@ -126,7 +126,7 @@ pub(crate) fn run(tx: &Connection, inp: &Input<'_>, limiter: &mut Limiter) -> Re
     let command = Command::parse(kind, inp.env.body.get())
         .and_then(|c| c.validate_at(inp.now).map(|()| c))
         .map_err(|e| TxErr::Early(body_error(&e)))?;
-    let quotas = limits::before(tx, limiter, inp, &command)?;
+    let quotas = limits::before(tx, limiter, inp, &command, actor.as_ref())?;
     let mut ctx = Ctx::new(tx, inp.now, inp.host, inp.info, inp.session, actor);
     let body = dispatch(&command, &mut ctx)?;
     limits::after(tx, limiter, inp, &command, &body, &quotas)?;

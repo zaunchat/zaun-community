@@ -8,7 +8,7 @@ use fixture::*;
 use zaun_community_protocol::bits::Permissions as P;
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::{
-    ALL, ConflictReason, Denial, Invalid, Party, Refusal, members,
+    ALL, ConflictReason, Denial, Grant, Invalid, Party, Refusal, members,
 };
 
 fn hierarchy() -> Refusal {
@@ -92,14 +92,14 @@ fn membership_transitions_check_state_and_hierarchy() {
         members::approve(&party(1, 1), ALL, &t, S::Probation, &[]),
         Err(hierarchy())
     );
-    let high = [role(4, P::empty(), 9)];
+    let high = [Grant::from(role(4, P::empty(), 9))];
     assert_eq!(
         members::approve(&a, ALL, &t, S::Pending, &high),
         Err(hierarchy())
     );
     assert_eq!(members::approve(&a, ALL, &t, S::Pending, &[]), Ok(()));
     // Approval needs hierarchy over the default roles, not MANAGE_ROLES.
-    let low = [role(4, P::KICK_MEMBERS, 2)];
+    let low = [Grant::from(role(4, P::KICK_MEMBERS, 2))];
     let cp = P::APPROVE_MEMBERS | P::KICK_MEMBERS;
     assert_eq!(members::approve(&a, cp, &t, S::Pending, &low), Ok(()));
     let err = members::approve(&a, P::APPROVE_MEMBERS, &t, S::Pending, &low);

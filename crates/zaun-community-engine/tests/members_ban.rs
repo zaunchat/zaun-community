@@ -24,7 +24,8 @@ fn a_banned_key_cannot_return_but_a_new_key_can() {
     ok(&f.members[0].call(&mut net, "message.send", g, json!({ "content": "more" })));
     let banned_id = f.members[0].member;
     let body = json!({ "member_id": banned_id, "reason": "spam", "delete_messages_s": 3600 });
-    let ban_id = ok(&f.owner.call(&mut net, "member.ban", None, body))["ban_id"].clone();
+    let ban_id =
+        ok(&f.owner.call(&mut net, "member.ban", None, body))["banned"][0]["ban_id"].clone();
 
     let m0 = &mut f.members[0];
     m0.pull(&mut net);

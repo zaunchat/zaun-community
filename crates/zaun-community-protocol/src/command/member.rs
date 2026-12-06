@@ -2,7 +2,10 @@
 //! [`Member`] or `{}`. Paged lists answer with `next?`, the `after`
 //! of the next page, absent on the last page (§8.3).
 
+mod ban;
 mod validate;
+
+pub use ban::{BAN_TARGETS_MAX, BanDone, BanMember, BanRefusal, BanRefused, Banned};
 
 use serde::{Deserialize, Serialize};
 
@@ -13,11 +16,29 @@ use crate::ids::{BanId, MemberId, RoleId};
 /// `member.list` (§8.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct List {
-    /// Page start (exclusive).
+    /// Page start (exclusive): the last member of the previous page, in `order`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<MemberId>,
     /// 1–200.
     pub limit: u32,
+    /// Page order; `id` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<MemberOrder>,
+    /// Only members whose join time is after this, ms. The join time is `joined_at`, or the
+    /// request time of a `pending` member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joined_after: Option<u64>,
+}
+
+/// `member.list` order (§8.3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemberOrder {
+    /// By member id (the default).
+    #[default]
+    Id,
+    /// By join time, oldest first, then member id: newest joins are the last pages.
+    Joined,
 }
 
 /// `member.list` response.
@@ -65,32 +86,6 @@ pub struct Kick {
     /// ≤ 512 scalars.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-}
-
-/// `member.ban` (§8.3).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BanMember {
-    /// The member.
-    pub member_id: MemberId,
-    /// ≤ 512 scalars.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-    /// Delete the member's messages from this many seconds back, 0–604 800.
-    pub delete_messages_s: u64,
-    /// Revoke the member's unexpired invitations (default true).
-    #[serde(default = "yes")]
-    pub revoke_invites: bool,
-}
-
-const fn yes() -> bool {
-    true
-}
-
-/// `member.ban` response.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Banned {
-    /// The ban record.
-    pub ban_id: BanId,
 }
 
 /// `member.unban` (§8.3).

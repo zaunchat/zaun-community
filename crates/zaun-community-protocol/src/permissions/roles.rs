@@ -5,6 +5,7 @@ use crate::bits::Permissions;
 use crate::ids::RoleId;
 
 use super::denial::{Denial, Invalid, Refusal};
+use super::grants::{Grant, overrides_held};
 use super::hierarchy::{Party, Top, act_on, h3, h4, no_new_unknown};
 use super::input::Role;
 
@@ -97,17 +98,19 @@ pub fn role_reorder(actor: &Party, roles: &[Role], moves: &[(RoleId, u32)]) -> R
     Ok(())
 }
 
-/// `member.roles.update` for one role `role` on `target`: H1; H2 unless self; H4 on the
-/// role; when assigning, `role.permissions ⊆ cp` (H3). `@everyone` is never listed.
+/// `member.roles.update` for one role `grant` on `target`: H1; H2 unless self; H4 on the
+/// role; when assigning, `role.permissions ⊆ cp` (H3) and the role's channel overrides held
+/// ([`overrides_held`]). `@everyone` is never listed.
 // SPEC: unknown bits of the role grant nothing, so the assignment check ignores them;
 // otherwise no one but the owner could assign a role a newer peer extended.
 pub fn member_role_change(
     actor: &Party,
     cp: Permissions,
     target: &Party,
-    role: &Role,
+    grant: &Grant<'_>,
     assign: bool,
 ) -> Result<(), Refusal> {
+    let role = &grant.role;
     if role.id.is_everyone() {
         return Err(Invalid::Everyone.into());
     }
@@ -115,26 +118,30 @@ pub fn member_role_change(
     h4(actor, role.position)?;
     if assign {
         h3(actor, role.permissions & Permissions::KNOWN, cp)?;
+        overrides_held(actor, grant.overrides)?;
     }
     Ok(())
 }
 
-/// Whether `actor` could assign `role` right now: the check behind invitation default roles
+/// Whether `actor` could assign `grant` right now: the check behind invitation default roles
 /// and approval (permissions §4.7, specification §8.6 and §8.9). `cp` must hold
 /// `MANAGE_ROLES` unless the actor is the owner.
-pub fn can_assign(actor: &Party, cp: Permissions, role: &Role) -> Result<(), Denial> {
+pub fn can_assign(actor: &Party, cp: Permissions, grant: &Grant<'_>) -> Result<(), Denial> {
     if !actor.is_owner && !cp.contains(Permissions::MANAGE_ROLES) {
         return Err(Denial::missing(Permissions::MANAGE_ROLES));
     }
-    can_grant(actor, cp, role)
+    can_grant(actor, cp, grant)
 }
 
-/// Hierarchy over a role being granted, without `MANAGE_ROLES`: not `@everyone`, H4, and
-/// its known bits held (H3). Used by `membership.approve` (specification §8.9).
-pub fn can_grant(actor: &Party, cp: Permissions, role: &Role) -> Result<(), Denial> {
+/// Hierarchy over a role being granted, without `MANAGE_ROLES`: not `@everyone`, H4, its
+/// known bits held (H3) and its channel overrides held. Used by `membership.approve`
+/// (specification §8.9).
+pub fn can_grant(actor: &Party, cp: Permissions, grant: &Grant<'_>) -> Result<(), Denial> {
+    let role = &grant.role;
     if role.id.is_everyone() {
         return Err(Denial::hierarchy());
     }
     h4(actor, role.position)?;
-    h3(actor, role.permissions & Permissions::KNOWN, cp)
+    h3(actor, role.permissions & Permissions::KNOWN, cp)?;
+    overrides_held(actor, grant.overrides)
 }

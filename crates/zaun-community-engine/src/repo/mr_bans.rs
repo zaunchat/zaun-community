@@ -20,6 +20,8 @@ pub struct NewBan {
     pub actor: MemberId,
     /// The moderator's reason.
     pub reason: Option<String>,
+    /// The moderator's top position now; `None` for the owner (migration 0021).
+    pub actor_position: Option<u32>,
 }
 
 /// Inserts the ban, replacing an older record of the same key (permanent: no expiry).
@@ -29,10 +31,12 @@ pub struct NewBan {
 pub fn insert(conn: &Connection, c: CommunityId, ban: &NewBan, now: u64) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT INTO bans (community_id, ban_id, member_key_hash, member_id, actor_member_id, \
-         reason, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL) \
+         reason, created_at, expires_at, actor_position) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8) \
          ON CONFLICT (community_id, member_key_hash) DO UPDATE SET ban_id = excluded.ban_id, \
          member_id = excluded.member_id, actor_member_id = excluded.actor_member_id, \
-         reason = excluded.reason, created_at = excluded.created_at, expires_at = NULL",
+         reason = excluded.reason, created_at = excluded.created_at, expires_at = NULL, \
+         actor_position = excluded.actor_position",
         params![
             c.as_bytes(),
             ban.ban_id.as_bytes(),
@@ -40,13 +44,15 @@ pub fn insert(conn: &Connection, c: CommunityId, ban: &NewBan, now: u64) -> rusq
             ban.member.as_bytes(),
             ban.actor.as_bytes(),
             ban.reason,
-            int(now)?
+            int(now)?,
+            ban.actor_position,
         ],
     )?;
     Ok(())
 }
 
-/// The banned member of ban `b`, if the record exists.
+/// The banned member of ban `b` and the banning actor's top position then (`None`: the
+/// owner), if the record exists.
 ///
 /// # Errors
 /// SQLite errors.
@@ -54,11 +60,15 @@ pub fn member_of(
     conn: &Connection,
     c: CommunityId,
     b: BanId,
-) -> rusqlite::Result<Option<MemberId>> {
+) -> rusqlite::Result<Option<(MemberId, Option<u32>)>> {
     conn.query_row(
-        "SELECT member_id FROM bans WHERE community_id = ?1 AND ban_id = ?2",
+        "SELECT member_id, actor_position FROM bans WHERE community_id = ?1 AND ban_id = ?2",
         params![c.as_bytes(), b.as_bytes()],
-        |row| id(row, 0, MemberId::from_slice),
+        |row| {
+            let position: Option<i64> = row.get(1)?;
+            let position = position.map(|p| u32::try_from(p).unwrap_or(u32::MAX));
+            Ok((id(row, 0, MemberId::from_slice)?, position))
+        },
     )
     .optional()
 }

@@ -44,6 +44,7 @@ pub(crate) mod presence;
 pub mod presence_state;
 mod reaction;
 mod role;
+mod role_grants;
 mod session;
 mod signal;
 mod sync;

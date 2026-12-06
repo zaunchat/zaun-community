@@ -50,8 +50,8 @@ proptest! {
         prop_assert!(members::moderate_content(&a, &owner).is_err());
         prop_assert!(members::suspend(&a, &owner, S::Active).is_err());
         prop_assert!(members::approve(&a, cp, &owner, S::Probation, &[]).is_err());
-        prop_assert!(roles::member_role_change(&a, cp, &owner, &r, true).is_err());
-        prop_assert!(roles::member_role_change(&a, cp, &owner, &r, false).is_err());
+        prop_assert!(roles::member_role_change(&a, cp, &owner, &r.into(), true).is_err());
+        prop_assert!(roles::member_role_change(&a, cp, &owner, &r.into(), false).is_err());
         let s = OverrideSubject::Member(owner);
         prop_assert!(override_edit(&a, cp, s, (P::empty(), P::empty()), (P::empty(), P::empty())).is_err());
     }
@@ -77,7 +77,7 @@ proptest! {
     /// the actor holds.
     #[test]
     fn accepted_assignments_do_not_escalate(a in actor(), t in actor(), cp in bits(), r in role()) {
-        if roles::member_role_change(&a, cp, &t, &r, true).is_ok() {
+        if roles::member_role_change(&a, cp, &t, &r.into(), true).is_ok() {
             prop_assert!(a.id == t.id || may_act(&a, &t));
             prop_assert!(below(&a, r.position));
             prop_assert!(a.is_admin || cp.contains(r.permissions & P::KNOWN));

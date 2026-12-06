@@ -34,6 +34,7 @@ pub mod message_events;
 mod message_read;
 pub mod messages;
 pub mod overrides;
+pub mod rejections;
 pub mod retention;
 pub mod roles;
 mod sql;

@@ -11,7 +11,7 @@ use zaun_community_engine::repo::communities;
 fn migrations_apply_on_a_fresh_database() {
     let (_dir, w) = common::writer();
     assert_eq!(w.schema_version().unwrap(), i64::from(SCHEMA_VERSION));
-    assert_eq!(SCHEMA_VERSION, 20);
+    assert_eq!(SCHEMA_VERSION, 21);
     let tables = common::tables(&w);
     assert_eq!(tables.len(), 48, "{tables:?}");
     assert_eq!(tables.first().map(String::as_str), Some("host_meta"));
@@ -20,7 +20,7 @@ fn migrations_apply_on_a_fresh_database() {
     // 0006 the bot tables; 0007 and 0009 add columns; 0008 direct messages;
     // 0010 custom member status; 0011 changes data only; 0012 bot settings; 0013 and 0014
     // add a column; 0015, 0016 and 0017 add columns and indexes; 0018 adds one and rebuilds bot settings;
-    // 0019 rebuilds `audit_log`.
+    // 0019 rebuilds `audit_log`; 0020 and 0021 add columns and indexes.
     assert_eq!(
         &tables[tables.len() - 15..],
         [
