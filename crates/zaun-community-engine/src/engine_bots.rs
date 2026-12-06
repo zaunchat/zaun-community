@@ -12,7 +12,7 @@ use crate::Engine;
 use crate::bot_policy::{BOT_REF_PREFIX, BotEffect, BotLoad, PackageFiles};
 use crate::conn::ConnState;
 use crate::repo::{bots, connections};
-use crate::service::bot as svc;
+use crate::service::bots as svc;
 use crate::transport::{Control, Effects, TransportRef};
 
 impl Engine {

@@ -13,9 +13,10 @@ mod signals;
 mod step;
 mod voice;
 
+pub(crate) use crate::service::ratelimit::quota as rl_quota;
+pub(crate) use crate::service::signals::state::SIGNAL_MS;
 pub(crate) use apply::frame;
-pub(crate) use guard::sig_state::SIGNAL_MS;
-pub(crate) use guard::{Guard, rl_quota};
+pub(crate) use guard::Guard;
 
 use zaun_community_protocol::envelope::{ErrorBody, ResponseEnvelope, VersionRange, parse_command};
 use zaun_community_protocol::framing::{Inbound as Frame, Pushed, classify};

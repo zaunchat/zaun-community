@@ -19,7 +19,7 @@ use crate::bot_policy::BOT_REF_PREFIX;
 use crate::conn::{ACTIVE_MS, ConnState, SIGNALS_UNACKED_MAX};
 use crate::pipeline::frame;
 use crate::repo::members::state as member_state;
-use crate::service::presence_state::presence_ms;
+use crate::service::presence::state::presence_ms;
 use crate::service::{ChannelView, CommunityScope, event_envelope};
 use crate::transport::{Effects, Outbound, TransportRef};
 

@@ -8,7 +8,7 @@ use zaun_community_protocol::ids::{BotId, CommunityId};
 
 use crate::Engine;
 use crate::repo::{bots, communities};
-use crate::service::{Ctx, EnvelopeInfo, ServiceError, SessionInfo, bot as svc};
+use crate::service::{Ctx, EnvelopeInfo, ServiceError, SessionInfo, bots as svc};
 use crate::transport::Effects;
 
 /// A `zaun-host bot …` command, run as the host operator (owner-equivalent; `actor_id` null).

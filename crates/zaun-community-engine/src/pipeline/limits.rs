@@ -9,13 +9,13 @@ use zaun_community_protocol::command::Command;
 use zaun_community_protocol::envelope::{ErrorBody, RateCategory, RateScope};
 use zaun_community_protocol::model::MembershipState;
 
-use crate::pipeline::guard::rl_limiter::Limiter;
-use crate::pipeline::guard::rl_plan::{Sender, charges, commands, invite_hash};
-use crate::pipeline::guard::rl_quota::{self, Quota};
-use crate::pipeline::guard::rl_standing::Standing;
 use crate::pipeline::step::{Input, TxErr};
 use crate::repo::{admission, invites};
 use crate::service::Actor;
+use crate::service::ratelimit::limiter::Limiter;
+use crate::service::ratelimit::plan::{Sender, charges, commands, invite_hash};
+use crate::service::ratelimit::quota::{self as rl_quota, Quota};
+use crate::service::ratelimit::standing::Standing;
 use crate::transport::TransportRef;
 use crate::{CreationPolicy, Engine};
 

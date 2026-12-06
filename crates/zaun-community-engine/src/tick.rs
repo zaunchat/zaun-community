@@ -5,10 +5,7 @@
 //! the sweeps of the in-memory rate limiter and signal state. Each pass touches only what is
 //! due.
 
-#[path = "service/mbr_timers.rs"]
-mod mbr_timers;
-
-pub(crate) use mbr_timers::mbr_defaults::default_activity;
+pub(crate) use crate::service::membership::defaults::default_activity;
 
 use crate::Engine;
 use crate::pipeline::rl_quota;

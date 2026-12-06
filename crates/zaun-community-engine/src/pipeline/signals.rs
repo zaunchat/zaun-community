@@ -13,7 +13,7 @@ use zaun_community_protocol::permissions::gate;
 
 use crate::Engine;
 use crate::conn::Viewing;
-use crate::pipeline::guard::rl_plan::{Sender, commands};
+use crate::service::ratelimit::plan::{Sender, commands};
 use crate::service::{Actor, Ctx, EnvelopeInfo, SessionInfo, dispatch};
 use crate::transport::{Effects, TransportRef};
 

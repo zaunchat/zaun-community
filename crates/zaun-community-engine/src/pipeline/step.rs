@@ -8,9 +8,9 @@ use zaun_community_protocol::envelope::{CommandEnvelope, ErrorBody, ResponseEnve
 use zaun_community_protocol::ids::RequestId;
 use zaun_community_protocol::permissions::{Access, gate, gate_unbound, required};
 
-use crate::pipeline::guard::rl_limiter::Limiter;
 use crate::pipeline::idem::{gate_error, lookup, record};
 use crate::pipeline::limits;
+use crate::service::ratelimit::limiter::Limiter;
 use crate::service::{
     Actor, Ctx, EnvelopeInfo, HostInfo, LiveEvent, ServiceError, SessionChanges, SessionInfo,
     body_error, dispatch,

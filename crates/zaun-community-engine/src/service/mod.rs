@@ -6,73 +6,52 @@
 //! error to answer (the transaction rolls back), [`ServiceError::Internal`] becomes
 //! `INTERNAL` with no detail on the wire.
 
-mod actor;
-mod attachment;
-mod audience;
-mod audit;
-pub(crate) mod bot;
-mod budget;
-mod chan;
-mod channel;
-mod channel_admin;
-mod community;
-mod community_admin;
-mod community_create;
-mod community_setup;
-mod ctx;
-mod defaults;
-mod dm;
-mod emit;
-mod error;
-mod event_json;
-mod history_rule;
-mod invite;
-mod invite_join;
-mod invite_link;
-mod invite_redeem;
-mod invite_uses;
-mod ix;
-mod member;
-mod membership;
-mod mentions;
-mod message;
-mod message_edit;
-pub(crate) mod message_history;
-mod migration;
-mod moderation;
+pub(crate) mod attachments;
+pub(crate) mod audit;
+pub(crate) mod bots;
+pub(crate) mod channels;
+pub(crate) mod common;
+pub(crate) mod community;
+pub(crate) mod dms;
+pub(crate) mod interactions;
+pub(crate) mod invites;
+pub(crate) mod lockdown;
+pub(crate) mod members;
+pub(crate) mod membership;
+pub(crate) mod messages;
+pub(crate) mod migration;
 pub(crate) mod presence;
-pub mod presence_state;
-mod reaction;
-mod role;
-mod role_grants;
-mod session;
-mod signal;
-mod sync;
-mod sync_read;
-mod sync_resume;
-mod types;
-mod views;
-mod voice;
-mod voice_keys_request;
+pub(crate) mod ratelimit;
+pub(crate) mod reactions;
+pub(crate) mod reports;
+pub(crate) mod roles;
+pub(crate) mod session;
+pub(crate) mod signals;
+pub(crate) mod sync;
+pub(crate) mod voice;
 
-pub use actor::{Actor, CommunityScope};
-pub use attachment::{UploadOutcome, notify_uploader};
-pub use audience::{
+pub use presence::state as presence_state;
+
+pub use attachments::upload::{UploadOutcome, notify_uploader};
+pub use channels::view::{ChannelView, floor_of, floor_or_head};
+pub use common::actor::{Actor, CommunityScope};
+pub use common::audience::{
     Audience, resolve as resolve_audience, resolve_among as resolve_audience_among,
 };
-pub use chan::{ChannelView, floor_of, floor_or_head};
-pub use community::{END_GRACE_MS, REMOVED_KEEP_MS};
-pub(crate) use community_admin::adopt;
-pub use community_admin::{AdoptError, Adopted};
-pub use ctx::Ctx;
-pub use error::{ServiceError, body_error, denial, refusal};
-pub use event_json::{envelope as event_envelope, render as render_event};
-pub(crate) use invite_link::{redact_response, restore_response};
-pub(crate) use ix::timers::interaction_timers;
-pub use migration::REAUTH_STALE_MS;
-pub(crate) use moderation::lock_expire::moderation_tick;
-pub(crate) use presence::status_timers;
-pub use types::{EnvelopeInfo, HelloProof, HostInfo, LiveEvent, SessionChanges, SessionInfo};
+pub use common::ctx::Ctx;
+pub use common::error::{ServiceError, body_error, denial, refusal};
+pub use common::event_json::{envelope as event_envelope, render as render_event};
+pub use common::types::{
+    EnvelopeInfo, HelloProof, HostInfo, LiveEvent, SessionChanges, SessionInfo,
+};
+pub(crate) use community::adopt;
+pub use community::get::{END_GRACE_MS, REMOVED_KEEP_MS};
+pub use community::{AdoptError, Adopted};
+pub(crate) use interactions::timers::interaction_timers;
+pub(crate) use invites::link::{redact_response, restore_response};
+pub(crate) use lockdown::expire::moderation_tick;
+pub use migration::reauth::REAUTH_STALE_MS;
+pub(crate) use presence::set::status_timers;
 pub use voice::{probe as voice_probe, reconcile as voice_reconcile, roster as voice_roster};
 
 use serde::Serialize;
@@ -107,24 +86,24 @@ pub fn not_yet() -> Handled {
 /// The handler's error.
 pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
     use Command as C;
-    reaction::rx_scope::channel_agreement(ctx, command)?;
+    common::scope::channel_agreement(ctx, command)?;
     match command {
         // session
-        C::SessionHello(b) => session::hello(ctx, b),
+        C::SessionHello(b) => session::hello::hello(ctx, b),
         // community
-        C::CommunityCreate(b) => community_create::create(ctx, b),
-        C::CommunityGet(_) => community::get(ctx),
-        C::CommunityLeave(_) => community::leave(ctx),
+        C::CommunityCreate(b) => community::create::create(ctx, b),
+        C::CommunityGet(_) => community::get::get(ctx),
+        C::CommunityLeave(_) => community::get::leave(ctx),
         C::CommunityIconGet(_)
         | C::CommunityRotations(_)
         | C::CommunityUpdate(_)
-        | C::CommunityDescriptorPublish(_) => community_admin::route(ctx, command),
+        | C::CommunityDescriptorPublish(_) => community::route(ctx, command),
         // channel
-        C::ChannelCreate(b) => channel::create(ctx, b),
+        C::ChannelCreate(b) => channels::create::create(ctx, b),
         C::ChannelUpdate(_)
         | C::ChannelDelete(_)
         | C::ChannelReorder(_)
-        | C::ChannelPermissionsUpdate(_) => channel_admin::route(ctx, command),
+        | C::ChannelPermissionsUpdate(_) => channels::route(ctx, command),
         // member
         C::MemberList(_)
         | C::MemberGet(_)
@@ -134,32 +113,32 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         | C::MemberBan(_)
         | C::MemberUnban(_)
         | C::MemberBans(_)
-        | C::MemberTimeout(_) => member::route(ctx, command),
+        | C::MemberTimeout(_) => members::route(ctx, command),
         // role
         C::RoleCreate(_) | C::RoleUpdate(_) | C::RoleDelete(_) | C::RoleReorder(_) => {
-            role::route(ctx, command)
+            roles::route(ctx, command)
         }
         // message
-        C::MessageSend(b) => message::send(ctx, b),
-        C::MessageEdit(b) => message_edit::edit(ctx, b),
-        C::MessageDelete(b) => message_edit::delete(ctx, b),
-        C::MessageHistory(b) => message_history::history(ctx, b),
-        C::ReactionAdd(_) | C::ReactionRemove(_) => reaction::route(ctx, command),
-        C::AttachmentUpload(b) => attachment::upload(ctx, b),
-        C::AttachmentDownload(b) => attachment::download(ctx, b),
+        C::MessageSend(b) => messages::send::send(ctx, b),
+        C::MessageEdit(b) => messages::edit::edit(ctx, b),
+        C::MessageDelete(b) => messages::edit::delete(ctx, b),
+        C::MessageHistory(b) => messages::history::history(ctx, b),
+        C::ReactionAdd(_) | C::ReactionRemove(_) => reactions::route(ctx, command),
+        C::AttachmentUpload(b) => attachments::upload::upload(ctx, b),
+        C::AttachmentDownload(b) => attachments::upload::download(ctx, b),
         // invite
-        C::InviteCreate(b) => invite::create(ctx, b),
-        C::InviteRedeem(b) => invite_redeem::redeem(ctx, b),
-        C::InviteRevoke(b) => invite::revoke(ctx, b),
-        C::InviteList(b) => invite::list(ctx, b),
-        C::InviteUses(_) => invite_uses::route(ctx, command),
+        C::InviteCreate(b) => invites::create::create(ctx, b),
+        C::InviteRedeem(b) => invites::redeem::redeem(ctx, b),
+        C::InviteRevoke(b) => invites::create::revoke(ctx, b),
+        C::InviteList(b) => invites::create::list(ctx, b),
+        C::InviteUses(_) => invites::uses::route(ctx, command),
         // audit
-        C::AuditList(_) => audit::route(ctx, command),
+        C::AuditList(_) => audit::list::route(ctx, command),
         // sync
-        C::SyncSnapshot(b) => sync::snapshot(ctx, b),
-        C::SyncEvents(b) => sync_read::events(ctx, b),
-        C::SyncResume(b) => sync_resume::resume(ctx, b),
-        C::SyncAck(b) => sync::ack(ctx, b),
+        C::SyncSnapshot(b) => sync::snapshot::snapshot(ctx, b),
+        C::SyncEvents(b) => sync::events::events(ctx, b),
+        C::SyncResume(b) => sync::resume::resume(ctx, b),
+        C::SyncAck(b) => sync::snapshot::ack(ctx, b),
         // membership and admission
         C::MembershipRequest(_)
         | C::MembershipApprove(_)
@@ -177,22 +156,22 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         | C::ReportList(_)
         | C::ReportGet(_)
         | C::ReportReview(_)
-        | C::ReportResolve(_) => moderation::route(ctx, command),
+        | C::ReportResolve(_) => lockdown::route(ctx, command),
         // voice
         C::VoiceJoin(b) => voice::join(ctx, b),
         C::VoiceLeave(_) => voice::leave(ctx),
         C::VoiceUpdate(b) => voice::update(ctx, b),
         C::VoiceSignal(b) => voice::signal(ctx, b),
         C::VoiceKeys(b) => voice::keys(ctx, b),
-        C::VoiceKeysRequest(b) => voice_keys_request::request(ctx, b),
+        C::VoiceKeysRequest(b) => voice::keys_request::request(ctx, b),
         C::VoiceModerate(b) => voice::moderate(ctx, b),
         // signals never get a response (§10.5); the pipeline drops them before dispatch.
-        C::SignalTyping(_) | C::SignalPresence(_) => signal::route(ctx, command),
+        C::SignalTyping(_) | C::SignalPresence(_) => signals::route::route(ctx, command),
         // presence (§10.5) and custom status (§8.3)
-        C::MemberStatusSet(b) => presence::set(ctx, b),
-        C::PresenceList(_) => presence::list(ctx),
+        C::MemberStatusSet(b) => presence::set::set(ctx, b),
+        C::PresenceList(_) => presence::set::list(ctx),
         // host migration
-        C::MigrationReauth(b) => migration::reauth(ctx, b),
+        C::MigrationReauth(b) => migration::reauth::reauth(ctx, b),
         // bots (§8.13): BOTS-X
         C::BotInstall(_)
         | C::BotUpdate(_)
@@ -203,7 +182,7 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         | C::BotRegister(_)
         | C::BotConfigure(_)
         | C::BotList(_)
-        | C::BotGet(_) => bot::route(ctx, command),
+        | C::BotGet(_) => bots::route(ctx, command),
         // application commands and interactions (§8.14): BOTS-Y
         C::CommandSet(_)
         | C::CommandList(_)
@@ -211,12 +190,12 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         | C::InteractionRespond(_)
         | C::InteractionFollowup(_)
         | C::InteractionOriginalEdit(_)
-        | C::InteractionOriginalDelete(_) => ix::route(ctx, command),
+        | C::InteractionOriginalDelete(_) => interactions::route(ctx, command),
         // direct messages (§8.15)
         C::DmOpen(_)
         | C::DmClose(_)
         | C::DmList(_)
         | C::MemberSettingsGet(_)
-        | C::MemberSettingsUpdate(_) => dm::route(ctx, command),
+        | C::MemberSettingsUpdate(_) => dms::route(ctx, command),
     }
 }
