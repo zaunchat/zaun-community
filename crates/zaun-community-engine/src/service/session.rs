@@ -1,7 +1,7 @@
 //! `session.hello` / `session.welcome` (specification §6.2).
 
 use zaun_community_protocol::command::object::Binding;
-use zaun_community_protocol::command::session::{Hello, HostAttachments, Welcome};
+use zaun_community_protocol::command::session::{Hello, HostAttachments, HostVoice, Welcome};
 use zaun_community_protocol::envelope::{VersionRange, negotiate};
 use zaun_community_protocol::ids::Challenge;
 use zaun_community_protocol::signed::{HostSessionProof, SignedObject};
@@ -96,6 +96,10 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
         attachments: ctx.host.attachments.map(|a| HostAttachments {
             max_bytes: a.max_bytes,
             file_servers: ctx.host.file_servers.clone(),
+        }),
+        voice: ctx.host.voice.as_ref().map(|v| HostVoice {
+            mesh_max: v.mesh_max,
+            ice_policy: v.policy(),
         }),
     };
     // A hello on a bound connection starts the member's new session: `none` channels show

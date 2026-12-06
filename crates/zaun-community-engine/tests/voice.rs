@@ -760,3 +760,34 @@ fn voice_keys_for_more_than_the_mesh_are_refused() {
     assert_eq!(code(&r), "BAD_REQUEST", "{r}");
     assert_eq!(r["error"]["field"], "keys", "{r}");
 }
+
+fn welcome_of(net: &mut Net) -> Value {
+    let mut c = net.connect("probe");
+    ok(&c.call(
+        net,
+        "session.hello",
+        None,
+        json!({"versions": {"min": 1, "max": 1},
+            "client_nonce": zaun_community_protocol::ids::Nonce::random().unwrap(),
+            "capabilities": ["frag"], "community_id": null}),
+    ))
+}
+
+#[test]
+fn the_welcome_names_mesh_max_and_ice_policy_only_while_voice_is_on() {
+    assert_eq!(
+        welcome_of(&mut net())["voice"],
+        json!({"mesh_max": 4, "ice_policy": "relay"})
+    );
+    // Without a TURN server, `voice.join` answers `direct`, and so does the welcome.
+    let direct = Some(VoiceConfig {
+        mesh_max: 6,
+        ice_servers: Vec::new(),
+        ice_policy: IcePolicy::Relay,
+    });
+    assert_eq!(
+        welcome_of(&mut net_with(direct))["voice"],
+        json!({"mesh_max": 6, "ice_policy": "direct"})
+    );
+    assert!(welcome_of(&mut net_with(None)).get("voice").is_none());
+}

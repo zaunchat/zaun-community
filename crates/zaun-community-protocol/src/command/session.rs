@@ -88,6 +88,19 @@ pub struct Welcome {
     /// What the host accepts as attachments (§8.5); absent when it takes none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<HostAttachments>,
+    /// How this host runs voice (§8.12); absent when voice is off. A client asks the user
+    /// before the first join with it (who learns their address depends on `ice_policy`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<HostVoice>,
+}
+
+/// `session.welcome.voice` (§6.2, §8.12).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostVoice {
+    /// Most participants in one voice channel on this host (2 to `VOICE_MESH_MAX`).
+    pub mesh_max: u32,
+    /// The ICE policy `voice.join` will answer with.
+    pub ice_policy: super::object::IcePolicy,
 }
 
 /// `session.welcome.attachments` (§8.5).
