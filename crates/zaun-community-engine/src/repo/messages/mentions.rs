@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use zaun_community_protocol::command::object::Mentions;
 use zaun_community_protocol::ids::{CommunityId, MemberId, MessageId, RoleId};
 
-use super::FLAG_MENTION_EVERYONE;
+use crate::repo::messages::FLAG_MENTION_EVERYONE;
 
 /// The `mentions` column's shape.
 #[derive(Serialize, Deserialize)]

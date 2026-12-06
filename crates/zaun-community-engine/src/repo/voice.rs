@@ -3,7 +3,7 @@
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, VoiceSessionId};
 
-use super::sql;
+use crate::repo::sql;
 
 /// One member's stay in a voice channel.
 #[derive(Debug, Clone, PartialEq, Eq)]

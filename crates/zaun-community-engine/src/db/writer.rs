@@ -7,7 +7,10 @@ use std::time::Duration;
 use rusqlite::config::DbConfig;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
-use super::{BUSY_TIMEOUT_MS, DbError, MIGRATIONS, SCHEMA_VERSION, file, migrate};
+use crate::db::{DbError, MIGRATIONS, SCHEMA_VERSION, file, migrate};
+
+/// `busy_timeout` in milliseconds (`schema.md`, "Connection settings").
+pub const BUSY_TIMEOUT_MS: u64 = 5_000;
 
 /// Compiled statements kept per connection.
 const STATEMENT_CACHE: usize = 256;
@@ -85,8 +88,8 @@ impl Writer {
     }
 
     /// Registers the secrets-at-rest functions under the host secret's key
-    /// ([`super::secrets`]), re-seals once what the signing key's old derivation sealed
-    /// ([`super::secrets::rekey`]) and seals what is still in the clear (after migration
+    /// ([`crate::db::secrets`]), re-seals once what the signing key's old derivation sealed
+    /// ([`crate::db::secrets::rekey`]) and seals what is still in the clear (after migration
     /// 0015). When it changed anything, the WAL is checkpointed and truncated, so no page with
     /// the plaintext or the old sealing stays in `host.db-wal` (`secure_delete` already
     /// overwrites it in `host.db`).
@@ -99,13 +102,13 @@ impl Writer {
         host: &zaun_community_protocol::crypto::SecretKey,
         secret: &crate::HostSecret,
     ) -> Result<(), DbError> {
-        super::secrets::install(&self.conn, secret)?;
+        crate::db::secrets::install(&self.conn, secret)?;
         let sealed = self.transaction(|tx| {
-            let rekeyed = super::secrets::rekey(tx, host, secret).map_err(|e| match e {
-                super::secrets::RekeyError::Mismatch => DbError::SecretKeyMismatch,
-                super::secrets::RekeyError::Sqlite(e) => DbError::Sqlite(e),
+            let rekeyed = crate::db::secrets::rekey(tx, host, secret).map_err(|e| match e {
+                crate::db::secrets::RekeyError::Mismatch => DbError::SecretKeyMismatch,
+                crate::db::secrets::RekeyError::Sqlite(e) => DbError::Sqlite(e),
             })?;
-            Ok::<_, DbError>(rekeyed + super::secrets::seal_plaintext(tx)?)
+            Ok::<_, DbError>(rekeyed + crate::db::secrets::seal_plaintext(tx)?)
         })?;
         if sealed > 0 {
             // Best effort: a reader (`zaun-host doctor`) may hold the WAL for a moment; the

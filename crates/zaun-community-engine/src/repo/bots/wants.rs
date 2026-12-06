@@ -16,7 +16,7 @@ pub fn wants_event(
     m: MemberId,
     kind: &str,
 ) -> rusqlite::Result<bool> {
-    let Some(row) = super::of_member(conn, community, m)? else {
+    let Some(row) = crate::repo::bots::of_member(conn, community, m)? else {
         return Ok(false);
     };
     if !matches!(row.state, BotState::Enabled | BotState::PendingApproval) {

@@ -5,7 +5,7 @@ use rusqlite::types::Type;
 use zaun_community_protocol::command::object::{BotKind, BotState, Grants};
 use zaun_community_protocol::ids::{BotId, MemberId, PublisherId, RoleId};
 
-use super::sql;
+use crate::repo::sql;
 
 /// A `bots` row, without its community.
 #[derive(Debug, Clone, PartialEq, Eq)]

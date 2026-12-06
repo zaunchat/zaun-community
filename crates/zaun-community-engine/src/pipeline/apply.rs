@@ -4,7 +4,7 @@ use zaun_community_protocol::envelope::{ErrorBody, ResponseEnvelope};
 use zaun_community_protocol::event::{Event, MemberRemoved, RemovalReason};
 use zaun_community_protocol::framing::{FragId, encode};
 
-use super::reply::Reply;
+use crate::pipeline::reply::Reply;
 
 /// Most removed members' connections kept at once for their client's next hello.
 pub(crate) const REMOVED_KEEP_MAX: usize = 100;

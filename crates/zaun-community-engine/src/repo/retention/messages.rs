@@ -8,8 +8,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::event::{Event, MessagesBulkDeleted};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MessageId};
 
-use super::BATCH;
-use crate::repo::{counters, events, message_events, sql};
+use crate::repo::messages::events as message_events;
+use crate::repo::retention::BATCH;
+use crate::repo::{counters, events, sql};
 
 /// Channels with a limit of the given column, and the limit.
 fn limited(

@@ -4,7 +4,7 @@
 use rusqlite::{Connection, params};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 
-use super::sql;
+use crate::repo::sql;
 
 /// A stream's counters: the last assigned sequence (`head`, 0 when empty) and the lowest
 /// sequence still retained (`low`).

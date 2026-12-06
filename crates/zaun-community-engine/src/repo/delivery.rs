@@ -6,7 +6,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 
-use super::sql;
+use crate::repo::sql;
 
 /// Sets the member's first readable `channel_seq` in `ch` (`floor_seq`; the §10.6 floor is
 /// `floor_seq − 1`) when it gains access to the channel whose head is then `head`. The

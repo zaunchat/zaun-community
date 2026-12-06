@@ -14,12 +14,12 @@ use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 use zaun_community_protocol::limits::TYPING_COUNT_CAP;
 use zaun_community_protocol::model::TypingMode;
 
-use super::frame;
 use crate::Engine;
 use crate::bot_policy::BOT_REF_PREFIX;
 use crate::conn::{ACTIVE_MS, ConnState, SIGNALS_UNACKED_MAX};
-use crate::repo::member_state;
-use crate::service::presence_state::presence_ms;
+use crate::pipeline::apply::frame;
+use crate::repo::members::state as member_state;
+use crate::service::presence::state::presence_ms;
 use crate::service::{ChannelView, CommunityScope, event_envelope};
 use crate::transport::{Effects, Outbound, TransportRef};
 

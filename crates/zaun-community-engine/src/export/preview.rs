@@ -8,7 +8,7 @@ use rusqlite::{Connection, Row, params};
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::ids::{BotId, MemberId};
 
-use super::{FileSink, ImportSummary};
+use crate::export::{FileSink, ImportSummary};
 use crate::transport::FileRef;
 
 /// A 16-byte id column.

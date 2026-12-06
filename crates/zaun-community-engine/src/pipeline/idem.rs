@@ -6,7 +6,7 @@ use zaun_community_protocol::ids::{CommunityId, MemberId};
 use zaun_community_protocol::limits::IDEMPOTENCY_RETENTION_MS;
 use zaun_community_protocol::permissions::GateDenial;
 
-use super::step::{Input, Step, TxErr};
+use crate::pipeline::step::{Input, Step, TxErr};
 use crate::repo::idempotency::{self, Record};
 use crate::service::Actor;
 

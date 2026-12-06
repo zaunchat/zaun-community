@@ -3,7 +3,7 @@
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use zaun_community_protocol::ids::{BotId, CommunityId, MemberId};
 
-use super::super::sql;
+use crate::repo::sql;
 
 /// What interactions need of a bot.
 #[derive(Debug, Clone, PartialEq, Eq)]

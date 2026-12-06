@@ -2,32 +2,15 @@
 //! §12) and the ephemeral signal state (§10.5). Neither is persisted; the admission and
 //! creation quotas that must survive a restart live in `rate_counters`.
 
-#[path = "../service/rl_bill.rs"]
-pub(crate) mod rl_bill;
-#[path = "../service/rl_bucket.rs"]
-pub(crate) mod rl_bucket;
-#[path = "../service/rl_limiter.rs"]
-pub(crate) mod rl_limiter;
-#[path = "../service/rl_plan.rs"]
-pub(crate) mod rl_plan;
-#[path = "../service/rl_quota.rs"]
-pub(crate) mod rl_quota;
-#[path = "../service/rl_rules.rs"]
-pub(crate) mod rl_rules;
-#[path = "../service/rl_standing.rs"]
-pub(crate) mod rl_standing;
-#[path = "../service/sig_state.rs"]
-pub(crate) mod sig_state;
-
 use crate::Engine;
 
 /// The limiter, the signal state and the next membership-timer pass.
 #[derive(Debug, Default)]
 pub(crate) struct Guard {
     /// Token buckets by scope and category.
-    pub limiter: rl_limiter::Limiter,
+    pub limiter: crate::service::ratelimit::limiter::Limiter,
     /// Throttle, viewing and typing state.
-    pub signals: sig_state::Signals,
+    pub signals: crate::service::signals::state::Signals,
     /// When the membership timers and sweeps run next.
     pub next_pass_ms: u64,
 }
