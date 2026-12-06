@@ -154,8 +154,8 @@ impl Engine {
             .chain(std::iter::once(self.next_sweep_ms))
             .chain(self.guard.signals.next_due())
             .chain(self.next_presence_deadline(now))
-            .chain(self.next_digest_deadline(now))
-            .chain(self.batches.next_due())
+            .chain(self.pushes.digest_at)
+            .chain(self.pushes.batches.next_due())
             .chain(self.next_attachment_deadline())
             .min()
     }

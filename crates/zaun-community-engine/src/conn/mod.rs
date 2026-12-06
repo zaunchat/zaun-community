@@ -18,7 +18,7 @@ use zaun_community_protocol::ids::{Challenge, CommunityId, DescriptorHash, Membe
 use crate::service::HelloProof;
 use crate::transport::TransportRef;
 
-pub use digest::{Digest, Viewing, digest_ms};
+pub use digest::{DIGEST_MIN_MS, Digest, Viewing, digest_ms};
 pub use flow::{
     ACTIVE_MS, Flow, HINT_AGAIN_MS, LOST_MS, PERSIST_ACK_MS, QUEUE_MAX, Queued,
     SIGNALS_UNACKED_MAX, STALL_MS,

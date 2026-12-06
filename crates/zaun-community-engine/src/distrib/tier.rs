@@ -15,9 +15,10 @@ use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::object::Mentions;
 use zaun_community_protocol::event::{ActivityEntry, ChannelActivity, Event};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
+use zaun_community_protocol::permissions::Resolved;
 
 use crate::Engine;
-use crate::conn::{Queued, digest_ms};
+use crate::conn::{DIGEST_MIN_MS, QUEUE_MAX, Queued, digest_ms};
 use crate::service::{Actor, ChannelView, event_envelope};
 
 /// A digest's channels and their heads, sorted by channel id.
@@ -58,17 +59,15 @@ pub(super) fn mentions_of(payload: &str) -> Option<Mentions> {
     serde_json::from_str::<Stored>(payload).ok()?.body.mentions
 }
 
-/// How `actor` gets an event of `view` that carries `mentions`, at `now`.
+/// How `actor`, with `perms` in the channel of `view`, gets an event of it that carries
+/// `mentions`.
 pub(super) fn push_for(
     actor: &Actor,
     view: &ChannelView,
+    perms: &Resolved,
     mentions: Option<&Mentions>,
-    now: u64,
 ) -> Push {
-    let reads = actor
-        .resolver(now)
-        .channel(&view.input())
-        .has(Permissions::READ_MESSAGE_HISTORY);
+    let reads = perms.has(Permissions::READ_MESSAGE_HISTORY);
     if actor.member.bot_id.is_some() || view.dm.is_some() || !reads {
         return Push::Full;
     }
@@ -95,30 +94,49 @@ impl Engine {
         mut item: Queued,
         push: Push,
     ) {
-        let Some((ch, seq)) = item.channel else {
-            return self.enqueue(c, m, now, item);
-        };
         let Some(conn) = self.conns.of_member(c, m).filter(|s| s.pushable(now)) else {
             return;
         };
-        let viewing = conn.flow.digest.wants(ch);
-        match push {
-            Push::Full => {}
-            _ if viewing => {}
-            Push::Mention => {
+        if let Some((ch, seq)) = item.channel {
+            let viewing = conn.flow.digest.wants(ch);
+            let marked = match push {
+                Push::Full => false,
+                _ if viewing => false,
+                Push::Mention => {
+                    item.channel = None;
+                    true
+                }
+                Push::Viewers => true,
+            };
+            if marked {
                 conn.flow.digest.mark(ch, seq, now);
-                item.channel = None;
+                let due = conn.flow.digest.due(DIGEST_MIN_MS);
+                self.pushes.digest_at = earliest(self.pushes.digest_at, due);
+                if push == Push::Viewers {
+                    return;
+                }
             }
-            Push::Viewers => return conn.flow.digest.mark(ch, seq, now),
         }
-        self.enqueue(c, m, now, item);
+        conn.flow.queue.push_back(item);
+        if conn.flow.queue.len() > QUEUE_MAX {
+            conn.flow.stall();
+        }
+    }
+
+    /// A connection's digest may now be due at `due` (it views a marked channel).
+    pub(crate) fn digest_may_be_due(&mut self, due: Option<u64>) {
+        self.pushes.digest_at = earliest(self.pushes.digest_at, due);
     }
 
     /// Queues `channel.activity` for every pushable connection whose digest is due: per
     /// member, its marked channels with their heads. Members of one community with the same
     /// channels share one text.
     pub(crate) fn send_digests(&mut self, now: u64) {
+        if self.pushes.digest_at.is_none_or(|at| at > now) {
+            return;
+        }
         let active = self.active_counts(now);
+        let mut next: Option<u64> = None;
         let mut texts: HashMap<(CommunityId, Heads), Arc<str>> = HashMap::new();
         let mut failed = None;
         for conn in self.conns.iter_mut() {
@@ -126,8 +144,13 @@ impl Engine {
                 continue;
             };
             let interval = digest_ms(active.get(&c).copied().unwrap_or(0));
-            if conn.flow.digest.due(interval).is_none_or(|at| at > now) {
-                continue;
+            match conn.flow.digest.due(interval) {
+                None => continue,
+                Some(at) if at > now => {
+                    next = earliest(next, Some(at));
+                    continue;
+                }
+                Some(_) => {}
             }
             let heads = conn.flow.digest.take(now);
             let json = match texts.entry((c, heads)) {
@@ -148,24 +171,10 @@ impl Engine {
                 channel: None,
             });
         }
+        self.pushes.digest_at = next;
         if let Some(e) = failed {
             self.note(format!("channel.activity: {e}"));
         }
-    }
-
-    /// When the next digest is due.
-    pub(crate) fn next_digest_deadline(&self, now: u64) -> Option<u64> {
-        let active = self.active_counts(now);
-        self.conns
-            .iter()
-            .filter(|s| s.pushable(now))
-            .filter_map(|s| {
-                let (c, _) = s.binding?;
-                s.flow
-                    .digest
-                    .due(digest_ms(active.get(&c).copied().unwrap_or(0)))
-            })
-            .min()
     }
 
     /// Active members per community: those with a pushable connection.
@@ -177,6 +186,14 @@ impl Engine {
             }
         }
         counts
+    }
+}
+
+/// The earlier of two optional times.
+fn earliest(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.min(y)),
+        (x, y) => x.or(y),
     }
 }
 

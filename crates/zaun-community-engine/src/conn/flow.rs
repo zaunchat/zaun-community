@@ -284,7 +284,7 @@ impl Flow {
     }
 
     /// When the first message still in flight that was sent after the member's last command
-    /// or ack went out: from then on the member owes an ack, which a client sends within 30 s
+    /// or ack went out: from then on the member owes an ack, which a client sends within 15 s
     /// of receiving any frame (§10.5). `None` when nothing was sent since it last spoke.
     #[must_use]
     pub fn owed_since(&self) -> Option<u64> {

@@ -97,8 +97,15 @@ impl Engine {
     /// Sends the `signal.presence` lists that are due: per community one list per admitted,
     /// active member, without its own entry.
     pub(crate) fn flush_presence(&mut self, now: u64, out: &mut Effects) {
-        let active = self.active_counts(now);
-        let interval = |c| presence_ms(active.get(&c).copied().unwrap_or(0));
+        // Active members are counted only for a community whose list goes now.
+        let conns = &self.conns;
+        let interval = |c: CommunityId| {
+            let active = conns
+                .iter()
+                .filter(|s| s.pushable(now) && s.binding.is_some_and(|(bc, _)| bc == c))
+                .count();
+            presence_ms(active)
+        };
         let due = self.host.presences.borrow_mut().take_due(now, interval);
         for (c, changed) in due {
             let db = self.db.conn();

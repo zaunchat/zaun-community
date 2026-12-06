@@ -81,6 +81,8 @@ impl Engine {
                     let viewing = ch.map_or(Viewing::None, Viewing::Channel);
                     if let Some(conn) = self.conns.get_mut(tref) {
                         conn.flow.digest.set_viewing(viewing, now);
+                        let due = conn.flow.digest.due(crate::conn::DIGEST_MIN_MS);
+                        self.digest_may_be_due(due);
                     }
                 }
                 if let Some(status) = b.status

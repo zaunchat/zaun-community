@@ -84,7 +84,7 @@ impl MemberBatches {
 impl Engine {
     /// Queues the due member-event batches for the active members of their audiences.
     pub(crate) fn flush_member_batches(&mut self, now: u64) {
-        for (c, events) in self.batches.take_due(now) {
+        for (c, events) in self.pushes.batches.take_due(now) {
             let mut online: Vec<MemberId> = self
                 .conns
                 .iter()

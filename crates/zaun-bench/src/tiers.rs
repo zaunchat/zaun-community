@@ -8,6 +8,10 @@ use crate::setup::send;
 use crate::sim::Sim;
 use crate::stats::Samples;
 
+/// Members that view the channel per simulated second: their `sync.events` stay below the
+/// host-wide `sync` limit (300 per second, §12).
+const VIEWS_PER_S: u64 = 100;
+
 /// Reports the digests the members of `active` outside `viewers` got over `posts` posts,
 /// then has each of them view the posting channel and checks it caught up to its head.
 ///
@@ -47,6 +51,7 @@ pub fn run(
     let mut cost = Samples::default();
     let (mut at_head, mut applied) = (0, Vec::with_capacity(others.len()));
     for &i in &others {
+        sim.clock.advance(1_000 / VIEWS_PER_S);
         sim.nodes[i].messages = 0;
         let before = sim.meter.total;
         send(sim, i, |s, now| s.set_viewing(Some(general), now))?;
@@ -80,6 +85,11 @@ pub fn run(
         phase,
         "sync.events per non-viewer on view",
         per(m.of("sync.events").count(), others.len() as u64),
+    );
+    report.row(
+        phase,
+        "RATE_LIMITED responses while viewing",
+        m.rate_limited.to_string(),
     );
     let mean = cost.total_ns().checked_div(cost.count()).unwrap_or(0);
     report.row(phase, "engine time per view catch-up (mean)", us(mean));

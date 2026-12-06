@@ -4,11 +4,12 @@
 //! `offline` too.
 //!
 //! Changes are collected per community and sent as one `signal.presence` list at most every
-//! [`presence_ms`] (3 s per started 100 active members, at most 30 s): a list carries only members whose public view differs from the one last
-//! sent, so a change and its undoing inside one window (a flap) send nothing, and an
-//! `invisible` member's updates never repeat `offline`. A list goes out at once when the
-//! community's previous one is older than the window; a member going offline waits one
-//! window first, so a reconnection that says it is online again shows nothing.
+//! [`presence_ms`] (3 s per started 100 active members, at most 30 s): a list carries only
+//! members whose public view differs from the one last sent, so a change and its undoing
+//! inside one window (a flap) send nothing, and an `invisible` member's updates never repeat
+//! `offline`. A list goes out at once when the community's previous one is older than the
+//! window; a member going offline waits 3 s first, so a reconnection that says it is online
+//! again shows nothing.
 
 use std::collections::{BTreeSet, HashMap};
 

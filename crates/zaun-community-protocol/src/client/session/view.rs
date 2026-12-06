@@ -30,13 +30,16 @@ impl Session {
             viewing: channel.map_or(Patch::Clear, Patch::Set),
             ..Presence::default()
         };
+        // The fetch goes first: the host answers it before it learns of the view, so the
+        // page arrives before the digest the view may trigger (which then shows nothing
+        // new) and before any event it then pushes in full.
+        if let Some(id) = channel.filter(|id| self.cursors.behind(id)) {
+            self.fetch_now(id, now_ms)?;
+        }
         self.send_signal(&body, self.community_id(), None)?;
         self.sent_ms = Some(now_ms);
         self.cursors.set_viewing(Viewing::of(channel));
-        match channel {
-            Some(id) if self.cursors.behind(&id) => self.fetch_now(id, now_ms),
-            _ => Ok(()),
-        }
+        Ok(())
     }
 
     /// `channel.activity`: records each channel's head (unread state) and fetches the

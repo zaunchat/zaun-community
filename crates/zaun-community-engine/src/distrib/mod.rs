@@ -24,6 +24,17 @@ mod tier;
 
 pub(crate) use members::MemberBatches;
 
+/// The distributor's own state between inputs: member-event batches, and the earliest time
+/// a digest may be due ([`Engine::send_digests`] scans the connections only from then on).
+#[derive(Debug, Default)]
+pub struct Pushes {
+    /// `member.*` events waiting for their community's batch.
+    pub batches: MemberBatches,
+    /// No connection's digest is due before this; `None` when none has marks. A lower
+    /// bound: a scan before a digest is really due finds nothing and sets it again.
+    pub digest_at: Option<u64>,
+}
+
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::Arc;
@@ -41,6 +52,7 @@ use crate::service::{
 };
 use crate::transport::Effects;
 use tier::{Push, mentions_of, push_for};
+use zaun_community_protocol::bits::Permissions;
 
 /// Outbox rows read per batch.
 const BATCH: u32 = 256;
@@ -79,7 +91,7 @@ impl Engine {
     /// batch instead ([`MemberBatches`]).
     pub(crate) fn push_live(&mut self, live: &LiveEvent, now: u64) {
         if members::batched(&live.json) {
-            return self.batches.add(live.clone());
+            return self.pushes.batches.add(live.clone());
         }
         let c = live.community;
         // A member whose live connection is pushable has a pushable connection, so the
@@ -210,9 +222,12 @@ impl Engine {
         let heads = &mut cache.heads;
         for m in targets {
             let actor = load_actor(conn, &mut cache.scopes, &mut cache.actors, c, m, now)?;
-            if let Some(actor) = actor
-                && actor.state().is_admitted()
-                && view.visible_to(actor, now)
+            let Some(actor) = actor.filter(|a| a.state().is_admitted()) else {
+                continue;
+            };
+            // One resolution answers both visibility and the push tier.
+            let perms = actor.resolver(now).channel(&view.input());
+            if perms.has(Permissions::VIEW_CHANNEL)
                 && seq > floor_or_head(conn, actor, ch, || head(conn, heads, c, ch))?
             {
                 let strip = match actor.member.bot_id {
@@ -227,7 +242,7 @@ impl Engine {
                 } else {
                     Arc::clone(&json)
                 };
-                let push = push_for(actor, view, mentions.as_ref(), now);
+                let push = push_for(actor, view, &perms, mentions.as_ref());
                 out.push((
                     c,
                     m,
