@@ -1,8 +1,8 @@
 //! The markdown table the benchmark prints, and number formatting.
 
-use crate::proc;
-use crate::sim::Sim;
-use crate::stats::Samples;
+use crate::measure::process;
+use crate::measure::stats::Samples;
+use crate::simulation::harness::Sim;
 
 /// Rows of `| phase | metric | value |`.
 #[derive(Debug, Default)]
@@ -39,10 +39,10 @@ impl Report {
 
     /// Adds the memory and database rows at the end of a phase.
     pub fn resources(&mut self, phase: &str, sim: &Sim) {
-        let u = proc::usage();
+        let u = process::usage();
         self.row(phase, "peak RSS so far (VmHWM)", mib(u.hwm_kib * 1024));
         self.row(phase, "RSS now (VmRSS)", mib(u.rss_kib * 1024));
-        let (db, wal) = proc::db_size(&sim.db_path);
+        let (db, wal) = process::db_size(&sim.db_path);
         self.row(
             phase,
             "host.db / -wal size",

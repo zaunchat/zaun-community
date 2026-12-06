@@ -1,14 +1,12 @@
 //! Fan-out: one member posts while `K` members are online, acking as clients do (§10.5),
 //! with everyone or one in ten viewing the posting channel.
 
+use crate::prelude::*;
+
 use zaun_community_engine::conn::ACTIVE_MS;
 
-use crate::Result;
-use crate::online::{View, bring_online, poll, post};
-use crate::proc;
-use crate::report::{Report, kib, per, secs, us};
-use crate::sim::Sim;
-use crate::timer::Stopwatch;
+use crate::measure::process;
+use crate::simulation::online::{View, bring_online, poll, post};
 
 /// Makes every member inactive, brings `active` online (each resumes and says what it views,
 /// as `view` says), then `posts` messages from `active[0]`. Rows go under `phase`.
@@ -38,7 +36,7 @@ pub fn run(
         sim.nodes[i].messages = 0;
         sim.nodes[i].digests = 0;
     }
-    let cpu0 = proc::usage().cpu_ns;
+    let cpu0 = process::usage().cpu_ns;
     let sw = Stopwatch::start();
     for p in 0..posts {
         post(sim, poster, p)?;
@@ -47,7 +45,7 @@ pub fn run(
         }
     }
     let wall = sw.ns();
-    let cpu = proc::usage().cpu_ns.saturating_sub(cpu0);
+    let cpu = process::usage().cpu_ns.saturating_sub(cpu0);
     let m = sim.take_meter();
     let send = m.of("message.send");
     let ack = m.of("sync.ack");
@@ -117,7 +115,7 @@ pub fn run(
     let gaps: u64 = active.iter().map(|&i| sim.nodes[i].gaps).sum();
     report.row(phase, "client gaps detected", gaps.to_string());
     if view != View::All {
-        crate::tiers::run(sim, active, &viewers, posts, phase, report)?;
+        crate::scenario::tiers::run(sim, active, &viewers, posts, phase, report)?;
     }
     report.resources(phase, sim);
     Ok(())

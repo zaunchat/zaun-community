@@ -6,7 +6,7 @@ use zaun_community_engine::transport::{Inbound, TransportRef};
 use zaun_community_protocol::client::Session;
 use zaun_community_protocol::framing::{Inbound as Frame, classify};
 
-use crate::sim::Sim;
+use crate::simulation::harness::Sim;
 
 impl Sim {
     /// Marks a node whose session has texts to send.

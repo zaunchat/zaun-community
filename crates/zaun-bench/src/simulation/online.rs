@@ -1,11 +1,11 @@
 //! Bringing members online for a fan-out, posting, and running the sessions' timers.
 
+use crate::prelude::*;
+
 use zaun_community_protocol::command::message;
 
-use crate::Result;
-use crate::setup::send;
-use crate::sim::{RECONNECT_GAP_MS, Sim};
-use crate::timer::Stopwatch;
+use crate::simulation::harness::RECONNECT_GAP_MS;
+use crate::simulation::setup::send;
 
 /// Simulated time between posts, ms.
 const POST_GAP_MS: u64 = 1_000;

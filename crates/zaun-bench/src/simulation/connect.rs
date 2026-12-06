@@ -6,7 +6,7 @@ use zaun_community_protocol::client::{Dialled, ExpectedHost, Response, Session, 
 use zaun_community_protocol::ids::{Challenge, RequestId};
 
 use crate::Result;
-use crate::sim::Sim;
+use crate::simulation::harness::Sim;
 
 impl Sim {
     /// Opens node `i`'s connection with a fresh session for `config` and completes the hello.

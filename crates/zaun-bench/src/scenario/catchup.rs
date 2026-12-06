@@ -1,10 +1,8 @@
 //! Catch-up: offline members reconnect one by one and `sync.resume` (§10.3).
 
-use crate::Result;
-use crate::report::{Report, kib, per, secs, us};
-use crate::sim::{RECONNECT_GAP_MS, Sim};
-use crate::stats::Samples;
-use crate::timer::Stopwatch;
+use crate::prelude::*;
+
+use crate::simulation::harness::RECONNECT_GAP_MS;
 
 /// Reconnects each of `members` in turn, lets it page through what it missed, and takes it
 /// offline again. Rows go under `phase`.

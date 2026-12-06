@@ -7,7 +7,7 @@ use zaun_community_protocol::client::{ExpectedHost, SessionConfig};
 use zaun_community_protocol::command::{community, invite};
 
 use crate::Result;
-use crate::sim::Sim;
+use crate::simulation::harness::Sim;
 
 /// The owner creates the community and an unlimited invitation; returns the invitation.
 ///

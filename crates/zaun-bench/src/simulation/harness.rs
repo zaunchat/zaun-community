@@ -1,6 +1,8 @@
 //! The engine over a [`MemoryTransport`], driven by simulated members, with every engine
 //! call timed.
 
+use crate::prelude::*;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,11 +15,8 @@ use zaun_community_protocol::crypto::SecretKey;
 use zaun_community_protocol::ids::{ChannelId, CommunityId};
 use zaun_community_protocol::keys::PublicKey;
 
-use crate::Result;
-use crate::node::Node;
-use crate::route::label;
-use crate::stats::{Meter, kind_of};
-use crate::timer::Stopwatch;
+use crate::measure::stats::{Meter, kind_of};
+use crate::simulation::route::label;
 
 /// 2026-11-24T00:00:00Z: the simulated clock's start.
 pub const T0: u64 = 1_795_478_400_000;

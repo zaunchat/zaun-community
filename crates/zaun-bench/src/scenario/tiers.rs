@@ -2,11 +2,9 @@
 //! others got `channel.activity` digests, and each catches up with `sync.events` once it
 //! views the channel.
 
-use crate::Result;
-use crate::report::{Report, per, us};
-use crate::setup::send;
-use crate::sim::Sim;
-use crate::stats::Samples;
+use crate::prelude::*;
+
+use crate::simulation::setup::send;
 
 /// Members that view the channel per simulated second: their `sync.events` stay below the
 /// host-wide `sync` limit (300 per second, §12).
