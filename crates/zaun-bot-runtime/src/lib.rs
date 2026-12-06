@@ -4,7 +4,7 @@
 //! - [`Runtime`] loads a bot's component, runs it on its own thread, and feeds it events
 //!   and interactions ([`BotInput`]); [`RuntimeReport`]s tell the host what happened.
 //! - A bot can call only the `zaun:bot` imports (`wit/`, vendored from the `zaun-bot`
-//!   repository; bots built against 0.1.0 and 0.2.0 both run, see `v1`) and minimal WASI 0.2 (clocks, random, stderr to the log). It has no files,
+//!   repository; bots built against 0.1.0, 0.2.0 and 0.3.0 all run, see `v1` and `v2`) and minimal WASI 0.2 (clocks, random, stderr to the log). It has no files,
 //!   environment, arguments or sockets.
 //! - Community actions go through [`HostLink`], the bot's in-process connection, so the
 //!   engine checks them like any member's commands. [`Grants`] add what permission bits
@@ -31,6 +31,7 @@ mod runtime;
 mod state;
 mod supervisor;
 mod v1;
+mod v2;
 pub mod voice;
 pub mod wx;
 

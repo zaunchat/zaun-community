@@ -74,7 +74,7 @@ impl EngineBotControl {
         if !SUPPORTED_WORLDS.contains(&world.as_str()) {
             return Err(refuse(format!(
                 "the package is built for {world}; this host runs {}",
-                SUPPORTED_WORLDS.join(" and ")
+                SUPPORTED_WORLDS.join(", ")
             )));
         }
         Ok(bytes)

@@ -164,4 +164,25 @@ mod tests {
         let unknown = json!({"type": "voice.joined", "body": {}});
         assert!(matches!(event(&unknown, &dms), Event::Other(r) if r.kind == "voice.joined"));
     }
+
+    #[test]
+    fn a_channel_carries_its_retention() {
+        let dms = HashSet::new();
+        let updated = |retention: Value| {
+            json!({"type": "channel.updated", "body": {"channel_id": "C", "name": "logs",
+                "kind": {"t": "text"}, "position": 1, "retention": retention}})
+        };
+        let limited = updated(json!({"max_age_s": 86_400, "max_count": null}));
+        let Event::ChannelUpdated(c) = event(&limited, &dms) else {
+            panic!("a channel event");
+        };
+        let r = c.retention.expect("a retention");
+        assert_eq!((r.max_age_s, r.max_count), (Some(86_400), None));
+        for none in [json!(null), json!({"max_age_s": null, "max_count": null})] {
+            let Event::ChannelUpdated(c) = event(&updated(none), &dms) else {
+                panic!("a channel event");
+            };
+            assert!(c.retention.is_none());
+        }
+    }
 }
