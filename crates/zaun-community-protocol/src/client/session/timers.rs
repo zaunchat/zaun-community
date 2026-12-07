@@ -91,6 +91,7 @@ impl Session {
         p.next_ms = retry.next_at(now_ms, p.attempt, None);
         p.refused = false;
         self.transmit.extend(messages);
+        self.stats.resends += 1;
         self.sent_ms = Some(now_ms);
         Ok(())
     }
@@ -108,6 +109,7 @@ impl Session {
             }
             let channels = body.channels.iter().map(|c| c.channel_id).collect();
             self.ack_ids.push_back((id, channels));
+            self.stats.acks += 1;
         }
         self.ack.reset();
         self.ack_ripe_ms = None;

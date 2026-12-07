@@ -146,6 +146,7 @@ impl Session {
         for body in self.cursors.resume_bodies() {
             ids.push(self.submit(&body, community, None, Origin::Resume, now_ms)?);
             self.resumes_in_flight += 1;
+            self.stats.resumes += 1;
         }
         Ok(ids)
     }
@@ -158,6 +159,7 @@ impl Session {
     ) -> Result<RequestId, ClientError> {
         let community = self.community_id();
         self.check_ready(community)?;
+        self.stats.resumes += 1;
         self.submit(body, community, None, Origin::Resume, now_ms)
     }
 

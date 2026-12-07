@@ -6,6 +6,7 @@ mod outbound;
 mod receive;
 mod respond;
 mod state;
+mod stats;
 mod sync;
 mod timers;
 mod view;
@@ -13,3 +14,4 @@ mod welcome;
 
 pub use connection::Session;
 pub use state::{ACK_LINGER_MS, KEEP_ALIVE_MS, RESUME_AFTER_SILENCE_MS, SessionState};
+pub use stats::SessionStats;

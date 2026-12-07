@@ -52,6 +52,8 @@ pub struct Session {
     pub(super) heard_ms: Option<u64>,
     /// When this session last sent a command, ack or signal (the keep-alive, §10.5).
     pub(super) sent_ms: Option<u64>,
+    /// What the session sent on its own (`stats.rs`).
+    pub(super) stats: super::SessionStats,
 }
 
 impl fmt::Debug for Session {
@@ -99,6 +101,7 @@ impl Session {
             transmit: VecDeque::new(),
             heard_ms: None,
             sent_ms: None,
+            stats: super::SessionStats::default(),
         }
     }
 

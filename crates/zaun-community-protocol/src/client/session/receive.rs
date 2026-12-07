@@ -140,6 +140,7 @@ impl Session {
                     received: seq,
                 }));
                 self.gap_pending = true;
+                self.stats.gaps += 1;
             }
         }
     }
