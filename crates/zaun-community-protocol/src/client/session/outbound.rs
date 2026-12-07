@@ -166,7 +166,7 @@ impl Session {
         self.submit(body, community, None, Origin::Resume, now_ms)
     }
 
-    fn check_ready(&self, community: Option<CommunityId>) -> Result<(), ClientError> {
+    pub(super) fn check_ready(&self, community: Option<CommunityId>) -> Result<(), ClientError> {
         match &self.state {
             SessionState::Ready => {}
             SessionState::Failed(e) => return Err(ClientError::Failed(e.clone())),
@@ -189,13 +189,32 @@ impl Session {
         origin: Origin,
         now_ms: u64,
     ) -> Result<RequestId, ClientError> {
+        let id = RequestId::random()?;
+        let text = envelope_text(body, Some(id), community, channel)?;
+        let sent = Sent {
+            kind: B::NAME,
+            community,
+            origin,
+            first_ms: now_ms,
+        };
+        self.submit_text(id, text, sent, now_ms)?;
+        Ok(id)
+    }
+
+    /// Frames and queues `text` (request `id`) and records it for retries.
+    pub(super) fn submit_text(
+        &mut self,
+        id: RequestId,
+        text: zeroize::Zeroizing<String>,
+        sent: Sent,
+        now_ms: u64,
+    ) -> Result<(), ClientError> {
         // Silent past the host's activity window: catch up first, in the same flush, so the
         // host reads the resume before the command (§10.5).
+        let origin = sent.origin;
         if !matches!(origin, Origin::Hello(_) | Origin::Resume) && self.silent_too_long(now_ms) {
             self.resume_request(now_ms)?;
         }
-        let id = RequestId::random()?;
-        let text = envelope_text(body, Some(id), community, channel)?;
         self.transmit.extend(frame(&text, self.config.text_budget)?);
         self.sent_ms = Some(now_ms);
         // A due ack goes with the command, in the same flush (§10.5).
@@ -207,19 +226,29 @@ impl Session {
             self.send_acks()?;
         }
         let pending = Pending {
-            kind: B::NAME,
-            community,
+            kind: sent.kind,
+            community: sent.community,
             text,
             origin,
-            first_ms: now_ms,
+            first_ms: sent.first_ms,
             attempt: 1,
             next_ms: self.config.retry.next_at(now_ms, 1, None),
             refused: false,
             early: false,
         };
         self.pending.insert(id, pending);
-        Ok(id)
+        Ok(())
     }
+}
+
+/// What a tracked request is, besides its text.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Sent {
+    pub(super) kind: &'static str,
+    pub(super) community: Option<CommunityId>,
+    pub(super) origin: Origin,
+    /// When it was first sent: the give-up time counts from here (§7.3).
+    pub(super) first_ms: u64,
 }
 
 /// Sends a [`Command`](crate::command::Command) through [`Session::send`] or

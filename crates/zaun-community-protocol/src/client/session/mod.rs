@@ -5,6 +5,7 @@ mod connection;
 mod incarnation;
 mod lost;
 mod outbound;
+mod prepared;
 mod receive;
 mod respond;
 mod state;

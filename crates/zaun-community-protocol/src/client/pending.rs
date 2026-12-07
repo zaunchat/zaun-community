@@ -91,6 +91,11 @@ impl PendingTable {
         self.entries.retain(|(_, p)| !pred(p));
     }
 
+    /// Whether request `id` is unanswered.
+    pub(super) fn contains(&self, id: &RequestId) -> bool {
+        self.entries.iter().any(|(k, _)| k == id)
+    }
+
     /// Number of unanswered requests.
     pub(super) fn len(&self) -> usize {
         self.entries.len()
