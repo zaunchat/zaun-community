@@ -128,6 +128,9 @@ fn ask(rt: &Runtime, id: u64, json: String, within: Duration) -> (ReviewVerdict,
 }
 
 const SECOND: Duration = Duration::from_secs(1);
+/// A budget no review here should need, for checks about the verdict rather than its timing:
+/// a slow CI runner's first call also pays for the guest's start.
+const ROOMY: Duration = Duration::from_secs(10);
 
 #[test]
 fn a_0_4_0_guest_allows_blocks_and_flags() {
@@ -136,27 +139,27 @@ fn a_0_4_0_guest_allows_blocks_and_flags() {
     }
     let (rt, _dir) = start(filter());
     assert_eq!(
-        ask(&rt, 1, item("post", "hello", 0), SECOND).0,
+        ask(&rt, 1, item("post", "hello", 0), ROOMY).0,
         ReviewVerdict::Allow
     );
-    let (stickers, _) = ask(&rt, 7, item("post", "sticker", 0), SECOND);
+    let (stickers, _) = ask(&rt, 7, item("post", "sticker", 0), ROOMY);
     assert_eq!(
         stickers,
         ReviewVerdict::Block("sticker 2 is not allowed".into())
     );
-    let (blocked, _) = ask(&rt, 2, item("post", "a BADWORD", 0), SECOND);
+    let (blocked, _) = ask(&rt, 2, item("post", "a BADWORD", 0), ROOMY);
     assert_eq!(blocked, ReviewVerdict::Block("no bad words here".into()));
-    let (flagged, _) = ask(&rt, 3, item("post", "buy spam", 0), SECOND);
+    let (flagged, _) = ask(&rt, 3, item("post", "buy spam", 0), ROOMY);
     assert_eq!(
         flagged,
         ReviewVerdict::Flag("1 attachment(s), looks like spam".into())
     );
     // The bot skips moderators by its own choice, from the item's permissions.
     assert_eq!(
-        ask(&rt, 4, item("post", "badword", 1 << 18), SECOND).0,
+        ask(&rt, 4, item("post", "badword", 1 << 18), ROOMY).0,
         ReviewVerdict::Allow
     );
-    let (edit, _) = ask(&rt, 5, item("edit", "after", 0), SECOND);
+    let (edit, _) = ask(&rt, 5, item("edit", "after", 0), ROOMY);
     assert_eq!(
         edit,
         ReviewVerdict::Block("edit of \"before\" by u1".into())
@@ -169,7 +172,7 @@ fn a_review_that_runs_too_long_or_traps_is_unavailable_in_time() {
         return;
     }
     let (rt, _dir) = start(filter());
-    ask(&rt, 1, item("post", "warm up", 0), SECOND);
+    ask(&rt, 1, item("post", "warm up", 0), ROOMY);
     let budget = Duration::from_millis(300);
     let (looped, took) = ask(&rt, 2, item("post", "loop", 0), budget);
     assert_eq!(looped, ReviewVerdict::Unavailable);
@@ -185,7 +188,7 @@ fn a_review_that_runs_too_long_or_traps_is_unavailable_in_time() {
     assert!(took < Duration::from_millis(200), "{took:?}");
     // Then it starts again and reviews on.
     std::thread::sleep(Duration::from_millis(1_500));
-    let (after, _) = ask(&rt, 5, item("post", "fine", 0), SECOND);
+    let (after, _) = ask(&rt, 5, item("post", "fine", 0), ROOMY);
     assert_eq!(after, ReviewVerdict::Allow);
 }
 
@@ -196,7 +199,7 @@ fn a_0_3_0_guest_still_loads_and_has_no_verdict() {
     }
     let (rt, _dir) = start(echo3());
     assert_eq!(
-        ask(&rt, 1, item("post", "hello", 0), SECOND).0,
+        ask(&rt, 1, item("post", "hello", 0), ROOMY).0,
         ReviewVerdict::Unavailable
     );
 }
@@ -208,7 +211,7 @@ fn an_allowing_review_adds_little_latency() {
         return;
     }
     let (rt, _dir) = start(filter());
-    ask(&rt, 0, item("post", "warm up", 0), SECOND);
+    ask(&rt, 0, item("post", "warm up", 0), ROOMY);
     let mut took: Vec<Duration> = (1..=200)
         .map(|i| ask(&rt, i, item("post", "hello", 0), SECOND).1)
         .collect();
