@@ -13,9 +13,9 @@ use serde_json::value::RawValue;
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::command::message::HistoryPage;
 use zaun_community_protocol::command::object::{
-    Attachment, Availability, ChannelFloor, ChannelHead, Embed, Evidence, Mentions, Message,
-    Outcome, ReactionCount, Report, ReportCategory, ReportStatus, ReportTarget, Resolution, Resync,
-    Stream as SyncStream, UploadFailure, message_json_len,
+    Attachment, Availability, ChannelFloor, ChannelHead, Embed, Evidence, MediaHints, Mentions,
+    Message, Outcome, ReactionCount, Report, ReportCategory, ReportStatus, ReportTarget,
+    Resolution, Resync, Stream as SyncStream, UploadFailure, message_json_len,
 };
 use zaun_community_protocol::command::object::{
     Channel, ChannelPosition, Override, OverrideTarget, Retention,
@@ -30,10 +30,10 @@ use zaun_community_protocol::ids::{
 };
 use zaun_community_protocol::limits::{
     ATTACHMENT_MIME_MAX, ATTACHMENT_NAME, ATTACHMENTS_PER_MESSAGE, BULK_DELETE_MAX, CHANNEL_NAME,
-    CHANNEL_TOPIC_MAX, CHANNELS_PER_COMMUNITY, EMOJI_MAX_BYTES, MAX_FRAME, MENTION_MEMBERS,
-    MENTION_ROLES, MESSAGE_JSON_MAX, OVERRIDES_PER_CHANNEL, PAGE_BYTES, REACTIONS_PER_MESSAGE,
-    REPORT_DESCRIPTION_MAX, REPORT_EVIDENCE_MAX, REPORT_NOTE_MAX, REPORT_SNAPSHOT_BYTES,
-    RESUME_CHANNELS,
+    CHANNEL_TOPIC_MAX, CHANNELS_PER_COMMUNITY, EMOJI_MAX_BYTES, MAX_FRAME, MEDIA_DIMENSION_MAX,
+    MEDIA_PREVIEW_MAX, MENTION_MEMBERS, MENTION_ROLES, MESSAGE_JSON_MAX, OVERRIDES_PER_CHANNEL,
+    PAGE_BYTES, REACTIONS_PER_MESSAGE, REPORT_DESCRIPTION_MAX, REPORT_EVIDENCE_MAX,
+    REPORT_NOTE_MAX, REPORT_SNAPSHOT_BYTES, RESUME_CHANNELS,
 };
 use zaun_community_protocol::model::{ChannelKind, DistributionMode, HistoryAccess};
 
@@ -70,6 +70,12 @@ fn largest_attachment(n: u8) -> Attachment {
         availability: Availability::Expired,
         expires_at: Some(u64::MAX),
         failure: Some(UploadFailure::NotReceived),
+        media: MediaHints {
+            width: Some(MEDIA_DIMENSION_MAX),
+            height: Some(MEDIA_DIMENSION_MAX),
+            duration_ms: Some(u32::MAX),
+            preview: Some(vec![0xff; MEDIA_PREVIEW_MAX]),
+        },
     }
 }
 

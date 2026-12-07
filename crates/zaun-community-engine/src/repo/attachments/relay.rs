@@ -26,9 +26,9 @@ pub fn insert_relay(
     conn.prepare_cached(&format!(
         "INSERT INTO attachments (community_id, attachment_id, channel_id, uploader_id, \
          file_name, media_type, size, sha3_256, state, deadline_at, created_at, expires_at, \
-         relay_sender_sealed) \
+         relay_sender_sealed, width, height, duration_ms, preview) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'relay', ?9, ?10, ?11, \
-         {SEAL}('{LABEL}', ?1, ?2, '', CAST(?12 AS BLOB)))"
+         {SEAL}('{LABEL}', ?1, ?2, '', CAST(?12 AS BLOB)), ?13, ?14, ?15, ?16)"
     ))?
     .execute(params![
         rec.community.as_bytes(),
@@ -43,6 +43,10 @@ pub fn insert_relay(
         sql::int(now)?,
         sql::opt_int(rec.expires_at)?,
         sender,
+        rec.media.width,
+        rec.media.height,
+        rec.media.duration_ms,
+        rec.media.preview,
     ])?;
     Ok(())
 }

@@ -69,6 +69,7 @@ pub fn upload(ctx: &mut Ctx<'_>, body: &Upload) -> Handled {
         accepted: false,
         deadline: None,
         expires_at: None,
+        media: body.media.clone(),
     };
     match &body.file {
         Some(file) => super::relay::upload(ctx, rec, file, &limits),

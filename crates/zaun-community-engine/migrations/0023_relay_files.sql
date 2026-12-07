@@ -10,7 +10,8 @@
 -- `relay_sender_sealed` is the sender description sealed with XChaCha20-Poly1305 under the
 -- host secret (db/secrets, as bot secrets), bound to ('attachment_sender', community,
 -- attachment). `relay_sender` holds it in the clear only between an import and the seal
--- that follows it. `accepted` on a `relay` row means the host is fetching it to keep it, for
+-- that follows it. `width`, `height`, `duration_ms` and `preview` are media hints the uploader
+-- set, never checked against the bytes. `accepted` on a `relay` row means the host is fetching it to keep it, for
 -- `keeper_id`. A deleted relay row hands its sealed description to `attachment_trash`, so the
 -- host can still take the upload off the servers.
 --
@@ -39,6 +40,12 @@ CREATE TABLE attachments_next (
     relay_sender  TEXT CHECK (relay_sender IS NULL OR length(relay_sender) BETWEEN 1 AND 49152),
     relay_sender_sealed BLOB CHECK (relay_sender_sealed IS NULL OR length(relay_sender_sealed) BETWEEN 42 AND 49193),
     keeper_id     BLOB,                          -- relay being kept: who asked
+    -- Media hints the uploader set (bounds checked only): a picture or video's size, its
+    -- length, a ThumbHash preview.
+    width         INTEGER CHECK (width IS NULL OR width BETWEEN 1 AND 16384),
+    height        INTEGER CHECK (height IS NULL OR height BETWEEN 1 AND 16384),
+    duration_ms   INTEGER CHECK (duration_ms IS NULL OR duration_ms BETWEEN 0 AND 4294967295),
+    preview       BLOB CHECK (preview IS NULL OR length(preview) BETWEEN 1 AND 64),
     PRIMARY KEY (community_id, attachment_id),
     CHECK ((message_id IS NULL) = (position IS NULL)),
     CHECK (message_id IS NULL OR state <> 'receiving'),

@@ -1,4 +1,5 @@
 use super::*;
+use crate::command::object::MediaHints;
 use crate::limits::{ATTACHMENT_DESCRIPTION_MAX, ATTACHMENT_SIZE_MAX};
 
 fn upload() -> Upload {
@@ -12,6 +13,7 @@ fn upload() -> Upload {
             description: "party: sender\n".into(),
             expires_at: Some(1_000),
         }),
+        media: MediaHints::default(),
     }
 }
 
@@ -110,4 +112,68 @@ fn captions_round_trip_and_reject_others() {
     assert_eq!(parse_caption(&caption(id)), Some(id));
     assert_eq!(parse_caption("hello"), None);
     assert_eq!(parse_caption("zaun-attachment:not-an-id"), None);
+}
+
+#[test]
+fn media_hints_are_bounded_and_round_trip() {
+    let hinted = |media: MediaHints| Upload { media, ..upload() };
+    let ok = MediaHints {
+        width: Some(16_384),
+        height: Some(1),
+        duration_ms: Some(90_000),
+        preview: Some(vec![7; 64]),
+    };
+    assert!(hinted(ok.clone()).validate().is_ok());
+    let json = serde_json::to_value(hinted(ok.clone())).unwrap();
+    assert_eq!(json["width"], 16_384);
+    assert_eq!(json["preview"], crate::b64::encode(&[7; 64]));
+    let back: Upload = serde_json::from_value(json).unwrap();
+    assert_eq!(back.media, ok);
+    let refused = [
+        (
+            MediaHints {
+                width: Some(16_385),
+                height: Some(1),
+                ..MediaHints::default()
+            },
+            "width",
+        ),
+        (
+            MediaHints {
+                width: Some(0),
+                height: Some(1),
+                ..MediaHints::default()
+            },
+            "width",
+        ),
+        (
+            MediaHints {
+                width: Some(10),
+                ..MediaHints::default()
+            },
+            "height",
+        ),
+        (
+            MediaHints {
+                preview: Some(vec![0; 65]),
+                ..MediaHints::default()
+            },
+            "preview",
+        ),
+        (
+            MediaHints {
+                preview: Some(Vec::new()),
+                ..MediaHints::default()
+            },
+            "preview",
+        ),
+    ];
+    for (media, field) in refused {
+        let err = hinted(media).validate().unwrap_err();
+        assert!(
+            matches!(err, crate::command::BodyError::BadRequest { .. }),
+            "{field}"
+        );
+        assert_eq!(err.field(), Some(field));
+    }
 }

@@ -10,7 +10,7 @@ pub use relay::{
 pub use trash::{Trashed, take_trash};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use zaun_community_protocol::command::object::{Attachment, Availability};
+use zaun_community_protocol::command::object::{Attachment, Availability, MediaHints};
 use zaun_community_protocol::ids::{AttachmentId, ChannelId, CommunityId, MemberId, MessageId};
 
 use crate::repo::sql;
@@ -68,6 +68,8 @@ pub struct AttachmentRecord {
     pub deadline: Option<u64>,
     /// A relay-only attachment's end: when the host stops serving it.
     pub expires_at: Option<u64>,
+    /// The uploader's media hints.
+    pub media: MediaHints,
 }
 
 impl AttachmentRecord {
@@ -93,12 +95,14 @@ impl AttachmentRecord {
             availability,
             expires_at: self.expires_at,
             failure: None,
+            media: self.media.clone(),
         }
     }
 }
 
 const COLUMNS: &str = "community_id, attachment_id, channel_id, uploader_id, message_id, \
-    file_name, media_type, size, sha3_256, state, accepted, deadline_at, expires_at";
+    file_name, media_type, size, sha3_256, state, accepted, deadline_at, expires_at, width, height, \
+    duration_ms, preview";
 
 fn decode(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
     let state: String = row.get(9)?;
@@ -116,7 +120,17 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
         accepted: row.get::<_, i64>(10)? != 0,
         deadline: sql::opt_uint(row, 11)?,
         expires_at: sql::opt_uint(row, 12)?,
+        media: MediaHints {
+            width: opt_u32(row, 13)?,
+            height: opt_u32(row, 14)?,
+            duration_ms: opt_u32(row, 15)?,
+            preview: row.get(16)?,
+        },
     })
+}
+
+fn opt_u32(row: &Row<'_>, idx: usize) -> rusqlite::Result<Option<u32>> {
+    Ok(sql::opt_uint(row, idx)?.and_then(|n| u32::try_from(n).ok()))
 }
 
 /// Records a declared upload (`receiving`, on no message, removed at `deadline`).
@@ -126,8 +140,9 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
 pub fn insert_upload(conn: &Connection, rec: &AttachmentRecord, now: u64) -> rusqlite::Result<()> {
     conn.prepare_cached(
         "INSERT INTO attachments (community_id, attachment_id, channel_id, uploader_id, \
-         file_name, media_type, size, sha3_256, state, deadline_at, created_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'receiving', ?9, ?10)",
+         file_name, media_type, size, sha3_256, state, deadline_at, created_at, width, height, \
+         duration_ms, preview) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'receiving', ?9, ?10, ?11, ?12, ?13, ?14)",
     )?
     .execute(params![
         rec.community.as_bytes(),
@@ -140,6 +155,10 @@ pub fn insert_upload(conn: &Connection, rec: &AttachmentRecord, now: u64) -> rus
         rec.sha3_256.as_slice(),
         sql::opt_int(rec.deadline)?,
         sql::int(now)?,
+        rec.media.width,
+        rec.media.height,
+        rec.media.duration_ms,
+        rec.media.preview,
     ])?;
     Ok(())
 }

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
 
 use super::super::{BodyError, Validate, check};
-use crate::command::object::Attachment;
+use crate::command::object::{Attachment, MediaHints};
 use crate::ids::AttachmentId;
 use crate::limits::{
     ATTACHMENT_DESCRIPTION_MAX, ATTACHMENT_MIME_MAX, ATTACHMENT_NAME, ATTACHMENT_SIZE_MAX,
@@ -30,6 +30,9 @@ pub struct Upload {
     /// The upload already on the file servers, for a relay-only upload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<SenderFile>,
+    /// Hints for readers' placeholders; the host checks their bounds only.
+    #[serde(flatten)]
+    pub media: MediaHints,
 }
 
 /// A relay-only upload's file: the XFTP sender description of the member's upload, whose keys
@@ -89,6 +92,7 @@ impl Validate for Upload {
         if self.sha3_256.len() != 32 {
             return Err(BodyError::bad("sha3_256", "must be 32 bytes"));
         }
+        self.media.check()?;
         match (&self.file, self.keep) {
             (Some(_), true) => Err(BodyError::bad(
                 "file",
