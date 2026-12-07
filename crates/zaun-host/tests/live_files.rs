@@ -1,4 +1,4 @@
-//! A posted attachment downloaded by two members through the real `zaun-host` process, over a
+//! A posted kept attachment downloaded by two members through the real `zaun-host` process, over a
 //! **local** smp-server and xftp-server only: the host puts the file on the file server once,
 //! when the message carrying it is posted, and both downloads reuse that one upload.
 //!
@@ -15,121 +15,20 @@
 
 mod e2e;
 
-use std::path::{Path, PathBuf};
-
 use serde_json::json;
 use simplex_client::types::{self, model::ChatRef};
 use zaun_community_protocol::b64;
 use zaun_community_protocol::client::owner::{self, HostInfo};
-use zaun_community_protocol::client::{ClientEvent, Dialled, ExpectedHost, SessionConfig};
-use zaun_community_protocol::command::attachment::{self, Download, Upload};
+use zaun_community_protocol::client::{Dialled, ExpectedHost, SessionConfig};
+use zaun_community_protocol::command::attachment::{self, Upload};
 use zaun_community_protocol::command::message;
-use zaun_community_protocol::command::object::Availability;
 use zaun_community_protocol::crypto;
-use zaun_community_protocol::event::Event;
-use zaun_community_protocol::ids::{AttachmentId, ChannelId, CommunityId};
-use zaun_host::transport::TransportEvent;
 
+use e2e::files::{data, download, local_xftp, stored, stored_event};
 use e2e::flow::{answer, create, hello, invite, redeem, send, session};
 use e2e::host_proc::HostProc;
 use e2e::peer::Peer;
 use e2e::{local_smp, run_dir, wait};
-
-/// `ZAUN_LIVE_XFTP` and `ZAUN_LIVE_XFTP_FILES`, refusing anything but a loopback server.
-fn local_xftp() -> Option<(String, PathBuf)> {
-    let xftp = std::env::var("ZAUN_LIVE_XFTP").ok()?;
-    let host = xftp.rsplit_once('@').map(|(_, h)| h).unwrap_or_default();
-    assert!(
-        host.starts_with("127.0.0.1:"),
-        "live tests only run against a local xftp-server, got {host}"
-    );
-    let files = std::env::var_os("ZAUN_LIVE_XFTP_FILES").expect("ZAUN_LIVE_XFTP_FILES is set");
-    Some((xftp, PathBuf::from(files)))
-}
-
-/// Files the xftp-server stores, one per chunk, counted recursively.
-fn stored(dir: &Path) -> usize {
-    std::fs::read_dir(dir).map_or(0, |entries| {
-        entries
-            .flatten()
-            .map(|e| {
-                let p = e.path();
-                if p.is_dir() { stored(&p) } else { 1 }
-            })
-            .sum()
-    })
-}
-
-/// The bytes of the test file: 300 KiB, not all alike.
-fn data() -> Vec<u8> {
-    (0..300 * 1024u32).map(|i| (i * 31 % 251) as u8).collect()
-}
-
-/// Waits for `who`'s `attachment.updated` saying `id` is stored.
-fn stored_event(peers: &mut [&mut Peer], who: usize, id: AttachmentId) {
-    wait(peers, 120, "attachment.updated stored", |p| {
-        p[who].inbox.iter().any(|(_, e)| match e {
-            ClientEvent::Event(r) => matches!(&r.event, Event::AttachmentUpdated(a)
-                if a.attachment_id == id && a.availability == Availability::Stored),
-            _ => false,
-        })
-    });
-}
-
-/// `attachment.download` by `peers[who]`, then the file the host sends, fetched: its bytes.
-fn download(
-    peers: &mut [&mut Peer],
-    who: usize,
-    c: CommunityId,
-    ch: ChannelId,
-    id: AttachmentId,
-) -> Vec<u8> {
-    let body = Download { attachment_id: id };
-    let sent = send(peers[who], &body, Some(c), Some(ch));
-    let (_, r) = answer(peers, who, &sent, 60);
-    r.decode::<Download>()
-        .unwrap_or_else(|e| panic!("attachment.download: {e:?}"));
-    let caption = attachment::caption(id);
-    wait(peers, 120, "the host's file offer", |p| {
-        p[who].files.iter().any(|(_, e)| {
-            matches!(e, TransportEvent::FileOffered { caption: got, .. } if *got == caption)
-        })
-    });
-    let item = peers[who]
-        .files
-        .iter()
-        .find_map(|(_, e)| match e {
-            TransportEvent::FileOffered {
-                item, caption: got, ..
-            } if *got == caption => Some(*item),
-            _ => None,
-        })
-        .unwrap();
-    let friend = peers[who].friend;
-    peers[who]
-        .client
-        .request(types::Request::ReceiveFile {
-            chat: ChatRef::Direct(friend),
-            item,
-        })
-        .unwrap();
-    wait(peers, 180, "the file to arrive", |p| {
-        p[who].files.iter().any(
-            |(_, e)| matches!(e, TransportEvent::FileArrived { item: got, .. } if *got == item),
-        )
-    });
-    let path = peers[who]
-        .files
-        .iter()
-        .find_map(|(_, e)| match e {
-            TransportEvent::FileArrived {
-                item: got, path, ..
-            } if *got == item => Some(path.clone()),
-            _ => None,
-        })
-        .unwrap();
-    std::fs::read(path).unwrap()
-}
 
 #[test]
 #[ignore = "needs a local smp-server and xftp-server: set ZAUN_LIVE_SMP, ZAUN_LIVE_XFTP, ZAUN_LIVE_XFTP_FILES"]
@@ -167,6 +66,21 @@ fn two_members_download_one_attachment_from_a_single_host_upload() {
     }
     let (mut b, mut a) = (members.pop().unwrap(), members.pop().unwrap());
 
+    // The owner lets everyone keep files in the channel (KEEP_FILES): this test is about kept
+    // files, which the host stores and puts up once for every reader.
+    let keep: zaun_community_protocol::command::channel::PermissionsUpdate =
+        serde_json::from_value(json!({
+            "set": [{"target": {"t": "role", "c": "AAAAAAAAAAAAAAAAAAAAAA"},
+                "allow": zaun_community_protocol::bits::Permissions::KEEP_FILES.bits().to_string(),
+                "deny": "0"}],
+            "remove": [],
+        }))
+        .unwrap();
+    let sent = send(&mut owner, &keep, Some(community), Some(general));
+    let (_, r) = answer(&mut [&mut owner], 0, &sent, 60);
+    r.decode::<zaun_community_protocol::command::channel::PermissionsUpdate>()
+        .unwrap();
+
     // A declares the file, sends it, and posts it once the host has it.
     let bytes = data();
     let path = a.dir.join("picture.bin");
@@ -176,6 +90,7 @@ fn two_members_download_one_attachment_from_a_single_host_upload() {
         "size": bytes.len(),
         "mime": "application/octet-stream",
         "sha3_256": b64::encode(&crypto::content_hash(&bytes)),
+        "keep": true,
     }))
     .unwrap();
     let sent = send(&mut a, &upload, Some(community), Some(general));

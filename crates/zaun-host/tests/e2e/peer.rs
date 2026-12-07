@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use std::thread::JoinHandle;
 
 use crossbeam_channel::{Receiver, unbounded};
-use simplex_client::Client;
+use simplex_client::types::model::UploadState;
+use simplex_client::{Client, Event, types};
 use zaun_community_protocol::client::{ClientEvent, Session};
 use zaun_host::transport::{TransportEvent, classify, wire};
 
@@ -36,14 +37,20 @@ pub struct Peer {
     pub raw_out: Vec<(u64, String)>,
     /// File offers, arrivals and ended sends on the host connection.
     pub files: Vec<(u64, TransportEvent)>,
+    /// What became of the files this participant put up once (`UploadFile`), released
+    /// descriptions included (the host's own classifier drops those).
+    pub uploads: Receiver<(String, UploadState)>,
 }
 
-fn open(
-    name: &str,
-    dir: &PathBuf,
-    smp: &str,
-    xftp: Option<&str>,
-) -> (Client, Receiver<(u64, TransportEvent)>, JoinHandle<()>) {
+/// A started client, its classified events, its upload results and its reader thread.
+type Opened = (
+    Client,
+    Receiver<(u64, TransportEvent)>,
+    Receiver<(String, UploadState)>,
+    JoinHandle<()>,
+);
+
+fn open(name: &str, dir: &PathBuf, smp: &str, xftp: Option<&str>) -> Opened {
     let log = OpenOptions::new()
         .create(true)
         .append(true)
@@ -60,15 +67,19 @@ fn open(
     }
     let client = builder.start().unwrap();
     let (tx, rx) = unbounded();
+    let (up_tx, up_rx) = unbounded();
     let events = client.events();
     let reader = std::thread::spawn(move || {
         for event in events {
+            if let Event::Raw(types::Event::Upload { name, state }) = &event {
+                let _ = up_tx.send((name.clone(), state.clone()));
+            }
             if tx.send((now_ms(), classify(event))).is_err() {
                 return;
             }
         }
     });
-    (client, rx, reader)
+    (client, rx, up_rx, reader)
 }
 
 impl Peer {
@@ -85,7 +96,7 @@ impl Peer {
         xftp: Option<&str>,
         session: Session,
     ) -> Self {
-        let (client, rx, reader) = open(name, &dir, smp, xftp);
+        let (client, rx, uploads, reader) = open(name, &dir, smp, xftp);
         Self {
             name,
             dir,
@@ -100,6 +111,7 @@ impl Peer {
             raw_in: Vec::new(),
             raw_out: Vec::new(),
             files: Vec::new(),
+            uploads,
         }
     }
 
@@ -128,7 +140,8 @@ impl Peer {
     /// Reopens the same store. The client announces no `FriendAdd` for an existing friend:
     /// the host friend is found in its chat list.
     pub fn come_back(&mut self) {
-        let (client, rx, reader) = open(self.name, &self.dir, &self.smp, self.xftp.as_deref());
+        let (client, rx, uploads, reader) =
+            open(self.name, &self.dir, &self.smp, self.xftp.as_deref());
         let friends = client.friends();
         let host = friends.iter().find(|f| f.id() == self.friend);
         assert!(
@@ -136,7 +149,7 @@ impl Peer {
             "{}: host friend gone",
             self.name
         );
-        (self.client, self.rx, self.reader) = (client, rx, Some(reader));
+        (self.client, self.rx, self.uploads, self.reader) = (client, rx, uploads, Some(reader));
     }
 
     /// Sends every queued session text; returns them with the send time.
