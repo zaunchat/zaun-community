@@ -106,6 +106,7 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         C::MessageEdit(b) => messages::edit::edit(ctx, b),
         C::MessageDelete(b) => messages::delete::delete(ctx, b),
         C::MessageHistory(b) => messages::history::history(ctx, b),
+        C::MessageSearch(b) => messages::search::search(ctx, b),
         C::ReactionAdd(_) | C::ReactionRemove(_) => reactions::route(ctx, command),
         C::AttachmentUpload(b) => attachments::upload::upload(ctx, b),
         C::AttachmentDownload(b) => attachments::download::download(ctx, b),

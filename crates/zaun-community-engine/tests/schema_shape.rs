@@ -11,6 +11,16 @@ use rusqlite::Connection;
 /// Host-wide tables with no `community_id` at all.
 const HOST_WIDE: [&str; 3] = ["host_meta", "outbox", "rate_counters"];
 
+/// The FTS5 search index (migration 0025) and the shadow tables SQLite makes for it: SQLite's
+/// own format, never STRICT, keyed by `message_search.doc`, which carries the community.
+const SEARCH_INDEX: [&str; 5] = [
+    "message_fts",
+    "message_fts_config",
+    "message_fts_data",
+    "message_fts_docsize",
+    "message_fts_idx",
+];
+
 /// Foreign keys between two community-owned tables that are not composite on
 /// `community_id`, contrary to `schema.md` "Tenant isolation". Reported as a schema.md issue;
 /// listed here so any new one fails this test.
@@ -57,6 +67,9 @@ fn columns(c: &Connection, table: &str) -> BTreeMap<String, i64> {
 fn every_table_is_strict() {
     let (_dir, w) = common::writer();
     for table in common::tables(&w) {
+        if SEARCH_INDEX.contains(&table.as_str()) {
+            continue;
+        }
         let strict: i64 = w
             .conn()
             .query_row(
@@ -83,6 +96,9 @@ fn every_community_owned_table_keys_or_references_community_id() {
     let (_dir, w) = common::writer();
     let mut without = BTreeSet::new();
     for table in common::tables(&w) {
+        if SEARCH_INDEX.contains(&table.as_str()) {
+            continue;
+        }
         let cols = columns(w.conn(), &table);
         let Some(&pk) = cols.get("community_id") else {
             without.insert(table);

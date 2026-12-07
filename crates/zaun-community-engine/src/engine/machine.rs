@@ -66,6 +66,8 @@ impl Engine {
         clock: Arc<dyn Clock>,
     ) -> Result<Self, EngineError> {
         let mut db = crate::db::Writer::open(db_path)?;
+        let search = crate::db::budget::Budget::new(Arc::clone(&clock));
+        db.watch(&search)?;
         // Migration 0015: redact the stored events of messages deleted or edited before it.
         let skipped = db
             .transaction(|tx| crate::repo::messages::events::backfill(tx))
@@ -123,6 +125,8 @@ impl Engine {
                 e
             }),
             expression_store: crate::expression_store::ExpressionSlot::default(),
+            search,
+            search_limits: crate::db::budget::Limits::default(),
         };
         crate::repo::attachments::reset_sends(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
         crate::repo::attachments::reset_keeps(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
@@ -143,6 +147,12 @@ impl Engine {
             pushes: crate::distrib::Pushes::default(),
             work: crate::engine::Work::default(),
         })
+    }
+
+    /// What one `message.search` may spend before it answers `QUERY_TIMEOUT`
+    /// ([`crate::db::budget`]); the defaults suit a host of a million messages.
+    pub fn set_search_budget(&mut self, limits: crate::db::budget::Limits) {
+        self.host.search_limits = limits;
     }
 
     /// Where `voice.join` reads the TURN credentials from each time it hands ICE servers out,

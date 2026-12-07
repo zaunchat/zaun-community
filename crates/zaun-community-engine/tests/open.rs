@@ -11,9 +11,9 @@ use zaun_community_engine::repo::communities;
 fn migrations_apply_on_a_fresh_database() {
     let (_dir, w) = common::writer();
     assert_eq!(w.schema_version().unwrap(), i64::from(SCHEMA_VERSION));
-    assert_eq!(SCHEMA_VERSION, 24);
+    assert_eq!(SCHEMA_VERSION, 25);
     let tables = common::tables(&w);
-    assert_eq!(tables.len(), 52, "{tables:?}");
+    assert_eq!(tables.len(), 58, "{tables:?}");
     assert_eq!(tables.first().map(String::as_str), Some("host_meta"));
     // 0002 recreates `attachments` and adds its trash and download slots; 0003 adds the voice
     // participants and moderation tables, 0004 the delegation history; 0005 adds a column;
@@ -22,9 +22,9 @@ fn migrations_apply_on_a_fresh_database() {
     // add a column; 0015, 0016 and 0017 add columns and indexes; 0018 adds one and rebuilds bot settings;
     // 0019 rebuilds `audit_log`; 0020 and 0021 add columns and indexes; 0022 adds columns;
     // 0023 rebuilds `attachments`; 0024 adds the expression tables and rebuilds `audit_log`
-    // again.
+    // again; 0025 adds the search map and the FTS5 index with its shadow tables.
     assert_eq!(
-        &tables[tables.len() - 19..],
+        &tables[tables.len() - 25..tables.len() - 6],
         [
             "attachment_trash",
             "attachment_sends",
@@ -45,6 +45,17 @@ fn migrations_apply_on_a_fresh_database() {
             "message_stickers",
             "expression_uploads",
             "audit_log"
+        ]
+    );
+    assert_eq!(
+        &tables[tables.len() - 6..],
+        [
+            "message_search",
+            "message_fts",
+            "message_fts_data",
+            "message_fts_idx",
+            "message_fts_docsize",
+            "message_fts_config"
         ]
     );
 }

@@ -12,7 +12,8 @@ license.workspace = true
 zaun-community-protocol.workspace = true
 # `functions`: the host key's secrets-at-rest key rides on the connection as two SQL
 # functions, so the repository's getters keep taking only a connection (db/secrets.rs).
-rusqlite = { workspace = true, features = ["functions"] }
+# `hooks`: the progress handler that bounds a search's time (db/budget.rs).
+rusqlite = { workspace = true, features = ["functions", "hooks"] }
 thiserror.workspace = true
 serde_json.workspace = true
 serde.workspace = true

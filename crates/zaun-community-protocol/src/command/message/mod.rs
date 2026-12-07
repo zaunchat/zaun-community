@@ -1,15 +1,20 @@
-//! Message and reaction commands (specification §8.5). All are channel-scoped: the
-//! channel is the envelope's `channel_id`.
+//! Message, search and reaction commands (specification §8.5). All but `message.search`
+//! (community-scoped) are channel-scoped: the channel is the envelope's `channel_id`.
 
 mod delete;
 mod edit;
 mod history;
 mod reaction;
 mod rules;
+mod search;
+mod search_page;
+pub mod search_terms;
 mod send;
 
 pub use delete::Delete;
 pub use edit::{Edit, Sequenced};
 pub use history::{History, HistoryPage};
 pub use reaction::{ReactionAdd, ReactionRemove};
+pub use search::{AuthorType, HasKind, Search, SearchSort};
+pub use search_page::{SearchHit, SearchPage};
 pub use send::{Send, Sent};

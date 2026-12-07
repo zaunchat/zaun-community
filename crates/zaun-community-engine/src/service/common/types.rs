@@ -52,6 +52,10 @@ pub struct HostInfo {
     pub expressions: Option<crate::expression_store::ExpressionLimits>,
     /// Where their images are kept.
     pub expression_store: crate::expression_store::ExpressionSlot,
+    /// `message.search`'s budget on the writer connection (§8.5).
+    pub search: crate::db::budget::Budget,
+    /// What one search may spend.
+    pub search_limits: crate::db::budget::Limits,
 }
 
 /// The envelope fields a handler may need.

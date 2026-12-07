@@ -80,6 +80,7 @@ macros::commands! {
     "message.edit" => MessageEdit(message::Edit) -> message::Sequenced;
     "message.delete" => MessageDelete(message::Delete) -> message::Sequenced;
     "message.history" => MessageHistory(message::History) -> message::HistoryPage;
+    "message.search" => MessageSearch(message::Search) -> message::SearchPage;
     "reaction.add" => ReactionAdd(message::ReactionAdd) -> Empty;
     "reaction.remove" => ReactionRemove(message::ReactionRemove) -> Empty;
     "attachment.upload" => AttachmentUpload(attachment::Upload) -> attachment::Uploading;

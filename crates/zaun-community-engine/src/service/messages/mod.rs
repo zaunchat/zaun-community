@@ -1,7 +1,12 @@
-//! Messages (specification §8.5): `message.send`, `.edit`, `.delete`, `.history` and mentions.
+//! Messages (specification §8.5): `message.send`, `.edit`, `.delete`, `.history`, `.search`
+//! and mentions.
 
 pub(crate) mod delete;
 pub(crate) mod edit;
 pub(crate) mod history;
 pub(crate) mod mentions;
+pub(crate) mod search;
+mod search_hits;
+mod search_rank;
+mod search_reach;
 pub(crate) mod send;

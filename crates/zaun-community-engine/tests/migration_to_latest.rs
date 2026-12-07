@@ -1,0 +1,130 @@
+//! A database from before migration 0023 (schema version 22) upgrades straight to the newest
+//! schema, one migration after another: 0023's relay-only attachments keep its stored file,
+//! 0024's audit log keeps its rows and takes the `expression` target, and 0025 indexes its
+//! messages; the triggers of all three then work together on the same rows.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::os::unix::fs::PermissionsExt;
+
+use rusqlite::{Connection, params};
+use zaun_community_engine::db::{MIGRATIONS, SCHEMA_VERSION, Writer};
+use zaun_community_protocol::ids::{AttachmentId, ChannelId, MemberId, MessageId};
+
+fn at_version_22(path: &std::path::Path) -> Connection {
+    let mut conn = Connection::open(path).unwrap();
+    conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+    let tx = conn.transaction().unwrap();
+    for m in MIGRATIONS.iter().filter(|m| m.version <= 22) {
+        tx.execute_batch(m.sql).unwrap();
+    }
+    tx.pragma_update(None, "user_version", 22).unwrap();
+    tx.commit().unwrap();
+    conn
+}
+
+fn count(conn: &Connection, sql: &str) -> i64 {
+    conn.query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn a_version_22_database_migrates_through_0023_0024_and_0025() {
+    assert_eq!(SCHEMA_VERSION, 25);
+    let (_dir, path) = common::temp_db();
+    let c = common::community_id(1);
+    let author = MemberId::random().unwrap();
+    let ch = ChannelId::random().unwrap();
+    let (m, file) = (MessageId::random().unwrap(), AttachmentId::random().unwrap());
+    {
+        let conn = at_version_22(&path);
+        let (c, a, ch, m) = (c.as_bytes(), author.as_bytes(), ch.as_bytes(), m.as_bytes());
+        conn.execute(
+            "INSERT INTO communities (community_id, descriptor, descriptor_sig, revision, \
+             delegation, delegation_sig, delegation_epoch, state, created_at) \
+             VALUES (?1, x'01', x'01', 1, x'01', x'01', 1, 'active', 0)",
+            params![c],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO members (community_id, member_id, member_key, member_key_hash, \
+             nickname, state, requested_at, joined_at) \
+             VALUES (?1, ?2, x'00', zeroblob(32), 'a', 'active', 1, 1)",
+            params![c, a],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO channels (community_id, channel_id, kind, name, position, created_at) \
+             VALUES (?1, ?2, 'text', 'general', 0, 1)",
+            params![c, ch],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO channel_history_policies (community_id, channel_id, rev, access, \
+             created_at) VALUES (?1, ?2, 1, 'full', 1)",
+            params![c, ch],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO messages (community_id, channel_id, message_id, created_seq, \
+             author_member_id, content, policy_rev, created_at) \
+             VALUES (?1, ?2, ?3, 1, ?4, 'an aardvark picture', 1, 1)",
+            params![c, ch, m, a],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO attachments (community_id, attachment_id, channel_id, uploader_id, \
+             message_id, position, file_name, media_type, size, sha3_256, state, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, 0, 'a.png', 'image/png', 3, zeroblob(32), 'stored', 1)",
+            params![c, file.as_bytes(), ch, a, m],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO audit_log (audit_id, community_id, actor_member_id, action, \
+             target_kind, created_at) VALUES (zeroblob(16), ?1, ?2, 'role.update', 'role', 1)",
+            params![c, a],
+        )
+        .unwrap();
+    }
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let w = Writer::open(&path).unwrap();
+    assert_eq!(w.schema_version().unwrap(), 25);
+    let conn = w.conn();
+    // 0023: the stored file stays kept, with no expiry.
+    let (state, expires): (String, Option<i64>) = conn
+        .query_row("SELECT state, expires_at FROM attachments", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    assert_eq!((state.as_str(), expires), ("stored", None));
+    // 0024: the audit row survived the rebuild, and an expression can be named.
+    assert_eq!(count(conn, "SELECT count(*) FROM audit_log"), 1);
+    conn.execute(
+        "INSERT INTO audit_log (audit_id, community_id, actor_member_id, action, target_kind, \
+         created_at) VALUES (x'01010101010101010101010101010101', ?1, ?2, 'expression.create', \
+         'expression', 2)",
+        params![c.as_bytes(), author.as_bytes()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO message_stickers (community_id, message_id, position, expression_id) \
+         VALUES (?1, ?2, 0, zeroblob(16))",
+        params![c.as_bytes(), m.as_bytes()],
+    )
+    .unwrap();
+    // 0025: the message stored before is in the index.
+    let hits = "SELECT count(*) FROM message_fts WHERE message_fts MATCH 'aardvark'";
+    assert_eq!(count(conn, hits), 1);
+    // Deleting the message fires every migration's trigger: the file goes to the trash, the
+    // stickers go, and its words leave the index.
+    conn.execute(
+        "UPDATE messages SET content = NULL, deleted_at = 2 WHERE message_id = ?1",
+        [m.as_bytes()],
+    )
+    .unwrap();
+    assert_eq!(count(conn, "SELECT count(*) FROM attachments"), 0);
+    assert_eq!(count(conn, "SELECT count(*) FROM attachment_trash"), 1);
+    assert_eq!(count(conn, "SELECT count(*) FROM message_stickers"), 0);
+    assert_eq!(count(conn, hits), 0);
+    assert_eq!(count(conn, "SELECT count(*) FROM message_search"), 0);
+}

@@ -1,4 +1,4 @@
-//! Custom emoji and stickers (specification §8.16, migration 0023): the catalogue rows, the
+//! Custom emoji and stickers (specification §8.16, migration 0024): the catalogue rows, the
 //! image a member is uploading, the stickers on messages and the images to delete.
 
 pub mod stickers;

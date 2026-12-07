@@ -74,6 +74,28 @@ pub const PAGE_SMALL: usize = 100;
 pub const PAGE_LARGE: usize = 200;
 /// Page size: `community.rotations` (§8.1).
 pub const ROTATIONS_PAGE: usize = 4;
+/// Page size: `message.search` hits (§8.5), and its default.
+pub const SEARCH_PAGE: usize = 25;
+/// `message.search` `content`, in scalars.
+pub const SEARCH_CONTENT_MAX: usize = 256;
+/// `message.search`: words and phrases in `content`.
+pub const SEARCH_TERMS_MAX: usize = 10;
+/// `message.search`: least scalars before a prefix's `*`; a shorter prefix is a whole word.
+pub const SEARCH_PREFIX_MIN: usize = 2;
+/// `message.search`: entries of each of `author_ids` and `mentions`.
+pub const SEARCH_MEMBERS_MAX: usize = 10;
+/// `message.search`: entries of `channel_ids`.
+pub const SEARCH_CHANNELS_MAX: usize = 25;
+/// `message.search`: terms plus the entries of every filter list, together.
+pub const SEARCH_FILTERS_MAX: usize = 32;
+/// `message.search`: matches counted exactly; above it `total` is this and `total_capped`.
+pub const SEARCH_TOTAL_CAP: u32 = 1_000;
+/// `message.search` `relevance`: the newest readable matches ranked; its pages end there.
+pub const SEARCH_RELEVANCE_POOL: u32 = 500;
+/// `message.search`: highlight ranges per hit.
+pub const SEARCH_HIGHLIGHTS_MAX: usize = 32;
+/// `message.search`: `cursor` bytes.
+pub const SEARCH_CURSOR_MAX: usize = 32;
 /// `sync.resume`: channels per request (as many as a community may have).
 pub const RESUME_CHANNELS: usize = 500;
 /// `sync.resume`: events per stream.

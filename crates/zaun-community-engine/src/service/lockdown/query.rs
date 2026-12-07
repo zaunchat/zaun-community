@@ -32,6 +32,13 @@ fn binds(actor: &Actor, now: u64) -> bool {
     })
 }
 
+/// Whether `restrict_expensive` binds `actor` at `now`: then `message.search`, which reads
+/// every channel's whole history, is refused (§8.5).
+#[must_use]
+pub(crate) fn restricts_expensive(actor: &Actor, now: u64) -> bool {
+    binds(actor, now)
+}
+
 /// The channel sequence at or below which `restrict_expensive` hides history from `actor`
 /// in a channel whose head is `head`; `None` when the restriction does not bind it or the
 /// channel is shallower than the line (nothing is withheld).

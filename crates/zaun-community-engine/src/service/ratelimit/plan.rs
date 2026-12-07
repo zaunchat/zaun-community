@@ -134,6 +134,10 @@ pub fn charges(
             bill.add(me, K::History, 1);
             bill.aggregate(community, K::History);
         }
+        C::MessageSearch(_) => {
+            bill.add(me, K::Search, 1);
+            bill.aggregate(community, K::Search);
+        }
         C::SyncEvents(_) | C::SyncSnapshot(_) | C::SyncResume(_) => {
             bill.add(me, K::Sync, 1);
             bill.aggregate(community, K::Sync);

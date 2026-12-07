@@ -21,6 +21,7 @@ pub const CATEGORIES: &[(&str, K)] = &[
     ("messages", K::Messages),
     ("attachments", K::Attachments),
     ("history", K::History),
+    ("search", K::Search),
     ("sync", K::Sync),
     ("reactions", K::Reactions),
     ("mentions", K::Mentions),
@@ -76,6 +77,12 @@ pub const DEFAULTS: &[(&str, K, u32, u64)] = &[
     ("member", K::History, 30, MINUTE),
     ("community", K::History, 600, MINUTE),
     ("host", K::History, 100, SECOND),
+    // `message.search` reads every channel's index under a time budget (§8.5): about one
+    // search every two seconds per member, and a host-wide ceiling well under what the
+    // budget allows the engine thread per second.
+    ("member", K::Search, 20, MINUTE),
+    ("community", K::Search, 300, MINUTE),
+    ("host", K::Search, 20, SECOND),
     ("member", K::Sync, 240, MINUTE),
     ("community", K::Sync, 6_000, MINUTE),
     ("host", K::Sync, 300, SECOND),

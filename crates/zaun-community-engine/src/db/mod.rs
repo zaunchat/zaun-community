@@ -6,6 +6,7 @@
 //! connection (ADR-0002).
 
 mod backfill;
+pub mod budget;
 mod error;
 mod file;
 pub mod incarnation;

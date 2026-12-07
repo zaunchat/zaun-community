@@ -28,6 +28,7 @@ pub enum ErrorCode {
     TimedOut,
     Banned,
     Busy,
+    QueryTimeout,
     ResyncRequired,
     /// A review bot refused a member's post or edit (§8.13 "Review"); `reason` says why.
     Blocked,
@@ -68,5 +69,7 @@ mod tests {
         // A blocked send answers its resend the same way (§7.3).
         assert!(ErrorCode::Blocked.is_recorded());
         assert!(ErrorCode::Forbidden.is_recorded());
+        // The same search would run out again: a client never retries it on its own.
+        assert!(ErrorCode::QueryTimeout.is_recorded());
     }
 }

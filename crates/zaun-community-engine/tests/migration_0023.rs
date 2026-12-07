@@ -1,5 +1,5 @@
-//! A 0.6 host's database (schema version 22) upgrades to migration 0023: every attachment it
-//! stored stays stored (kept), nothing lands in the trash, and the triggers still work.
+//! A 0.6 host's database (schema version 22) upgrades through migration 0023: every attachment
+//! it stored stays stored (kept), nothing lands in the trash, and the triggers still work.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
