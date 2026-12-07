@@ -41,24 +41,35 @@ impl Engine {
             member: Some((c, m)),
         };
         let charge = commands(sender, &env.kind);
-        if env.community_id != Some(c) || self.guard.limiter.charge(&charge, now).is_err() {
+        if env.community_id != Some(c) {
             return;
         }
+        let charged = self.guard.limiter.charge(&charge, now).is_ok();
         let Ok(cmd) = Command::parse(&env.kind, env.body.get())
             .and_then(|cmd| cmd.validate_at(now).map(|()| cmd))
         else {
             return;
         };
+        // A stop that follows a start is never dropped for the rate: it costs its token, but
+        // without it the others would see a typist who stopped (§10.5).
+        let stop_after_start = matches!(&cmd, Command::SignalTyping(b) if b.stopped)
+            && typing_channel(env, &cmd).is_some_and(|ch| self.guard.signals.is_typing(c, ch, m));
+        if !charged && !stop_after_start {
+            return;
+        }
         match &cmd {
             Command::SignalTyping(b) => {
-                let ch = match (env.channel_id, b.channel_id) {
-                    (Some(a), Some(b)) if a != b => return,
-                    (a, b) => a.or(b),
-                };
-                let Some(ch) = ch.filter(|ch| self.guard.signals.allow(c, m, Some(*ch), now))
-                else {
+                let Some(ch) = typing_channel(env, &cmd) else {
                     return;
                 };
+                if stop_after_start {
+                    self.guard.signals.stopped(c, ch, m);
+                    return self.flush_typing(now, out);
+                }
+                // A stop with nothing to stop changes nothing.
+                if b.stopped || !self.guard.signals.allow(c, m, Some(ch), now) {
+                    return;
+                }
                 // `off`: the channel takes no typing signals at all (§10.5).
                 let off = crate::repo::channels::get(self.db.conn(), c, ch)
                     .ok()
@@ -68,7 +79,7 @@ impl Engine {
                     return;
                 }
                 if self.authorize(sender, env, &cmd, Some(ch), now).is_some() {
-                    self.guard.signals.typed(c, ch, m);
+                    self.guard.signals.typed(c, ch, m, now);
                     self.flush_typing(now, out);
                 }
             }
@@ -135,5 +146,17 @@ impl Engine {
         };
         let mut ctx = Ctx::new(db, now, &self.host, &info, &session, Some(actor));
         dispatch(cmd, &mut ctx).ok()
+    }
+}
+
+/// The channel of a `signal.typing`: the envelope's or the body's (`None` when they differ or
+/// neither names one).
+fn typing_channel(env: &CommandEnvelope, cmd: &Command) -> Option<ChannelId> {
+    let Command::SignalTyping(b) = cmd else {
+        return None;
+    };
+    match (env.channel_id, b.channel_id) {
+        (Some(a), Some(b)) if a != b => None,
+        (a, b) => a.or(b),
     }
 }

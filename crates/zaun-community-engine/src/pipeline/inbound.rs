@@ -187,7 +187,7 @@ impl Engine {
             return;
         }
         if env.kind == "sync.ack" && self.fast_ack(tref, &env, now, out) {
-            return;
+            return self.release_typing(tref, out);
         }
         let reply = self.execute(tref, &env, request_id, now);
         let welcomed = env.kind == "session.hello" && reply.changes.hello.is_some();
@@ -208,7 +208,15 @@ impl Engine {
             conn.note_answered(answered);
         }
         self.hint_resume(tref, &env.kind, now, out);
-        let community = self.conns.get(tref).and_then(|s| s.binding).map(|b| b.0);
-        self.voice_after(&env.kind, community, now);
+        let binding = self.conns.get(tref).and_then(|s| s.binding);
+        // A post ends its author's typing in its channel, at once (§10.5).
+        if let (Some((c, m)), Some(ch), "message.send") =
+            (binding, env.channel_id, env.kind.as_str())
+        {
+            self.guard.signals.stopped(c, ch, m);
+            self.flush_typing(now, out);
+        }
+        self.release_typing(tref, out);
+        self.voice_after(&env.kind, binding.map(|b| b.0), now);
     }
 }

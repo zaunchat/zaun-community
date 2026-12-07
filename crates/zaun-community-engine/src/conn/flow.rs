@@ -84,6 +84,9 @@ pub struct Flow {
     pub signals_unacked: u32,
     /// A lost frame was hinted ([`LOST_MS`]); not again until the member catches up.
     lost_hinted: bool,
+    /// Typing lists that met backpressure, the newest per channel, sent once there is room
+    /// (§10.5). Eviction: one per channel, replaced by a newer list; emptied with the session.
+    pub typing_held: BTreeMap<ChannelId, String>,
 }
 
 impl Flow {
@@ -106,6 +109,7 @@ impl Flow {
             digest: Digest::default(),
             signals_unacked: 0,
             lost_hinted: false,
+            typing_held: BTreeMap::new(),
         }
     }
 

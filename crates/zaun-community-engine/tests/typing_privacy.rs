@@ -76,11 +76,15 @@ fn anonymous_typing_never_names_anyone_and_excludes_oneself() {
     let g = view_general(&mut net, &mut f);
     typed(&mut net, &mut f.members[0], &g);
     let owner = typing_seen(&mut net, &mut f.owner);
-    assert_eq!(owner, vec![json!({ "channel_id": g, "count": 1 })]);
+    assert_eq!(owner.len(), 1);
+    assert_eq!(
+        (&owner[0]["channel_id"], &owner[0]["count"]),
+        (&g, &json!(1))
+    );
+    assert!(owner[0].get("member_ids").is_none());
     // The typer gets nothing about itself.
     assert!(typing_seen(&mut net, &mut f.members[0]).is_empty());
-    // Members 1–4 type (member 0's has lapsed by then): the owner sees 4 capped to 3; a typer
-    // counts only the others.
+    // Members 1–4 type too: the owner sees 5 capped to 3; a typer counts only the others.
     for m in &mut f.members[1..] {
         typed(&mut net, m, &g);
     }
