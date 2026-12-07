@@ -4076,7 +4076,7 @@ dependencies = [
  "simplex-client",
  "tempfile",
  "thiserror",
- "toml 0.9.12+spec-1.1.0",
+ "toml 1.2.3+spec-1.1.0",
  "url",
  "zaun-bot-runtime",
  "zaun-community-engine",
