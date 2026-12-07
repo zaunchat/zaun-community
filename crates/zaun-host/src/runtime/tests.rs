@@ -137,46 +137,39 @@ fn only_post_quantum_connections_reach_the_engine() {
 }
 
 #[test]
-fn a_connection_that_loses_post_quantum_has_a_grace_then_is_closed() {
-    use super::transport_loops::PQ_GRACE_FRAMES;
+fn a_connection_without_post_quantum_carries_nothing_until_it_is_back() {
     use TransportEvent as E;
-    let mut script = vec![
+    let script = vec![
         E::Opened(6, true),
         E::Frame(6, "hi".into()),
-        // A ratchet re-sync: post-quantum is off until each side got a message, then on again.
+        // A ratchet re-sync: held, its frames dropped (classical), resumed once it is back.
         E::Changed(6, false),
-        E::Frame(6, "during".into()),
+        E::Frame(6, "classical".into()),
         E::Changed(6, true),
         E::Frame(6, "after".into()),
-        // Off for good: its grace runs out, and it is closed.
-        E::Changed(6, false),
     ];
-    let grace = usize::try_from(PQ_GRACE_FRAMES).unwrap();
-    script.extend((0..=grace).map(|i| E::Frame(6, format!("f{i}"))));
-    script.push(E::Frame(6, "late".into()));
     let (calls, seen) = finish(run_with(script.into_iter(), 0, None, Vec::new()));
-    let texts: Vec<_> = seen
-        .iter()
-        .filter_map(|i| match i {
-            Inbound::Text(_, t) => Some(t.clone()),
-            _ => None,
-        })
-        .collect();
     assert_eq!(
-        &texts[..3],
-        ["hi", "during", "after"],
-        "kept through the re-sync"
+        seen,
+        vec![
+            Inbound::Opened(r("6")),
+            Inbound::Text(r("6"), "hi".into()),
+            Inbound::PostQuantum(r("6"), false),
+            Inbound::PostQuantum(r("6"), true),
+            Inbound::Text(r("6"), "after".into()),
+        ]
     );
-    assert_eq!(texts.len(), 3 + grace, "{texts:?}");
-    assert_eq!(seen.last(), Some(&Inbound::Closed(r("6"))));
-    assert!(calls.contains(&Call::Remove(6)));
+    assert!(
+        !calls.iter().any(|c| matches!(c, Call::Remove(_))),
+        "kept: {calls:?}"
+    );
 }
 
 #[test]
-fn a_connection_re_announced_mid_re_sync_gets_the_grace() {
+fn a_connection_re_announced_mid_re_sync_is_held_before_it_opens() {
     use TransportEvent as E;
     let script = vec![
-        E::Frame(4, "hi".into()),
+        E::Frame(4, "classical".into()),
         E::Changed(4, true),
         E::Frame(4, "ok".into()),
     ];
@@ -184,8 +177,9 @@ fn a_connection_re_announced_mid_re_sync_gets_the_grace() {
     assert_eq!(
         seen,
         vec![
+            Inbound::PostQuantum(r("4"), false),
             Inbound::Opened(r("4")),
-            Inbound::Text(r("4"), "hi".into()),
+            Inbound::PostQuantum(r("4"), true),
             Inbound::Text(r("4"), "ok".into()),
         ]
     );

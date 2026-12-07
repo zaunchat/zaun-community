@@ -1,7 +1,7 @@
 //! Which connections reach the engine: the connection cap on address requests, and the
 //! post-quantum gate on every connection.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use crossbeam_channel::Sender;
 use zaun_community_engine::transport::Inbound;
@@ -34,23 +34,21 @@ pub(super) fn admit(port: &impl Port, request: i64, max: usize, log: Logger) {
 /// messages both ways. Any other connection is closed, and its frames are dropped.
 ///
 /// A connection that was post-quantum and reports it off (a ratchet re-sync, or a restart that
-/// re-announces it in the middle of one) gets a grace of [`PQ_GRACE_FRAMES`] frames: the
-/// re-synced ratchet's root comes from a hybrid X3DH with the KEM, and the KEM is on again in
-/// both directions once each side has received a message from the new ratchet. Past the grace
-/// it is closed as before.
+/// re-announces it in the middle of one) is kept, but carries nothing until the KEM is on in
+/// both directions again: its frames are dropped here, and the engine (told
+/// [`Inbound::PostQuantum`]) sends nothing on it and closes it if post-quantum is not back in
+/// time. The agents' own content-free `EREADY` exchange completes the re-sync and turns the KEM
+/// on both ways.
 #[derive(Default)]
 pub(super) struct Gate {
-    /// Connections the engine knows of (post-quantum, or within their grace).
+    /// Connections the engine knows of.
     open: HashSet<i64>,
     /// Connections closed for want of post-quantum; their removal is not passed on.
     refused: HashSet<i64>,
-    /// Open connections that lost post-quantum, and the frames each may still pass. Eviction:
-    /// when post-quantum is back, the grace runs out, or the connection closes.
-    degraded: HashMap<i64, u32>,
+    /// Open connections waiting for post-quantum. Eviction: when it is back, or the connection
+    /// closes.
+    degraded: HashSet<i64>,
 }
-
-/// Frames a connection that lost post-quantum may still pass while its ratchet settles.
-pub(crate) const PQ_GRACE_FRAMES: u32 = 32;
 
 impl Gate {
     fn refuse(&mut self, port: &impl Port, id: i64, log: Logger) {
@@ -83,61 +81,53 @@ impl Gate {
     }
 
     /// `Opened` for a connection re-announced after a restart: one the engine knew. Without
-    /// post-quantum it is in the middle of a ratchet re-sync, so it gets the grace.
-    pub(super) fn reopened(&mut self, id: i64, pq: bool, log: Logger) -> Option<Inbound> {
-        if !pq {
-            self.degrade(id, log);
+    /// post-quantum it is in the middle of a ratchet re-sync: the engine hears that first, so
+    /// it sends nothing on it, not even the restart's nudge.
+    pub(super) fn reopened(&mut self, id: i64, pq: bool, log: Logger) -> Vec<Inbound> {
+        let mut out = Vec::new();
+        if !pq && self.degraded.insert(id) {
+            log.warn(format_args!(
+                "connection {id}: no post-quantum ratchet in both directions (a re-sync?); \
+                 nothing goes on it until it is back"
+            ));
+            out.push(Inbound::PostQuantum(transport_ref(id), false));
         }
         self.refused.remove(&id);
         self.open.insert(id);
-        Some(Inbound::Opened(transport_ref(id)))
+        out.push(Inbound::Opened(transport_ref(id)));
+        out
     }
 
-    /// An open connection's post-quantum state changed: off starts its grace, on ends it.
+    /// An open connection's post-quantum state changed: the engine holds or resumes it.
     pub(super) fn changed(&mut self, id: i64, pq: bool, log: Logger) -> Option<Inbound> {
-        if pq {
-            if self.degraded.remove(&id).is_some() {
-                log.info(format_args!(
-                    "connection {id}: post-quantum both ways again"
-                ));
-            }
-        } else if self.open.contains(&id) {
-            self.degrade(id, log);
+        if !self.open.contains(&id) {
+            return None;
         }
-        None
-    }
-
-    fn degrade(&mut self, id: i64, log: Logger) {
-        if let std::collections::hash_map::Entry::Vacant(e) = self.degraded.entry(id) {
+        let changed = if pq {
+            self.degraded.remove(&id)
+        } else {
+            self.degraded.insert(id)
+        };
+        if !changed {
+            return None;
+        }
+        if pq {
+            log.info(format_args!(
+                "connection {id}: post-quantum both ways again"
+            ));
+        } else {
             log.warn(format_args!(
                 "connection {id}: no post-quantum ratchet in both directions (a re-sync?); \
-                 {PQ_GRACE_FRAMES} frames of grace"
+                 nothing goes on it until it is back"
             ));
-            e.insert(PQ_GRACE_FRAMES);
         }
+        Some(Inbound::PostQuantum(transport_ref(id), pq))
     }
 
-    /// Whether a frame from `id` reaches the engine: an open connection's, while a degraded
-    /// one has grace left. One that runs out is closed, and the engine hears `Closed`.
-    pub(super) fn frame(
-        &mut self,
-        port: &impl Port,
-        id: i64,
-        log: Logger,
-    ) -> Result<(), Option<Inbound>> {
-        if !self.open.contains(&id) {
-            return Err(None);
-        }
-        let Some(left) = self.degraded.get_mut(&id) else {
-            return Ok(());
-        };
-        if *left > 0 {
-            *left -= 1;
-            return Ok(());
-        }
-        self.degraded.remove(&id);
-        self.refuse(port, id, log);
-        Err(Some(Inbound::Closed(transport_ref(id))))
+    /// Whether a frame from `id` reaches the engine: an open connection's with post-quantum
+    /// both ways. One sent without it is dropped (the client sends it again).
+    pub(super) fn frame(&self, id: i64) -> bool {
+        self.open.contains(&id) && !self.degraded.contains(&id)
     }
 
     pub(super) fn admits(&self, id: i64) -> bool {
@@ -170,6 +160,7 @@ pub(super) fn reannounce(
     }
     friends.into_iter().all(|(id, pq)| {
         gate.reopened(id, pq, log)
-            .is_none_or(|input| inbound.send(input).is_ok())
+            .into_iter()
+            .all(|input| inbound.send(input).is_ok())
     })
 }
