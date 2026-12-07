@@ -90,6 +90,8 @@ pub const SEARCH_CHANNELS_MAX: usize = 25;
 pub const SEARCH_FILTERS_MAX: usize = 32;
 /// `message.search`: matches counted exactly; above it `total` is this and `total_capped`.
 pub const SEARCH_TOTAL_CAP: u32 = 1_000;
+/// `message.search` `relevance`: the newest readable matches ranked; its pages end there.
+pub const SEARCH_RELEVANCE_POOL: u32 = 500;
 /// `message.search`: highlight ranges per hit.
 pub const SEARCH_HIGHLIGHTS_MAX: usize = 32;
 /// `message.search`: `cursor` bytes.

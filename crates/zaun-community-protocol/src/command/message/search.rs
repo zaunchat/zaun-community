@@ -85,7 +85,8 @@ pub enum SearchSort {
     Newest,
     /// Oldest first.
     Oldest,
-    /// Best match first (BM25), newest first among equals.
+    /// Best match first, newest first among equals: BM25 over the newest 500 readable
+    /// matches, with statistics from those matches alone; its pages end after them.
     Relevance,
 }
 

@@ -151,3 +151,50 @@ fn restrict_expensive_refuses_a_search_but_not_the_exempt() {
     assert_eq!(refused["error"]["reason"], "lockdown");
     assert_eq!(find(&mut net, &mut f.owner, "lynx").1, 1);
 }
+
+#[test]
+fn relevance_never_moves_with_what_the_member_cannot_read() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Oracle", 1);
+    let g = f.general;
+    post(&mut net, &mut f.owner, g, "foo foo bar");
+    post(&mut net, &mut f.owner, g, "foo bar bar");
+    let order = |net: &mut Net, f: &mut support::Fixture| {
+        let body = json!({ "content": "foo bar", "sort": "relevance" });
+        search_kit::texts(&search_kit::search(net, &mut f.members[0], body))
+    };
+    let before = order(&mut net, &mut f);
+    // Text the member cannot see: with the index's host-wide statistics, `bar` would become
+    // common and the order would flip.
+    let staff = channel_denying(&mut net, &mut f.owner, "staff", P::VIEW_CHANNEL);
+    for i in 0..60 {
+        post(&mut net, &mut f.owner, staff, &format!("bar {i}"));
+    }
+    assert_eq!(order(&mut net, &mut f), before);
+    assert_eq!(before.len(), 2);
+}
+
+#[test]
+fn a_member_who_loses_view_channel_finds_nothing_there_any_more() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Revoked", 1);
+    let g = f.general;
+    post(&mut net, &mut f.owner, g, "kestrel nest");
+    assert_eq!(find(&mut net, &mut f.members[0], "kestrel").1, 1);
+    let m0 = f.members[0].member.unwrap();
+    let hide = json!({
+        "set": [{ "target": { "t": "member", "c": m0 }, "allow": "0",
+                  "deny": P::VIEW_CHANNEL.bits().to_string() }],
+        "remove": [],
+    });
+    ok(&f
+        .owner
+        .call(&mut net, "channel.permissions.update", Some(g), hide));
+    assert_eq!(find(&mut net, &mut f.members[0], "kestrel").1, 0);
+    let named = call(
+        &mut net,
+        &mut f.members[0],
+        json!({ "content": "kestrel", "channel_ids": [g] }),
+    );
+    assert_eq!(code(&named), "NOT_FOUND");
+}

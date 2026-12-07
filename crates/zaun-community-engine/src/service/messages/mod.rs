@@ -7,5 +7,6 @@ pub(crate) mod history;
 pub(crate) mod mentions;
 pub(crate) mod search;
 mod search_hits;
+mod search_rank;
 mod search_reach;
 pub(crate) mod send;

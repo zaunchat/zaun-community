@@ -3,7 +3,10 @@
 //! With words the index drives the join (`CROSS JOIN` fixes the order) and streams rowids,
 //! which are docs, so newest- and oldest-first need no sort. Without words SQLite picks the
 //! path (a community's docs in order, or an author's messages). Every access condition is in
-//! the statement, so `LIMIT`, the count and the ranking only ever see readable messages.
+//! the statement, so `LIMIT` and the count only ever see readable messages. Relevance pages
+//! here as newest first: the caller ranks a pool of the newest matches itself
+//! (`service::messages::search_rank`), never with FTS5's `bm25()`, whose statistics span the
+//! host-wide index.
 
 use rusqlite::{Connection, params_from_iter};
 use zaun_community_protocol::command::message::SearchSort;
@@ -105,7 +108,6 @@ pub fn page(
     let key = if words { "f.rowid" } else { "s.doc" };
     sql.push(&match sort {
         SearchSort::Oldest => format!(" ORDER BY {key}"),
-        SearchSort::Relevance if words => " ORDER BY f.rank, f.rowid DESC".to_owned(),
         SearchSort::Newest | SearchSort::Relevance => format!(" ORDER BY {key} DESC"),
     });
     sql.arg(" LIMIT ?", i64::from(limit).into());

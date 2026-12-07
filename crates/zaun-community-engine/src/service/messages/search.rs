@@ -18,6 +18,7 @@ use crate::repo::search::query::{self, Start, doc_range};
 use crate::service::common::budget::{Budget, json_len};
 use crate::service::lockdown::query::{lockdown_denial, restricts_expensive};
 use crate::service::messages::search_hits::Hits;
+use crate::service::messages::search_rank::{POOL, rank};
 use crate::service::messages::search_reach::reach;
 
 /// `message.search`.
@@ -82,7 +83,20 @@ fn run(
         docs: doc_range(body.after, body.before),
     };
     let limit = body.page_size();
-    let rows = query::page(ctx.tx, &filter, sort, start, limit + 1)?;
+    let rows = match (sort, start) {
+        (SearchSort::Relevance, start) => {
+            let pool = query::page(ctx.tx, &filter, SearchSort::Newest, Start::First, POOL)?;
+            let skip = match start {
+                Start::Skip(n) => usize::try_from(n).unwrap_or(usize::MAX),
+                Start::First | Start::After(_) => 0,
+            };
+            let ranked = rank(pool, words).into_iter().skip(skip);
+            ranked.take(limit as usize + 1).collect()
+        }
+        (SearchSort::Newest | SearchSort::Oldest, start) => {
+            query::page(ctx.tx, &filter, sort, start, limit + 1)?
+        }
+    };
     let counted = query::count(ctx.tx, &filter, SEARCH_TOTAL_CAP)?;
     let hits = Hits {
         reach: &reach,
