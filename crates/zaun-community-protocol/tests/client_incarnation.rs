@@ -87,11 +87,10 @@ fn a_new_incarnation_drops_the_cursors_and_resyncs_every_stream() {
     // The host was restored from a backup while the client was away.
     host.incarnation = Incarnation::from_bytes([0x2d; 16]);
     s.hello(NOW).unwrap();
-    // A resume pipelined behind the hello carries the old cursors.
-    let resume = s.cursors().resume_bodies().remove(0);
-    s.send_behind_hello(&resume, NOW).unwrap();
+    // The resume pipelined behind the hello carries the old cursors.
     let sent = host.take(&mut s);
     assert_eq!(sent.len(), 2);
+    assert_eq!(sent[1].kind, "sync.resume");
     let events = feed(
         &mut s,
         host.welcome(&sent[0], Some(&g), Some(binding(&g)), None),

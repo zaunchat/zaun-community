@@ -1,5 +1,6 @@
 //! One connection to one host (§6): state, outbound queue and accessors.
 
+mod catch_up;
 mod connection;
 mod incarnation;
 mod outbound;

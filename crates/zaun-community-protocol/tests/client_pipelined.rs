@@ -41,9 +41,12 @@ fn a_snapshot_goes_behind_the_hello_and_is_answered_after_the_welcome() {
     s.hello(NOW).unwrap();
     let id = s.send_behind_hello(&part(), NOW).unwrap();
     let sent = host.take(&mut s);
-    assert_eq!(sent.len(), 2, "hello and the snapshot together");
-    assert_eq!(sent[0].kind, "session.hello");
-    assert_eq!(sent[1].kind, "sync.snapshot");
+    let kinds: Vec<&str> = sent.iter().map(|e| e.kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        ["session.hello", "sync.resume", "sync.snapshot"],
+        "hello, its catch-up and the snapshot together"
+    );
     let binding = Binding {
         community_id: g.community_id(),
         member_id: member_id(),

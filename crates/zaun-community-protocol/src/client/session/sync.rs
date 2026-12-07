@@ -62,9 +62,11 @@ impl Session {
         }
         let mut new_ahead = false;
         for head in &page.new {
-            let key = Key::Channel(head.channel_id);
-            release(self.cursors.raise(key, head.floor), out);
-            new_ahead |= head.head_seq > self.cursors.channel(&head.channel_id).unwrap_or(0);
+            let id = head.channel_id;
+            release(self.cursors.raise(Key::Channel(id), head.floor), out);
+            self.cursors.note_head(id, head.head_seq);
+            // A channel in the background is read once viewed (§10.5); any other now.
+            new_ahead |= !self.cursors.in_background(id) && self.cursors.behind(&id);
         }
         for resync in &page.resync {
             self.resync(resync.stream, resync.channel_id, out);

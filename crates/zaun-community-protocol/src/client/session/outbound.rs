@@ -14,7 +14,8 @@ const SIGNAL_PREFIX: &str = "signal.";
 
 impl Session {
     /// Sends `session.hello` with a fresh nonce (§6.2). Call it first, and again after every
-    /// reconnect; commands then wait for the new welcome and are resent after it (§6.3).
+    /// reconnect; commands then wait for the new welcome and are resent after it (§6.3). A
+    /// bound session sends `sync.resume` right behind it.
     ///
     /// SPEC: `community_id` is "unbound only"; it is sent when the session has no binding
     /// and is `null` otherwise.
@@ -47,6 +48,7 @@ impl Session {
         self.held_sent = body.held_descriptor;
         self.state = SessionState::AwaitingWelcome;
         self.welcome = None;
+        self.resume_behind_hello(now_ms)?;
         Ok(id)
     }
 
@@ -178,7 +180,7 @@ impl Session {
     }
 
     /// Serialises once, frames, queues and records a tracked request.
-    fn submit<B: Body>(
+    pub(super) fn submit<B: Body>(
         &mut self,
         body: &B,
         community: Option<CommunityId>,
