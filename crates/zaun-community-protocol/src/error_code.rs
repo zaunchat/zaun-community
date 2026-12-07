@@ -40,11 +40,7 @@ impl ErrorCode {
     pub const fn is_recorded(self) -> bool {
         !matches!(
             self,
-            Self::Busy
-                | Self::QueryTimeout
-                | Self::RateLimited
-                | Self::Internal
-                | Self::SlowmodeActive
+            Self::Busy | Self::RateLimited | Self::Internal | Self::SlowmodeActive
         )
     }
 }
@@ -65,5 +61,7 @@ mod tests {
         );
         assert!(!ErrorCode::Busy.is_recorded());
         assert!(ErrorCode::Forbidden.is_recorded());
+        // The same search would run out again: a client never retries it on its own.
+        assert!(ErrorCode::QueryTimeout.is_recorded());
     }
 }

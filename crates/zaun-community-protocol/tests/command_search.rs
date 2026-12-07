@@ -93,3 +93,10 @@ fn kinds_and_orders_are_plain_strings() {
     assert!(!Command::MessageSearch(s.clone()).is_mutating());
     assert!(!Command::MessageSearch(s).is_channel_scoped());
 }
+
+#[test]
+fn a_query_timeout_is_final_and_never_retried_by_the_client() {
+    // A client retries exactly the errors that are not recorded (`BUSY`, `RATE_LIMITED`, …).
+    let e = zaun_community_protocol::envelope::ErrorBody::query_timeout();
+    assert!(e.is_recorded());
+}
