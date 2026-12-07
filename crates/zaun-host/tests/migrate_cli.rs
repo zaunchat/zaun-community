@@ -10,6 +10,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use zaun_community_engine::clock::SystemClock;
 use zaun_community_engine::export::{Record, RecordSource};
+use zaun_community_engine::transport::FileRef;
 use zaun_community_engine::transport::{Inbound, TransportRef};
 use zaun_community_engine::{CreationPolicy, Engine, EngineConfig};
 use zaun_community_protocol::client::member::{ReauthTarget, reauth_body};
@@ -21,8 +22,12 @@ use zaun_community_protocol::crypto::{SecretKey, content_hash};
 use zaun_community_protocol::framing::{
     FragId, Inbound as Frame, Pushed, Reassembler, classify, encode,
 };
+use zaun_community_protocol::ids::AttachmentId;
 use zaun_community_protocol::ids::{Challenge, ChannelId, CommunityId, HostId, Nonce, RequestId};
+use zaun_host::files::relay::relay_name;
 use zaun_host::keyfile;
+use zaun_host::keys::passphrase::Passphrase;
+use zaun_host::layout::Layout;
 use zaun_host::lock::StoreLock;
 
 const ADDRESS: &str = "simplex:/contact#/?v=2&smp=test";
@@ -436,6 +441,21 @@ fn a_community_is_purged_through_the_command_line() {
     let files = a.join("simplex").join("zaun-attachments").join(&c);
     std::fs::create_dir_all(&files).unwrap();
     std::fs::write(files.join("photo"), b"bytes").unwrap();
+    // A member's relay-only file the host took over: its sender description is in the SimpleX
+    // store, and its attachment in the trash.
+    let file = FileRef {
+        community: made.c,
+        attachment: AttachmentId::from_bytes([6; 16]),
+    };
+    adopted_upload(&a, &relay_name(file));
+    rusqlite::Connection::open(a.join("host.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO attachment_trash (community_id, attachment_id) VALUES (?1, ?2)",
+            rusqlite::params![made.c.as_bytes(), file.attachment.as_bytes()],
+        )
+        .unwrap();
+    assert_eq!(stored_uploads(&a), [relay_name(file)]);
     let purge = ["purge", "--data-dir", a_s, "--community", &c, "--yes"];
     // Refused while a host holds the store, and without --yes.
     {
@@ -449,10 +469,62 @@ fn a_community_is_purged_through_the_command_line() {
 
     assert_eq!(cli(&purge), ExitCode::SUCCESS);
     assert!(!files.exists(), "the attachment files went too");
+    assert!(stored_uploads(&a).is_empty(), "the adopted upload went too");
     let mut on_disk = std::fs::read(a.join("host.db")).unwrap();
     on_disk.extend(std::fs::read(a.join("host.db-wal")).unwrap_or_default());
     assert!(!on_disk.windows(10).any(|w| w == b"moving day"));
     // Gone: a second purge finds nothing; compact still works.
     assert_eq!(cli(&purge), ExitCode::FAILURE);
     assert_eq!(cli(&["compact", "--data-dir", a_s]), ExitCode::SUCCESS);
+}
+
+/// A file server nothing answers: no request of these tests reaches the network.
+const XFTP: &str = "xftp://LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=@127.0.0.1:1";
+
+fn store_client(dir: &Path) -> simplex_client::ClientBuilder {
+    let layout = Layout::new(dir);
+    let pass = Passphrase::read_file(&layout.passphrase_file()).unwrap();
+    simplex_client::Client::builder(layout.simplex_dir()).key(pass.expose())
+}
+
+/// Takes over a one-chunk upload on [`XFTP`] as `name` in `dir`'s SimpleX store, as the host
+/// does for a relay-only file, then stops the client.
+fn adopted_upload(dir: &Path, name: &str) {
+    use simplex_client::xftp::CHUNK_SIZE_0;
+    use simplex_client::xftp::description::{
+        ChunkReplica, FileChunk, FileDescription, Party, encode_description,
+    };
+    let sender = encode_description(&FileDescription {
+        party: Party::Sender,
+        size: u64::from(CHUNK_SIZE_0),
+        digest: vec![3; 64],
+        key: vec![4; 32],
+        nonce: vec![5; 24],
+        chunk_size: CHUNK_SIZE_0,
+        chunks: vec![FileChunk {
+            chunk_no: 1,
+            chunk_size: CHUNK_SIZE_0,
+            digest: vec![7; 32],
+            replicas: vec![ChunkReplica {
+                server: XFTP.parse().unwrap(),
+                replica_id: vec![1; 24],
+                replica_key: vec![2; 48],
+            }],
+        }],
+        redirect: None,
+    });
+    let server = simplex_client::agent::testing::FakeSmp::new();
+    let client = store_client(dir)
+        .name("host")
+        .start_in_memory_with_file_servers(&server, &[XFTP.to_owned()])
+        .unwrap();
+    let sender = simplex_client::types::model::SenderDescription::new(sender);
+    client
+        .adopt_upload(name, sender, "a.png", 1_000, Some(4_000_000_000))
+        .unwrap();
+    client.close();
+}
+
+fn stored_uploads(dir: &Path) -> Vec<String> {
+    store_client(dir).stored_uploads().unwrap()
 }

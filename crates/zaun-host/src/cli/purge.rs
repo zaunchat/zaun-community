@@ -41,7 +41,9 @@ pub(super) fn purge(config: &FileConfig, community: &str, yes: bool) -> Result<(
     // community's uploads would delete nothing.
     let store_dir = layout.simplex_dir();
     let passphrase = if store_dir.join(CHAT_DB).exists() {
-        Some(Passphrase::resolve(config)?.0)
+        let (p, _) = Passphrase::resolve(config)?;
+        SimplexTransport::stored(&store_dir, &p)?;
+        Some(p)
     } else {
         None
     };

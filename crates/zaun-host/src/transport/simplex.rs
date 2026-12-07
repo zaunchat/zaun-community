@@ -95,6 +95,21 @@ impl SimplexTransport {
         self.client.close();
     }
 
+    /// The names of the uploads the store on `store_dir` holds while no client runs on it;
+    /// opening it checks the passphrase and that no client has it.
+    ///
+    /// # Errors
+    /// [`TransportError`] when the store is open elsewhere or does not open.
+    pub fn stored(
+        store_dir: &Path,
+        passphrase: &Passphrase,
+    ) -> Result<Vec<String>, TransportError> {
+        Client::builder(store_dir)
+            .key_zeroizing(Zeroizing::new(passphrase.expose().to_owned()))
+            .stored_uploads()
+            .map_err(|e| describe(&e))
+    }
+
     /// Forgets the uploads of `files` in the store on `store_dir` while no client runs on it
     /// (`zaun-host purge`): a relay-only file's adopted sender description and the host's own
     /// upload of a kept file leave the store, without starting the client (which would
