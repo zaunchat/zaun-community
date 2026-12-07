@@ -38,6 +38,45 @@ fn past_the_held_limit_open_publishes_unreviewed_and_closed_refuses() {
 }
 
 #[test]
+fn past_the_community_limit_nobody_else_waits() {
+    // 200 held at once per community: 40 members holding 5 each.
+    let (mut net, _files, mut f, _cards) = setup(0, 1);
+    let ch = f.general;
+    let link = support::invite(&mut net, &mut f.owner);
+    let mut members: Vec<_> = (0..41)
+        .map(|i| {
+            // Joins through one invitation are paced (`invite_redeem`).
+            net.advance(5_000);
+            let mut m = net.connect(&format!("m{i}"));
+            ok(&m.redeem(&mut net, f.genesis.community_id, &link, &format!("m{i}")));
+            m
+        })
+        .collect();
+    let mut last = members.pop().unwrap();
+    for m in &mut members {
+        for i in 0..PER_MEMBER {
+            // The channel's `messages` rate paces 200 posts; its waits are milliseconds,
+            // far below the bots' deadline.
+            loop {
+                match post(&mut net, m, ch, &format!("held {i}")).1 {
+                    None => break,
+                    Some(r) if r["error"]["code"] == "RATE_LIMITED" => {
+                        net.clock
+                            .advance(r["error"]["retry_after_ms"].as_u64().unwrap());
+                    }
+                    Some(r) => panic!("{r}"),
+                }
+            }
+        }
+    }
+    assert_eq!(reviews(&mut net).len(), 200);
+    net.clock.advance(1_000);
+    let (_, now) = post(&mut net, &mut last, ch, "the 201st");
+    ok(&now.expect("open: published at once, unreviewed"));
+    assert!(reviews(&mut net).is_empty());
+}
+
+#[test]
 fn a_bot_without_the_review_grant_is_never_asked() {
     let (mut net, files, mut f, _cards) = setup(1, 0);
     bot_kit::WORLD.with(|w| *w.borrow_mut() = "zaun:bot/bot@0.4.0".to_owned());
