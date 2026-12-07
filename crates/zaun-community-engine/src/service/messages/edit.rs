@@ -10,6 +10,7 @@ use crate::repo::messages::MessageRecord;
 use crate::repo::{attachments, interactions, messages};
 use crate::service::common::error::body_error;
 use crate::service::interactions::post::component_files;
+use crate::service::interactions::shared::bots_only;
 use crate::service::messages::mentions::replace_on_edit;
 use crate::service::messages::send::{channel_of, embed_pictures, within_json_max};
 
@@ -27,15 +28,19 @@ pub(crate) fn live_message(
 
 /// `message.edit`: author only. New mentions replace the old ones, honoured as `message.send`
 /// honours them; naming anyone needs `SEND_MESSAGES` (clearing them does not). New embeds
-/// need `EMBED_LINKS` and may show only attachments already on the message; the edited
-/// message must keep content, an attachment or an embed.
+/// are for bots only and need `EMBED_LINKS`, and may show only attachments already on the
+/// message; removing them (`[]`) needs neither. The edited message must keep content, an
+/// attachment or an embed.
 ///
 /// # Errors
 /// `NOT_FOUND`, `FORBIDDEN`, `TIMED_OUT`, `BAD_REQUEST`, `PAYLOAD_TOO_LARGE`, `INTERNAL`.
 pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
     let (view, msg) = live_message(ctx, body.message_id)?;
+    let new_embeds = body.embeds.as_ref().is_some_and(|e| !e.is_empty());
+    // Before the permission check, as in `message.send`.
+    bots_only(ctx, new_embeds, "embeds")?;
     let mut cond = Permissions::empty();
-    if body.embeds.as_ref().is_some_and(|e| !e.is_empty()) {
+    if new_embeds {
         cond |= Permissions::SEND_MESSAGES | Permissions::EMBED_LINKS;
     }
     // An edit's mentions notify like a new message's.

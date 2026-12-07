@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 use zaun_community_protocol::ids::{BotId, ChannelId};
 
-use crate::support::{Client, Fixture, Net, code, community, ok};
+use crate::support::{Client, Fixture, Net, code, community, mark_external_bot, ok};
 
 /// The community, the bot (member 0) and a person (member 1).
 pub struct World {
@@ -39,23 +39,8 @@ impl World {
 
     fn on(mut net: Net) -> Self {
         let fx = community(&mut net, "ix", 2);
-        let bot_id = BotId::random().unwrap();
-        let db = rusqlite::Connection::open(&net.path).unwrap();
-        let c = fx.genesis.community_id;
-        let m = fx.members[0].member.unwrap();
-        db.execute(
-            "UPDATE members SET bot_id = ?3 WHERE community_id = ?1 AND member_id = ?2",
-            rusqlite::params![c.as_bytes(), m.as_bytes(), bot_id.as_bytes()],
-        )
-        .unwrap();
-        db.execute(
-            "INSERT INTO bots (community_id, bot_id, member_id, kind, app_id, name, version, signed, \
-             grants, state, installed_at, updated_at, granted_at) VALUES \
-             (?1, ?2, ?3, 'external', 'org.example.test', 'Test', '', 0, \
-             '{\"permissions\":\"0\",\"capabilities\":{}}', 'enabled', 0, 0, 0)",
-            rusqlite::params![c.as_bytes(), bot_id.as_bytes(), m.as_bytes()],
-        )
-        .unwrap();
+        let bot_id =
+            mark_external_bot(&net, fx.genesis.community_id, fx.members[0].member.unwrap());
         Self { net, fx, bot_id }
     }
 

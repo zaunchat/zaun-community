@@ -4,10 +4,13 @@
 //! crate's own client.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
+mod bots;
 mod client;
 mod genesis;
 mod session;
 
+#[allow(unused_imports)]
+pub use bots::mark_external_bot;
 #[allow(unused_imports)]
 pub use client::{Client, code, ok};
 #[allow(unused_imports)]
