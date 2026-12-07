@@ -116,7 +116,12 @@ fn typing_reaches_only_viewers_and_is_throttled_and_coalesced() {
     f.owner.pull(&mut net);
     let seen = f.owner.events_of("signal.typing");
     assert_eq!(seen.len(), 2);
-    assert_eq!(seen[1]["body"]["member_ids"], json!([f.members[1].member]));
+    // The whole list: member 0 still types (its signal is 3 s old, it expires at 6 s).
+    assert_eq!(
+        seen[1]["body"]["member_ids"],
+        json!([f.members[0].member, f.members[1].member])
+    );
+    assert!(seen[1]["body"]["typing_seq"].as_u64() > seen[0]["body"]["typing_seq"].as_u64());
     assert_eq!(
         count(
             &net,

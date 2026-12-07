@@ -3,7 +3,7 @@
 use super::{Session, SessionState};
 use crate::client::ClientError;
 use crate::client::outbound::{envelope_text, frame};
-use crate::client::pending::{Origin, Pending};
+use crate::client::pending::Origin;
 use crate::command::Body;
 use crate::command::session::{Hello, Versions};
 use crate::crypto;
@@ -14,7 +14,8 @@ const SIGNAL_PREFIX: &str = "signal.";
 
 impl Session {
     /// Sends `session.hello` with a fresh nonce (§6.2). Call it first, and again after every
-    /// reconnect; commands then wait for the new welcome and are resent after it (§6.3).
+    /// reconnect; commands then wait for the new welcome and are resent after it (§6.3). A
+    /// bound session sends `sync.resume` right behind it.
     ///
     /// SPEC: `community_id` is "unbound only"; it is sent when the session has no binding
     /// and is `null` otherwise.
@@ -42,11 +43,13 @@ impl Session {
         // A new session resumes from the cursors; a refused ack's retry is not held over
         // (its channels stay marked for the next ack).
         self.ack_retry_ms = None;
+        self.rehello_at = None;
         let id = self.submit(&body, None, None, Origin::Hello(nonce), now_ms)?;
         self.hello_sent = Some((id, nonce));
         self.held_sent = body.held_descriptor;
         self.state = SessionState::AwaitingWelcome;
         self.welcome = None;
+        self.resume_behind_hello(now_ms)?;
         Ok(id)
     }
 
@@ -146,6 +149,7 @@ impl Session {
         for body in self.cursors.resume_bodies() {
             ids.push(self.submit(&body, community, None, Origin::Resume, now_ms)?);
             self.resumes_in_flight += 1;
+            self.stats.resumes += 1;
         }
         Ok(ids)
     }
@@ -158,10 +162,11 @@ impl Session {
     ) -> Result<RequestId, ClientError> {
         let community = self.community_id();
         self.check_ready(community)?;
+        self.stats.resumes += 1;
         self.submit(body, community, None, Origin::Resume, now_ms)
     }
 
-    fn check_ready(&self, community: Option<CommunityId>) -> Result<(), ClientError> {
+    pub(super) fn check_ready(&self, community: Option<CommunityId>) -> Result<(), ClientError> {
         match &self.state {
             SessionState::Ready => {}
             SessionState::Failed(e) => return Err(ClientError::Failed(e.clone())),
@@ -173,47 +178,6 @@ impl Session {
             (Some(b), Some(c)) if b.community_id != c => Err(ClientError::WrongCommunity),
             _ => Ok(()),
         }
-    }
-
-    /// Serialises once, frames, queues and records a tracked request.
-    fn submit<B: Body>(
-        &mut self,
-        body: &B,
-        community: Option<CommunityId>,
-        channel: Option<ChannelId>,
-        origin: Origin,
-        now_ms: u64,
-    ) -> Result<RequestId, ClientError> {
-        // Silent past the host's activity window: catch up first, in the same flush, so the
-        // host reads the resume before the command (§10.5).
-        if !matches!(origin, Origin::Hello(_) | Origin::Resume) && self.silent_too_long(now_ms) {
-            self.resume_request(now_ms)?;
-        }
-        let id = RequestId::random()?;
-        let text = envelope_text(body, Some(id), community, channel)?;
-        self.transmit.extend(frame(&text, self.config.text_budget)?);
-        self.sent_ms = Some(now_ms);
-        // A due ack goes with the command, in the same flush (§10.5).
-        if self.state == SessionState::Ready
-            && !matches!(origin, Origin::Hello(_))
-            && self.ack_retry_ms.is_none()
-            && self.ack.due(now_ms)
-        {
-            self.send_acks()?;
-        }
-        let pending = Pending {
-            kind: B::NAME,
-            community,
-            text,
-            origin,
-            first_ms: now_ms,
-            attempt: 1,
-            next_ms: self.config.retry.next_at(now_ms, 1, None),
-            refused: false,
-            early: false,
-        };
-        self.pending.insert(id, pending);
-        Ok(id)
     }
 }
 

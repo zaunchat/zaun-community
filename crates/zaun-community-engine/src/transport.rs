@@ -69,6 +69,9 @@ pub enum Inbound {
     Text(TransportRef, String),
     /// The connection was removed by either side.
     Closed(TransportRef),
+    /// The connection's ratchet has the post-quantum KEM on in both directions (`true`) or no
+    /// longer (`false`, a ratchet re-sync): while off, nothing is sent on it (ADR-0017).
+    PostQuantum(TransportRef, bool),
     /// A peer offers a file. The engine answers [`Control::ReceiveFile`] only for a pending
     /// upload of that connection's member with this caption and size; it ignores the rest.
     FileOffered {

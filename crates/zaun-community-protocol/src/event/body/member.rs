@@ -68,8 +68,11 @@ pub struct MembershipUpdated {
     pub until: Option<u64>,
 }
 
-/// `signal.typing` live event (§10.5): `{channel_id, member_ids}` in a `named` channel,
-/// `{channel_id, count}` in an `anonymous` one (who is typing is never sent there).
+/// `signal.typing` live event (§10.5): the channel's whole list of others typing, which
+/// replaces the one before: `{channel_id, typing_seq, member_ids}` in a `named` channel,
+/// `{channel_id, typing_seq, count}` in an `anonymous` one (who is typing is never sent
+/// there). An empty list (no `member_ids`, or `count` 0) means nobody. A list whose
+/// `typing_seq` is not above the last one applied for the channel is stale.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TypingSignal {
     /// The channel.
@@ -81,6 +84,9 @@ pub struct TypingSignal {
     /// more" ([`TYPING_COUNT_CAP`](crate::limits::TYPING_COUNT_CAP)).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<u32>,
+    /// Increases with every list the host sends for any channel.
+    #[serde(default)]
+    pub typing_seq: u64,
 }
 
 /// `signal.presence` live event (§10.5): `{presences: [PresenceSignal]}`, the members whose

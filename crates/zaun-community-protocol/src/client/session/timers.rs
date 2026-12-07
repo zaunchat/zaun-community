@@ -34,11 +34,22 @@ impl Session {
                 kind: pending.kind,
             });
         }
-        for id in due.resend {
+        // Offline, a resend would only queue behind the first copy; back online, a few at a
+        // time (`budget.rs`).
+        let resend = if self.transport_up {
+            due.resend
+        } else {
+            Vec::new()
+        };
+        for id in resend {
+            if !self.budget.take(now_ms) {
+                break;
+            }
             if let Err(e) = self.resend(&id, now_ms) {
                 out.push(ClientEvent::ProtocolError(ProtocolError::AutoSend(e)));
             }
         }
+        self.rehello_due(now_ms, &mut out);
         if let Err(e) = self.keep_alive(now_ms) {
             out.push(ClientEvent::ProtocolError(ProtocolError::AutoSend(e)));
         }
@@ -91,6 +102,7 @@ impl Session {
         p.next_ms = retry.next_at(now_ms, p.attempt, None);
         p.refused = false;
         self.transmit.extend(messages);
+        self.stats.resends += 1;
         self.sent_ms = Some(now_ms);
         Ok(())
     }
@@ -108,6 +120,7 @@ impl Session {
             }
             let channels = body.channels.iter().map(|c| c.channel_id).collect();
             self.ack_ids.push_back((id, channels));
+            self.stats.acks += 1;
         }
         self.ack.reset();
         self.ack_ripe_ms = None;
@@ -123,10 +136,12 @@ impl Session {
             .map_or_else(|| self.ack.due(now_ms), |at| now_ms >= at)
     }
 
-    /// The host refused the ack at `ack_ids[index]` (§10.5). `RATE_LIMITED` marks its
-    /// channels for the next ack and schedules one new ack, built from the cursors as they
-    /// are then, `retry_after_ms` later (the retry policy's first delay without a hint); it
-    /// is reported as [`ClientEvent::Retrying`]. Other refusals are dropped as before.
+    /// The host refused the ack at `ack_ids[index]` (§10.5). A transient refusal
+    /// (`RATE_LIMITED`, `BUSY`, `INTERNAL`) marks its channels for the next ack and schedules
+    /// one new ack, built from the cursors as they are then, `retry_after_ms` later (the
+    /// retry policy's first refused delay without a hint); it is reported as
+    /// [`ClientEvent::Retrying`]. `HELLO_REQUIRED` (the host restarted) says hello again.
+    /// Other refusals are dropped.
     pub(super) fn ack_refused(
         &mut self,
         index: usize,
@@ -134,7 +149,10 @@ impl Session {
         now_ms: u64,
         out: &mut Vec<ClientEvent>,
     ) {
-        if error.code != ErrorCode::RateLimited {
+        if error.code == ErrorCode::HelloRequired {
+            return self.lost_by_host(now_ms, out);
+        }
+        if !crate::client::retry::is_transient(&error) {
             return;
         }
         let Some((request_id, channels)) = self.ack_ids.get_mut(index) else {

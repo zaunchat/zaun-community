@@ -140,6 +140,7 @@ impl Session {
                     received: seq,
                 }));
                 self.gap_pending = true;
+                self.stats.gaps += 1;
             }
         }
     }
@@ -150,12 +151,7 @@ impl Session {
         if self.state != SessionState::Ready || self.binding.is_none() {
             return;
         }
-        for body in std::mem::take(&mut self.follow_ups) {
-            match self.submit_resume(&body, now_ms) {
-                Ok(_) => self.resumes_in_flight += 1,
-                Err(e) => out.push(ClientEvent::ProtocolError(ProtocolError::AutoSend(e))),
-            }
-        }
+        self.send_follow_ups(now_ms, out);
         if (self.gap_pending || self.resume_owed) && self.resumes_in_flight == 0 {
             self.gap_pending = false;
             self.resume_owed = false;

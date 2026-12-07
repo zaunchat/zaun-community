@@ -52,6 +52,14 @@ pub struct Session {
     pub(super) heard_ms: Option<u64>,
     /// When this session last sent a command, ack or signal (the keep-alive, §10.5).
     pub(super) sent_ms: Option<u64>,
+    /// Whether the transport can reach a relay (`transport.rs`); resends wait while not.
+    pub(super) transport_up: bool,
+    /// Resends at once after an outage, at most (`budget.rs`).
+    pub(super) budget: crate::client::budget::ResendBudget,
+    /// When to say hello again because the host restarted (`lost.rs`).
+    pub(super) rehello_at: Option<u64>,
+    /// What the session sent on its own (`stats.rs`).
+    pub(super) stats: super::SessionStats,
 }
 
 impl fmt::Debug for Session {
@@ -99,6 +107,10 @@ impl Session {
             transmit: VecDeque::new(),
             heard_ms: None,
             sent_ms: None,
+            transport_up: true,
+            budget: crate::client::budget::ResendBudget::default(),
+            rehello_at: None,
+            stats: super::SessionStats::default(),
         }
     }
 
@@ -170,6 +182,16 @@ impl Session {
     /// Every queued transport text, in order.
     pub fn drain_transmit(&mut self) -> Vec<String> {
         self.transmit.drain(..).collect()
+    }
+
+    /// Keeps at most the `max` newest queued texts, while the caller holds them back (a
+    /// connection waiting for post-quantum): the oldest go first. Nothing tracked is lost: the
+    /// session resends unanswered requests, and acks carry the cursors again. Returns how many
+    /// were dropped.
+    pub fn hold_transmit(&mut self, max: usize) -> usize {
+        let extra = self.transmit.len().saturating_sub(max);
+        self.transmit.drain(..extra);
+        extra
     }
 
     /// The bound community, else the configured target.

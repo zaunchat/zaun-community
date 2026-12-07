@@ -11,6 +11,11 @@ use crate::transport::TransportRef;
 
 use crate::conn::flow::Flow;
 
+/// How long a connection that lost post-quantum (a ratchet re-sync) waits for it to come back
+/// before it is closed. The re-sync's `EREADY` exchange, which restores it, takes a relay round
+/// trip or two.
+pub const PQ_WAIT_MS: u64 = 60_000;
+
 /// Most idempotency records kept for one unbound connection (§7.3, `(connection, request_id)`).
 pub const UNBOUND_RECORDS: usize = 32;
 /// A host challenge is valid for 10 minutes (§6.2).
@@ -95,6 +100,10 @@ pub struct ConnState {
     /// Why the member was removed, on a closing connection that waits for its client's next
     /// hello to say so again (§6.1).
     pub removed: Option<RemovalReason>,
+    /// Since when the ratchet lacks the post-quantum KEM both ways (a re-sync): nothing is sent
+    /// meanwhile, pushes wait in the flow queue, and the connection closes at
+    /// [`PQ_WAIT_MS`] (`pq.rs`).
+    pub pq_off_since: Option<u64>,
     /// Listed among the connections the engine's next pass looks at (`touched.rs`).
     pub(super) touched: bool,
     /// The time of this connection's live entry among the timers (`timers.rs`).
@@ -121,6 +130,7 @@ impl ConnState {
             answered: VecDeque::new(),
             flow: Flow::new(window),
             removed: None,
+            pq_off_since: None,
             touched: false,
             timer_at: None,
         }
@@ -134,6 +144,12 @@ impl ConnState {
             && !self.closing
             && !self.flow.stalled
             && self.flow.active(now)
+    }
+
+    /// Whether a frame may be sent now: never while post-quantum is off (ADR-0017).
+    #[must_use]
+    pub const fn quantum_safe(&self) -> bool {
+        self.pq_off_since.is_none()
     }
 
     /// The current challenge if still valid at `now`.

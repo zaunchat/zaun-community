@@ -56,6 +56,8 @@ pub fn session(community: Option<CommunityId>) -> Session {
 pub fn config(community: Option<CommunityId>) -> SessionConfig {
     let mut config = SessionConfig::new(ExpectedHost::Key(key(HOST).public_key()), community);
     config.dialled = Dialled::Address(ADDRESS.into());
+    // Exact delays: the jitter has tests of its own (`client_backoff.rs`).
+    config.retry = zaun_community_protocol::client::RetryPolicy::EXACT;
     config
 }
 

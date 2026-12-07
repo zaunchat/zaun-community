@@ -19,7 +19,8 @@ impl Engine {
     /// A known reference is re-announced (the SimpleX adapter re-announces every existing
     /// contact after a restart): its row and binding are kept; only the in-memory transport
     /// state is reset (reassembler, an empty in-flight window, not stalled, no recent
-    /// answers). The client is expected to send `session.hello` again.
+    /// answers). A bound connection is sent `HELLO_REQUIRED` without a `request_id`, so its
+    /// client says `session.hello` again at once.
     pub(crate) fn on_opened(&mut self, tref: &TransportRef, now: u64, out: &mut Effects) {
         if tref.0.starts_with(crate::bot_policy::BOT_REF_PREFIX) {
             self.open_bot(tref, now, out);
@@ -30,7 +31,14 @@ impl Engine {
             conn.flow.start_session(now);
             // What was sent before the transport restarted may not have reached the client.
             conn.answered.clear();
+            let bound = conn.binding.is_some() && !conn.closing;
             self.conns.reset_reassembler(tref, open_creation);
+            // A bound client that stayed connected does not know the host restarted, and an
+            // idle one would wait for its next keep-alive to learn it (§6.3): tell it now.
+            if bound {
+                let nudge = ResponseEnvelope::error(None, ErrorBody::hello_required());
+                self.respond(tref, &nudge, out);
+            }
             return;
         }
         if self.conns.unbound_count() >= UNBOUND_CAP {
@@ -179,7 +187,7 @@ impl Engine {
             return;
         }
         if env.kind == "sync.ack" && self.fast_ack(tref, &env, now, out) {
-            return;
+            return self.release_typing(tref, out);
         }
         let reply = self.execute(tref, &env, request_id, now);
         let welcomed = env.kind == "session.hello" && reply.changes.hello.is_some();
@@ -201,7 +209,15 @@ impl Engine {
             conn.note_answered(answered);
         }
         self.hint_resume(tref, &env.kind, now, out);
-        let community = self.conns.get(tref).and_then(|s| s.binding).map(|b| b.0);
-        self.voice_after(&env.kind, community, now);
+        let binding = self.conns.get(tref).and_then(|s| s.binding);
+        // A post ends its author's typing in its channel, at once (§10.5).
+        if let (Some((c, m)), Some(ch), "message.send") =
+            (binding, env.channel_id, env.kind.as_str())
+        {
+            self.guard.signals.stopped(c, ch, m);
+            self.flush_typing(now, out);
+        }
+        self.release_typing(tref, out);
+        self.voice_after(&env.kind, binding.map(|b| b.0), now);
     }
 }

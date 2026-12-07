@@ -38,15 +38,20 @@ fn typing_events_name_members_or_count_them() {
     let named = parse(json!({ "channel_id": A, "member_ids": [A] }));
     assert_eq!(named.member_ids.len(), 1);
     assert_eq!(named.count, None);
-    let anonymous = parse(json!({ "channel_id": A, "count": 3 }));
+    let anonymous = parse(json!({ "channel_id": A, "count": 3, "typing_seq": 7 }));
     assert!(anonymous.member_ids.is_empty());
-    assert_eq!(anonymous.count, Some(3));
+    assert_eq!((anonymous.count, anonymous.typing_seq), (Some(3), 7));
     let written = serde_json::to_value(&anonymous).unwrap();
     assert_eq!(
         written,
-        json!({ "channel_id": A, "count": 3 }),
+        json!({ "channel_id": A, "count": 3, "typing_seq": 7 }),
         "no member_ids key"
     );
+    // A stop: `stopped`, written only when set.
+    let stop = Command::parse("signal.typing", &json!({ "stopped": true }).to_string()).unwrap();
+    assert!(matches!(stop, Command::SignalTyping(t) if t.stopped));
+    let start = zaun_community_protocol::command::signal::Typing::default();
+    assert_eq!(serde_json::to_value(start).unwrap(), json!({}));
 }
 
 #[test]

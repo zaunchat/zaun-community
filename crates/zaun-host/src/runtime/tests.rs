@@ -123,37 +123,70 @@ fn only_post_quantum_connections_reach_the_engine() {
         E::Opened(5, false),
         E::Frame(5, "x".into()),
         E::Closed(5),
-        // A post-quantum one that later loses it: closed once, frames after that dropped.
-        E::Opened(6, true),
-        E::Frame(6, "hi".into()),
-        E::Changed(6, true),
-        E::Changed(6, false),
-        E::Frame(6, "late".into()),
-        E::Closed(6),
         // A frame from a connection never announced.
         E::Frame(8, "who".into()),
     ];
-    let friends = vec![(4, false), (7, true)];
+    let friends = vec![(7, true)];
     let (calls, seen) = finish(run_with(script.into_iter(), 0, None, friends));
-    let opened = |id: &str| Inbound::Opened(r(id));
-    assert_eq!(
-        seen,
-        vec![
-            opened("7"),
-            opened("6"),
-            Inbound::Text(r("6"), "hi".into()),
-            Inbound::Closed(r("6")),
-        ]
-    );
+    assert_eq!(seen, vec![Inbound::Opened(r("7"))]);
     let removed: Vec<_> = calls
         .iter()
         .filter(|c| matches!(c, Call::Remove(_)))
         .collect();
+    assert_eq!(removed, [&Call::Remove(5)]);
+}
+
+#[test]
+fn a_connection_without_post_quantum_carries_nothing_until_it_is_back() {
+    use TransportEvent as E;
+    let script = vec![
+        E::Opened(6, true),
+        E::Frame(6, "hi".into()),
+        // A ratchet re-sync: held, its frames dropped (classical), resumed once it is back.
+        E::Changed(6, false),
+        E::Frame(6, "classical".into()),
+        E::Changed(6, true),
+        E::Frame(6, "after".into()),
+    ];
+    let (calls, seen) = finish(run_with(script.into_iter(), 0, None, Vec::new()));
     assert_eq!(
-        removed,
-        [&Call::Remove(4), &Call::Remove(5), &Call::Remove(6)]
+        seen,
+        vec![
+            Inbound::Opened(r("6")),
+            Inbound::Text(r("6"), "hi".into()),
+            Inbound::PostQuantum(r("6"), false),
+            Inbound::PostQuantum(r("6"), true),
+            Inbound::Text(r("6"), "after".into()),
+        ]
     );
-    assert!(calls.contains(&Call::Send(6, "re:hi".into())));
+    assert!(
+        !calls.iter().any(|c| matches!(c, Call::Remove(_))),
+        "kept: {calls:?}"
+    );
+}
+
+#[test]
+fn a_connection_re_announced_mid_re_sync_is_held_before_it_opens() {
+    use TransportEvent as E;
+    let script = vec![
+        E::Frame(4, "classical".into()),
+        E::Changed(4, true),
+        E::Frame(4, "ok".into()),
+    ];
+    let (calls, seen) = finish(run_with(script.into_iter(), 0, None, vec![(4, false)]));
+    assert_eq!(
+        seen,
+        vec![
+            Inbound::PostQuantum(r("4"), false),
+            Inbound::Opened(r("4")),
+            Inbound::PostQuantum(r("4"), true),
+            Inbound::Text(r("4"), "ok".into()),
+        ]
+    );
+    assert!(
+        !calls.iter().any(|c| matches!(c, Call::Remove(_))),
+        "{calls:?}"
+    );
 }
 
 #[test]

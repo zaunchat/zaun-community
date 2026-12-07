@@ -168,8 +168,11 @@ fn an_inactive_member_that_missed_events_is_told_when_it_speaks() {
     ok(&m.call(&mut net, "community.get", None, json!({})));
     m.pull(&mut net);
     assert_eq!(hints(m), 1);
-    // A member that catches up with `sync.resume` first needs no hint.
+    // A member that catches up with `sync.resume` first needs no further hint (it stalled on
+    // what was in flight from joining while away, and was told then).
     let other = &mut f.members[1];
+    other.pull(&mut net);
+    let told = hints(other);
     ok(&other.call(
         &mut net,
         "sync.resume",
@@ -178,5 +181,24 @@ fn an_inactive_member_that_missed_events_is_told_when_it_speaks() {
     ));
     ok(&other.call(&mut net, "community.get", None, json!({})));
     other.pull(&mut net);
-    assert_eq!(hints(other), 0);
+    assert_eq!(hints(other), told);
+}
+
+#[test]
+fn an_idle_member_that_stalls_is_told_at_once() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Idle stall", 1);
+    let ch = f.general;
+    post(&mut net, &mut f.owner, ch, 2);
+    f.members[0].pull(&mut net);
+    assert_eq!(hints(&f.members[0]), 0);
+    // It never acks and never speaks: away, its queue holding what it was sent.
+    net.advance(zaun_community_engine::conn::STALL_MS + 1_000);
+    let m = &mut f.members[0];
+    m.pull(&mut net);
+    assert_eq!(hints(m), 1, "told when it stalled, not when it next speaks");
+    // Speaking within the minute does not repeat it.
+    ok(&m.call(&mut net, "community.get", None, json!({})));
+    m.pull(&mut net);
+    assert_eq!(hints(m), 1);
 }

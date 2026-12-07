@@ -45,15 +45,15 @@ pub fn read(
                 log.debug(format_args!("connection {id} opened"));
                 gate.opened(port, id, pq, log)
             }
-            TransportEvent::Changed(id, pq) => gate.changed(port, id, pq, log),
-            TransportEvent::Frame(id, frame) if gate.admits(id) => {
+            TransportEvent::Changed(id, pq) => gate.changed(id, pq, log),
+            TransportEvent::Frame(id, frame) if gate.frame(id) => {
                 limits.silence.heard();
                 log.debug(format_args!("connection {id}: {} bytes in", frame.len()));
                 Some(Inbound::Text(transport_ref(id), frame))
             }
             TransportEvent::Frame(id, _) => {
                 log.debug(format_args!(
-                    "connection {id}: frame dropped (not admitted)"
+                    "connection {id}: frame dropped (not admitted, or no post-quantum)"
                 ));
                 None
             }

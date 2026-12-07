@@ -19,6 +19,7 @@
 //! and byte-identical body (§6.3, §7.3), and the caller sends [`Session::resume_request`].
 
 mod ack;
+mod budget;
 mod config;
 mod cursors;
 mod decode;
@@ -30,16 +31,22 @@ pub mod member;
 mod outbound;
 pub mod owner;
 mod pending;
+mod prepared;
 mod retry;
 mod session;
 mod welcome;
 
+pub use budget::{RESEND_BURST, RESEND_REFILL_MS};
 pub use config::{ExpectedHost, SessionConfig};
 pub use cursors::{Cursor, CursorTable, Viewing};
 pub use decode::decode_response;
 pub use defaults::{CLIENT_CAPABILITIES, DEFAULT_TEXT_BUDGET, EVENTS_BATCH_TYPE};
 pub use error::{BuildError, ClientError, WelcomeError};
 pub use event::{ClientEvent, Gap, ProtocolError, ReceivedEvent, Response};
-pub use retry::RetryPolicy;
-pub use session::{ACK_LINGER_MS, KEEP_ALIVE_MS, RESUME_AFTER_SILENCE_MS, Session, SessionState};
+pub use prepared::Prepared;
+pub use retry::{RetryPolicy, jitter};
+pub use session::{
+    ACK_LINGER_MS, INTERNAL_TRIES, KEEP_ALIVE_MS, REHELLO_SPREAD_MS, RESUME_AFTER_SILENCE_MS,
+    Session, SessionState, SessionStats,
+};
 pub use welcome::{Dialled, VerifiedWelcome};

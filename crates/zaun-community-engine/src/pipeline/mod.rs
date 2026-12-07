@@ -8,6 +8,7 @@ mod idem;
 mod inbound;
 mod limits;
 mod outcome;
+mod pq;
 mod reply;
 mod send;
 mod signal_push;

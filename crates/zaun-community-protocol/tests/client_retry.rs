@@ -47,6 +47,7 @@ fn unanswered_command_is_resent_on_schedule_byte_identical() {
         assert_eq!(commands(&mut s), original, "retry after {delay} ms");
         t += delay;
     }
+    assert_eq!(s.stats().resends, 6, "every resend is counted");
 }
 
 /// While the host is still sending (an answer of several fragments, events), its answer is

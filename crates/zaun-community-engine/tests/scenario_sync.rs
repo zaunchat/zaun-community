@@ -22,7 +22,7 @@ fn an_offline_member_catches_up_gaplessly_with_sync_resume() {
     assert_eq!(f.members[0].events_of("message.created").len(), 1);
     // Away for six minutes: no longer active, so nothing is pushed (§10.5).
     net.advance(6 * 60_000);
-    let before = f.members[0].events.len();
+    let before = f.members[0].events_of("message.created").len();
     for i in 2..=5 {
         ok(&f.owner.call(
             &mut net,
@@ -33,9 +33,9 @@ fn an_offline_member_catches_up_gaplessly_with_sync_resume() {
     }
     f.members[0].pull(&mut net);
     assert_eq!(
-        f.members[0].events.len(),
+        f.members[0].events_of("message.created").len(),
         before,
-        "inactive members get no pushes"
+        "inactive members get no pushes (only the stall's resume hint)"
     );
     // Reconnect: hello, then resume from the cursor it has.
     let m = &mut f.members[0];

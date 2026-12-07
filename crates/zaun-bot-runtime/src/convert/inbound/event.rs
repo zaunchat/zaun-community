@@ -103,6 +103,13 @@ pub(crate) fn event(v: &Value, dms: &HashSet<String>) -> Event {
         "role.created" => Event::RoleCreated(role(body)),
         "role.updated" => Event::RoleUpdated(role(body)),
         "role.deleted" => Event::RoleDeleted(body.str_of("role_id")),
+        // An empty typing list (everyone stopped) is no start: bots get none.
+        "signal.typing" if ids(body, "member_ids").is_empty() && body.u64_of("count") == 0 => {
+            Event::Other(RawEvent {
+                kind: kind.clone(),
+                json: body.to_string(),
+            })
+        }
         "signal.typing" => Event::TypingStarted(Typing {
             channel_id: body.str_of("channel_id"),
             member_ids: ids(body, "member_ids"),
@@ -145,6 +152,10 @@ mod tests {
         let typing = json!({"type": "signal.typing",
             "body": {"channel_id": "C", "member_ids": ["A"]}});
         assert!(matches!(event(&typing, &dms), Event::TypingStarted(t) if t.member_ids == ["A"]));
+        // The host's empty list (everyone stopped) is no typing start.
+        let stopped = json!({"type": "signal.typing",
+            "body": {"channel_id": "C", "typing_seq": 9}});
+        assert!(matches!(event(&stopped, &dms), Event::Other(r) if r.kind == "signal.typing"));
         let dm = json!({"type": "dm.created", "body": {"channel_id": "D", "name": "dm",
             "kind": {"t": "dm"}, "participants": ["A", "B"], "position": 0}});
         assert!(matches!(

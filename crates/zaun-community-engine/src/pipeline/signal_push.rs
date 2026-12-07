@@ -83,9 +83,10 @@ impl Engine {
         }
     }
 
-    /// Sends the coalesced `signal.typing` events that are due.
+    /// Sends the `signal.typing` lists that are due: each viewer gets the channel's whole list
+    /// without itself, and one that saw others typing gets the empty list once they stopped.
     pub(crate) fn flush_typing(&mut self, now: u64, out: &mut Effects) {
-        for (c, ch, typers) in self.guard.signals.take_due(now) {
+        for (c, ch, seq, before, typers) in self.guard.signals.take_due(now) {
             let online = self.online(c, now);
             if online.is_empty() {
                 continue;
@@ -138,13 +139,19 @@ impl Engine {
                 })
                 .collect();
             for (tref, id) in targets {
-                let member_ids: Vec<MemberId> =
-                    typers.iter().copied().filter(|t| *t != id).collect();
-                let Some(event) = typing_event(ch, mode, member_ids) else {
+                let others = |l: &[MemberId]| -> Vec<MemberId> {
+                    l.iter().copied().filter(|t| *t != id).collect()
+                };
+                let member_ids = others(&typers);
+                // Nobody else typed before or now: nothing changed for this viewer.
+                if member_ids.is_empty() && others(&before).is_empty() {
+                    continue;
+                }
+                let Some(event) = typing_event(ch, mode, member_ids, seq) else {
                     continue;
                 };
                 if let Ok(json) = event_envelope(&event, c, Some(ch), "live", now, None) {
-                    self.send_signal(&tref, &json, out);
+                    self.send_typing(&tref, ch, json, out);
                 }
             }
         }
@@ -165,22 +172,50 @@ impl Engine {
 
     /// Sends a signal outside the in-flight window; dropped under backpressure, and once
     /// [`SIGNALS_UNACKED_MAX`] signal-only messages went since the member's last ack or
-    /// command (§10.5): a member that went away is not sent past its SMP queue.
-    fn send_signal(&mut self, tref: &TransportRef, json: &str, out: &mut Effects) {
+    /// command (§10.5): a member that went away is not sent past its SMP queue. Returns
+    /// whether it went.
+    fn send_signal(&mut self, tref: &TransportRef, json: &str, out: &mut Effects) -> bool {
         let messages = frame(json, self.host.text_budget);
         let cost = u32::try_from(messages.len()).unwrap_or(u32::MAX);
         let Some(conn) = self.conns.get_mut(tref) else {
-            return;
+            return false;
         };
         let capped = conn.flow.signals_unacked.saturating_add(cost) > SIGNALS_UNACKED_MAX;
-        if capped || !conn.flow.queue.is_empty() || !conn.flow.fits(cost) {
-            return;
+        let held = !conn.flow.queue.is_empty() || !conn.flow.fits(cost) || !conn.quantum_safe();
+        if capped || held {
+            return false;
         }
         conn.flow.signals_unacked += cost;
         out.send.extend(messages.into_iter().map(|text| Outbound {
             to: tref.clone(),
             text,
         }));
+        true
+    }
+
+    /// Sends channel `ch`'s typing list, or under backpressure holds it in place of the one
+    /// held before (§10.5): the newest list is the one that must get through.
+    fn send_typing(&mut self, tref: &TransportRef, ch: ChannelId, json: String, out: &mut Effects) {
+        let sent = self.send_signal(tref, &json, out);
+        if let Some(conn) = self.conns.get_mut(tref) {
+            if sent {
+                conn.flow.typing_held.remove(&ch);
+            } else {
+                conn.flow.typing_held.insert(ch, json);
+            }
+        }
+    }
+
+    /// Sends the typing lists `tref` holds, now that an ack or a command may have made room.
+    pub(crate) fn release_typing(&mut self, tref: &TransportRef, out: &mut Effects) {
+        let held = self
+            .conns
+            .get_mut(tref)
+            .map(|c| std::mem::take(&mut c.flow.typing_held))
+            .unwrap_or_default();
+        for (ch, json) in held {
+            self.send_typing(tref, ch, json, out);
+        }
     }
 }
 
@@ -254,13 +289,10 @@ fn wrap(around: &(String, String), texts: &[String]) -> std::rc::Rc<str> {
     format!("{}{}{}", around.0, texts.join(","), around.1).into()
 }
 
-/// The `signal.typing` a viewer gets for the `others` typing (never themselves): their ids in a
-/// `named` channel, only how many (1, 2, or 3 for "three or more") in an `anonymous` one;
-/// nothing when nobody else types or the channel is `off`.
-fn typing_event(ch: ChannelId, mode: TypingMode, others: Vec<MemberId>) -> Option<Event> {
-    if others.is_empty() {
-        return None;
-    }
+/// The `signal.typing` list a viewer gets for the `others` typing (never themselves): their
+/// ids in a `named` channel, only how many (0 to 3, 3 for "three or more") in an `anonymous`
+/// one; empty when nobody else types; nothing in an `off` channel.
+fn typing_event(ch: ChannelId, mode: TypingMode, others: Vec<MemberId>, seq: u64) -> Option<Event> {
     let (member_ids, count) = match mode {
         TypingMode::Named => (others, None),
         TypingMode::Anonymous => {
@@ -273,6 +305,7 @@ fn typing_event(ch: ChannelId, mode: TypingMode, others: Vec<MemberId>) -> Optio
         channel_id: ch,
         member_ids,
         count,
+        typing_seq: seq,
     }))
 }
 

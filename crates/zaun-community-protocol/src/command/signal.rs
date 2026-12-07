@@ -14,7 +14,9 @@ pub use crate::limits::ACTIVITY_MAX;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NoResponse {}
 
-/// `signal.typing { channel_id }` (§10.5).
+/// `signal.typing { channel_id, stopped? }` (§10.5): a start (or a refresh, every 3 s while
+/// typing goes on), or with `stopped` a stop (the draft emptied, the message was sent, the
+/// composer lost focus).
 ///
 /// SPEC: the body names `channel_id`, which a channel-scoped envelope also carries; it is
 /// optional here as for the channel commands.
@@ -23,6 +25,9 @@ pub struct Typing {
     /// The channel typed in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel_id: Option<ChannelId>,
+    /// The member stopped typing: the host drops it from the channel's list at once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stopped: bool,
 }
 
 /// `signal.presence` (§10.5): `{ status?, activity?, viewing? }`, at least one of `status`
