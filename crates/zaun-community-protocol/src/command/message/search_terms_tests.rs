@@ -18,7 +18,7 @@ fn words_phrases_and_prefixes_are_told_apart() {
             term(&["hello"], false),
             term(&["big", "world"], false),
             term(&["hel"], true),
-            // A one-letter prefix would expand to most of the index: a whole word instead.
+            // A short prefix reads as a whole word (`message.search` refuses it).
             term(&["a"], false),
             term(&["don", "t"], false),
             // An unterminated quote runs to the end.
@@ -57,6 +57,20 @@ fn a_phrase_highlights_its_whole_run() {
 
 #[test]
 fn highlights_merge_and_stop_at_the_cap() {
-    let h = highlights("aa aa aa aa", &terms("aa aa*"), 2);
-    assert_eq!(h, [[0, 2], [3, 5]]);
+    let h = highlights("aaa aaa aaa aaa", &terms("aaa aaa*"), 2);
+    assert_eq!(h, [[0, 3], [4, 7]]);
+}
+
+#[test]
+fn a_prefix_needs_three_scalars_before_its_star() {
+    assert_eq!(short_prefix("a*"), Some("a*"));
+    assert_eq!(short_prefix("hello ab*"), Some("ab*"));
+    // The last word counts: `don't*` is `don` followed by the prefix `t`.
+    assert_eq!(short_prefix("don't*"), Some("don't*"));
+    assert_eq!(short_prefix("abc*"), None);
+    assert_eq!(short_prefix("été*"), None, "scalars, not bytes");
+    // Not a prefix at all: quoted, a bare star, a star after punctuation.
+    assert_eq!(short_prefix(r#""ab*""#), None);
+    assert_eq!(short_prefix("* ab!*"), None);
+    assert_eq!(short_prefix("ab"), None);
 }

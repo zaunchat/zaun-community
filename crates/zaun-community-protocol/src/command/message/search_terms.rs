@@ -55,20 +55,36 @@ fn fold(c: char) -> impl Iterator<Item = char> {
 /// The terms of `content`, in order: a `"…"` run is a phrase (a missing closing quote ends
 /// it at the end); any other whitespace-separated chunk is a word, or a phrase when
 /// punctuation splits it (`don't`). A chunk ending in `*` is a prefix when its last word has
-/// at least [`SEARCH_PREFIX_MIN`] scalars. Chunks without a letter or digit are dropped.
+/// at least [`SEARCH_PREFIX_MIN`] scalars (a shorter one, which [`short_prefix`] finds and
+/// `message.search` refuses, reads as a whole word). Chunks without a letter or digit are
+/// dropped.
 #[must_use]
 pub fn terms(content: &str) -> Vec<Term> {
     let mut out = Vec::new();
     for (chunk, quoted) in chunks(content) {
         let words: Vec<String> = words(chunk).into_iter().map(|(_, _, w)| w).collect();
         let Some(last) = words.last() else { continue };
-        let prefix = !quoted
-            && chunk.ends_with('*')
-            && chunk.trim_end_matches('*').ends_with(char::is_alphanumeric)
-            && last.chars().count() >= SEARCH_PREFIX_MIN;
+        let prefix = starred(chunk, quoted) && last.chars().count() >= SEARCH_PREFIX_MIN;
         out.push(Term { words, prefix });
     }
     out
+}
+
+/// The first chunk of `content` written as a prefix (`ab*`) whose last word has fewer than
+/// [`SEARCH_PREFIX_MIN`] scalars before the `*`: such a prefix would expand to most of the
+/// index, so `message.search` refuses it (`BAD_REQUEST{field: "content"}`) and a client marks
+/// it before sending.
+#[must_use]
+pub fn short_prefix(content: &str) -> Option<&str> {
+    chunks(content).into_iter().find_map(|(chunk, quoted)| {
+        let last = words(chunk).pop()?;
+        (starred(chunk, quoted) && last.2.chars().count() < SEARCH_PREFIX_MIN).then_some(chunk)
+    })
+}
+
+/// Whether an unquoted `chunk` asks for a prefix: a `*` right after a letter or digit.
+fn starred(chunk: &str, quoted: bool) -> bool {
+    !quoted && chunk.ends_with('*') && chunk.trim_end_matches('*').ends_with(char::is_alphanumeric)
 }
 
 /// The raw chunks of `content` and whether each was quoted.

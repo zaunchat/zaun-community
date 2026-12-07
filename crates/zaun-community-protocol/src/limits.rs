@@ -80,8 +80,9 @@ pub const SEARCH_PAGE: usize = 25;
 pub const SEARCH_CONTENT_MAX: usize = 256;
 /// `message.search`: words and phrases in `content`.
 pub const SEARCH_TERMS_MAX: usize = 10;
-/// `message.search`: least scalars before a prefix's `*`; a shorter prefix is a whole word.
-pub const SEARCH_PREFIX_MIN: usize = 2;
+/// `message.search`: least scalars of a prefix's last word before its `*`; a shorter prefix
+/// is `BAD_REQUEST{field: "content"}`.
+pub const SEARCH_PREFIX_MIN: usize = 3;
 /// `message.search`: entries of each of `author_ids` and `mentions`.
 pub const SEARCH_MEMBERS_MAX: usize = 10;
 /// `message.search`: entries of `channel_ids`.

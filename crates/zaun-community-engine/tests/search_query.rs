@@ -36,6 +36,11 @@ fn words_phrases_and_prefixes_match_as_the_syntax_says() {
         0,
         "nor anything else of FTS5's syntax"
     );
+    assert_eq!(count("qui*"), 3, "three letters make a prefix");
+    // A shorter prefix would expand to most of the index: refused, not widened.
+    let short = call(&mut net, &mut f.owner, json!({ "content": "brown qu*" }));
+    assert_eq!(code(&short), "BAD_REQUEST", "{short}");
+    assert_eq!(short["error"]["field"], "content", "{short}");
 }
 
 #[test]

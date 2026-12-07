@@ -47,6 +47,19 @@ fn a_search_names_something_to_look_for() {
 }
 
 #[test]
+fn a_prefix_needs_three_letters_or_digits_before_its_star() {
+    for short in ["a*", "ab*", "hello zz*", "don't*", "\"phrase\" é*"] {
+        assert_eq!(field_of(&json!({"content": short})), "content", "{short}");
+    }
+    // Even beside a filter that alone would be a search.
+    let with_filter = json!({"content": "ab*", "has": ["image"]});
+    assert_eq!(field_of(&with_filter), "content");
+    for fine in ["abc*", "été*", "ab", "\"ab*\"", "ab !*"] {
+        parse(&json!({"content": fine})).unwrap_or_else(|e| panic!("{fine}: {e:?}"));
+    }
+}
+
+#[test]
 fn every_list_and_the_filters_together_are_bounded() {
     assert_eq!(field_of(&json!({"author_ids": ids(11)})), "author_ids");
     assert_eq!(field_of(&json!({"mentions": ids(11)})), "mentions");

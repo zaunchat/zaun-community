@@ -2,7 +2,7 @@
 
 use crate::prelude::*;
 
-use super::search_terms::{terms, within_limit};
+use super::search_terms::{short_prefix, terms, within_limit};
 use crate::limits::{
     SEARCH_CHANNELS_MAX, SEARCH_CONTENT_MAX, SEARCH_CURSOR_MAX, SEARCH_FILTERS_MAX,
     SEARCH_MEMBERS_MAX, SEARCH_PAGE, SEARCH_TERMS_MAX,
@@ -119,7 +119,14 @@ impl Search {
 impl Validate for Search {
     fn validate(&self) -> Result<(), BodyError> {
         check::opt_text("content", self.content.as_deref(), (0, SEARCH_CONTENT_MAX))?;
-        let found = terms(self.content.as_deref().unwrap_or(""));
+        let content = self.content.as_deref().unwrap_or("");
+        if short_prefix(content).is_some() {
+            return Err(BodyError::bad(
+                "content",
+                "a prefix needs 3 letters or digits before its *",
+            ));
+        }
+        let found = terms(content);
         if !within_limit(&found) {
             return Err(BodyError::too_large("content", SEARCH_TERMS_MAX));
         }
