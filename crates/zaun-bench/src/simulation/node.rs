@@ -4,7 +4,7 @@
 //! simulation's own memory stays small next to the engine's.
 
 use zaun_community_engine::transport::TransportRef;
-use zaun_community_protocol::client::{ClientEvent, Response, Session};
+use zaun_community_protocol::client::{ClientEvent, ProtocolError, Response, Session};
 use zaun_community_protocol::command::object::Binding;
 use zaun_community_protocol::event::Event;
 use zaun_community_protocol::ids::ChannelId;
@@ -94,6 +94,9 @@ impl Node {
                     self.retries += 1;
                     self.retry_at = Some(retry_at_ms);
                 }
+                // What the host sent while the node was away (a stalled member's resume
+                // hint) arrives before the welcome; the hello's own resume reads it again.
+                ClientEvent::ProtocolError(ProtocolError::NotReady) => {}
                 ClientEvent::WelcomeRejected(_)
                 | ClientEvent::GaveUp { .. }
                 | ClientEvent::ProtocolError(_) => self.anomalies += 1,
