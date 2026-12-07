@@ -119,4 +119,4 @@ zaun-community-protocol = { path = "crates/zaun-community-protocol" }
 # TEMP: the local zaun-client fork (simplex-client) with AdoptUpload/ReleaseUpload; replace
 # with the pushed revision before merging.
 [patch."https://github.com/zaunchat/zaun-client"]
-simplex-client = { path = "../zaun-client-files" }
+simplex-client = { path = "../zaun-client-review" }
