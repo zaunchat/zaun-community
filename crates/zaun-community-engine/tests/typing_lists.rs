@@ -75,12 +75,37 @@ fn a_stop_reaches_viewers_at_once() {
     // A stop with nothing to stop sends nothing.
     stop(&mut net, &mut f.members[0], &g);
     assert_eq!(lists(&mut net, &mut f.owner).len(), 2);
-    // Typing again right after a stop is not dropped by the 3 s throttle; the list goes with
-    // the channel's next coalesced one.
+    // Start/stop cannot flood the viewers: a start within 3 s of the last is still throttled.
+    for _ in 0..5 {
+        start(&mut net, &mut f.members[0], &g);
+        stop(&mut net, &mut f.members[0], &g);
+    }
+    assert_eq!(
+        lists(&mut net, &mut f.owner).len(),
+        2,
+        "no list for a throttled start"
+    );
+}
+
+#[test]
+fn a_stop_after_a_start_goes_even_when_the_commands_limit_is_spent() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Spent", 1);
+    let g = view(&mut net, &mut f);
     start(&mut net, &mut f.members[0], &g);
-    net.advance(3_000);
+    // Spend the member's `commands` bucket (120 per 6 s) with signals the host drops.
+    for _ in 0..200 {
+        signal(
+            &mut net,
+            &mut f.members[0],
+            "signal.presence",
+            None,
+            json!({ "viewing": g }),
+        );
+    }
+    stop(&mut net, &mut f.members[0], &g);
     let seen = lists(&mut net, &mut f.owner);
-    assert_eq!(names(seen.last().unwrap()), json!([f.members[0].member]));
+    assert_eq!(names(seen.last().unwrap()), json!([]), "{seen:?}");
 }
 
 #[test]

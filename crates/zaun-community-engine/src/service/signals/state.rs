@@ -78,10 +78,9 @@ impl Signals {
         t.dirty = true;
     }
 
-    /// `m` stopped typing in `ch` (a stop, or it posted there): it leaves the list at once, and
-    /// its next start is not held back by the 3 s throttle.
+    /// `m` stopped typing in `ch` (a stop, or it posted there): it leaves the list at once.
+    /// Its next start still waits out the 3 s throttle, so start/stop cannot flood viewers.
     pub fn stopped(&mut self, c: CommunityId, ch: ChannelId, m: MemberId) {
-        self.last.remove(&(c, m, Some(ch)));
         if let Some(t) = self.typing.get_mut(&(c, ch)) {
             let before = t.typists.len();
             t.typists.retain(|(x, _)| *x != m);
