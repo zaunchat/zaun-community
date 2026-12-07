@@ -13,7 +13,7 @@ use crate::bits::Permissions;
 use crate::model::ChannelKind;
 
 use super::denial::Denial;
-use super::hierarchy::Party;
+use super::hierarchy::{Party, admin_only};
 use super::input::Role;
 use super::resolve::applicable;
 
@@ -62,6 +62,10 @@ impl From<Role> for Grant<'static> {
 pub fn overrides_held(actor: &Party, overrides: &[ChannelOverride]) -> Result<(), Denial> {
     if actor.is_owner || actor.is_admin {
         return Ok(());
+    }
+    // H5: a role whose override allows or denies `KEEP_FILES` is granted by admins only.
+    for o in overrides {
+        admin_only(actor, o.allow | o.deny)?;
     }
     let outside = |o: &ChannelOverride| {
         let bits = (o.allow | o.deny) & Permissions::KNOWN & applicable(o.kind);

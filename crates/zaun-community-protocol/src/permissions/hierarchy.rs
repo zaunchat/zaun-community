@@ -95,6 +95,17 @@ pub fn h3(actor: &Party, changed: Permissions, held: Permissions) -> Result<(), 
     }
 }
 
+/// H5: bits of [`Permissions::ADMIN_GRANTED`] (`KEEP_FILES`) change, in a role's bits, an
+/// override, or a role being assigned, only by the owner or an `ADMINISTRATOR` holder,
+/// whatever else the actor holds. Refused as `FORBIDDEN{missing: ADMINISTRATOR}`.
+pub fn admin_only(actor: &Party, changed: Permissions) -> Result<(), Denial> {
+    if actor.is_owner || actor.is_admin || (changed & Permissions::ADMIN_GRANTED).is_empty() {
+        Ok(())
+    } else {
+        Err(Denial::missing(Permissions::ADMINISTRATOR))
+    }
+}
+
 /// H3 where only the owner is exempt: restriction masks (`newcomer_restrictions`, a lockdown's
 /// mask), for which permissions.md §4.6 says "owner exempt" and the specification is silent.
 /// So an administrator in probation cannot lift the newcomer mask that binds it (7b).

@@ -37,7 +37,9 @@ pub use gate::{
     gate_unbound,
 };
 pub use grants::{ChannelOverride, Grant};
-pub use hierarchy::{Party, Top, act_on, h1, h2, h3, h3_owner_only, h4, no_new_unknown};
+pub use hierarchy::{
+    Party, Top, act_on, admin_only, h1, h2, h3, h3_owner_only, h4, no_new_unknown,
+};
 pub use input::{Channel, Context, Override, OverrideTarget, Role, Subject};
 pub use lockdown::{
     EXPENSIVE_EXEMPT, EXPENSIVE_HISTORY_DEPTH, EXPENSIVE_MEMBER_PAGE, Lockdown,

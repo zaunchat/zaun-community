@@ -3,7 +3,7 @@
 use crate::bits::Permissions;
 
 use super::denial::{Invalid, Refusal};
-use super::hierarchy::{Party, act_on, h3, h4, no_new_unknown};
+use super::hierarchy::{Party, act_on, admin_only, h3, h4, no_new_unknown};
 use super::input::{Override, OverrideTarget};
 
 /// What the host does with a validated override.
@@ -67,6 +67,7 @@ pub fn override_edit(
         OverrideSubject::Member(target) => act_on(actor, &target, true)?,
     }
     let changed = (old.0 ^ new.0) | (old.1 ^ new.1);
+    admin_only(actor, changed)?;
     h3(actor, changed, chp)?;
     h3(actor, (new.0 | new.1) & Permissions::KNOWN, chp)?;
     Ok(())
