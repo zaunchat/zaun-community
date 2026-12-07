@@ -15,7 +15,7 @@ license = "AGPL-3.0-only"
 base64 = "0.23"
 bitflags = "2.13"
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
-getrandom = "0.3"
+getrandom = "0.4"
 # Hedged signing draws its 32 random bytes from `getrandom` 0.3 and calls `sign_internal`
 # (FIPS 204 Algorithm 2 with the context prefix built by us), so the `rand_core` feature and
 # a second `getrandom` are not needed.

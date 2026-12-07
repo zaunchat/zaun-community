@@ -4023,7 +4023,7 @@ name = "zaun-community-engine"
 version = "0.7.1"
 dependencies = [
  "chacha20poly1305",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "hkdf",
  "proptest",
  "rusqlite",
@@ -4044,7 +4044,7 @@ dependencies = [
  "base64 0.23.1",
  "bitflags",
  "ed25519-dalek",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "hkdf",
  "hpke",
  "ml-dsa",
@@ -4066,7 +4066,7 @@ dependencies = [
  "base64 0.23.1",
  "chacha20poly1305",
  "crossbeam-channel",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "hmac",
  "rusqlite",
  "rustix",
