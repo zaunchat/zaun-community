@@ -35,6 +35,7 @@ pub(crate) mod reactions;
 pub mod rejections;
 pub mod retention;
 pub mod roles;
+pub mod search;
 mod sql;
 pub mod voice;
 

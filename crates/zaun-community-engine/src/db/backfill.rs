@@ -10,7 +10,8 @@ use crate::repo::communities::expires_column;
 pub(super) type Backfill = (u32, fn(&Connection) -> rusqlite::Result<()>);
 
 /// Every backfill, by the version of the migration it completes.
-pub(super) const BACKFILLS: &[Backfill] = &[(17, delegation_expiry)];
+pub(super) const BACKFILLS: &[Backfill] =
+    &[(17, delegation_expiry), (23, crate::repo::search::backfill)];
 
 /// Migration 17: `communities.delegation_expires_at` from each row's stored delegation.
 ///

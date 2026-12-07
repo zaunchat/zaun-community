@@ -86,6 +86,14 @@ pub const HOST_LOCAL: &[&str] = &[
     "voice_participants",
     // Interactions live 15 minutes and end with the host they started on (§8.14).
     "interactions",
+    // The search index (migration 0023) is derived from `messages`: an import rebuilds it, as
+    // the importing host's triggers index each message it inserts.
+    "message_search",
+    "message_fts",
+    "message_fts_config",
+    "message_fts_data",
+    "message_fts_docsize",
+    "message_fts_idx",
 ];
 
 /// Sealed columns (migration 0015, [`crate::db::secrets`]) as `(table, plaintext column,
