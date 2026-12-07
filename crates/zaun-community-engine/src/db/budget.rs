@@ -132,3 +132,63 @@ impl Drop for Armed<'_> {
         self.budget.inner.armed.store(false, Ordering::Release);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// A clock that moves 10 ms each time it is read, as a busy wall clock would.
+    struct Ticking(AtomicU64);
+
+    impl Clock for Ticking {
+        fn now_ms(&self) -> u64 {
+            self.0.fetch_add(10, Ordering::Relaxed)
+        }
+    }
+
+    const HEAVY: &str = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c \
+        WHERE x < 50000000) SELECT count(*) FROM c";
+
+    #[test]
+    fn the_deadline_interrupts_a_statement_however_many_ticks_are_left() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let budget = Budget::new(Arc::new(Ticking(AtomicU64::new(0))));
+        budget.install(&mut conn).unwrap();
+        let armed = budget.arm(Limits {
+            ticks: u64::MAX,
+            ms: 100,
+        });
+        let e = conn
+            .query_row(HEAVY, [], |r| r.get::<_, i64>(0))
+            .unwrap_err();
+        assert_eq!(
+            e.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::OperationInterrupted)
+        );
+        assert!(armed.tripped());
+        drop(armed);
+        // Disarmed, the handler lets everything run.
+        let small = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c \
+            WHERE x < 100000) SELECT count(*) FROM c";
+        assert_eq!(
+            conn.query_row(small, [], |r| r.get::<_, i64>(0)).unwrap(),
+            100_000
+        );
+    }
+
+    #[test]
+    fn the_ticks_interrupt_a_statement_whatever_the_clock_says() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let clock = Arc::new(crate::clock::ManualClock::new(0));
+        let budget = Budget::new(clock);
+        budget.install(&mut conn).unwrap();
+        let armed = budget.arm(Limits {
+            ticks: 10,
+            ms: u64::MAX,
+        });
+        assert!(conn.query_row(HEAVY, [], |r| r.get::<_, i64>(0)).is_err());
+        assert!(armed.tripped());
+    }
+}

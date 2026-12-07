@@ -115,14 +115,18 @@ pub fn run(sim: &mut Sim, me: usize, report: &mut Report) -> Result<()> {
     tight(sim, me, report)
 }
 
-/// The progress handler fires inside the heaviest statement (bm25 over every match): with a
-/// tick budget far below what that search needs, every run answers `QUERY_TIMEOUT`. The
-/// simulated clock never moves within a command, so here only ticks bound a search; on a host
-/// the 250 ms deadline does too.
+/// The progress handler interrupts the heaviest searches: with a budget of 100 ticks (100 000
+/// VM steps), how many runs answer `QUERY_TIMEOUT` and how long they take to. The simulated
+/// clock never moves within a command, so here only ticks bound a search; on a host the
+/// 250 ms deadline does too (`db::budget`'s tests).
 fn tight(sim: &mut Sim, me: usize, report: &mut Report) -> Result<()> {
-    let body = Search {
+    let relevance = Search {
         content: Some(COMMON.to_owned()),
         sort: Some(SearchSort::Relevance),
+        ..Search::default()
+    };
+    let prefix = Search {
+        content: Some("ka*".to_owned()),
         ..Search::default()
     };
     let c = sim.community;
@@ -130,20 +134,25 @@ fn tight(sim: &mut Sim, me: usize, report: &mut Report) -> Result<()> {
         ticks: 100,
         ms: 250,
     });
-    let mut timeouts = 0;
-    sim.take_meter();
-    for _ in 0..RUNS {
-        sim.clock.advance(GAP_MS);
-        let rid = send(sim, me, |s, now| s.send(&body, c, None, now))?;
-        timeouts += usize::from(answer(sim, me, rid)?.is_none());
+    for (label, body) in [
+        ("relevance, common word", relevance),
+        ("prefix ka*", prefix),
+    ] {
+        let mut timeouts = 0;
+        sim.take_meter();
+        for _ in 0..RUNS {
+            sim.clock.advance(GAP_MS);
+            let rid = send(sim, me, |s, now| s.send(&body, c, None, now))?;
+            timeouts += usize::from(answer(sim, me, rid)?.is_none());
+        }
+        let s = sim.take_meter().of("message.search");
+        report.row(
+            "search",
+            &format!("{label} under a 100-tick budget: timeouts, p99"),
+            format!("{timeouts}/{RUNS}, {}", us(s.quantile(0.99))),
+        );
     }
     sim.engine.set_search_budget(Limits::default());
-    let s = sim.take_meter().of("message.search");
-    report.row(
-        "search",
-        "relevance under a 100-tick budget: timeouts, p99",
-        format!("{timeouts}/{RUNS}, {}", us(s.quantile(0.99))),
-    );
     Ok(())
 }
 

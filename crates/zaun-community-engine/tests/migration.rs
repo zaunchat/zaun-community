@@ -497,6 +497,14 @@ fn a_community_moves_with_its_bans_policy_roles_messages_and_files() {
     for t in ["first", "second", "a photo"] {
         assert!(texts.contains(&t), "{t} in {texts:?}");
     }
+    // The search index is not in the bundle: the new host's triggers indexed what it imported.
+    let found = ok(&m0.call(
+        &mut new,
+        "message.search",
+        None,
+        json!({"content": "photo"}),
+    ));
+    assert_eq!(found["hits"][0]["message"]["content"], "a photo", "{found}");
     let me = ok(&m0.call(&mut new, "member.get", None, json!({"member_id": m0_id})));
     assert!(
         me["role_ids"]
