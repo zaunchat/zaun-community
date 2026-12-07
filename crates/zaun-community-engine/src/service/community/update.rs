@@ -12,7 +12,8 @@ use crate::service::common::views;
 use crate::service::community::checks::operated;
 
 /// `community.update`: `MANAGE_COMMUNITY`; `system_channel_id` must name a non-category
-/// channel the actor can view (`null` clears it). Emits `community.updated` and audits.
+/// channel the actor can view (`null` clears it); only the owner changes `review_failure`.
+/// Emits `community.updated` and audits.
 ///
 /// # Errors
 /// `FORBIDDEN`, `NOT_FOUND` (channel), `BAD_REQUEST{system_channel_id}` (a category),
@@ -35,6 +36,14 @@ pub(crate) fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
     }
     if let Patch::Set(s) = body.default_slowmode_s {
         new.default_slowmode_s = s;
+    }
+    if let Patch::Set(f) = body.review_failure {
+        // Whether a review bot that cannot answer lets posts through is the owner's call
+        // alone (§8.13 "Review"), either way.
+        if f != old.review_failure && !ctx.actor()?.is_owner {
+            return Err(ErrorBody::forbidden(None, None).into());
+        }
+        new.review_failure = f;
     }
     save(ctx, c, &rec.settings, old, new)?;
     ok(&ProfileResponse { profile: new })

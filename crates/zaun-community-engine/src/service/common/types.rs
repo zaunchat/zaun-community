@@ -46,6 +46,8 @@ pub struct HostInfo {
     pub sources: crate::bot_source::SourceSlot,
     /// Live presence (§10.5), in memory only.
     pub presences: std::cell::RefCell<crate::service::presence::state::Presences>,
+    /// Posts and edits held for review bots (§8.13 "Review"), in memory only.
+    pub reviews: std::cell::RefCell<crate::service::review::state::HeldReviews>,
 }
 
 /// The envelope fields a handler may need.
@@ -133,6 +135,9 @@ pub struct SessionChanges {
     )>,
     /// Adapter controls to emit after the response (hosted bots load, stop, close).
     pub controls: Vec<crate::transport::Control>,
+    /// `message.send` / `message.edit` held for review (§8.13 "Review"): nothing is answered
+    /// now; the engine hands it to the review bots after commit.
+    pub(crate) hold: Option<Box<crate::service::review::state::Hold>>,
 }
 
 /// A live event to push after commit (never stored).

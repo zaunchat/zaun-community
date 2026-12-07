@@ -108,6 +108,17 @@ pub enum Inbound {
     },
     /// The file servers no longer have a relay-only attachment's upload: it expired early.
     RelayGone(FileRef),
+    /// A review bot's verdict on a held post or edit
+    /// ([`crate::bot_policy::BotEffect::Review`]). A verdict for an item no longer held, or
+    /// from a bot it no longer waits for, is dropped.
+    ReviewVerdict {
+        /// The engine's id of the held item.
+        review_id: u64,
+        /// The bot that answered.
+        bot_id: zaun_community_protocol::ids::BotId,
+        /// Its verdict.
+        verdict: crate::review::Verdict,
+    },
 }
 
 /// A text the engine wants delivered on a connection, in order.

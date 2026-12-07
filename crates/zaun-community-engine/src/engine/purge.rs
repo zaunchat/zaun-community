@@ -70,6 +70,8 @@ impl Engine {
     /// [`PurgeError::NotFound`], or a database error (nothing is deleted then).
     pub fn purge_community(&mut self, c: CommunityId) -> Result<PurgeSummary, PurgeError> {
         let mut summary = self.db.transaction(|tx| purge(tx, c))?;
+        // Nothing of a held post or edit is in the database; it goes with its community.
+        self.host.reviews.borrow_mut().forget_community(c);
         summary.compacted = match self.db.compact() {
             Ok(()) => true,
             Err(DbError::CheckpointBusy) => false,

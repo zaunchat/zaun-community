@@ -5,7 +5,7 @@ use zaun_community_protocol::command::object::Manifest;
 use zaun_community_protocol::crypto::content_hash;
 use zaun_community_protocol::ids::{AttachmentId, PublisherId};
 use zaun_community_protocol::signed::{
-    PackageError, SUPPORTED_WORLDS, parse_package, verify_package,
+    PackageError, REVIEW_WORLDS, SUPPORTED_WORLDS, parse_package, verify_package,
 };
 
 use crate::bot_source::PackageFacts;
@@ -53,6 +53,10 @@ pub(crate) fn verify(bytes: Vec<u8>, allow_unsigned: bool) -> Result<Package, Se
     let manifest: Manifest = serde_json::from_slice(&verified.manifest)
         .map_err(|_| ErrorBody::bad_request(Some("manifest")))?;
     manifest.validate().map_err(|e| body_error(&e))?;
+    // Only a bot built for a world with `on-review` can review (§8.13 "Review").
+    if manifest.capabilities.review && !REVIEW_WORLDS.contains(&verified.header.world.as_str()) {
+        return Err(ErrorBody::bad_request(Some("manifest.capabilities.review")).into());
+    }
     let sha3 = content_hash(&bytes);
     let facts = PackageFacts {
         sha3,

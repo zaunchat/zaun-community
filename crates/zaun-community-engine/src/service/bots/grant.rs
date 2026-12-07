@@ -44,7 +44,8 @@ pub(crate) fn grant(ctx: &mut Ctx<'_>, policy: &BotPolicy, body: &Grant) -> Hand
 /// permissions come from its roles, so `permissions` is refused.
 ///
 /// # Errors
-/// `BAD_REQUEST{field:"permissions"}`, `FORBIDDEN{ceiling}`, `INTERNAL`.
+/// `BAD_REQUEST{field:"permissions"}`, `BAD_REQUEST{field:"capabilities.review"}`,
+/// `FORBIDDEN{ceiling}`, `INTERNAL`.
 fn grant_external(
     ctx: &mut Ctx<'_>,
     c: CommunityId,
@@ -54,6 +55,11 @@ fn grant_external(
 ) -> Result<BotRow, ServiceError> {
     if body.permissions.is_some() {
         return Err(ErrorBody::bad_request(Some("permissions")).into());
+    }
+    // Review is for hosted bots only: the host holds a post for a bot it runs (§8.13
+    // "Review").
+    if body.capabilities.as_ref().is_some_and(|c| c.review) {
+        return Err(ErrorBody::bad_request(Some("capabilities.review")).into());
     }
     let grants = Grants {
         permissions: row.grants.permissions,

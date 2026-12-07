@@ -19,7 +19,7 @@ use crate::service::reports::view::announce;
 const PER_DAY: u64 = 10;
 /// Unresolved reports per reporter and per community (`schema.md`).
 const OPEN_PER_REPORTER: u64 = 20;
-const OPEN_PER_COMMUNITY: u64 = 5_000;
+pub(crate) const OPEN_PER_COMMUNITY: u64 = 5_000;
 const DAY_MS: u64 = 24 * 3_600_000;
 /// `retry_after_ms` when a cap on unresolved reports is reached.
 // SPEC: the caps free up only when moderators resolve reports; one hour is a hint.

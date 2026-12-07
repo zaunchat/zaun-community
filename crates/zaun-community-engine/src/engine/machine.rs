@@ -112,6 +112,7 @@ impl Engine {
             ice_credentials: IceCredentialSlot::default(),
             sources: crate::bot_source::SourceSlot::default(),
             presences: std::cell::RefCell::default(),
+            reviews: std::cell::RefCell::default(),
         };
         crate::repo::attachments::reset_sends(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
         crate::repo::attachments::reset_keeps(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
@@ -193,6 +194,11 @@ impl Engine {
             Inbound::FileFailed { file, reason } => self.on_file_failed(file, reason, now),
             Inbound::FileSent { to, file } => self.on_file_sent(&to, file),
             Inbound::RelayGone(file) => self.on_relay_gone(file, now, &mut out),
+            Inbound::ReviewVerdict {
+                review_id,
+                bot_id,
+                verdict,
+            } => self.on_review_verdict(review_id, bot_id, verdict, now, &mut out),
         }
         self.drain_trash(&mut out);
         self.distribute(now, &mut out);

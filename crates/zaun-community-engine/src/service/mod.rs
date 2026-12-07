@@ -24,6 +24,7 @@ pub(crate) mod presence;
 pub(crate) mod ratelimit;
 pub(crate) mod reactions;
 pub(crate) mod reports;
+pub(crate) mod review;
 pub(crate) mod roles;
 pub(crate) mod session;
 pub(crate) mod signals;
@@ -31,6 +32,7 @@ pub(crate) mod sync;
 pub(crate) mod voice;
 
 pub use presence::state as presence_state;
+pub use review::state::HeldReviews;
 
 pub use attachments::notify::{UploadOutcome, announce_kept, notify_keeper, notify_uploader};
 pub use channels::view::{ChannelView, floor_of, floor_or_head};

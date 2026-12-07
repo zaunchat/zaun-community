@@ -7,6 +7,7 @@ mod guard;
 mod idem;
 mod inbound;
 mod limits;
+mod outcome;
 mod reply;
 mod send;
 mod signal_push;
@@ -16,4 +17,5 @@ mod voice;
 
 pub(crate) use apply::frame;
 pub(crate) use guard::Guard;
+pub(crate) use outcome::{Reply, error_reply};
 pub(crate) use signal_push::presence_live;

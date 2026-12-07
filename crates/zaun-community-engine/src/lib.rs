@@ -15,6 +15,7 @@
 //! - `distrib`: the outbox distributor with coalescing and the in-flight window;
 //! - [`transport`]: the frozen adapter seam;
 //! - [`export`]: moving a community to another host (`zaun-export/v1` bundles);
+//! - [`review`]: what a review bot gets for a held post or edit, and its verdict;
 //! - [`Engine::purge_community`] and [`Engine::compact`]: deleting a community for good;
 //! - `engine`: the engine itself, its configuration, timers, file transfers and bot API.
 //!
@@ -32,6 +33,7 @@ mod host_keys;
 mod pipeline;
 mod prelude;
 pub mod repo;
+pub mod review;
 pub mod service;
 pub mod transport;
 

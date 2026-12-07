@@ -1,25 +1,15 @@
 //! Running a step, recording failures, applying connection changes and answering.
 
-use zaun_community_protocol::envelope::{
-    CommandEnvelope, ErrorBody, ResponseEnvelope, is_mutating,
-};
+use zaun_community_protocol::envelope::{CommandEnvelope, ErrorBody, is_mutating};
 use zaun_community_protocol::ids::RequestId;
 
 use crate::Engine;
 use crate::conn::{IssuedHello, UnboundRecord};
+use crate::pipeline::outcome::{Reply, error_reply};
 use crate::pipeline::step::{self, Input, Step, TxErr};
-use crate::service::{EnvelopeInfo, LiveEvent, SessionChanges, SessionInfo};
+use crate::service::review::ReviewPass;
+use crate::service::{EnvelopeInfo, SessionInfo};
 use crate::transport::TransportRef;
-
-/// The response JSON of one command plus what to apply after commit.
-pub(super) struct Reply {
-    pub(super) json: String,
-    pub(super) changes: SessionChanges,
-    pub(super) live: Vec<LiveEvent>,
-    /// A transient error (§7.3: not recorded), which the client may retry with the same
-    /// `request_id`.
-    pub(super) transient: bool,
-}
 
 impl Engine {
     /// Runs one command's transaction and records failures (§7.3).
@@ -55,12 +45,7 @@ impl Engine {
                 .find(|r| r.request_id == request_id)
             {
                 if rec.command == env.kind && rec.body_hash == hash {
-                    return Reply {
-                        json: rec.response.clone(),
-                        changes: SessionChanges::default(),
-                        live: Vec::new(),
-                        transient: false,
-                    };
+                    return Reply::answer(rec.response.clone());
                 }
                 return error_reply(
                     request_id,
@@ -68,6 +53,28 @@ impl Engine {
                 );
             }
         }
+        if mutating
+            && let Some((c, m)) = session.binding
+            && let Some(reply) = self.held_resend(c, m, request_id, env)
+        {
+            return reply;
+        }
+        self.run_step(tref, env, request_id, &session, None, now)
+    }
+
+    /// Runs `env`'s transaction on the connection `session` describes, and records a failure
+    /// (§7.3). `review` is the run of a held command after its review bots allowed it.
+    pub(crate) fn run_step(
+        &mut self,
+        tref: &TransportRef,
+        env: &CommandEnvelope,
+        request_id: RequestId,
+        session: &SessionInfo,
+        review: Option<ReviewPass>,
+        now: u64,
+    ) -> Reply {
+        let mutating = is_mutating(&env.kind);
+        let hello_hash = (env.kind == "session.hello").then(|| *env.body_hash().as_bytes());
         let info = EnvelopeInfo {
             kind: env.kind.clone(),
             request_id: Some(request_id),
@@ -78,20 +85,22 @@ impl Engine {
             host: &self.host,
             env,
             info: &info,
-            session: &session,
+            session,
             request_id,
             mutating,
             now,
         };
         let limiter = &mut self.guard.limiter;
-        let result = self.db.transaction(|tx| step::run(tx, &input, limiter));
+        let result = self
+            .db
+            .transaction(|tx| step::run(tx, &input, limiter, review));
         let failure = match result {
-            Ok(Step::Replay(json)) => {
+            Ok(Step::Replay(json)) => return Reply::answer(json),
+            Ok(Step::Held(changes)) => {
                 return Reply {
-                    json,
-                    changes: SessionChanges::default(),
-                    live: Vec::new(),
-                    transient: false,
+                    changes: *changes,
+                    held: Some(env.clone()),
+                    ..Reply::silent()
                 };
             }
             Ok(Step::Done {
@@ -110,10 +119,9 @@ impl Engine {
                     });
                 }
                 return Reply {
-                    json,
                     changes: *changes,
                     live,
-                    transient: false,
+                    ..Reply::answer(json)
                 };
             }
             Err(TxErr::Early(e)) => return error_reply(request_id, e),
@@ -147,17 +155,5 @@ impl Engine {
             }
         }
         reply
-    }
-}
-
-pub(super) fn error_reply(request_id: RequestId, e: ErrorBody) -> Reply {
-    let transient = !e.is_recorded();
-    let json =
-        serde_json::to_string(&ResponseEnvelope::error(Some(request_id), e)).unwrap_or_default();
-    Reply {
-        json,
-        changes: SessionChanges::default(),
-        live: Vec::new(),
-        transient,
     }
 }

@@ -16,6 +16,9 @@ use crate::transport::{Control, FileRef};
 /// A message to post, already checked.
 #[derive(Debug)]
 pub(crate) struct Post {
+    /// The id it takes; `None` draws a new one. A reviewed post keeps the id its review bots
+    /// saw (§8.13 "Review").
+    pub id: Option<MessageId>,
     pub content: String,
     pub embeds: Vec<Embed>,
     pub components: Vec<Component>,
@@ -40,7 +43,10 @@ pub(crate) fn post(
 ) -> Result<(MessageId, u64), ServiceError> {
     // Components without an `id` get one (§8.14).
     assign_ids(&mut p.components);
-    let message_id = ctx.new_id(MessageId::random)?;
+    let message_id = match p.id {
+        Some(id) => id,
+        None => ctx.new_id(MessageId::random)?,
+    };
     let ch = view.id();
     let event = Event::MessageCreated(MessageCreated {
         message_id,
