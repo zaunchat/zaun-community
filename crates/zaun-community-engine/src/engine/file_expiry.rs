@@ -16,10 +16,12 @@ const BATCH: usize = 64;
 
 impl Engine {
     /// The file servers no longer have a relay-only file's upload: it expired early.
-    pub(crate) fn on_relay_gone(&mut self, file: FileRef, now: u64) {
+    /// The adapter forgets the upload too: its failed record still holds the keys.
+    pub(crate) fn on_relay_gone(&mut self, file: FileRef, now: u64, out: &mut Effects) {
         let (c, a) = (file.community, file.attachment);
-        if let Err(e) = attachments::expire(self.db.conn(), c, a, now) {
-            self.note(format!("relay gone: {e}"));
+        match attachments::expire(self.db.conn(), c, a, now) {
+            Ok(_) => out.control.push(Control::ForgetRelay(file)),
+            Err(e) => self.note(format!("relay gone: {e}")),
         }
     }
 

@@ -2,12 +2,13 @@
 //! files removed, and the reports the engine gets when one fails to start.
 
 use crossbeam_channel::Sender;
-use zaun_community_engine::transport::{Control, FileRef, Inbound, RelayFile};
+use zaun_community_engine::transport::{Control, FileRef, Inbound};
 use zaun_community_protocol::command::object::UploadFailure;
 
 use super::refs::friend_id;
+use super::relay::label;
 use crate::files::relay::relay_name;
-use crate::files::{Files, Prepares, take_in_path, upload_name};
+use crate::files::{Files, Prepares, upload_name};
 use crate::log::Logger;
 use crate::transport::{Port, ReceiveError};
 
@@ -127,7 +128,9 @@ pub(super) fn file_control(
             port.delete_relay(&relay_name(file), &label(file), &relay);
         }
         Control::ForgetRelay(file) => port.forget_relay(&relay_name(file)),
-        Control::FetchRelay { file, relay } => fetch(port, files, file, &relay, inbound, log),
+        Control::FetchRelay { file, relay } => {
+            super::relay::fetch(port, files, file, &relay, inbound, log);
+        }
         // Routed to the local bot runtime before this point.
         Control::Close(_) | Control::Bot(_) => {}
     }
@@ -158,42 +161,4 @@ pub(super) fn remove(files: &Files, file: FileRef, log: Logger) {
     if let Err(e) = files.remove(file) {
         log.warn(format_args!("attachment not removed: {}", e.kind()));
     }
-}
-
-/// The name a relay-only file is offered under: its attachment id (a member's name never).
-fn label(file: FileRef) -> String {
-    file.attachment.to_b64()
-}
-
-/// Fetches a relay-only file the host now keeps, then moves it into the attachment folder
-/// and reports it measured (or failed), from the fetch's own thread.
-fn fetch(
-    port: &impl Port,
-    files: &Files,
-    file: FileRef,
-    relay: &RelayFile,
-    inbound: &Sender<Inbound>,
-    log: Logger,
-) {
-    let (dest, inbound) = (files.path(file), inbound.clone());
-    let done = Box::new(move |got: Result<std::path::PathBuf, String>| {
-        let measured = got.and_then(|p| take_in_path(&p, &dest).map_err(|e| e.kind().to_string()));
-        let input = match measured {
-            Ok((size, sha3_256)) => Inbound::FileReceived {
-                file,
-                size,
-                sha3_256,
-            },
-            Err(why) => {
-                log.warn(format_args!("a relay file to keep was not fetched: {why}"));
-                Inbound::FileFailed {
-                    file,
-                    reason: UploadFailure::Transfer,
-                }
-            }
-        };
-        // Off the transport loops, so waiting for room in the engine's queue is fine.
-        drop(inbound.send(input));
-    });
-    port.fetch_relay(relay, &files.fetch_dir(), done);
 }

@@ -170,10 +170,7 @@ fn media_hints_are_bounded_and_round_trip() {
     ];
     for (media, field) in refused {
         let err = hinted(media).validate().unwrap_err();
-        assert!(
-            matches!(err, crate::command::BodyError::BadRequest { .. }),
-            "{field}"
-        );
+        assert!(matches!(err, BodyError::BadRequest { .. }), "{field}");
         assert_eq!(err.field(), Some(field));
     }
 }

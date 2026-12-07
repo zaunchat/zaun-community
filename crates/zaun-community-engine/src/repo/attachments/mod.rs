@@ -1,12 +1,12 @@
 //! Attachment rows, the trash of files to remove, and the download slots (migrations 0002,
 //! 0023).
 
+mod keep;
 mod relay;
 mod trash;
 
-pub use relay::{
-    due_expiry, expire, insert_relay, keep_failed, keeper, kept, next_expiry, sender, start_keep,
-};
+pub use keep::{keep_failed, keeper, kept, start_keep};
+pub use relay::{due_expiry, expire, insert_relay, next_expiry, sender};
 pub use trash::{Trashed, take_trash};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};

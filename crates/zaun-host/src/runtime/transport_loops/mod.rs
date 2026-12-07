@@ -5,6 +5,7 @@ mod files;
 mod gate;
 mod read;
 mod refs;
+mod relay;
 #[cfg(test)]
 mod relay_tests;
 mod send;

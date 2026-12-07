@@ -191,7 +191,7 @@ impl Engine {
             } => self.on_file_received(file, size, &sha3_256, now, &mut out),
             Inbound::FileFailed { file, reason } => self.on_file_failed(file, reason, now),
             Inbound::FileSent { to, file } => self.on_file_sent(&to, file),
-            Inbound::RelayGone(file) => self.on_relay_gone(file, now),
+            Inbound::RelayGone(file) => self.on_relay_gone(file, now, &mut out),
         }
         self.drain_trash(&mut out);
         self.distribute(now, &mut out);
