@@ -114,6 +114,16 @@ pub const NEWCOMER_WINDOW_MAX_S: u64 = 30 * DAY_MS / 1000;
 pub const REPORT_DESCRIPTION_MAX: usize = 2_000;
 /// Report evidence, maximum messages.
 pub const REPORT_EVIDENCE_MAX: usize = 20;
+/// A review bot's `BLOCKED` or flag reason, maximum scalars (longer is cut, §8.13 "Review").
+pub const BLOCKED_REASON_MAX: usize = 200;
+/// Default time a review bot has for its verdict on one post or edit, ms (`[bots]
+/// review_timeout_ms`, within [`REVIEW_TIMEOUT_MS`]).
+pub const REVIEW_TIMEOUT_DEFAULT_MS: u64 = 3_000;
+/// Bounds of `[bots] review_timeout_ms`.
+pub const REVIEW_TIMEOUT_MS: (u64, u64) = (100, 10_000);
+/// Posts and edits held for review at once, per member and per community (§8.13
+/// "Review"); beyond them the community's `review_failure` applies.
+pub const REVIEW_HELD_MAX: (usize, usize) = (5, 200);
 /// `sync.ack` channels (as many as a community may have).
 pub const ACK_CHANNELS: usize = 500;
 /// Minimum interval between signals per member per channel, in milliseconds.

@@ -24,6 +24,27 @@ pub struct CommunityProfile {
     /// Slowmode applied to new channels, 0–21 600 s.
     #[serde(default)]
     pub default_slowmode_s: u32,
+    /// What happens to a post or edit when a review bot cannot give its verdict (§8.13
+    /// "Review"). Only the owner changes it.
+    #[serde(default)]
+    pub review_failure: ReviewFailure,
+}
+
+/// A community's `review_failure` (§8.13 "Review"): what a post or edit becomes when a review
+/// bot times out, crashes, is disabled or removed, or too many are held already.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewFailure {
+    /// It is published as if that bot had allowed it (the default).
+    #[default]
+    Open,
+    /// It is refused with `BLOCKED{reason: "review unavailable"}`.
+    Closed,
+}
+
+impl ReviewFailure {
+    /// The `BLOCKED` reason of a refusal under [`ReviewFailure::Closed`].
+    pub const UNAVAILABLE: &'static str = "review unavailable";
 }
 
 /// `profile: {display_name}` of a joining or creating member (§8.1, §8.6, §8.9).

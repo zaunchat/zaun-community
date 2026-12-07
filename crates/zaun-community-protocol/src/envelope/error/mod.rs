@@ -7,4 +7,4 @@ mod extras;
 mod reason;
 
 pub use body::{ErrorBody, ErrorExtras};
-pub use reason::{RateCategory, RateScope, Reason};
+pub use reason::{RateCategory, RateScope, Reason, ReasonField};

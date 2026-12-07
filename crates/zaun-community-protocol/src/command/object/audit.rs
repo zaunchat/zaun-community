@@ -52,6 +52,7 @@ pub const AUDIT_ACTIONS: &[&str] = &[
     "bot.register",
     "bot.configure",
     "bot.crashed",
+    "message.block",
 ];
 
 /// An audit entry (§8.8).

@@ -60,6 +60,10 @@ pub const SUPPORTED_WORLDS: &[&str] = &[
     "zaun:bot/bot@0.3.0",
 ];
 
+/// The worlds whose bots export `on-review`: only they may ask for the `review` capability
+/// (§8.13 "Review").
+pub const REVIEW_WORLDS: &[&str] = &["zaun:bot/bot@0.4.0"];
+
 /// `zaun:bot/bot@<semver>`, ≤ 64 bytes.
 #[must_use]
 pub fn valid_world(world: &str) -> bool {

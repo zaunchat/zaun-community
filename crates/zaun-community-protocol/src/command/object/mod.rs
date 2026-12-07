@@ -43,7 +43,7 @@ pub use bot::{
     local_address_ok,
 };
 pub use channel::{Channel, ChannelPosition, Override, OverrideTarget, Retention};
-pub use community::{Binding, CommunityProfile, Empty, NewProfile, SignedRotation};
+pub use community::{Binding, CommunityProfile, Empty, NewProfile, ReviewFailure, SignedRotation};
 pub use component::{
     ActionRow, Button, ButtonStyle, Checkbox, CheckboxGroup, Component, Container, DefaultValue,
     DefaultValueKind, EntitySelect, FileComponent, FileUpload, Label, MediaGallery, MediaItem,

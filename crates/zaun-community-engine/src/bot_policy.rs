@@ -60,6 +60,7 @@ impl Default for BotPolicy {
                     attachments: true,
                     voice: true,
                     dms: true,
+                    review: true,
                     storage_bytes: 64 << 20,
                     network: Vec::new(),
                     local_network: Vec::new(),

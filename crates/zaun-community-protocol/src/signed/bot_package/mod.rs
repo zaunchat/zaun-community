@@ -12,4 +12,6 @@ pub use container::{
     verify_package, write_package, write_unsigned_package,
 };
 pub use header::{APP_ID_MAX, BotPackage, PACKAGE_FORMAT, VERSION_MAX, WORLD_MAX};
-pub use rules::{SUPPORTED_WORLDS, compare_versions, valid_app_id, valid_version, valid_world};
+pub use rules::{
+    REVIEW_WORLDS, SUPPORTED_WORLDS, compare_versions, valid_app_id, valid_version, valid_world,
+};
