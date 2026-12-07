@@ -2,13 +2,15 @@ These WIT files are vendored from github.com/zaunchat/zaun-bot (wit/), the sourc
 one directory per contract version the host runs:
 
 - 0.1.0/: zaun:bot@0.1.0 (zaun-bot v0.1.0). Bots built against it keep loading; the runtime
-  links its imports to the 0.3.0 implementation (src/v1/).
+  links its imports to the 0.4.0 implementation (src/v1/).
 - 0.2.0/: zaun:bot@0.2.0 (zaun-bot v0.2.0), linked the same way (src/v2/).
-- 0.3.0/: zaun:bot@0.3.0 (zaun-bot v0.3.0), the bindings in src/bindings.rs. It is 0.2.0
+- 0.3.0/: zaun:bot@0.3.0 (zaun-bot v0.3.0), linked the same way (src/v3/). It is 0.2.0
   plus `retention: option<retention>` on `channel`.
+- 0.4.0/: zaun:bot@0.4.0 (zaun-bot v0.4.0), the bindings in src/bindings.rs. It is 0.3.0
+  plus `review-kind`, `review-item`, `verdict` and the `on-review` export (§8.13 "Review").
 
 A new contract version is a new directory next to these, never an edit of an old one. After
 copying, rebuild this crate and run `cargo test -p zaun-bot-runtime`, with
-ZAUN_BOT_GUEST_TESTS=1 for the guest tests (guests echo, echo2 and echo3 cover 0.1.0, 0.2.0
-and 0.3.0). They are copied rather than referenced so this repository builds on its own (CI,
+ZAUN_BOT_GUEST_TESTS=1 for the guest tests (guests echo, echo2, echo3 and review cover 0.1.0,
+0.2.0, 0.3.0 and 0.4.0). They are copied rather than referenced so this repository builds on its own (CI,
 Docker).

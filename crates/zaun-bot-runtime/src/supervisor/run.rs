@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, select};
 
 use super::busy::BusyCall;
 use super::message::Msg;
@@ -44,7 +44,7 @@ struct Supervisor {
 /// is set, queued inputs are dropped unhandled.
 pub(crate) fn run(
     parts: Parts,
-    rx: &Receiver<Msg>,
+    (rx, reviews): (&Receiver<Msg>, &Receiver<Msg>),
     stop: &AtomicBool,
     (watch, watch_rx): (Sender<Watch>, Receiver<Watch>),
 ) {
@@ -83,9 +83,19 @@ pub(crate) fn run(
             .timers
             .next_due()
             .map(|at| at.saturating_duration_since(crate::clock::now()));
-        let msg = match wait {
-            Some(w) => rx.recv_timeout(w),
-            None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        // A sender waits on every review item: it goes before any queued event.
+        let gone = |_| RecvTimeoutError::Disconnected;
+        let msg = match (reviews.try_recv(), wait) {
+            (Ok(m), _) => Ok(m),
+            (Err(_), Some(w)) => select! {
+                recv(reviews) -> m => m.map_err(gone),
+                recv(rx) -> m => m.map_err(gone),
+                default(w) => Err(RecvTimeoutError::Timeout),
+            },
+            (Err(_), None) => select! {
+                recv(reviews) -> m => m.map_err(gone),
+                recv(rx) -> m => m.map_err(gone),
+            },
         };
         if stop.load(Ordering::SeqCst) {
             break;
@@ -93,6 +103,7 @@ pub(crate) fn run(
         match msg {
             Ok(Msg::Input(input)) => s.handle(input),
             Ok(Msg::Config(config)) => s.configure(config),
+            Ok(Msg::Review(id, item, deadline)) => s.review(id, &item, deadline),
             Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => s.fire_timers(),
         }
@@ -242,6 +253,8 @@ impl Supervisor {
     fn handle(&mut self, input: BotInput) {
         let json = match &input {
             BotInput::Event(json) | BotInput::Interaction(json) => json,
+            // `Runtime::deliver` turns these into `Msg::Review`.
+            BotInput::Review { .. } => return,
             BotInput::Voice(notice) => {
                 let e = crate::imports::voice_event(notice);
                 self.with(|i| i.on_voice_event(&e));
@@ -273,8 +286,23 @@ impl Supervisor {
                 self.autocomplete(&v)
             }
             BotInput::Interaction(_) => self.interaction(&v),
-            BotInput::Voice(_) | BotInput::Track(_) => {}
+            BotInput::Voice(_) | BotInput::Track(_) | BotInput::Review { .. } => {}
         }
+    }
+
+    /// Runs `on-review` with the time left until `deadline`, and always reports a verdict:
+    /// none (a trap, the time up, a bot without `on-review`) is `Unavailable`.
+    fn review(&mut self, review_id: u64, json: &str, deadline: Instant) {
+        let left = deadline.saturating_duration_since(crate::clock::now());
+        let answer = match super::review::item(json) {
+            Some(item) if !left.is_zero() => self.with(|i| i.on_review(&item, left)).flatten(),
+            _ => None,
+        };
+        self.report(RuntimeReport::Verdict {
+            bot_id: self.parts.bot_id.clone(),
+            review_id,
+            verdict: super::review::verdict(answer),
+        });
     }
 
     /// Keeps the DM set current: everything open at `bot.ready`, then each `dm.created`.

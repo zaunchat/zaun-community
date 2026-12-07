@@ -1,10 +1,11 @@
 //! Which `zaun:bot` contract a component was built against.
 
 /// The contract versions this runtime runs, oldest first.
-pub const SUPPORTED_WORLDS: [&str; 3] = [
+pub const SUPPORTED_WORLDS: [&str; 4] = [
     "zaun:bot/bot@0.1.0",
     "zaun:bot/bot@0.2.0",
     "zaun:bot/bot@0.3.0",
+    "zaun:bot/bot@0.4.0",
 ];
 
 /// Which contract a component was built against.
@@ -13,6 +14,7 @@ pub(crate) enum World {
     V1,
     V2,
     V3,
+    V4,
 }
 
 impl World {
@@ -32,6 +34,7 @@ impl World {
                 "0.1.0" => Self::V1,
                 "0.2.0" => Self::V2,
                 "0.3.0" => Self::V3,
+                "0.4.0" => Self::V4,
                 other => {
                     return Err(format!(
                         "built for zaun:bot@{other}; this host runs {}",

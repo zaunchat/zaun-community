@@ -122,6 +122,8 @@ pub(crate) struct State {
     /// (engine answers, HTTP, joining voice), which does not count against its CPU limit.
     pub(crate) call_started: Instant,
     pub(crate) waited: std::cell::Cell<Duration>,
+    /// The current call's own time budget (`on-review`), within the bot's limits.
+    pub(crate) budget: Option<Duration>,
 }
 
 impl State {

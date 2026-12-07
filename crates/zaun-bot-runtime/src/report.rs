@@ -14,6 +14,31 @@ pub enum BotInput {
     /// An event envelope the bot did not subscribe to that the runtime still follows for its
     /// own state: `dm.created`, so messages in a new DM say `is-dm`. Never reaches the bot.
     Track(String),
+    /// A held post or edit (`on-review`, §8.13 "Review"), answered with
+    /// [`RuntimeReport::Verdict`]. It goes before queued events, and the call gets what is
+    /// left of `within` (the host's review timeout) counted from its delivery.
+    Review {
+        /// The engine's id of the held item.
+        review_id: u64,
+        /// The item's JSON (the engine's `ReviewItem`).
+        item: String,
+        /// How long the host waits for the verdict.
+        within: std::time::Duration,
+    },
+}
+
+/// A review bot's answer about a held post or edit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReviewVerdict {
+    /// Publish it.
+    Allow,
+    /// Refuse it with this reason.
+    Block(String),
+    /// Publish it and report it with this reason.
+    Flag(String),
+    /// No answer: the call trapped or ran out of time, the bot has no `on-review` (built
+    /// before 0.4.0), or it was not running or too busy to take the item.
+    Unavailable,
 }
 
 /// Severity of a log line.
@@ -62,6 +87,16 @@ pub enum RuntimeReport {
         bot_id: String,
         /// The interaction.
         interaction_id: String,
+    },
+    /// A review bot's verdict on held item `review_id`, every [`BotInput::Review`] gets one
+    /// (unless the bot is unloaded first, or the report queue is full).
+    Verdict {
+        /// The bot.
+        bot_id: String,
+        /// The engine's id of the held item.
+        review_id: u64,
+        /// The answer.
+        verdict: ReviewVerdict,
     },
     /// A log line (the `log` import, or the guest's stderr), rate-limited.
     Log {
