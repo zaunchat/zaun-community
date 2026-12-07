@@ -116,7 +116,7 @@ opt-level = 3
 [patch."https://github.com/zaunchat/zaun-community"]
 zaun-community-protocol = { path = "crates/zaun-community-protocol" }
 
-# TEMP: the local zaun-client fork (simplex-client) with AdoptUpload/ReleaseUpload; replace
-# with the pushed revision before merging.
+# TEMP: the local zaun-client integration worktree (simplex-client with AdoptUpload and
+# ReleaseUpload); replace with the pushed revision before merging.
 [patch."https://github.com/zaunchat/zaun-client"]
-simplex-client = { path = "../zaun-client-review" }
+simplex-client = { path = "../zaun-client-int" }
