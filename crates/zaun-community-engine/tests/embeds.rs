@@ -31,6 +31,18 @@ fn bot(net: &Net, f: &Fixture, i: usize) {
     mark_external_bot(net, f.genesis.community_id, f.members[i].member.unwrap());
 }
 
+/// Lets member `i` of `f` keep its uploads in the general channel (`KEEP_FILES`), so its
+/// pictures are stored on the host.
+fn keeps_files(net: &mut Net, f: &mut Fixture, i: usize) {
+    let m = f.members[i].member.unwrap();
+    let body = json!({"set": [{"target": {"t": "member", "c": m},
+        "allow": P::KEEP_FILES.bits().to_string(), "deny": "0"}], "remove": []});
+    let ch = f.general;
+    ok(&f
+        .owner
+        .call(net, "channel.permissions.update", Some(ch), body));
+}
+
 /// Uploads `BYTES` as `who` to `ch` declared as `mime`; returns the stored attachment's id.
 fn stored(net: &mut Net, who: &mut Client, ch: ChannelId, mime: &str) -> AttachmentId {
     let body = ok(&who.call(
@@ -94,6 +106,7 @@ fn embeds_round_trip_through_send_events_history_and_edit() {
     let mut net = net();
     let mut f = community(&mut net, "Embeds", 2);
     bot(&net, &f, 0);
+    keeps_files(&mut net, &mut f, 0);
     let ch = f.general;
     let img = stored(&mut net, &mut f.members[0], ch, "image/png");
     let other = stored(&mut net, &mut f.members[0], ch, "image/webp");
@@ -316,6 +329,7 @@ fn embed_pictures_are_image_attachments_of_the_message() {
     let mut net = net();
     let mut f = community(&mut net, "Pictures", 1);
     bot(&net, &f, 0);
+    keeps_files(&mut net, &mut f, 0);
     let ch = f.general;
     let png = stored(&mut net, &mut f.members[0], ch, "image/png");
     let pdf = stored(&mut net, &mut f.members[0], ch, "application/pdf");
