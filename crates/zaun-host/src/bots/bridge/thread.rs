@@ -36,6 +36,8 @@ pub(in crate::bots) struct Bridge {
     /// Bots whose thread was logged as stuck in one call, and those whose stream gapped.
     pub(super) busy_warned: watch::Every,
     pub(super) gap_warned: watch::Every,
+    /// Review items handed to bots and not answered yet (`review.rs`).
+    pub(super) reviews: super::review::Pending,
 }
 
 impl Bridge {
@@ -58,6 +60,7 @@ impl Bridge {
             unknown_warned_ms: None,
             busy_warned: watch::Every::default(),
             gap_warned: watch::Every::default(),
+            reviews: super::review::Pending::default(),
         }
     }
 

@@ -42,6 +42,11 @@ impl Bridge {
             _ => {}
         }
         match report {
+            RuntimeReport::Verdict {
+                bot_id,
+                review_id,
+                verdict,
+            } => self.reviewed(&bot_id, review_id, verdict),
             RuntimeReport::Disabled { bot_id, .. } => {
                 self.log.warn(format_args!(
                     "bot {bot_id}: disabled after repeated crashes"

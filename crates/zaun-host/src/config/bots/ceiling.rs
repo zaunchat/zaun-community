@@ -41,6 +41,9 @@ pub struct BotsConfig {
     pub voice_direct: bool,
     /// Whether any bot may be granted direct messages with members (specification §8.15).
     pub allow_dms: bool,
+    /// How long one review bot has for its verdict on a held post or edit, ms (100-10 000;
+    /// specification §8.13 "Review"). Past it the community's `review_failure` decides.
+    pub review_timeout_ms: u64,
     /// Route bot requests through this proxy (`socks5h://` or `http://`, no credentials).
     /// Registry fetches use it too.
     pub http_proxy: Option<String>,
@@ -73,6 +76,7 @@ impl Default for BotsConfig {
             allow_voice: true,
             voice_direct: false,
             allow_dms: true,
+            review_timeout_ms: zaun_community_protocol::limits::REVIEW_TIMEOUT_DEFAULT_MS,
             http_proxy: None,
             install_policy: InstallPolicyName::Any,
             trusted_publishers: Vec::new(),

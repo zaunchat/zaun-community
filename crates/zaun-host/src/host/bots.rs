@@ -36,6 +36,7 @@ pub(super) fn start_bots(
         files: Arc::new(Files::new(&config.simplex_dir)),
         clock,
         voice_direct: config.bots.voice_direct,
+        review_timeout_ms: config.bots.review_timeout_ms,
         crashed: Box::new(move |bot| drop(crash_tx.send(AdminJob::Crashed(bot)))),
     };
     let bots = crate::bots::Bots::start(setup, log)?;

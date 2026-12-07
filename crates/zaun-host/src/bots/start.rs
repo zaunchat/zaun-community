@@ -36,6 +36,8 @@ pub struct BotsSetup {
     pub clock: Arc<dyn Clock>,
     /// `[bots] voice_direct`: bots may send voice media without a relay.
     pub voice_direct: bool,
+    /// `[bots] review_timeout_ms`: how long a review bot's `on-review` may take.
+    pub review_timeout_ms: u64,
     /// Where crash reports go: the engine's admin queue.
     pub crashed: Box<dyn Fn(zaun_community_protocol::ids::BotId) + Send>,
 }

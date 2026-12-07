@@ -114,6 +114,7 @@ impl Bridge {
     pub(super) fn stop(&mut self, bot: BotId) {
         self.runtime.unload(&bot.to_b64());
         self.watch.forget_bot(bot);
+        self.reviews_of_stopped(bot);
         if let Some(mut conn) = self.conns.remove(&bot) {
             conn.fail_all("bot stopped");
             drop(self.setup.link.inbound().send(Inbound::Closed(conn.tref)));
