@@ -82,10 +82,9 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
     if v2 && (!body.content.is_empty() || !embeds.is_empty()) {
         return Err(ErrorBody::bad_request(Some("content")).into());
     }
-    let shows = !embeds.is_empty()
-        || !files.is_empty()
-        || !components.is_empty()
-        || !crate::repo::expressions::stickers::of(ctx.tx, c, msg.message_id)?.is_empty();
+    let stickers = crate::repo::expressions::stickers::of(ctx.tx, c, msg.message_id)?;
+    let shows =
+        !embeds.is_empty() || !files.is_empty() || !components.is_empty() || !stickers.is_empty();
     if body.content.is_empty() && !shows {
         return Err(ErrorBody::bad_request(Some("content")).into());
     }
@@ -101,6 +100,7 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
             content: &body.content,
             embeds,
             files: &files,
+            stickers: &stickers,
             mentions: &mentions_after,
             reply_to: msg.reply_to,
             previous: msg.content.clone(),

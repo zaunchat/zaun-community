@@ -34,6 +34,10 @@ impl Guest for Filter {
     fn on_voice_event(_event: VoiceEvent) {}
 
     fn on_review(item: ReviewItem) -> Verdict {
+        // §8.16: the stickers a post carries reach the bot by id.
+        if item.sticker_ids.iter().any(|s| s == "s-banned") {
+            return Verdict::Block(format!("sticker {} is not allowed", item.sticker_ids.len()));
+        }
         if item.content.contains("forbidden") {
             return Verdict::Block("that word is forbidden".to_owned());
         }

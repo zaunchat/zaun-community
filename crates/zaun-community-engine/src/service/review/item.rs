@@ -22,6 +22,8 @@ pub(crate) struct Draft<'a> {
     pub embeds: &'a [Embed],
     /// Its files.
     pub files: &'a [AttachmentRecord],
+    /// Its stickers.
+    pub stickers: &'a [zaun_community_protocol::ids::ExpressionId],
     /// The mentions the host will honour.
     pub mentions: &'a Mentions,
     /// The message it answers.
@@ -48,6 +50,7 @@ pub(crate) fn build(
         content: d.content.to_owned(),
         embeds: d.embeds.to_vec(),
         attachments: d.files.iter().map(AttachmentRecord::object).collect(),
+        sticker_ids: d.stickers.to_vec(),
         mentions: d.mentions.clone(),
         reply_to: d.reply_to,
         previous_content: d.previous,

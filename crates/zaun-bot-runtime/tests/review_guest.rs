@@ -96,6 +96,7 @@ fn item(kind: &str, content: &str, permissions: u64) -> String {
         "attachments": [{"attachment_id": "a1", "name": "x.png", "size": 3, "mime": "image/png",
             "sha3_256": "AAAA", "availability": "stored"}],
         "reply_to": null,
+        "sticker_ids": if content == "sticker" { json!(["s-ok", "s-banned"]) } else { json!([]) },
         "previous_content": if kind == "edit" { json!("before") } else { json!(null) },
     })
     .to_string()
@@ -137,6 +138,11 @@ fn a_0_4_0_guest_allows_blocks_and_flags() {
     assert_eq!(
         ask(&rt, 1, item("post", "hello", 0), SECOND).0,
         ReviewVerdict::Allow
+    );
+    let (stickers, _) = ask(&rt, 7, item("post", "sticker", 0), SECOND);
+    assert_eq!(
+        stickers,
+        ReviewVerdict::Block("sticker 2 is not allowed".into())
     );
     let (blocked, _) = ask(&rt, 2, item("post", "a BADWORD", 0), SECOND);
     assert_eq!(blocked, ReviewVerdict::Block("no bad words here".into()));

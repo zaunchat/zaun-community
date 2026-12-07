@@ -102,6 +102,7 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
             content: &body.content,
             embeds: &body.embeds,
             files: &files,
+            stickers: &body.sticker_ids,
             mentions: &mentions,
             reply_to: body.reply_to,
             previous: None,

@@ -482,6 +482,8 @@ interface types {
         embeds: list<embed>,
         /// Its attachments (metadata only; the bytes are not fetched for review).
         attachments: list<attachment>,
+        /// The community stickers it carries, in order (§8.16; an edit keeps the post's).
+        sticker-ids: list<id>,
         /// The mentions the host will honour.
         mentions: mentions,
         reply-to: option<id>,

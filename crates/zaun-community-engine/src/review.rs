@@ -39,6 +39,8 @@ pub struct ReviewItem {
     pub embeds: Vec<Embed>,
     /// Its attachments, metadata only.
     pub attachments: Vec<Attachment>,
+    /// Its stickers (§8.16), in order; an edit keeps the post's.
+    pub sticker_ids: Vec<zaun_community_protocol::ids::ExpressionId>,
     /// The mentions the host will honour.
     pub mentions: Mentions,
     /// The message it answers.
