@@ -34,7 +34,17 @@ impl Session {
                 kind: pending.kind,
             });
         }
-        for id in due.resend {
+        // Offline, a resend would only queue behind the first copy; back online, a few at a
+        // time (`budget.rs`).
+        let resend = if self.transport_up {
+            due.resend
+        } else {
+            Vec::new()
+        };
+        for id in resend {
+            if !self.budget.take(now_ms) {
+                break;
+            }
             if let Err(e) = self.resend(&id, now_ms) {
                 out.push(ClientEvent::ProtocolError(ProtocolError::AutoSend(e)));
             }

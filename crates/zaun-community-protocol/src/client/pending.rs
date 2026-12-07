@@ -96,6 +96,13 @@ impl PendingTable {
         self.entries.iter().any(|(k, _)| k == id)
     }
 
+    /// Puts off every request's next send to `at_ms` at the earliest.
+    pub(super) fn defer_all(&mut self, at_ms: u64) {
+        for (_, p) in &mut self.entries {
+            p.next_ms = p.next_ms.max(at_ms);
+        }
+    }
+
     /// Number of unanswered requests.
     pub(super) fn len(&self) -> usize {
         self.entries.len()

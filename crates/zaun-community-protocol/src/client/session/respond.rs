@@ -12,6 +12,9 @@ use crate::envelope::{ErrorBody, Outcome, ResponseEnvelope};
 use crate::error_code::ErrorCode;
 use crate::ids::RequestId;
 
+/// Sends of one request answered `INTERNAL` before that answer is taken as final (§7.3).
+pub const INTERNAL_TRIES: u32 = 5;
+
 impl Session {
     pub(super) fn on_response(
         &mut self,
@@ -90,7 +93,9 @@ impl Session {
             return false;
         };
         let is_hello = matches!(p.origin, Origin::Hello(_));
-        if is_transient(error) {
+        // An INTERNAL failure that repeats is no passing trouble: the answer is final.
+        let gave_up = error.code == ErrorCode::Internal && p.attempt >= INTERNAL_TRIES;
+        if is_transient(error) && !gave_up {
             p.next_ms = retry.next_at(now_ms, p.attempt, Some(error));
             p.refused = true;
             out.push(ClientEvent::Retrying {
