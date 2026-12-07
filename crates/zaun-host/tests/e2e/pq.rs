@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use simplex_client::agent::records::{ConnRecord, conn_ids, conn_key, load, ratchet_key};
+use simplex_client::agent::records::{ConnRecord, conn_ids, conn_key, load, load_ratchet};
 use simplex_client::ratchet::Ratchet;
 use simplex_client::store::Store;
 
@@ -21,7 +21,7 @@ pub fn connections(store_dir: &Path, key: &str) -> Vec<(String, Option<bool>)> {
     for id in conn_ids(&mut store).unwrap() {
         let conn: Option<ConnRecord> = load(&mut store, &conn_key(id)).unwrap();
         let Some(conn) = conn else { continue };
-        let ratchet: Option<Ratchet> = load(&mut store, &ratchet_key(id)).unwrap();
+        let ratchet: Option<Ratchet> = load_ratchet(&mut store, id).unwrap();
         let on = ratchet
             .as_ref()
             .map(|r| r.pq_enabled().0 && r.pq_sending().0 && r.pq_receiving().0);
