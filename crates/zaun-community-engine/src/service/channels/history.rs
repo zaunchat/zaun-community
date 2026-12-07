@@ -66,6 +66,13 @@ impl Window {
             .max(policy_low(self.current.0, self.head, self.access))
     }
 
+    /// What `policy`, stamped on a message, hides from this member now: the sequences at or
+    /// below the result (`message.search` bounds each revision with it).
+    #[must_use]
+    pub fn hidden_by(&self, policy: HistoryAccess) -> u64 {
+        policy_low(policy, self.head, self.access)
+    }
+
     /// Whether message `m` of this channel is within the window: above the floor and allowed
     /// by the policy stamped on it. A missing revision fails closed (`last_n(0)`).
     ///

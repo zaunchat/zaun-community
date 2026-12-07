@@ -21,7 +21,7 @@ pub const MODERATION_BITS: Permissions = Permissions::KICK_MEMBERS
 
 /// The categories whose community aggregate a moderator is not charged: a raid of fresh
 /// accounts can drain them, and the moderator must still read and speak.
-pub const MODERATOR_SPARED: [K; 4] = [K::History, K::Sync, K::Messages, K::Profile];
+pub const MODERATOR_SPARED: [K; 5] = [K::History, K::Search, K::Sync, K::Messages, K::Profile];
 
 /// The probation slice: this fraction (1/n) of each community aggregate's burst.
 pub const PROBATION_SHARE: u32 = 4;
