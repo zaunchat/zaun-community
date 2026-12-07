@@ -2,7 +2,7 @@
 //! with the same `request_id` and bytes in this session or after a restart (§7.3).
 
 use super::Session;
-use super::outbound::Sent;
+use super::submit::Sent;
 use crate::client::pending::Origin;
 use crate::client::{ClientError, Prepared};
 use crate::ids::RequestId;
