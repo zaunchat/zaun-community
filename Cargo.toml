@@ -76,7 +76,7 @@ url = "2.5"
 # same ureq 3 + rustls stack as above, so no HTTP crate is built twice.
 #
 # zaun-registry's `main`, locked in Cargo.lock. Not a `rev`: zaun-registry names a commit of this
-# branch for its zaun-community-protocol, and zaun-client pins this branch at that same commit, so
+# repository's `main` for its zaun-community-protocol, and zaun-client pins that same commit, so
 # in zaun-client's graph this dependency must resolve to zaun-registry's current `main` for the
 # graph to hold one protocol crate.
 zaun-registry = { git = "https://github.com/zaunchat/zaun-registry", branch = "main", default-features = false, features = ["net"] }
