@@ -30,6 +30,7 @@ impl Engine {
         if now >= self.next_sweep_ms {
             self.next_sweep_ms = now.saturating_add(SWEEP_MS);
             self.retention(now);
+            self.expression_sweep(now);
             // Deletions since the last pass (retention, tombstones, edits) leave the log.
             if let Err(e) = self.db.checkpoint() {
                 self.note(format!("checkpoint: {e}"));

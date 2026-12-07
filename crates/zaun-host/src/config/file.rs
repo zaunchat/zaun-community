@@ -46,6 +46,8 @@ pub struct FileConfig {
     pub attachments: Option<AttachmentLimits>,
     /// Voice channels (`[voice]`); `None` when `enabled = false`.
     pub voice: Option<VoiceFile>,
+    /// Custom emoji and stickers (`[expressions]`); `None` when `enabled = false`.
+    pub expressions: Option<zaun_community_engine::expression_store::ExpressionLimits>,
     /// Bots (`[bots]`): the ceiling on every bot's grants.
     pub bots: BotsConfig,
 }
@@ -93,6 +95,7 @@ impl FileConfig {
             ..AttachmentLimits::default()
         });
         let voice = raw.voice.check()?;
+        let expressions = raw.expressions.check()?;
         let bots = raw.bots.check()?;
         let layout = Layout::new(raw.data_dir.clone());
         Ok(Self {
@@ -114,6 +117,7 @@ impl FileConfig {
             log_level: raw.log_level,
             attachments,
             voice,
+            expressions,
             bots,
         })
     }

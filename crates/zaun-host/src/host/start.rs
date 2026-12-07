@@ -52,6 +52,7 @@ impl Host {
         let engine_config = config.engine_config();
         let engine_clock = Arc::clone(&clock);
         let packages = Files::new(&config.simplex_dir);
+        let images = crate::files::ExpressionFiles::new(&config.simplex_dir);
         let log = Logger::new(config.log_level);
         let ice: Option<Box<dyn IceCredentialSource>> = match (
             &config.voice,
@@ -85,6 +86,7 @@ impl Host {
                 secret: crate::keys::secret_file::load_or_create(&secret_file)?,
             };
             let mut engine = Engine::open(&db, keys, engine_config, engine_clock)?;
+            engine.set_expression_store(Box::new(images));
             engine.set_package_files(Box::new(crate::bots::AttachmentPackages(packages)));
             if let Some(ice) = ice {
                 engine.set_ice_credentials(ice);

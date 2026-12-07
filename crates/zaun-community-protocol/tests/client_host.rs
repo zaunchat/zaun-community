@@ -136,6 +136,7 @@ impl FakeHost {
             delegation: pair.map(|g| g.delegation.to_json()),
             attachments: self.attachments.clone(),
             voice: None,
+            expressions: None,
         }
     }
 

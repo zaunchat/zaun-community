@@ -23,8 +23,6 @@ pub const RESERVED_NAMESPACES: &[&str] = &[
     "thread.",
     "forum.",
     "webhook.",
-    "emoji.",
-    "sticker.",
     "event.",
     "signal.",
     "automod.",

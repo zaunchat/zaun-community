@@ -15,6 +15,7 @@ mod channel;
 mod community;
 mod component;
 mod embed;
+mod expression;
 mod interaction;
 mod invite;
 mod lockdown;
@@ -55,6 +56,7 @@ pub use embed::{
     Embed, EmbedAuthor, EmbedField, EmbedFooter, check_embeds, check_pictures, message_json_len,
     message_json_len_with,
 };
+pub use expression::{Expression, ExpressionKind};
 pub use interaction::{
     Interaction, InteractionData, InteractionMetadata, InteractionType, MessageBody, OptionValue,
     OptionValueKind, Resolved, SubmittedInput, flags,

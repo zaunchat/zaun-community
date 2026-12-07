@@ -48,6 +48,10 @@ pub struct HostInfo {
     pub presences: std::cell::RefCell<crate::service::presence::state::Presences>,
     /// Posts and edits held for review bots (§8.13 "Review"), in memory only.
     pub reviews: std::cell::RefCell<crate::service::review::state::HeldReviews>,
+    /// Custom emoji and stickers (§8.16); `None` when turned off.
+    pub expressions: Option<crate::expression_store::ExpressionLimits>,
+    /// Where their images are kept.
+    pub expression_store: crate::expression_store::ExpressionSlot,
 }
 
 /// The envelope fields a handler may need.

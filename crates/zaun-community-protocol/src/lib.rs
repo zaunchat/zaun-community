@@ -28,7 +28,9 @@ pub mod permissions;
 // Wire: framing, envelopes, commands, events (specification §5–11).
 pub mod command;
 pub mod envelope;
+// Custom emoji and stickers (specification §8.16).
 pub mod event;
+pub mod expression;
 pub mod framing;
 
 // Sans-IO protocol client: sessions, retries, acks, owner and member signing helpers.

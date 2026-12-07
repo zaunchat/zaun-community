@@ -15,6 +15,7 @@
 pub(crate) mod bots;
 pub(crate) mod config;
 mod file_expiry;
+mod expressions;
 pub(crate) mod files;
 mod machine;
 pub(crate) mod operator;

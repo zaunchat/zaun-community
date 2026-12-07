@@ -85,6 +85,7 @@ fn loading(row: &InteractionRow, bot: MemberId, now: u64) -> Result<Message, Ser
         reply_to: None,
         mentions: Mentions::default(),
         attachments: Vec::new(),
+        sticker_ids: Vec::new(),
         reactions: Vec::new(),
     })
 }

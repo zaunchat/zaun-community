@@ -21,7 +21,10 @@ pub(crate) fn add(ctx: &mut Ctx<'_>, body: &ReactionAdd) -> Handled {
         return Err(ErrorBody::not_found().into());
     }
     let c = actor.community;
-    let state = crate::repo::reactions::state(ctx.tx, c, msg.message_id, actor.id(), &body.emoji)?;
+    // A custom emoji must be this community's, and keeps one text per message (§8.16).
+    let emoji =
+        crate::service::expressions::react::canonical(ctx, msg.message_id, &body.emoji, true)?;
+    let state = crate::repo::reactions::state(ctx.tx, c, msg.message_id, actor.id(), &emoji)?;
     if !state.present {
         ctx.require(Some(&view), false, Permissions::ADD_REACTIONS)?;
         // SPEC: §8.5/§12 do not name the error for a 21st distinct emoji; it is state, not a
@@ -35,17 +38,10 @@ pub(crate) fn add(ctx: &mut Ctx<'_>, body: &ReactionAdd) -> Handled {
     if state.mine {
         return ok(&Empty {});
     }
-    crate::repo::reactions::insert(
-        ctx.tx,
-        c,
-        msg.message_id,
-        actor.id(),
-        &body.emoji,
-        ctx.now_ms,
-    )?;
+    crate::repo::reactions::insert(ctx.tx, c, msg.message_id, actor.id(), &emoji, ctx.now_ms)?;
     let event = Event::ReactionAdded(ReactionChanged {
         message_id: msg.message_id,
-        emoji: body.emoji.clone(),
+        emoji,
         member_id: actor.id(),
     });
     ctx.emit_channel(view.id(), &event)?;

@@ -41,6 +41,8 @@ pub enum Reason {
     /// `FORBIDDEN`: the host keeps no files (`[attachments] keep = false`), so no upload or
     /// attachment can be kept, whatever the member's permissions (§8.5).
     NoStorage,
+    /// `CONFLICT`: another custom emoji (or sticker) of the community has that name (§8.16).
+    NameTaken,
 }
 
 /// The `reason` extra field (§11): a [`Reason`] code of `FORBIDDEN` and `CONFLICT`, or the
@@ -102,6 +104,7 @@ impl Reason {
             Self::AlreadyInstalled => "already_installed",
             Self::DmsClosed => "dms_closed",
             Self::NoStorage => "no_storage",
+            Self::NameTaken => "name_taken",
         }
     }
 }

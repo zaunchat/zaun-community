@@ -82,7 +82,10 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
     if v2 && (!body.content.is_empty() || !embeds.is_empty()) {
         return Err(ErrorBody::bad_request(Some("content")).into());
     }
-    let shows = !embeds.is_empty() || !files.is_empty() || !components.is_empty();
+    let shows = !embeds.is_empty()
+        || !files.is_empty()
+        || !components.is_empty()
+        || !crate::repo::expressions::stickers::of(ctx.tx, c, msg.message_id)?.is_empty();
     if body.content.is_empty() && !shows {
         return Err(ErrorBody::bad_request(Some("content")).into());
     }

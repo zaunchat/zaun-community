@@ -7,6 +7,7 @@
 //! derived from ids only, never from a name a member chose.
 
 mod disk;
+mod expressions;
 mod folder;
 mod prepare;
 pub mod relay;
@@ -16,6 +17,7 @@ mod store;
 mod tests;
 
 pub use disk::{measure, take_in_path, upload_name};
+pub use expressions::{EXPRESSIONS, ExpressionFiles};
 pub use folder::{FOLDER, Files};
 pub use prepare::Prepares;
 pub use store::Store;

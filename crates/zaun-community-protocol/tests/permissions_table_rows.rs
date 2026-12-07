@@ -76,6 +76,11 @@ fn rows() -> Vec<(&'static str, Scope, P, Option<P>)> {
         let name: &'static str = Box::leak(format!("role.{verb}").into_boxed_str());
         out.push((name, Co, P::MANAGE_ROLES, None));
     }
+    // Custom emoji and stickers (§8.16): managing them, never fetching their images.
+    for verb in ["upload", "create", "update", "delete"] {
+        let name: &'static str = Box::leak(format!("expression.{verb}").into_boxed_str());
+        out.push((name, Co, P::MANAGE_EMOJIS, None));
+    }
     for verb in ["create", "update", "delete", "list"] {
         let name: &'static str = Box::leak(format!("automod.rule.{verb}").into_boxed_str());
         out.push((name, Co, P::MANAGE_SAFETY, None));

@@ -55,6 +55,7 @@ impl HostConfig {
             attachments,
             relay_check: Some(crate::files::relay::check),
             voice: self.voice.clone(),
+            expressions: self.expressions,
             bots: self
                 .bots
                 .enabled

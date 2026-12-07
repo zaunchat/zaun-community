@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::backup_layout::{CHAT_DB, KEYS, KV_DB, key_paths};
 use super::copy;
-use crate::files::FOLDER;
+use crate::files::{EXPRESSIONS, FOLDER};
 use crate::prelude::*;
 
 /// `zaun-host restore DIR`: puts the backup in `dir` back, with the host stopped.
@@ -27,11 +27,13 @@ pub(super) fn restore(config: &FileConfig, dir: &Path) -> Result<(), HostError> 
     if chat.is_file() {
         copy::replace_db(&chat, &layout.simplex_dir().join(CHAT_DB))?;
     }
-    let files = dir.join("simplex").join(FOLDER);
-    let target = layout.simplex_dir().join(FOLDER);
-    copy::remove_tree(&target)?;
-    if files.is_dir() {
-        copy::tree(&files, &target)?;
+    for folder in [FOLDER, EXPRESSIONS] {
+        let files = dir.join("simplex").join(folder);
+        let target = layout.simplex_dir().join(folder);
+        copy::remove_tree(&target)?;
+        if files.is_dir() {
+            copy::tree(&files, &target)?;
+        }
     }
     if let Ok(entries) = std::fs::read_dir(dir.join("bots")) {
         for entry in entries.flatten() {

@@ -28,6 +28,8 @@ pub(crate) struct Post {
     /// As honoured by the host.
     pub mentions: Mentions,
     pub files: Vec<AttachmentRecord>,
+    /// Stickers of the community (§8.16), checked.
+    pub stickers: Vec<zaun_community_protocol::ids::ExpressionId>,
 }
 
 /// Emits `message.created`, stores the message and attaches its files; returns its id and
@@ -59,6 +61,7 @@ pub(crate) fn post(
         reply_to: p.reply_to,
         mentions: p.mentions.clone(),
         attachments: p.files.iter().map(AttachmentRecord::object).collect(),
+        sticker_ids: p.stickers.clone(),
     });
     let sequence = ctx.emit_channel(ch, &event)?;
     let rec = MessageRecord {
@@ -80,6 +83,7 @@ pub(crate) fn post(
         mentions: p.mentions,
     };
     messages::insert(ctx.tx, author.community, &rec)?;
+    crate::repo::expressions::stickers::set(ctx.tx, author.community, message_id, &p.stickers)?;
     for (position, file) in p.files.iter().enumerate() {
         attachments::attach(ctx.tx, author.community, file.id, message_id, position)?;
         // Readers open a posted file within seconds (pictures show inline): a kept file's

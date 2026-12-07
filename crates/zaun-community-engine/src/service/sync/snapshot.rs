@@ -28,9 +28,13 @@ pub fn snapshot(ctx: &mut Ctx<'_>, body: &Snapshot) -> Handled {
         as_of_member_seq,
         items: Vec::new(),
         next: Some(PageCursor([0u8; 16])),
+        rev: None,
     }));
     let mut page = Page::new(limit, room);
     match body.part {
+        SnapshotPart::Expressions => {
+            return crate::service::expressions::catalogue::snapshot(ctx, body, as_of_member_seq);
+        }
         SnapshotPart::Community => {
             let rec = communities::get(ctx.tx, c)?.ok_or_else(ErrorBody::not_found)?;
             let (descriptor, delegation) = views::pair_unless_held(&rec, ctx.session.held_pair);
@@ -81,6 +85,7 @@ pub fn snapshot(ctx: &mut Ctx<'_>, body: &Snapshot) -> Handled {
         as_of_member_seq,
         items: page.items.into_iter().map(|(_, i)| i).collect(),
         next,
+        rev: None,
     })
 }
 

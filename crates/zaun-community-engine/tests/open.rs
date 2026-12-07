@@ -11,9 +11,9 @@ use zaun_community_engine::repo::communities;
 fn migrations_apply_on_a_fresh_database() {
     let (_dir, w) = common::writer();
     assert_eq!(w.schema_version().unwrap(), i64::from(SCHEMA_VERSION));
-    assert_eq!(SCHEMA_VERSION, 23);
+    assert_eq!(SCHEMA_VERSION, 24);
     let tables = common::tables(&w);
-    assert_eq!(tables.len(), 48, "{tables:?}");
+    assert_eq!(tables.len(), 52, "{tables:?}");
     assert_eq!(tables.first().map(String::as_str), Some("host_meta"));
     // 0002 recreates `attachments` and adds its trash and download slots; 0003 adds the voice
     // participants and moderation tables, 0004 the delegation history; 0005 adds a column;
@@ -21,9 +21,10 @@ fn migrations_apply_on_a_fresh_database() {
     // 0010 custom member status; 0011 changes data only; 0012 bot settings; 0013 and 0014
     // add a column; 0015, 0016 and 0017 add columns and indexes; 0018 adds one and rebuilds bot settings;
     // 0019 rebuilds `audit_log`; 0020 and 0021 add columns and indexes; 0022 adds columns;
-    // 0023 rebuilds `attachments`.
+    // 0023 rebuilds `attachments`; 0024 adds the expression tables and rebuilds `audit_log`
+    // again.
     assert_eq!(
-        &tables[tables.len() - 15..],
+        &tables[tables.len() - 19..],
         [
             "attachment_trash",
             "attachment_sends",
@@ -38,8 +39,12 @@ fn migrations_apply_on_a_fresh_database() {
             "member_settings",
             "member_status",
             "bot_config",
-            "audit_log",
             "attachments",
+            "expressions",
+            "expression_trash",
+            "message_stickers",
+            "expression_uploads",
+            "audit_log"
         ]
     );
 }

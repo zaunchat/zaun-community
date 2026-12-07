@@ -113,6 +113,16 @@ impl Engine {
             sources: crate::bot_source::SourceSlot::default(),
             presences: std::cell::RefCell::default(),
             reviews: std::cell::RefCell::default(),
+            expressions: config.expressions.map(|mut e| {
+                e.max_emojis = e
+                    .max_emojis
+                    .min(zaun_community_protocol::expression::EMOJIS_MAX);
+                e.max_stickers = e
+                    .max_stickers
+                    .min(zaun_community_protocol::expression::STICKERS_MAX);
+                e
+            }),
+            expression_store: crate::expression_store::ExpressionSlot::default(),
         };
         crate::repo::attachments::reset_sends(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
         crate::repo::attachments::reset_keeps(db.conn()).map_err(|e| EngineError::Db(e.into()))?;

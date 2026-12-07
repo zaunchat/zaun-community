@@ -3,21 +3,25 @@
 use crate::prelude::*;
 
 use super::cursor::PageCursor;
-use crate::command::object::{Channel, CommunityProfile, Member, Role};
+use crate::command::object::{Channel, CommunityProfile, Expression, Member, Role};
 use crate::json::SignedJson;
 use crate::limits::SNAPSHOT_PAGE;
 
 /// `sync.snapshot` (§10.1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Snapshot {
     /// Which part.
     pub part: SnapshotPart,
     /// Page start: the last role or channel id of the previous page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<PageCursor>,
-    /// 1–100.
+    /// 1–100. Absent for `expressions`: the page holds as many as fit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
+    /// `expressions` only: the catalogue revision the client holds (§8.16). When it is the
+    /// current one the page is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev: Option<String>,
 }
 
 /// `part` (§10.1). SPEC: a plain string, as in the §10.1 request.
@@ -30,6 +34,8 @@ pub enum SnapshotPart {
     Roles,
     /// Visible channel objects with `head_seq`.
     Channels,
+    /// The custom emoji and stickers (§8.16), with the catalogue revision.
+    Expressions,
 }
 
 impl Validate for Snapshot {
@@ -40,6 +46,12 @@ impl Validate for Snapshot {
         }
         if self.part == SnapshotPart::Community && self.after.is_some() {
             return Err(BodyError::bad("after", "the community part has one item"));
+        }
+        if self.part != SnapshotPart::Expressions && self.rev.is_some() {
+            return Err(BodyError::bad("rev", "only the expressions part has one"));
+        }
+        if self.rev.as_ref().is_some_and(|r| r.len() > 64) {
+            return Err(BodyError::too_large("rev", 64));
         }
         Ok(())
     }
@@ -55,6 +67,10 @@ pub struct SnapshotPage {
     /// The `after` of the next page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<PageCursor>,
+    /// `expressions` only: the catalogue's current revision. Empty `items` with the
+    /// revision the request named means the client's catalogue is current.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev: Option<String>,
 }
 
 /// One snapshot item; the variant follows the requested part.
@@ -67,6 +83,8 @@ pub enum SnapshotItem {
     Role(Role),
     /// `part: "community"`.
     Community(Box<CommunitySnapshot>),
+    /// `part: "expressions"`.
+    Expression(Box<Expression>),
 }
 
 /// The single item of `part: "community"` (§10.1).

@@ -105,6 +105,13 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
             mesh_max: v.mesh_max,
             ice_policy: v.policy(),
         }),
+        expressions: ctx.host.expressions.map(|e| {
+            zaun_community_protocol::command::session::HostExpressions {
+                max_emojis: e.max_emojis,
+                max_stickers: e.max_stickers,
+                max_bytes: e.max_bytes,
+            }
+        }),
     };
     // A hello on a bound connection starts the member's new session: `none` channels show
     // only what is posted from now on (§10.6).

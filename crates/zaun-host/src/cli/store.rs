@@ -39,11 +39,14 @@ pub(super) fn engine(config: &FileConfig) -> Result<(StoreLock, Engine), HostErr
         host: keyfile::load(&config.host_key_file)?,
         secret: secret_file::load_or_create(&config.secret_key_file)?,
     };
-    let engine = Engine::open(
+    let mut engine = Engine::open(
         &layout.host_db(),
         keys,
         EngineConfig::default(),
         Arc::new(SystemClock),
     )?;
+    engine.set_expression_store(Box::new(crate::files::ExpressionFiles::new(
+        &layout.simplex_dir(),
+    )));
     Ok((lock, engine))
 }

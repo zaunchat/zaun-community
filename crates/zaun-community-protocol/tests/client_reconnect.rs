@@ -53,6 +53,7 @@ fn hello_required_rehellos_and_keeps_the_command() {
 fn send_message_err(s: &mut Session) -> ClientError {
     let body = message::Send {
         components: Vec::new(),
+        sticker_ids: Vec::new(),
         flags: None,
         content: "hello".into(),
         reply_to: None,

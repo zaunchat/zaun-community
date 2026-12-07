@@ -28,13 +28,16 @@ pub(crate) fn remove(ctx: &mut Ctx<'_>, body: &ReactionRemove) -> Handled {
     }
     // SPEC: removing a reaction that does not exist is not specified; it is `NOT_FOUND`,
     // checked after the permission and hierarchy checks so it reveals nothing more.
-    if !crate::repo::reactions::exists(ctx.tx, c, msg.message_id, target, &body.emoji)? {
+    // A custom emoji is matched by id, whatever name the request wrote (§8.16).
+    let emoji =
+        crate::service::expressions::react::canonical(ctx, msg.message_id, &body.emoji, false)?;
+    if !crate::repo::reactions::exists(ctx.tx, c, msg.message_id, target, &emoji)? {
         return Err(ErrorBody::not_found().into());
     }
-    crate::repo::reactions::delete(ctx.tx, c, msg.message_id, target, &body.emoji)?;
+    crate::repo::reactions::delete(ctx.tx, c, msg.message_id, target, &emoji)?;
     let event = Event::ReactionRemoved(ReactionChanged {
         message_id: msg.message_id,
-        emoji: body.emoji.clone(),
+        emoji,
         member_id: target,
     });
     ctx.emit_channel(view.id(), &event)?;

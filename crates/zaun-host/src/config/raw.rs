@@ -39,6 +39,8 @@ pub(super) struct RawConfig {
     #[serde(default)]
     pub(super) voice: voice::RawVoice,
     #[serde(default)]
+    pub(super) expressions: super::expressions::RawExpressions,
+    #[serde(default)]
     pub(super) bots: bots::RawBots,
 }
 

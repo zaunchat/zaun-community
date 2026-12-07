@@ -7,7 +7,8 @@ use crate::prelude::*;
 pub struct ReactionAdd {
     /// The message.
     pub message_id: MessageId,
-    /// ≤ 64 bytes, a Unicode emoji sequence.
+    /// ≤ 64 bytes: a Unicode emoji sequence, or one of the community's custom emoji as
+    /// `<:name:id>` (§8.16).
     pub emoji: String,
 }
 
@@ -25,12 +26,23 @@ pub struct ReactionRemove {
 
 impl Validate for ReactionAdd {
     fn validate(&self) -> Result<(), BodyError> {
-        check::emoji("emoji", &self.emoji)
+        reaction_emoji(&self.emoji)
     }
 }
 
 impl Validate for ReactionRemove {
     fn validate(&self) -> Result<(), BodyError> {
-        check::emoji("emoji", &self.emoji)
+        reaction_emoji(&self.emoji)
     }
+}
+
+/// A reaction's emoji: a custom emoji reference (`<:name:id>`, `<a:name:id>`, §8.16) or a
+/// Unicode emoji. The host checks that a custom one is this community's.
+fn reaction_emoji(value: &str) -> Result<(), BodyError> {
+    if value.len() <= crate::limits::EMOJI_MAX_BYTES
+        && crate::expression::EmojiRef::parse(value).is_some()
+    {
+        return Ok(());
+    }
+    check::emoji("emoji", value)
 }

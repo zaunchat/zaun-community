@@ -7,7 +7,8 @@ use crate::command::object::{
     Component, Embed, Mentions, check_embeds, check_message_components, component_attachments,
     flags,
 };
-use crate::ids::AttachmentId;
+use crate::expression::STICKERS_PER_MESSAGE;
+use crate::ids::{AttachmentId, ExpressionId};
 use crate::limits::ATTACHMENTS_PER_MESSAGE;
 
 /// `message.send` (§8.5).
@@ -32,6 +33,9 @@ pub struct Send {
     /// to empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<AttachmentId>,
+    /// Up to 3 distinct stickers of this community (§8.16), shown in this order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sticker_ids: Vec<ExpressionId>,
     /// Components; bot members only (§8.14).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub components: Vec<Component>,
@@ -75,8 +79,13 @@ impl Validate for Send {
         }
         content(
             &self.content,
-            !self.attachments.is_empty() || !self.embeds.is_empty() || !self.components.is_empty(),
+            !self.attachments.is_empty()
+                || !self.embeds.is_empty()
+                || !self.components.is_empty()
+                || !self.sticker_ids.is_empty(),
         )?;
+        check::count("sticker_ids", self.sticker_ids.len(), STICKERS_PER_MESSAGE)?;
+        check::unique("sticker_ids", &self.sticker_ids)?;
         if let Some(mentions) = &self.mentions {
             mentions.check()?;
         }

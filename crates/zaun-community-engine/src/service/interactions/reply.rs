@@ -89,6 +89,7 @@ pub(crate) fn send(
             reply_to: None,
             mentions,
             attachments: Vec::new(),
+            sticker_ids: Vec::new(),
             reactions: Vec::new(),
         };
         let id = message.message_id;
@@ -117,6 +118,7 @@ pub(crate) fn send(
         reply_to: None,
         mentions,
         files,
+        stickers: Vec::new(),
     };
     let (id, _) = post(ctx, bot, &view, p)?;
     Ok(Replied {

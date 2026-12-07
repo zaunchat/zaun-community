@@ -29,6 +29,7 @@ pub mod db;
 mod distrib;
 mod engine;
 pub mod export;
+pub mod expression_store;
 mod host_keys;
 mod pipeline;
 mod prelude;

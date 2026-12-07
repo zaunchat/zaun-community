@@ -6,7 +6,7 @@ use std::path::Path;
 use zaun_community_protocol::ids::CommunityId;
 
 use super::store::engine;
-use crate::files::FOLDER;
+use crate::files::{EXPRESSIONS, FOLDER};
 use crate::prelude::*;
 
 /// Removes `dir` and everything in it; absent is fine.
@@ -38,6 +38,8 @@ pub(super) fn purge(config: &FileConfig, community: &str, yes: bool) -> Result<(
     // second purge cannot find, so it is reported with the paths to remove by hand.
     let files = layout.simplex_dir().join(FOLDER).join(c.to_b64());
     remove_tree(&files)?;
+    // Its custom emoji and sticker images (§8.16).
+    remove_tree(&layout.simplex_dir().join(EXPRESSIONS).join(c.to_b64()))?;
     for bot in &summary.bots {
         remove_tree(&layout.bots_dir().join(bot.to_b64()))?;
     }

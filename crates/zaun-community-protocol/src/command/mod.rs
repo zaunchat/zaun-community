@@ -25,6 +25,7 @@ pub mod bot;
 pub mod channel;
 pub mod community;
 pub mod dm;
+pub mod expression;
 pub mod interaction;
 pub mod invite;
 pub mod lockdown;
@@ -45,7 +46,7 @@ pub use body::{Body, BodyVisitor, Validate};
 pub use error::BodyError;
 pub use reserved::{RESERVED_COMMANDS, RESERVED_NAMESPACES, TypeClass, classify, max_envelope};
 
-use object::{BotCard, Channel, Empty, Lockdown, Member, Report, Role};
+use object::{BotCard, Channel, Empty, Expression, Lockdown, Member, Report, Role};
 
 macros::commands! {
     "session.hello" => SessionHello(session::Hello) -> session::Welcome;
@@ -143,4 +144,9 @@ macros::commands! {
     "dm.list" => DmList(dm::List) -> dm::Channels;
     "member.settings.get" => MemberSettingsGet(dm::SettingsGet) -> dm::Settings;
     "member.settings.update" => MemberSettingsUpdate(dm::SettingsUpdate) -> dm::Settings;
+    "expression.upload" => ExpressionUpload(expression::Upload) -> expression::Uploaded;
+    "expression.create" => ExpressionCreate(expression::Create) -> Expression;
+    "expression.update" => ExpressionUpdate(expression::Update) -> Expression;
+    "expression.delete" => ExpressionDelete(expression::Delete) -> Empty;
+    "expression.fetch" => ExpressionFetch(expression::Fetch) -> expression::Fetched;
 }

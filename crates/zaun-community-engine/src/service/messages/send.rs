@@ -74,6 +74,7 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
     let files = own_uploads(ctx, &actor, ch, &body.attachments)?;
     embed_pictures(&body.embeds, &files)?;
     component_files(&body.components, &files)?;
+    crate::service::expressions::stickers::check(ctx, &body.sticker_ids)?;
     check_slowmode(ctx, &actor, &view, &chp)?;
     if let Some(r) = body.reply_to {
         // Only a message the sender could read here: a reply never confirms that a message
@@ -125,6 +126,7 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
             reply_to: body.reply_to,
             mentions,
             files,
+            stickers: body.sticker_ids.clone(),
         },
     )?;
     delivery::slowmode_touch(ctx.tx, actor.community, ch, actor.id(), ctx.now_ms)?;

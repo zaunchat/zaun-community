@@ -253,6 +253,7 @@ impl Engine {
             authority,
             approval: Some(approval),
             policy: self.config.bots.as_ref(),
+            images: Some(&*self.host.expression_store.0),
         };
         let result = self
             .db
@@ -292,6 +293,7 @@ impl Engine {
             authority,
             approval,
             policy: self.config.bots.as_ref(),
+            images: None,
         };
         let preview = self.db.rolled_back(|tx| {
             let mut files = crate::export::preview::Discard;
@@ -397,9 +399,16 @@ fn export(
         };
         let (mut size, mut n, mut count) = (0usize, 0usize, 0u64);
         while let Some(row) = rows.next()? {
-            let values = (0..columns.len())
+            let mut values = (0..columns.len())
                 .map(|i| row.get::<_, Value>(i))
                 .collect::<Result<Vec<_>, _>>()?;
+            if *kind == Kind::Expressions {
+                let store = &*host.expression_store.0;
+                if !super::expressions::export_image(store, c, &columns, &mut values)? {
+                    summary.missing_files += 1;
+                    continue;
+                }
+            }
             // A kept file's bytes follow the tables; a relay-only or expired one has none.
             let kept = |st: usize| values.get(st) == Some(&Value::Text("stored".into()));
             if let Some((ia, is, ih, _)) = file_cols.filter(|f| kept(f.3)) {
@@ -651,6 +660,8 @@ struct Loader<'a> {
     assembling: Option<Assembling>,
     members: u64,
     messages: u64,
+    /// Where expression images go; `None` in a preview.
+    images: Option<&'a dyn crate::expression_store::ExpressionStore>,
 }
 
 /// What authorises an import besides the bundle: the owner's newer pair, if any, and the
@@ -659,6 +670,8 @@ struct Checks<'a> {
     authority: Option<&'a Authority>,
     approval: Option<&'a SignedJson>,
     policy: Option<&'a BotPolicy>,
+    /// Where expression images go; `None` in a preview.
+    images: Option<&'a dyn crate::expression_store::ExpressionStore>,
 }
 
 fn load(
@@ -691,6 +704,7 @@ fn load(
         assembling: None,
         members: 0,
         messages: 0,
+        images: checks.images,
     };
     let mut i = 0;
     while let Some(record) = source.next_record()? {
@@ -813,6 +827,14 @@ impl Loader<'_> {
                 cols.remove(e);
                 (cols, Some(e))
             }
+            Kind::Expressions => {
+                let cols = columns
+                    .iter()
+                    .filter(|c| *c != super::expressions::IMAGE)
+                    .cloned()
+                    .collect();
+                (cols, None)
+            }
             _ => (columns.clone(), None),
         };
         let mut stmt = tx.prepare_cached(&crate::export::tables::insert(&t.table, &insert_cols))?;
@@ -878,6 +900,9 @@ impl Loader<'_> {
                     {
                         return Err(bad("a bot package row with its bytes, or twice"));
                     }
+                }
+                Kind::Expressions => {
+                    super::expressions::import_image(self.images, self.c, &columns, &mut row)?;
                 }
                 Kind::Plain | Kind::Audit => {}
             }

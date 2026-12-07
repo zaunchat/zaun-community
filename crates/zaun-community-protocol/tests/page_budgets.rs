@@ -25,6 +25,8 @@ use zaun_community_protocol::command::sync::{ChannelEvents, EventsPage, Resumed}
 use zaun_community_protocol::envelope::{EventEnvelope, ResponseEnvelope, Stream};
 use zaun_community_protocol::event::{ChannelsReordered, DescriptorUpdated, MessagesBulkDeleted};
 use zaun_community_protocol::event::{MessageCreated, MessageUpdated};
+use zaun_community_protocol::expression::STICKERS_PER_MESSAGE;
+use zaun_community_protocol::ids::ExpressionId;
 use zaun_community_protocol::ids::{
     AttachmentId, ChannelId, CommunityId, MemberId, MessageId, ReportId, RequestId, RoleId,
 };
@@ -124,6 +126,9 @@ fn largest_message() -> Message {
         attachments: (0..ATTACHMENTS_PER_MESSAGE)
             .map(|n| largest_attachment(u8::try_from(n).unwrap()))
             .collect(),
+        sticker_ids: (0..STICKERS_PER_MESSAGE)
+            .map(|n| ExpressionId::from_bytes([u8::try_from(n).unwrap(); 16]))
+            .collect(),
         reactions: (0..REACTIONS_PER_MESSAGE).map(largest_reaction).collect(),
     }
 }
@@ -207,6 +212,9 @@ fn largest_created() -> Box<RawValue> {
         mentions: largest_mentions(),
         attachments: (0..ATTACHMENTS_PER_MESSAGE)
             .map(|n| largest_attachment(u8::try_from(n).unwrap()))
+            .collect(),
+        sticker_ids: (0..STICKERS_PER_MESSAGE)
+            .map(|n| ExpressionId::from_bytes([u8::try_from(n).unwrap(); 16]))
             .collect(),
     };
     envelope("message.created", Stream::Channel, true, &body)

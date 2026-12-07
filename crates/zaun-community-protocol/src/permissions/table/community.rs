@@ -101,4 +101,11 @@ pub(super) const ROWS: &[(&str, R)] = &[
             ..BOUND
         },
     ),
+    // Custom emoji and stickers (§8.16): managing them is a community bit; using them, and
+    // fetching their images, is membership.
+    ("expression.upload", co(P::MANAGE_EMOJIS)),
+    ("expression.create", co(P::MANAGE_EMOJIS)),
+    ("expression.update", co(P::MANAGE_EMOJIS)),
+    ("expression.delete", co(P::MANAGE_EMOJIS)),
+    ("expression.fetch", MEMBER),
 ];
