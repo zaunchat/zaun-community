@@ -11,9 +11,10 @@ use zaun_community_protocol::permissions::Resolved;
 
 use crate::prelude::*;
 use crate::repo::attachments::{AttachmentRecord, State as AttachmentState};
-use crate::repo::{attachments, delivery, interactions, messages};
+use crate::repo::{attachments, delivery, messages};
 use crate::service::common::error::body_error;
 use crate::service::interactions::post::{Post, component_files, post};
+use crate::service::interactions::shared::bots_only;
 use crate::service::messages::history::within_history;
 use crate::service::messages::mentions::honoured_mentions;
 
@@ -44,6 +45,9 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
     if view.rec.kind == ChannelKind::Category {
         return Err(ErrorBody::bad_request(Some("channel_id")).into());
     }
+    // Embeds are for bots only, as components are (§8.5): refused before the permission
+    // check, so a person is never told it lacks `EMBED_LINKS`.
+    bots_only(ctx, !body.embeds.is_empty(), "embeds")?;
     let mut cond = if has_link(&body.content) {
         Permissions::EMBED_LINKS
     } else {
@@ -60,11 +64,8 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
     let actor = ctx.actor()?.clone();
     let wire_flags = body.flags.unwrap_or(0);
     // Components and the V2 layout are for bots only (§8.14).
-    if (!body.components.is_empty() || wire_flags & flags::IS_COMPONENTS_V2 != 0)
-        && interactions::bot_of_member(ctx.tx, actor.community, actor.id())?.is_none()
-    {
-        return Err(ErrorBody::bad_request(Some("components")).into());
-    }
+    let v2 = wire_flags & flags::IS_COMPONENTS_V2 != 0;
+    bots_only(ctx, !body.components.is_empty() || v2, "components")?;
     within_json_max(&body.content, &body.embeds, &body.components)?;
     let files = own_uploads(ctx, &actor, ch, &body.attachments)?;
     embed_pictures(&body.embeds, &files)?;

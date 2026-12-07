@@ -2,13 +2,13 @@
 //! `sync.events`, `sync.resume`, `report.list` and the evidence of `report.get` stop at their
 //! byte budget, always with at least one item, and their continuation signal (`has_more`,
 //! `next`, `evidence_next`) reaches every item. Every test sends the largest messages the
-//! limits allow (`MESSAGE_JSON_MAX`).
+//! limits allow (`MESSAGE_JSON_MAX`), from a bot member, as embeds are for bots only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod support;
 
 use serde_json::{Value, json};
-use support::{Client, Net, code, community, ok};
+use support::{Client, Fixture, Net, code, community, mark_external_bot, ok};
 use zaun_community_engine::{CreationPolicy, EngineConfig};
 use zaun_community_protocol::command::object::{Embed, message_json_len};
 use zaun_community_protocol::ids::ChannelId;
@@ -23,6 +23,13 @@ fn net() -> Net {
         creation: CreationPolicy::Open,
         ..EngineConfig::default()
     })
+}
+
+/// A community with `n` members, the first of them a bot, which sends the large messages.
+fn with_bot(net: &mut Net, name: &str, n: usize) -> Fixture {
+    let f = community(net, name, n);
+    mark_external_bot(net, f.genesis.community_id, f.members[0].member.unwrap());
+    f
 }
 
 /// A `message.send` body whose content and embeds come within 400 bytes of `TARGET`, as much
@@ -90,9 +97,9 @@ fn created(events: &Value) -> Vec<(u64, Value)> {
 #[test]
 fn history_pages_of_the_largest_messages_fit_a_frame_and_page_on() {
     let mut net = net();
-    let mut f = community(&mut net, "Big", 0);
+    let mut f = with_bot(&mut net, "Big", 1);
     let ch = f.general;
-    let sent = send_large(&mut net, &mut f.owner, ch, 8);
+    let sent = send_large(&mut net, &mut f.members[0], ch, 8);
     let owner = &mut f.owner;
 
     // Newest first with `before`, then oldest first with `after`: every page fits a frame
@@ -144,14 +151,14 @@ fn history_pages_of_the_largest_messages_fit_a_frame_and_page_on() {
 #[test]
 fn an_edit_cannot_push_a_message_past_the_json_limit() {
     let mut net = net();
-    let mut f = community(&mut net, "Edit", 0);
+    let mut f = with_bot(&mut net, "Edit", 1);
     let ch = f.general;
-    let owner = &mut f.owner;
-    let id = ok(&owner.call(&mut net, "message.send", Some(ch), largest_send("x")))["message_id"]
+    let author = &mut f.members[0];
+    let id = ok(&author.call(&mut net, "message.send", Some(ch), largest_send("x")))["message_id"]
         .clone();
     // The stored embeds take almost all of `MESSAGE_JSON_MAX`; a long content on top would
     // exceed it.
-    let long = owner.call(
+    let long = author.call(
         &mut net,
         "message.edit",
         Some(ch),
@@ -159,7 +166,7 @@ fn an_edit_cannot_push_a_message_past_the_json_limit() {
     );
     assert_eq!(code(&long), "PAYLOAD_TOO_LARGE");
     assert_eq!(long["error"]["limit"], MESSAGE_JSON_MAX);
-    ok(&owner.call(
+    ok(&author.call(
         &mut net,
         "message.edit",
         Some(ch),
@@ -170,9 +177,9 @@ fn an_edit_cannot_push_a_message_past_the_json_limit() {
 #[test]
 fn sync_events_pages_are_cut_by_size_and_page_on() {
     let mut net = net();
-    let mut f = community(&mut net, "Events", 0);
+    let mut f = with_bot(&mut net, "Events", 1);
     let ch = f.general;
-    let sent = send_large(&mut net, &mut f.owner, ch, 8);
+    let sent = send_large(&mut net, &mut f.members[0], ch, 8);
     let owner = &mut f.owner;
     let mut after = 0;
     let mut seen = Vec::new();
@@ -199,7 +206,7 @@ fn sync_events_pages_are_cut_by_size_and_page_on() {
 #[test]
 fn sync_resume_is_cut_by_size_and_continues() {
     let mut net = net();
-    let mut f = community(&mut net, "Resume", 0);
+    let mut f = with_bot(&mut net, "Resume", 1);
     let a = f.general;
     let created = ok(&f.owner.call(
         &mut net,
@@ -208,8 +215,8 @@ fn sync_resume_is_cut_by_size_and_continues() {
         json!({"name": "second", "kind": {"t": "text"}}),
     ));
     let b: ChannelId = serde_json::from_value(created["channel_id"].clone()).unwrap();
-    let sent_a = send_large(&mut net, &mut f.owner, a, 5);
-    let sent_b = send_large(&mut net, &mut f.owner, b, 5);
+    let sent_a = send_large(&mut net, &mut f.members[0], a, 5);
+    let sent_b = send_large(&mut net, &mut f.members[0], b, 5);
     let owner = &mut f.owner;
     let (mut member_after, mut after) = (0, [0, 0]);
     let mut seen: [Vec<Value>; 2] = [Vec::new(), Vec::new()];
@@ -260,7 +267,7 @@ fn report(net: &mut Net, who: &mut Client, evidence: &[Value]) -> Value {
 #[test]
 fn report_get_pages_twenty_large_snapshots() {
     let mut net = net();
-    let mut f = community(&mut net, "Evidence", 1);
+    let mut f = with_bot(&mut net, "Evidence", 1);
     let ch = f.general;
     let big = "\u{1}".repeat(4_000);
     let mut evidence = Vec::new();
@@ -342,7 +349,7 @@ fn report_get_pages_twenty_large_snapshots() {
 #[test]
 fn report_list_pages_are_cut_by_size() {
     let mut net = net();
-    let mut f = community(&mut net, "Reports", 4);
+    let mut f = with_bot(&mut net, "Reports", 4);
     let ch = f.general;
     let sent = send_large(&mut net, &mut f.members[0], ch, 2);
     let mut reports = Vec::new();

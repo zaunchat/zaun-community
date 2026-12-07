@@ -15,6 +15,16 @@ pub(crate) fn bot_actor(ctx: &Ctx<'_>) -> Result<(Actor, BotRow), ServiceError> 
     }
 }
 
+/// A message part only bots may send (§8.5 embeds, §8.14 components): when `used`, the actor
+/// must be a bot, else `BAD_REQUEST{field}`.
+pub(crate) fn bots_only(ctx: &Ctx<'_>, used: bool, field: &str) -> Result<(), ServiceError> {
+    let actor = ctx.actor()?;
+    if used && interactions::bot_of_member(ctx.tx, actor.community, actor.id())?.is_none() {
+        return Err(ErrorBody::bad_request(Some(field)).into());
+    }
+    Ok(())
+}
+
 /// The actor's own interaction `id`, still within its 15 minutes; `NOT_FOUND` otherwise.
 pub(crate) fn own_interaction(
     ctx: &Ctx<'_>,
