@@ -23,9 +23,8 @@ use crate::repo::{messages, sql};
 /// The `host_meta` key asking for [`backfill`] (written by migration 0015).
 const BACKFILL_KEY: &str = "backfill.message_events";
 
-/// The event types that carry a message's text, or (`attachment.updated`, when a relay-only
-/// attachment was kept) its files' names.
-const WITH_TEXT: &str = "type IN ('message.created', 'message.updated', 'attachment.updated')";
+/// The event types that carry a message's text.
+const WITH_TEXT: &str = "type IN ('message.created', 'message.updated')";
 
 /// The message a stored channel event is about: `message_id` of `message.created`,
 /// `message.updated` and `message.deleted`, `None` for any other type.
@@ -59,10 +58,6 @@ pub fn redact(conn: &Connection, c: CommunityId, m: MessageId) -> rusqlite::Resu
         .collect::<rusqlite::Result<_>>()?;
     let mut n = 0;
     for (id, kind, payload) in rows {
-        // A kept file stays as it was announced while its message lives.
-        if kind == "attachment.updated" && current.is_some() {
-            continue;
-        }
         let (kind_now, rewritten) = match &current {
             Some(rec) => (kind.clone(), edited(&kind, &payload, rec)),
             None => ("message.deleted".to_owned(), deleted(&payload, m)),

@@ -290,3 +290,99 @@ fn a_kept_file_outlives_the_relay_lifetime() {
     assert_eq!(got["availability"], "stored");
     assert!(got.get("expires_at").is_none());
 }
+
+#[test]
+fn a_kept_file_is_announced_only_to_members_who_may_read_its_message() {
+    let mut net = net(true);
+    let mut f = community(&mut net, "Private", 0);
+    let ch = f.general;
+    let link = support::invite(&mut net, &mut f.owner);
+    net.clock.advance(1_000);
+    let id = uploaded(&mut net, &mut f.owner, ch, BYTES);
+    post(&mut net, &mut f.owner, ch, &[id]);
+    ok(&f.owner.call(
+        &mut net,
+        "channel.update",
+        Some(ch),
+        json!({ "history": { "t": "since_joined" } }),
+    ));
+    net.clock.advance(1_000);
+    let mut late = net.connect("late");
+    ok(&late.redeem(&mut net, f.genesis.community_id, &link, "late"));
+    ok(&keep(&mut net, &mut f.owner, ch, id));
+    net.feed(Inbound::FileReceived {
+        file: FileRef {
+            community: f.genesis.community_id,
+            attachment: id,
+        },
+        size: BYTES.len() as u64,
+        sha3_256: content_hash(BYTES),
+    });
+    for who in [&mut f.owner, &mut late] {
+        who.pull(&mut net);
+    }
+    let kept = |c: &Client| {
+        c.events_of("attachment.updated")
+            .iter()
+            .any(|e| e["body"]["availability"] == "stored")
+    };
+    assert!(kept(&f.owner), "the owner may read the message");
+    assert!(
+        !kept(&late),
+        "a member who joined after it learns nothing of its file"
+    );
+    let page = ok(&late.call(
+        &mut net,
+        "sync.events",
+        None,
+        json!({"stream": "member", "after": 0, "limit": 50}),
+    ));
+    assert!(!page.to_string().contains("attachment.updated"), "{page}");
+}
+
+#[test]
+fn a_keep_cut_short_by_a_restart_ends_and_may_be_asked_again() {
+    let mut net = net(true);
+    let mut f = community(&mut net, "Restart", 0);
+    let ch = f.general;
+    let id = uploaded(&mut net, &mut f.owner, ch, BYTES);
+    post(&mut net, &mut f.owner, ch, &[id]);
+    ok(&keep(&mut net, &mut f.owner, ch, id));
+    assert_eq!(column(&net, id, "accepted"), Sql::Integer(1));
+    net.restart();
+    assert_eq!(column(&net, id, "accepted"), Sql::Integer(0));
+    assert_eq!(column(&net, id, "keeper_id"), Sql::Null);
+    f.owner.hello(&mut net, Some(f.genesis.community_id));
+    net.transport.controls.clear();
+    ok(&keep(&mut net, &mut f.owner, ch, id));
+    assert!(
+        net.transport
+            .controls
+            .iter()
+            .any(|c| matches!(c, Control::FetchRelay { .. })),
+        "fetched again"
+    );
+}
+
+#[test]
+fn a_timed_out_member_is_told_so_when_it_keeps() {
+    let mut net = net(true);
+    let mut f = community(&mut net, "Timeout", 1);
+    let ch = f.general;
+    let id = uploaded(&mut net, &mut f.owner, ch, BYTES);
+    post(&mut net, &mut f.owner, ch, &[id]);
+    let m = f.members[0].member.unwrap();
+    let allow = member_override(m, P::KEEP_FILES, P::empty());
+    ok(&f
+        .owner
+        .call(&mut net, "channel.permissions.update", Some(ch), allow));
+    let until = net.clock_now() + HOUR;
+    ok(&f.owner.call(
+        &mut net,
+        "member.timeout",
+        None,
+        json!({"member_id": m, "until": until}),
+    ));
+    let r = keep(&mut net, &mut f.members[0], ch, id);
+    assert_eq!(code(&r), "TIMED_OUT", "{r}");
+}

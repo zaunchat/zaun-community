@@ -63,6 +63,8 @@ impl Host {
                 let events = transport.events();
                 let port = Arc::clone(&transport);
                 let files = Arc::new(Files::new(&config.simplex_dir));
+                // A fetch a restart cut short left a partial file; the engine ended its keep.
+                files.clear_fetches();
                 pipeline.attach(port, events, files, config.max_connections, log)?;
                 Ok(address)
             });

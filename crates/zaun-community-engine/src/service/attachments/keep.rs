@@ -6,6 +6,7 @@
 use serde_json::json;
 use zaun_community_protocol::command::attachment::Keep;
 
+use crate::RelayQuery;
 use crate::prelude::*;
 use crate::repo::attachments::State;
 use crate::repo::{attachments, messages};
@@ -61,6 +62,21 @@ pub fn keep(ctx: &mut Ctx<'_>, body: &Keep) -> Handled {
     ) else {
         return Err(ErrorBody::conflict(Reason::InvalidState).into());
     };
+    // The host downloads these bytes itself: the description must still name only servers of
+    // its current list, within its current limit.
+    let query = RelayQuery {
+        description: &sender,
+        size: rec.size,
+        max_bytes: limits.max_bytes,
+        file_servers: &ctx.host.file_servers,
+    };
+    if ctx
+        .host
+        .relay_check
+        .is_none_or(|check| check(&query).is_err())
+    {
+        return Err(ErrorBody::conflict(Reason::InvalidState).into());
+    }
     attachments::start_keep(ctx.tx, actor.community, rec.id, actor.id())?;
     ctx.audit(
         "attachment.keep",

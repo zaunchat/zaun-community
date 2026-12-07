@@ -69,6 +69,7 @@ impl Engine {
             return;
         };
         let (c, a) = (file.community, file.attachment);
+        let host = &self.host;
         let result = self.db.transaction(|tx| {
             let Some(rec) = attachments::get(tx, c, a)?.filter(|r| r.accepted) else {
                 return Ok::<_, ServiceError>(Received::Unwanted);
@@ -88,7 +89,7 @@ impl Engine {
                 }
                 (State::Relay, true) => {
                     attachments::kept(tx, c, a)?;
-                    announce_kept(tx, &rec, now)?;
+                    announce_kept(tx, host, &rec, now)?;
                     Ok(Received::Kept)
                 }
                 (State::Relay, false) => {

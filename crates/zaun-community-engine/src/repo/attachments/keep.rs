@@ -71,3 +71,15 @@ pub fn keep_failed(conn: &Connection, c: CommunityId, a: AttachmentId) -> rusqli
     .execute(params![c.as_bytes(), a.as_bytes()])?;
     Ok(())
 }
+
+/// At open: no fetch survives a restart, so a keep under way ends; the keeper may ask again.
+///
+/// # Errors
+/// SQLite errors.
+pub fn reset_keeps(conn: &Connection) -> rusqlite::Result<usize> {
+    conn.prepare_cached(
+        "UPDATE attachments SET accepted = 0, keeper_id = NULL \
+         WHERE state = 'relay' AND accepted = 1",
+    )?
+    .execute([])
+}

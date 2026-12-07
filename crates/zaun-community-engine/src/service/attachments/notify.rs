@@ -1,14 +1,15 @@
 //! The `attachment.updated` events the host sends without a command (specification §8.5):
-//! the uploader hears what became of its upload, the keeper of a failed keep, and the channel
-//! that a relay-only file is kept now.
+//! the uploader hears what became of its upload, the keeper of a failed keep, and every
+//! member who may read its message that a relay-only file is kept now.
 
 use rusqlite::Connection;
 use zaun_community_protocol::command::object::{Attachment, Availability, UploadFailure};
 
 use crate::prelude::*;
 use crate::repo::attachments::AttachmentRecord;
-use crate::repo::{counters, events};
-use crate::service::{event_envelope, resolve_audience};
+use crate::repo::{counters, events, messages};
+use crate::service::messages::history::readable;
+use crate::service::{EnvelopeInfo, HostInfo, SessionInfo, event_envelope, resolve_audience};
 
 /// What the uploader hears about an upload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,34 +88,61 @@ pub fn notify_keeper(
     to_member(tx, c, &recipients, &Event::AttachmentUpdated(object), now)
 }
 
-/// A relay-only file is kept now: `attachment.updated` (`stored`, no `expires_at`) on its
-/// channel's stream, about its message, so it goes with the message's other events.
+/// A relay-only file is kept now: `attachment.updated` (`stored`, no `expires_at`) on the
+/// member stream of each member who may read its message under `message.history` rules now,
+/// bots left out. Not on the channel stream: a member who joined after the message (or a
+/// history policy that hides it) must not learn the file's name, size or preview.
 ///
 /// # Errors
 /// SQLite or serialisation errors.
 pub fn announce_kept(
     tx: &Connection,
+    host: &HostInfo,
     rec: &AttachmentRecord,
     now: u64,
 ) -> Result<(), ServiceError> {
     let (c, ch) = (rec.community, rec.channel);
-    let Some(message) = rec.message else {
+    let Some(m) = rec
+        .message
+        .map(|id| messages::get(tx, c, id))
+        .transpose()?
+        .flatten()
+    else {
         return Ok(());
     };
+    let info = EnvelopeInfo {
+        kind: "attachment.download".into(),
+        request_id: None,
+        community_id: Some(c),
+        channel_id: Some(ch),
+    };
+    let mut readers = Vec::new();
+    for member in resolve_audience(tx, c, &Audience::ChannelViewers(ch), now)? {
+        let Some(actor) = Actor::load(tx, c, member, now)? else {
+            continue;
+        };
+        if actor.member.bot_id.is_some() {
+            continue;
+        }
+        let session = SessionInfo {
+            conn_id: 0,
+            challenge: None,
+            retried_hello: None,
+            binding: Some((c, member)),
+            held_pair: None,
+            local: false,
+        };
+        let ctx = Ctx::new(tx, now, host, &info, &session, Some(actor.clone()));
+        let Ok(view) = ctx.visible_channel(ch) else {
+            continue;
+        };
+        if readable(&ctx, &actor, &view, &m)? {
+            readers.push(member);
+        }
+    }
     let event = Event::AttachmentUpdated(Attachment {
         expires_at: None,
         ..rec.object_as(Availability::Stored)
     });
-    let seq = counters::next_channel(tx, c, ch)?;
-    let json = event_envelope(&event, c, Some(ch), "channel", now, None)?;
-    events::insert_about(
-        tx,
-        c,
-        Some((ch, seq)),
-        event.name(),
-        &json,
-        now,
-        Some(message),
-    )?;
-    Ok(())
+    to_member(tx, c, &readers, &event, now)
 }

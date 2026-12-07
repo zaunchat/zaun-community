@@ -89,6 +89,11 @@ impl Files {
         self.dir.join(".relay-fetch")
     }
 
+    /// Removes what fetches left behind (at start, when none runs); none there is fine.
+    pub fn clear_fetches(&self) {
+        let _ = fs::remove_dir_all(self.fetch_dir());
+    }
+
     /// Deletes `file`'s bytes; a file already gone is fine.
     ///
     /// # Errors

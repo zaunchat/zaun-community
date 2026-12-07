@@ -114,6 +114,7 @@ impl Engine {
             presences: std::cell::RefCell::default(),
         };
         crate::repo::attachments::reset_sends(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
+        crate::repo::attachments::reset_keeps(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
         // Every voice stay ended with the previous process (specification §8.12).
         crate::repo::voice::clear(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
         let rows = connections::all(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
