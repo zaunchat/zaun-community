@@ -8,6 +8,9 @@ use zaun_community_protocol::ids::{Challenge, RequestId};
 use crate::Result;
 use crate::simulation::harness::Sim;
 
+/// Retry rounds of one reconnection before the run fails.
+const RETRIES_MAX: usize = 100;
+
 impl Sim {
     /// Opens node `i`'s connection with a fresh session for `config` and completes the hello.
     /// Returns the verified challenge.
@@ -34,11 +37,16 @@ impl Sim {
     }
 
     /// A returning member: reconnects with its binding and cursors and resumes (§6.3), then
-    /// runs until quiet. The session stays online.
+    /// runs until quiet. The session stays online. An online member first saves what its
+    /// current session applied, as a client persists its cursors. A request the host refuses
+    /// with `RATE_LIMITED` (the host-wide `sync` limit in a reconnection storm, §12) is retried
+    /// once its `retry_after_ms` has passed in simulated time, as a client does.
     ///
     /// # Errors
-    /// When the hello fails.
+    /// When the hello fails, or the session gives up retrying.
     pub fn reconnect(&mut self, i: usize) -> Result<()> {
+        let general = self.general;
+        self.nodes[i].go_offline(general);
         let mut config =
             SessionConfig::new(ExpectedHost::Key(self.host_key.clone()), self.community);
         config.binding = self.nodes[i].binding;
@@ -58,7 +66,29 @@ impl Sim {
         self.input(Inbound::Opened(node_tref(self, i)));
         self.mark(i);
         self.pump();
-        Ok(())
+        self.retry_refused(i)
+    }
+
+    /// Waits out node `i`'s refused requests in simulated time, retrying each when due.
+    ///
+    /// # Errors
+    /// When the refusals do not end within [`RETRIES_MAX`] rounds.
+    pub fn retry_refused(&mut self, i: usize) -> Result<()> {
+        for _ in 0..RETRIES_MAX {
+            let Some(at) = self.nodes[i].retry_at.take() else {
+                return Ok(());
+            };
+            self.clock.advance(at.saturating_sub(self.now()).max(1));
+            self.tick();
+            let now = self.now();
+            if let Some(session) = self.nodes[i].session.as_mut() {
+                let events = session.poll_timeouts(now);
+                self.nodes[i].observe(events, now);
+            }
+            self.mark(i);
+            self.pump();
+        }
+        Err(format!("node {i}: still refused after {RETRIES_MAX} retries").into())
     }
 
     /// Takes node `i` offline, keeping its cursors.

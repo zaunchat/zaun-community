@@ -95,6 +95,10 @@ pub struct ConnState {
     /// Why the member was removed, on a closing connection that waits for its client's next
     /// hello to say so again (§6.1).
     pub removed: Option<RemovalReason>,
+    /// Listed among the connections the engine's next pass looks at (`touched.rs`).
+    pub(super) touched: bool,
+    /// The time of this connection's live entry among the timers (`timers.rs`).
+    pub(super) timer_at: Option<u64>,
 }
 
 impl ConnState {
@@ -117,6 +121,8 @@ impl ConnState {
             answered: VecDeque::new(),
             flow: Flow::new(window),
             removed: None,
+            touched: false,
+            timer_at: None,
         }
     }
 

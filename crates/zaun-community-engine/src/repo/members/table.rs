@@ -1,11 +1,11 @@
-//! The `members` rows: insert, get and the key lookup.
+//! The `members` rows: insert, get (one or many) and the key lookup.
 
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 use zaun_community_protocol::bits::Permissions;
 use zaun_community_protocol::ids::{BotId, CommunityId, InviteId, MemberId};
 
 use crate::repo::members::record::{AdmissionOverride, ExitReason, MemberRecord};
-use crate::repo::sql;
+use crate::repo::{batch, sql};
 
 /// Every column a load reads: not `member_key`, which only [`key`] reads.
 const COLUMNS: &str = "member_id, member_key_hash, nickname, state, \
@@ -74,6 +74,32 @@ pub fn get(
     ))?
     .query_row(params![community.as_bytes(), member.as_bytes()], decode)
     .optional()
+}
+
+/// The rows of `members` in `community`, as [`get`] reads each, in no particular order;
+/// ids with no row are left out. One statement per 64 ids (the distributor reads every
+/// recipient of a channel event at once).
+///
+/// # Errors
+/// SQLite errors, or a stored value that does not decode.
+pub fn get_many(
+    conn: &Connection,
+    community: CommunityId,
+    members: &[MemberId],
+) -> rusqlite::Result<Vec<MemberRecord>> {
+    let sql = format!(
+        "SELECT {COLUMNS} FROM members WHERE community_id = ?1 AND member_id IN ({})",
+        batch::placeholders(2)
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let mut out = Vec::with_capacity(members.len());
+    for chunk in batch::chunks(members) {
+        let args = std::iter::once(community.as_bytes().as_slice()).chain(chunk);
+        for row in stmt.query_map(params_from_iter(args), decode)? {
+            out.push(row?);
+        }
+    }
+    Ok(out)
 }
 
 /// The canonical member key of member `member` of `community` (empty once it left or was

@@ -22,7 +22,8 @@ use crate::simulation::route::label;
 pub const T0: u64 = 1_795_478_400_000;
 
 /// Simulated time between two members reconnecting, ms: a storm of a thousand members per
-/// second, below the host-wide command limit (§12).
+/// second, below the host-wide command limit (§12). It is above the host-wide `sync` limit
+/// (300 per second): refused resumes wait out their `retry_after_ms` (`Sim::reconnect`).
 pub const RECONNECT_GAP_MS: u64 = 1;
 
 /// The engine, its database, the members and the measurements of the current phase.

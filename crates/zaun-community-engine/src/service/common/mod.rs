@@ -4,6 +4,7 @@
 pub(crate) mod actor;
 pub(crate) mod audience;
 pub(crate) mod budget;
+pub(crate) mod community_scope;
 pub(crate) mod ctx;
 pub(crate) mod defaults;
 pub(crate) mod emit;

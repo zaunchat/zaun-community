@@ -1,7 +1,7 @@
 //! `sync.ack` without a transaction (specification §10.5): a bound, live connection's ack
 //! only moves its in-memory flow control, and the acknowledged member cursor is written to
-//! `delivery_state` at most every [`PERSIST_ACK_MS`](crate::conn::PERSIST_ACK_MS) and when
-//! the connection closes.
+//! `delivery_state` at most every [`PERSIST_ACK_MS`](crate::conn::PERSIST_ACK_MS) (by the
+//! connection's timers, `engine/timers.rs`) and when the connection closes.
 
 use zaun_community_protocol::command::Command;
 use zaun_community_protocol::command::object::Empty;
@@ -95,20 +95,6 @@ impl Engine {
         }
     }
 
-    /// Writes the acknowledged member cursors that are due (every one with `force`) in one
-    /// transaction.
-    pub(crate) fn persist_acks(&mut self, now: u64, force: bool) {
-        let due: Vec<_> = self
-            .conns
-            .iter_mut()
-            .filter_map(|s| {
-                let (c, m) = s.binding?;
-                s.flow.ack_to_persist(now, force).map(|seq| (c, m, seq))
-            })
-            .collect();
-        self.write_acks(&due);
-    }
-
     /// Writes one closing connection's acknowledged member cursor.
     pub(crate) fn persist_ack_of(&mut self, conn: &mut crate::conn::ConnState, now: u64) {
         if let (Some((c, m)), Some(seq)) = (conn.binding, conn.flow.ack_to_persist(now, true)) {
@@ -116,7 +102,8 @@ impl Engine {
         }
     }
 
-    fn write_acks(&mut self, due: &[(CommunityId, MemberId, u64)]) {
+    /// Writes acknowledged member cursors in one transaction.
+    pub(crate) fn write_acks(&mut self, due: &[(CommunityId, MemberId, u64)]) {
         if due.is_empty() {
             return;
         }
