@@ -70,6 +70,13 @@ fn capabilities(caps: &Value) -> Vec<String> {
             "can send direct messages to members who allow them, and receives theirs".to_owned(),
         );
     }
+    if on("review") {
+        out.push(
+            "READS EVERY POST AND EDIT BEFORE ANYONE ELSE in the channels it can see, \
+             moderators' and the owner's included, and can block it or report it"
+                .to_owned(),
+        );
+    }
     let storage = caps
         .get("storage_bytes")
         .and_then(Value::as_u64)
@@ -127,7 +134,7 @@ mod tests {
             "app_id": "org.example.poll", "name": "Poll", "version": "1.2.0",
             "permissions": ((1u64 << 16) | (1 << 63)).to_string(),
             "capabilities": {"message_content": true, "storage_bytes": 5_000_000,
-                             "network": ["api.example.org"]}
+                             "network": ["api.example.org"], "review": true}
         }));
         let all = lines.join("\n");
         assert!(all.starts_with("Poll 1.2.0 (org.example.poll)"));
@@ -136,6 +143,10 @@ mod tests {
         assert!(all.contains("can read every message"));
         assert!(all.contains("stores up to 5 MiB"));
         assert!(all.contains("api.example.org") && all.contains("WARNING"));
+        assert!(
+            all.contains("BEFORE ANYONE ELSE"),
+            "the review grant is spelled out"
+        );
         let quiet =
             describe(&json!({"name": "Ping", "permissions": "0", "capabilities": {}})).join("\n");
         assert!(quiet.contains("permissions: none") && quiet.contains("no internet access"));

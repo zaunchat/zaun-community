@@ -98,6 +98,8 @@ allow_voice = true          # bots may be granted voice: join voice channels and
 voice_direct = false        # without a turn: server in [voice], let bots send media directly
                             # (shows this host's IP address to listeners)
 allow_dms = true            # may any bot be granted direct messages with members
+review_timeout_ms = 3000    # how long one review bot has for its verdict on a held post (100-10000);
+                            # past it the community's review_failure decides
 # http_proxy = "socks5h://127.0.0.1:9050"   # route bot requests through a proxy (e.g. Tor)
                             # registry downloads use it too, and look up no name locally
 # Bot registries: signed catalogs to search, install and update from (`zaun-host bot search`,

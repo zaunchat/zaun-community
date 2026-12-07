@@ -78,11 +78,25 @@ fn a_review_bot_holds_a_post_until_it_allows_or_blocks_it() {
         role_position: None,
     });
     assert_eq!(card["capabilities"]["review"], true);
-    // The first post waits for the bot to compile and start: within the 3 s timeout it is
-    // reviewed (or, under the default `open`, published anyway).
-    post_paced(&mut h, "warm up");
+    // Under `closed` a post the bot cannot judge yet (still compiling) is refused: once one
+    // goes through, the bot is up and reviews every later post.
+    h.owner.call(
+        "community.update",
+        None,
+        json!({"review_failure": "closed"}),
+    );
+    let mut up = false;
+    for _ in 0..40 {
+        let (resp, _) = post(&mut h, "warm up");
+        if resp["ok"] == true {
+            up = true;
+            break;
+        }
+        assert_eq!(resp["error"]["reason"], "review unavailable", "{resp}");
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    assert!(up, "the review bot never started");
 
-    std::thread::sleep(Duration::from_secs(1));
     let (blocked, _) = post(&mut h, "a forbidden word");
     assert_eq!(blocked["error"]["code"], "BLOCKED", "{blocked}");
     assert_eq!(blocked["error"]["reason"], "that word is forbidden");
