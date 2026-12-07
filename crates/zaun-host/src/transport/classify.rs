@@ -38,14 +38,17 @@ pub fn classify(event: Event) -> TransportEvent {
         }
         Event::Raw(types::Event::Exited { .. }) => TransportEvent::Exited,
         // The downloads waiting for a failed upload fail on their own, which ends their sends.
-        Event::Raw(types::Event::Upload { name, state }) => TransportEvent::UploadEnded {
-            name,
-            end: match state {
+        Event::Raw(types::Event::Upload { name, state }) => {
+            let end = match state {
                 types::model::UploadState::Ready { .. } => UploadEnd::Up,
                 types::model::UploadState::Failed { detail } => UploadEnd::Failed(detail),
                 types::model::UploadState::Deleted => UploadEnd::Deleted,
-            },
-        },
+                // Only an expired or kept relay upload is released, and the host wants
+                // nothing of it any more: its description is dropped here.
+                types::model::UploadState::Released { .. } => return TransportEvent::Ignored,
+            };
+            TransportEvent::UploadEnded { name, end }
+        }
         _ => TransportEvent::Ignored,
     }
 }

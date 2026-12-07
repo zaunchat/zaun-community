@@ -91,7 +91,25 @@ fn reseal(conn: &Connection) -> rusqlite::Result<usize> {
         ),
         [],
     )?;
-    Ok(bots + config)
+    let relay = conn.execute(
+        &format!(
+            "UPDATE attachments SET relay_sender_sealed = {SEAL}('attachment_sender', \
+             community_id, attachment_id, '', {LEGACY_UNSEAL}('attachment_sender', \
+             community_id, attachment_id, '', relay_sender_sealed)) \
+             WHERE relay_sender_sealed IS NOT NULL"
+        ),
+        [],
+    )?;
+    let trash = conn.execute(
+        &format!(
+            "UPDATE attachment_trash SET relay_sender_sealed = {SEAL}('attachment_sender', \
+             community_id, attachment_id, '', {LEGACY_UNSEAL}('attachment_sender', \
+             community_id, attachment_id, '', relay_sender_sealed)) \
+             WHERE relay_sender_sealed IS NOT NULL"
+        ),
+        [],
+    )?;
+    Ok(bots + config + relay + trash)
 }
 
 #[cfg(test)]
@@ -105,7 +123,11 @@ mod tests {
         conn.execute_batch(
             "CREATE TABLE host_meta (k TEXT PRIMARY KEY, v BLOB NOT NULL);
              CREATE TABLE bots (community_id BLOB, bot_id BLOB, member_secret_sealed BLOB);
-             CREATE TABLE bot_config (community_id BLOB, bot_id BLOB, key TEXT, sealed BLOB);",
+             CREATE TABLE bot_config (community_id BLOB, bot_id BLOB, key TEXT, sealed BLOB);
+             CREATE TABLE attachments (community_id BLOB, attachment_id BLOB,
+                 relay_sender_sealed BLOB);
+             CREATE TABLE attachment_trash (community_id BLOB, attachment_id BLOB,
+                 relay_sender_sealed BLOB);",
         )
         .unwrap();
         let old = AtRestKey::legacy(host).unwrap();

@@ -40,6 +40,7 @@ bitflags! {
         const SEND_MESSAGES_IN_THREADS = 1 << 25;
         const BYPASS_SLOWMODE = 1 << 26;
         const USE_APPLICATION_COMMANDS = 1 << 27;
+        const KEEP_FILES = 1 << 28;
         const CONNECT = 1 << 32;
         const SPEAK = 1 << 33;
         const STREAM = 1 << 34;
@@ -83,7 +84,12 @@ impl Permissions {
         .union(Self::SEND_MESSAGES_IN_THREADS)
         .union(Self::BYPASS_SLOWMODE)
         .union(Self::USE_APPLICATION_COMMANDS)
+        .union(Self::KEEP_FILES)
         .union(Self::VOICE);
+
+    /// Bits only the owner and `ADMINISTRATOR` holders may grant or take away, in a role or an
+    /// override (permissions §4.1, H5): they cost the host storage, not just the community.
+    pub const ADMIN_GRANTED: Self = Self::KEEP_FILES;
 
     /// Every known bit that is not channel-scoped.
     pub const COMMUNITY_SCOPED: Self = Self::KNOWN.difference(Self::CHANNEL_SCOPED);
@@ -132,7 +138,9 @@ mod tests {
         assert_eq!(Permissions::MANAGE_REPORTS.bits(), 1 << 48);
         assert_eq!(Permissions::MANAGE_SAFETY.bits(), 1 << 49);
         assert_eq!(Permissions::USE_APPLICATION_COMMANDS.bits(), 1 << 27);
-        assert_eq!(Permissions::KNOWN.bits().count_ones(), 37);
+        assert_eq!(Permissions::KEEP_FILES.bits(), 1 << 28);
+        assert!(Permissions::CHANNEL_SCOPED.contains(Permissions::KEEP_FILES));
+        assert_eq!(Permissions::KNOWN.bits().count_ones(), 38);
         assert!(
             Permissions::CHANNEL_SCOPED
                 .intersection(Permissions::COMMUNITY_SCOPED)

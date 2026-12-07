@@ -1,4 +1,4 @@
-//! The 0.2.0 imports, defined under their `@0.2.0` names and served by the 0.3.0
+//! The 0.2.0 imports, defined under their `@0.2.0` names and served by the current (0.4.0)
 //! implementation. Arguments and results are the 0.3.0 Rust types (the same shapes), except
 //! the channels that come back ([`super::shapes::Channel`], without `retention`).
 

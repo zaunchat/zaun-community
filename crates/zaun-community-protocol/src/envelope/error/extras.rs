@@ -2,10 +2,11 @@
 
 use std::borrow::Cow;
 
-use super::{ErrorBody, RateCategory, RateScope, Reason};
+use super::{ErrorBody, RateCategory, RateScope, Reason, ReasonField};
 use crate::envelope::{Stream, VersionRange};
 use crate::error_code::ErrorCode;
 use crate::ids::ChannelId;
+use crate::limits::BLOCKED_REASON_MAX;
 
 impl ErrorBody {
     /// `BAD_REQUEST`, naming the offending field path when known (`"body.content"`). The
@@ -51,7 +52,7 @@ impl ErrorBody {
     pub fn forbidden(missing: Option<u64>, reason: Option<Reason>) -> Self {
         let mut e = Self::new(ErrorCode::Forbidden, "forbidden");
         e.extras.missing = missing;
-        e.extras.reason = reason;
+        e.extras.reason = reason.map(ReasonField::Code);
         e
     }
 
@@ -67,8 +68,24 @@ impl ErrorBody {
     #[must_use]
     pub fn conflict(reason: Reason) -> Self {
         let mut e = Self::new(ErrorCode::Conflict, "conflict");
-        e.extras.reason = Some(reason);
+        e.extras.reason = Some(ReasonField::Code(reason));
         e
+    }
+
+    /// `BLOCKED`: a review bot refused the post or edit (§8.13 "Review"), with its reason cut
+    /// to [`BLOCKED_REASON_MAX`] scalars. The text is the bot's, shown to the sender only.
+    #[must_use]
+    pub fn blocked(reason: &str) -> Self {
+        let mut e = Self::new(ErrorCode::Blocked, "blocked by review");
+        let text: String = reason.chars().take(BLOCKED_REASON_MAX).collect();
+        e.extras.reason = Some(ReasonField::Text(text));
+        e
+    }
+
+    /// The `reason` code of a `FORBIDDEN` or `CONFLICT`, if it is one.
+    #[must_use]
+    pub fn reason(&self) -> Option<Reason> {
+        self.extras.reason.as_ref().and_then(ReasonField::code)
     }
 
     /// `INVALID_SIGNATURE` naming the signed object (`"descriptor"`, `"delegation"`, …).

@@ -18,8 +18,9 @@ pub enum Kind {
     MemberStream,
     /// `seq` is host-local and left out; rows keep their order.
     Audit,
-    /// Only stored files (uploads in progress stay behind), and only those whose bytes the
-    /// exporter still has; each one's bytes follow the tables.
+    /// Kept files whose bytes the exporter still has (each one's bytes follow the tables),
+    /// relay-only ones with their description, and expired ones; uploads in progress stay
+    /// behind.
     Attachments,
     /// `bytes` (a bot package, up to 64 MiB) travels empty; the package's bytes follow the
     /// attachments' in package chunks.
@@ -95,12 +96,20 @@ pub const HOST_LOCAL: &[&str] = &[
 const SEALED: &[(&str, &str, &str)] = &[
     ("bots", "member_secret", "member_secret_sealed"),
     ("bot_config", "value", "sealed"),
+    ("attachments", "relay_sender", "relay_sender_sealed"),
 ];
 
 /// The expression reading `column` of `table` for a bundle.
 fn exported(table: &str, column: &str) -> String {
     let opened = match (table, column) {
         ("bot_packages", "bytes") => return "X'' AS bytes".to_owned(),
+        // A keep in progress stays behind with this host: the next one has not fetched it.
+        ("attachments", "accepted") => return "0 AS accepted".to_owned(),
+        ("attachments", "keeper_id") => return "NULL AS keeper_id".to_owned(),
+        ("attachments", "relay_sender") => {
+            "CAST(zaun_unseal('attachment_sender', community_id, attachment_id, '', \
+             relay_sender_sealed) AS TEXT)"
+        }
         ("bots", "member_secret") => {
             "zaun_unseal('member_secret', community_id, bot_id, '', member_secret_sealed)"
         }
@@ -144,7 +153,7 @@ pub fn columns(conn: &Connection, table: &str, kind: Kind) -> rusqlite::Result<V
 #[must_use]
 pub fn select(table: &str, kind: Kind, columns: &[String]) -> String {
     let filter = if kind == Kind::Attachments {
-        " AND state = 'stored'"
+        " AND state IN ('stored', 'relay', 'expired')"
     } else {
         ""
     };

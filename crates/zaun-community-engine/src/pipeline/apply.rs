@@ -4,7 +4,7 @@ use zaun_community_protocol::envelope::{ErrorBody, ResponseEnvelope};
 use zaun_community_protocol::event::{Event, MemberRemoved, RemovalReason};
 use zaun_community_protocol::framing::{FragId, encode};
 
-use crate::pipeline::reply::Reply;
+use crate::pipeline::outcome::Reply;
 
 /// Most removed members' connections kept at once for their client's next hello.
 pub(crate) const REMOVED_KEEP_MAX: usize = 100;
@@ -100,7 +100,7 @@ impl Engine {
     /// Applies connection changes, sends the response, then queues live events. When this
     /// host stopped operating a community, flushes the outbox and then closes every
     /// connection bound to it after the grace period.
-    pub(super) fn finish(
+    pub(crate) fn finish(
         &mut self,
         tref: &TransportRef,
         mut reply: Reply,
@@ -114,7 +114,8 @@ impl Engine {
         // §10.5: a successful `sync.ack` is not answered; the answer would tell the client
         // nothing and cost it a message and a window slot.
         let ack = reply.changes.ack.take();
-        let quiet = ack.is_some();
+        let quiet = ack.is_some() || reply.silent;
+        let hold = reply.changes.hold.take().zip(reply.held.take());
         if let Some(old) = reply.changes.replaced.take() {
             self.drop_replaced(old, now, out);
         }
@@ -157,11 +158,15 @@ impl Engine {
         if !quiet {
             self.send_json(tref, &reply.json, out);
         }
-        if let Some(file) = send_file {
+        if let Some((hold, env)) = hold {
+            self.start_review(*hold, env, now, out);
+        }
+        if let Some((file, relay)) = send_file {
             out.control.push(Control::SendFile {
                 to: tref.clone(),
                 file,
                 caption: zaun_community_protocol::command::attachment::caption(file.attachment),
+                relay,
             });
         }
         out.control.extend(controls);

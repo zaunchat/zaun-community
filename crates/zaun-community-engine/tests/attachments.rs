@@ -41,7 +41,7 @@ fn declare(net: &mut Net, who: &mut Client, ch: ChannelId, bytes: &[u8]) -> Valu
         "attachment.upload",
         Some(ch),
         json!({"name": "cat.png", "size": bytes.len(), "mime": "image/png",
-            "sha3_256": b64(&content_hash(bytes))}),
+            "sha3_256": b64(&content_hash(bytes)), "keep": true}),
     )
 }
 
@@ -205,6 +205,7 @@ fn an_upload_is_stored_attached_downloaded_and_removed_with_its_message() {
             to: reader.tref.clone(),
             file,
             caption: caption(id),
+            relay: None,
         }]
     );
     // One download at a time per member (the test limit), until the transport reports back.
@@ -440,7 +441,7 @@ fn limits_and_hosts_without_file_servers() {
     ok(&declare(&mut net, &mut f.owner, ch, b"abcd"));
     ok(&declare(&mut net, &mut f.owner, ch, b"efgh"));
     // Two uploads in progress fill the host's two transfer slots.
-    let full = declare(&mut net, &mut f.members[0], ch, b"ijkl");
+    let full = declare(&mut net, &mut f.owner, ch, b"ijkl");
     assert_eq!(code(&full), "CONFLICT");
     // A download needs a readable message: an unknown id is not found.
     let unknown = f.members[0].call(
@@ -481,6 +482,7 @@ fn a_posted_file_is_prepared_once_and_every_download_is_still_checked() {
                 to: reader.tref.clone(),
                 file,
                 caption: caption(id),
+                relay: None,
             }]
         );
         net.feed(Inbound::FileSent {

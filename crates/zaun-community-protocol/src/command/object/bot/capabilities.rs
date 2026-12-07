@@ -26,6 +26,10 @@ pub struct Capabilities {
     /// Open direct messages with members and take theirs (§8.15).
     #[serde(default)]
     pub dms: bool,
+    /// Read members' posts and edits before anyone receives them, and allow, block or flag
+    /// each (§8.13 "Review"). Hosted bots built for `zaun:bot@0.4.0` or later only.
+    #[serde(default)]
+    pub review: bool,
     /// Key-value storage quota, bytes (≤ 1 GiB).
     #[serde(default)]
     pub storage_bytes: u64,
@@ -51,6 +55,7 @@ impl Capabilities {
             && flag(self.attachments, other.attachments)
             && flag(self.voice, other.voice)
             && flag(self.dms, other.dms)
+            && flag(self.review, other.review)
             && self.storage_bytes <= other.storage_bytes
             && self
                 .network
@@ -73,6 +78,7 @@ impl Capabilities {
             attachments: self.attachments && other.attachments,
             voice: self.voice && other.voice,
             dms: self.dms && other.dms,
+            review: self.review && other.review,
             storage_bytes: self.storage_bytes.min(other.storage_bytes),
             network: network_intersect(&self.network, &other.network),
             local_network: self

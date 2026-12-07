@@ -38,6 +38,72 @@ pub enum Reason {
     /// `FORBIDDEN`: the member does not take direct messages from bots, or closed this one
     /// (§8.15).
     DmsClosed,
+    /// `FORBIDDEN`: the host keeps no files (`[attachments] keep = false`), so no upload or
+    /// attachment can be kept, whatever the member's permissions (§8.5).
+    NoStorage,
+}
+
+/// The `reason` extra field (§11): a [`Reason`] code of `FORBIDDEN` and `CONFLICT`, or the
+/// text a review bot gave for `BLOCKED` (§8.13 "Review"). A text that spells a known code
+/// reads back as that code; [`ReasonField::as_str`] gives the wire text either way.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ReasonField {
+    /// A known code.
+    Code(Reason),
+    /// Free text (`BLOCKED`).
+    Text(String),
+}
+
+impl ReasonField {
+    /// The code, when this is one.
+    #[must_use]
+    pub const fn code(&self) -> Option<Reason> {
+        match self {
+            Self::Code(r) => Some(*r),
+            Self::Text(_) => None,
+        }
+    }
+
+    /// The text as it travels.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Code(r) => r.as_str(),
+            Self::Text(t) => t,
+        }
+    }
+}
+
+impl From<Reason> for ReasonField {
+    fn from(r: Reason) -> Self {
+        Self::Code(r)
+    }
+}
+
+impl Reason {
+    /// The wire name (`"hierarchy"`, `"invalid_state"`, …).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Hierarchy => "hierarchy",
+            Self::Probation => "probation",
+            Self::Lockdown => "lockdown",
+            Self::RequestIdReused => "request_id_reused",
+            Self::AlreadyMember => "already_member",
+            Self::AlreadyHosted => "already_hosted",
+            Self::OwnerCannotLeave => "owner_cannot_leave",
+            Self::StaleRevision => "stale_revision",
+            Self::AlreadyBound => "already_bound",
+            Self::LimitReached => "limit_reached",
+            Self::InvalidState => "invalid_state",
+            Self::Ceiling => "ceiling",
+            Self::Publisher => "publisher",
+            Self::AlreadyInstalled => "already_installed",
+            Self::DmsClosed => "dms_closed",
+            Self::NoStorage => "no_storage",
+        }
+    }
 }
 
 /// `RATE_LIMITED` scope (§11).

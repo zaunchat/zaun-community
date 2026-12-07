@@ -81,6 +81,7 @@ pub(crate) fn policy(
         allow_unsigned: c.allow_unsigned,
         max_bots: c.max_bots,
         any_network: c.allow_network && c.network_allow_list.is_empty(),
+        review_timeout_ms: c.review_timeout_ms,
         limits: ManifestLimits {
             memory_bytes: Some(c.max_memory_mb << 20),
             cpu_ms: u32::try_from(c.cpu_ms_per_call).ok(),

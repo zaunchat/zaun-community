@@ -40,6 +40,9 @@ pub struct BotPolicy {
     pub limits: ManifestLimits,
     /// Which packages may be installed or updated to.
     pub install: InstallPolicy,
+    /// How long one review bot has for its verdict on a held post or edit, ms (`[bots]
+    /// review_timeout_ms`, within `limits::REVIEW_TIMEOUT_MS`).
+    pub review_timeout_ms: u64,
 }
 
 impl Default for BotPolicy {
@@ -60,6 +63,7 @@ impl Default for BotPolicy {
                     attachments: true,
                     voice: true,
                     dms: true,
+                    review: true,
                     storage_bytes: 64 << 20,
                     network: Vec::new(),
                     local_network: Vec::new(),
@@ -71,6 +75,7 @@ impl Default for BotPolicy {
                 cpu_ms: Some(500),
             },
             install: InstallPolicy::Any,
+            review_timeout_ms: zaun_community_protocol::limits::REVIEW_TIMEOUT_DEFAULT_MS,
         }
     }
 }
@@ -187,6 +192,17 @@ pub enum BotEffect {
     DeleteData {
         /// The bot.
         bot_id: BotId,
+    },
+    /// Review a held post or edit (§8.13 "Review"): call the bot's `on-review` and report
+    /// its verdict as [`crate::transport::Inbound::ReviewVerdict`] with this `review_id`, or
+    /// [`crate::review::Verdict::Unavailable`] at once when the bot cannot take it.
+    Review {
+        /// The bot.
+        bot_id: BotId,
+        /// The engine's id of the held item.
+        review_id: u64,
+        /// What it holds.
+        item: Box<crate::review::ReviewItem>,
     },
     /// Its configuration changed while it runs.
     Config {

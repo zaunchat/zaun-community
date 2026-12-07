@@ -38,7 +38,7 @@ fn stored(net: &mut Net, who: &mut Client, ch: ChannelId, mime: &str) -> Attachm
         "attachment.upload",
         Some(ch),
         json!({"name": "pic", "size": BYTES.len(), "mime": mime,
-            "sha3_256": zaun_community_protocol::b64::encode(&content_hash(BYTES))}),
+            "sha3_256": zaun_community_protocol::b64::encode(&content_hash(BYTES)), "keep": true}),
     ));
     let id: AttachmentId = serde_json::from_value(body["attachment_id"].clone()).unwrap();
     net.feed(Inbound::FileOffered {

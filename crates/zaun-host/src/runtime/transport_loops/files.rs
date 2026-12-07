@@ -6,6 +6,8 @@ use zaun_community_engine::transport::{Control, FileRef, Inbound};
 use zaun_community_protocol::command::object::UploadFailure;
 
 use super::refs::friend_id;
+use super::relay::label;
+use crate::files::relay::relay_name;
 use crate::files::{Files, Prepares, upload_name};
 use crate::log::Logger;
 use crate::transport::{Port, ReceiveError};
@@ -82,14 +84,23 @@ pub(super) fn file_control(
                 report(inbound, Inbound::FileFailed { file, reason }, log);
             }
         }
-        Control::SendFile { to, file, caption } => {
+        Control::SendFile {
+            to,
+            file,
+            caption,
+            relay,
+        } => {
             let Some(friend) = friend_id(&to) else {
                 return;
             };
             log.debug(format_args!("connection {friend}: sending an attachment"));
             files.sending(friend, file);
-            let upload = upload_name(file);
-            match port.send_file(friend, &upload, &files.path(file), &caption) {
+            // A relay-only file goes from the member's upload; the host has no bytes of it.
+            let sent = match &relay {
+                Some(r) => port.send_relay(friend, &relay_name(file), &label(file), r, &caption),
+                None => port.send_file(friend, &upload_name(file), &files.path(file), &caption),
+            };
+            match sent {
                 Ok(handle) => {
                     if files.sent_as(friend, file, handle) {
                         report(inbound, Inbound::FileSent { to, file }, log);
@@ -113,6 +124,13 @@ pub(super) fn file_control(
             remove(files, file, log);
         }
         Control::PrepareFile(file) => prepare(port, files, log, |p, now| p.add(file, now)),
+        Control::DeleteRelay { file, relay } => {
+            port.delete_relay(&relay_name(file), &label(file), &relay);
+        }
+        Control::ForgetRelay(file) => port.forget_relay(&relay_name(file)),
+        Control::FetchRelay { file, relay } => {
+            super::relay::fetch(port, files, file, &relay, inbound, log);
+        }
         // Routed to the local bot runtime before this point.
         Control::Close(_) | Control::Bot(_) => {}
     }

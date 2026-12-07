@@ -80,10 +80,16 @@ impl FileConfig {
         if !(1..=12).contains(&a.transfers) {
             return Err(ConfigError::Range("attachments.transfers", "1..=12"));
         }
+        if !(3..=720).contains(&a.relay_hours) {
+            return Err(ConfigError::Range("attachments.relay_hours", "3..=720"));
+        }
         let attachments = a.enabled.then(|| AttachmentLimits {
             max_bytes: a.max_file_mb * MB,
             community_bytes: a.community_quota_mb * MB,
             transfers: a.transfers,
+            keep: a.keep,
+            // Readers handed the file in the servers' last 2 hours could not fetch it.
+            relay_ttl_ms: (a.relay_hours - 2) * 3_600_000,
             ..AttachmentLimits::default()
         });
         let voice = raw.voice.check()?;

@@ -8,9 +8,11 @@ use crate::repo::{attachments, messages};
 use crate::service::attachments::upload::{busy, limits};
 use crate::service::messages::history::readable;
 use crate::service::messages::send::channel_of;
-use crate::transport::FileRef;
+use crate::transport::{FileRef, RelayFile};
 
-/// `attachment.download`: answers the attachment object, then the host sends the file.
+/// `attachment.download`: answers the attachment object, then the host sends the file: its
+/// own copy of a kept one, or a recipient of the member's upload of a relay-only one (until
+/// it expires).
 ///
 /// # Errors
 /// `UNSUPPORTED_FEATURE`, `NOT_FOUND`, `FORBIDDEN`, `CONFLICT{limit_reached}`, `INTERNAL`.
@@ -23,7 +25,7 @@ pub fn download(ctx: &mut Ctx<'_>, body: &Download) -> Handled {
     ctx.require(Some(&view), false, Permissions::empty())?;
     let not_found = || ServiceError::from(ErrorBody::not_found());
     let rec = attachments::get(ctx.tx, actor.community, body.attachment_id)?
-        .filter(|r| r.channel == ch && r.state == State::Stored)
+        .filter(|r| r.channel == ch && matches!(r.state, State::Stored | State::Relay))
         .ok_or_else(not_found)?;
     let message = rec.message.ok_or_else(not_found)?;
     let m = messages::get(ctx.tx, actor.community, message)?.ok_or_else(not_found)?;
@@ -44,9 +46,23 @@ pub fn download(ctx: &mut Ctx<'_>, body: &Download) -> Handled {
         actor.id(),
         ctx.now_ms,
     )?;
-    ctx.changes.send_file = Some(FileRef {
+    // A relay-only file goes from the member's upload: the host adds the reader a recipient.
+    let relay = match (rec.state, rec.expires_at) {
+        (State::Relay, Some(expires_at)) => {
+            let sender =
+                attachments::sender(ctx.tx, actor.community, rec.id)?.ok_or_else(not_found)?;
+            Some(RelayFile {
+                sender,
+                size: rec.size,
+                expires_at,
+            })
+        }
+        _ => None,
+    };
+    let file = FileRef {
         community: actor.community,
         attachment: rec.id,
-    });
+    };
+    ctx.changes.send_file = Some((file, relay));
     ok(&rec.object())
 }

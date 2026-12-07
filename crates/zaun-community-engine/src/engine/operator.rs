@@ -150,6 +150,7 @@ impl Engine {
             retried_hello: None,
             binding: None,
             held_pair: None,
+            local: false,
         };
         let host = &self.host;
         let result = self.db.transaction(|tx| {

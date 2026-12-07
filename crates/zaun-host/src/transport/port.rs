@@ -1,6 +1,13 @@
 //! [`Port`]: what the host does to the transport.
 
+use std::path::{Path, PathBuf};
+
+use zaun_community_engine::transport::RelayFile;
+
 use super::{ReceiveError, TransportError};
+
+/// What a relay fetch calls back with: the fetched file's path, or why it failed.
+pub type FetchDone = Box<dyn FnOnce(Result<PathBuf, String>) + Send>;
 
 /// What the host does to the transport.
 pub trait Port: Send + Sync + 'static {
@@ -67,7 +74,7 @@ pub trait Port: Send + Sync + 'static {
         &self,
         friend: i64,
         upload: &str,
-        path: &std::path::Path,
+        path: &Path,
         caption: &str,
     ) -> Result<u64, TransportError>;
 
@@ -81,5 +88,33 @@ pub trait Port: Send + Sync + 'static {
     ///
     /// # Errors
     /// [`TransportError`] when the client refuses at once.
-    fn prepare_upload(&self, upload: &str, path: &std::path::Path) -> Result<(), TransportError>;
+    fn prepare_upload(&self, upload: &str, path: &Path) -> Result<(), TransportError>;
+
+    /// Sends a relay-only attachment to `friend` with `caption` from the member's upload: the
+    /// client adopts it as `upload` from `relay`'s sender description (named `file_name`,
+    /// usable until `relay.expires_at`) and adds the friend a recipient on the file servers.
+    /// The host never holds the bytes. Returns the send's handle, as [`Port::send_file`].
+    ///
+    /// # Errors
+    /// [`TransportError`] when the client refuses at once.
+    fn send_relay(
+        &self,
+        friend: i64,
+        upload: &str,
+        file_name: &str,
+        relay: &RelayFile,
+        caption: &str,
+    ) -> Result<u64, TransportError>;
+
+    /// Takes a relay-only attachment's upload off the file servers: adopted as `upload` from
+    /// `relay`, then deleted. A file the servers dropped already is fine.
+    fn delete_relay(&self, upload: &str, file_name: &str, relay: &RelayFile);
+
+    /// Forgets the adopted upload `upload` without taking it off the file servers.
+    fn forget_relay(&self, upload: &str);
+
+    /// Fetches a relay-only attachment's file into a new file under `work_dir`, adding the
+    /// host a recipient of its own, on a thread of its own; `done` gets the file's path. No
+    /// more than `relay.size` can encrypt to is fetched.
+    fn fetch_relay(&self, relay: &RelayFile, work_dir: &Path, done: FetchDone);
 }

@@ -108,6 +108,7 @@ pub(crate) fn send(
     component_files(&components, &files)?;
     let mentions = honoured_mentions(ctx, bot, &chp, body.mentions.clone().unwrap_or_default())?;
     let p = Post {
+        id: None,
         content,
         embeds,
         components,

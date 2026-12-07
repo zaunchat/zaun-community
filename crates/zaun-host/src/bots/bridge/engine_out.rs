@@ -23,6 +23,11 @@ impl Bridge {
                         .warn(format_args!("bot {key}: storage not deleted: {e}"));
                 }
             }
+            LocalOutbound::Control(Control::Bot(BotEffect::Review {
+                bot_id,
+                review_id,
+                item,
+            })) => self.review(bot_id, review_id, &item),
             LocalOutbound::Control(Control::Bot(BotEffect::Config { bot_id, config })) => {
                 let key = bot_id.to_b64();
                 if let Err(e) = self.runtime.configure(&key, config.0) {

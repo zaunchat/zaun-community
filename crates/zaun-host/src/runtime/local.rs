@@ -78,7 +78,11 @@ fn control_is_local(control: &Control) -> bool {
     match control {
         Control::Close(to) | Control::SendFile { to, .. } => is_local(to),
         Control::ReceiveFile { from, .. } => is_local(from),
-        Control::RemoveFile(_) | Control::PrepareFile(_) => false,
+        Control::RemoveFile(_)
+        | Control::PrepareFile(_)
+        | Control::DeleteRelay { .. }
+        | Control::ForgetRelay(_)
+        | Control::FetchRelay { .. } => false,
         // Hosted bots are loaded and stopped by the bot runtime, never by SimpleX.
         Control::Bot(_) => true,
     }

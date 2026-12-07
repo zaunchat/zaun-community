@@ -9,12 +9,13 @@
 mod disk;
 mod folder;
 mod prepare;
+pub mod relay;
 mod sending;
 mod store;
 #[cfg(test)]
 mod tests;
 
-pub use disk::{measure, upload_name};
+pub use disk::{measure, take_in_path, upload_name};
 pub use folder::{FOLDER, Files};
 pub use prepare::Prepares;
 pub use store::Store;

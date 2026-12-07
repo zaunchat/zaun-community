@@ -4,7 +4,7 @@ use zaun_community_protocol::command::message::{Send, Sent};
 use zaun_community_protocol::command::object::{
     Component, Embed, check_pictures, flags, message_json_len_with,
 };
-use zaun_community_protocol::ids::AttachmentId;
+use zaun_community_protocol::ids::{AttachmentId, MessageId};
 use zaun_community_protocol::limits::MESSAGE_JSON_MAX;
 use zaun_community_protocol::model::ChannelKind;
 use zaun_community_protocol::permissions::Resolved;
@@ -12,11 +12,14 @@ use zaun_community_protocol::permissions::Resolved;
 use crate::prelude::*;
 use crate::repo::attachments::{AttachmentRecord, State as AttachmentState};
 use crate::repo::{attachments, delivery, messages};
+use crate::review::ReviewKind;
 use crate::service::common::error::body_error;
 use crate::service::interactions::post::{Post, component_files, post};
 use crate::service::interactions::shared::bots_only;
 use crate::service::messages::history::within_history;
 use crate::service::messages::mentions::honoured_mentions;
+use crate::service::review::item::{self, Draft};
+use crate::service::review::{flags as review_flags, hold};
 
 /// The channel of a channel-scoped command: the envelope's `channel_id` (§7.1).
 ///
@@ -34,11 +37,12 @@ pub(crate) fn has_link(text: &str) -> bool {
     text.contains("://") || text.to_ascii_lowercase().contains("www.")
 }
 
-/// `message.send`.
+/// `message.send`. Once every check passed, a channel some review bot reads is held for
+/// review instead of posted (§8.13 "Review": answered later, or `BLOCKED`).
 ///
 /// # Errors
 /// `NOT_FOUND`, `FORBIDDEN`, `TIMED_OUT`, `SLOWMODE_ACTIVE`, `UNSUPPORTED_FEATURE`,
-/// `BAD_REQUEST`, `INTERNAL`.
+/// `BAD_REQUEST`, `BLOCKED`, `INTERNAL`.
 pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
     let ch = channel_of(ctx)?;
     let view = ctx.visible_channel(ch)?;
@@ -86,11 +90,33 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
         }
     }
     let mentions = honoured_mentions(ctx, &actor, &chp, body.mentions.clone().unwrap_or_default())?;
+    let id = match &ctx.review {
+        Some(pass) => pass.message_id,
+        None => ctx.new_id(MessageId::random)?,
+    };
+    let draft = || {
+        let d = Draft {
+            kind: ReviewKind::Post,
+            message_id: id,
+            content: &body.content,
+            embeds: &body.embeds,
+            files: &files,
+            mentions: &mentions,
+            reply_to: body.reply_to,
+            previous: None,
+        };
+        Ok(item::build(&actor, &view, &chp, d))
+    };
+    if let Some(hold) = hold::decide(ctx, &actor, &view, id, draft)? {
+        ctx.changes.hold = Some(hold);
+        return ok(&Empty {});
+    }
     let (message_id, sequence) = post(
         ctx,
         &actor,
         &view,
         Post {
+            id: Some(id),
             content: body.content.clone(),
             embeds: body.embeds.clone(),
             components: body.components.clone(),
@@ -102,6 +128,7 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
         },
     )?;
     delivery::slowmode_touch(ctx.tx, actor.community, ch, actor.id(), ctx.now_ms)?;
+    review_flags::file(ctx, &actor, message_id)?;
     ok(&Sent {
         message_id,
         sequence,
@@ -133,7 +160,8 @@ pub(crate) fn own_uploads(
         let rec = attachments::get(ctx.tx, actor.community, *id)?
             .filter(|r| r.uploader == actor.id() && r.channel == ch)
             .ok_or_else(ErrorBody::not_found)?;
-        if rec.state != AttachmentState::Stored || rec.message.is_some() {
+        let ready = matches!(rec.state, AttachmentState::Stored | AttachmentState::Relay);
+        if !ready || rec.message.is_some() {
             return Err(ErrorBody::conflict(Reason::InvalidState).into());
         }
         out.push(rec);

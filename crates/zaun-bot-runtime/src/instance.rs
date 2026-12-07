@@ -17,7 +17,9 @@ use wasmtime_wasi::WasiCtxBuilder;
 use wasmtime_wasi::p2::pipe::{MemoryOutputPipe, SinkOutputStream};
 
 use crate::bindings::Bot;
-use crate::bindings::zaun::bot::types::{Choice, Event, Interaction, Registration};
+use crate::bindings::zaun::bot::types::{
+    Choice, Event, Interaction, Registration, ReviewItem, Verdict,
+};
 use crate::bindings::zaun::bot::voice::VoiceEvent;
 use crate::kv::Kv;
 use crate::limits::Limits;
@@ -65,12 +67,14 @@ pub(crate) fn linker(engine: &wasmtime::Engine) -> wasmtime::Result<Linker<State
     Bot::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)?;
     crate::v1::add_to_linker(&mut linker)?;
     crate::v2::add_to_linker(&mut linker)?;
+    crate::v3::add_to_linker(&mut linker)?;
     Ok(linker)
 }
 
 /// A live instance's exports, by contract version.
 enum Exports {
-    V3(Bot),
+    V4(Bot),
+    V3(crate::v3::Exports),
     V2(crate::v2::Exports),
     V1(crate::v1::Exports),
 }
@@ -113,6 +117,7 @@ impl Instance {
             guards: Arc::clone(&parts.guards),
             call_started: crate::clock::now(),
             waited: std::cell::Cell::default(),
+            budget: None,
         };
         let mut store = Store::new(parts.component.engine(), state);
         store.limiter(|s| &mut s.limits);
@@ -128,6 +133,10 @@ impl Instance {
                 .max(parts.limits.cpu_ms_per_call),
         ));
         store.epoch_deadline_callback(move |ctx| {
+            // A call with a budget of its own (`on-review`) stops at it, whichever is first.
+            let budget = ctx.data().budget;
+            let limit = budget.map_or(limit, |b| b.min(limit));
+            let wall = budget.map_or(wall, |b| b.min(wall));
             let left = limit.saturating_sub(ctx.data().guest_time());
             let wall_left = wall.saturating_sub(ctx.data().wall_time());
             if left.is_zero() || wall_left.is_zero() {
@@ -136,7 +145,12 @@ impl Instance {
             Ok(UpdateDeadline::Continue(ticks_for(left.min(wall_left))))
         });
         let bot = match parts.world {
-            World::V3 => Exports::V3(Bot::instantiate(
+            World::V4 => Exports::V4(Bot::instantiate(
+                &mut store,
+                &parts.component,
+                &parts.linker,
+            )?),
+            World::V3 => Exports::V3(crate::v3::Exports::instantiate(
                 &mut store,
                 &parts.component,
                 &parts.linker,
@@ -161,7 +175,8 @@ impl Instance {
         };
         let config = parts.config.clone();
         let registration = me.call(|bot, store| match bot {
-            Exports::V3(b) => b.call_init(store, &config),
+            Exports::V4(b) => b.call_init(store, &config),
+            Exports::V3(b) => b.init(store, &config),
             Exports::V2(b) => b.init(store, &config),
             Exports::V1(b) => b.init(store, &config),
         })?;
@@ -175,6 +190,22 @@ impl Instance {
         self.store.set_epoch_deadline(self.ticks);
         self.store.data_mut().begin_call();
         let result = f(&self.bot, &mut self.store);
+        self.flush_stderr();
+        result
+    }
+
+    /// [`Self::call`] within `budget` too (and never past the instance's own limits).
+    fn call_within<R>(
+        &mut self,
+        budget: Duration,
+        f: impl FnOnce(&Exports, &mut Store<State>) -> wasmtime::Result<R>,
+    ) -> wasmtime::Result<R> {
+        self.store.data_mut().budget = Some(budget);
+        self.store
+            .set_epoch_deadline(ticks_for(budget).min(self.ticks));
+        self.store.data_mut().begin_call();
+        let result = f(&self.bot, &mut self.store);
+        self.store.data_mut().budget = None;
         self.flush_stderr();
         result
     }
@@ -196,7 +227,8 @@ impl Instance {
 
     pub(crate) fn on_event(&mut self, e: &Event) -> wasmtime::Result<()> {
         self.call(|bot, store| match bot {
-            Exports::V3(b) => b.call_on_event(store, e),
+            Exports::V4(b) => b.call_on_event(store, e),
+            Exports::V3(b) => b.on_event(store, e),
             Exports::V2(b) => b.on_event(store, e),
             Exports::V1(b) => b.on_event(store, e),
         })
@@ -204,7 +236,8 @@ impl Instance {
 
     pub(crate) fn on_interaction(&mut self, i: &Interaction) -> wasmtime::Result<()> {
         self.call(|bot, store| match bot {
-            Exports::V3(b) => b.call_on_interaction(store, i),
+            Exports::V4(b) => b.call_on_interaction(store, i),
+            Exports::V3(b) => b.on_interaction(store, i),
             Exports::V2(b) => b.on_interaction(store, i),
             Exports::V1(b) => b.on_interaction(store, i),
         })
@@ -212,7 +245,8 @@ impl Instance {
 
     pub(crate) fn on_autocomplete(&mut self, i: &Interaction) -> wasmtime::Result<Vec<Choice>> {
         self.call(|bot, store| match bot {
-            Exports::V3(b) => b.call_on_autocomplete(store, i),
+            Exports::V4(b) => b.call_on_autocomplete(store, i),
+            Exports::V3(b) => b.on_autocomplete(store, i),
             Exports::V2(b) => b.on_autocomplete(store, i),
             Exports::V1(b) => b.on_autocomplete(store, i),
         })
@@ -220,7 +254,8 @@ impl Instance {
 
     pub(crate) fn on_timer(&mut self, id: u64, tag: &str) -> wasmtime::Result<()> {
         self.call(|bot, store| match bot {
-            Exports::V3(b) => b.call_on_timer(store, id, tag),
+            Exports::V4(b) => b.call_on_timer(store, id, tag),
+            Exports::V3(b) => b.on_timer(store, id, tag),
             Exports::V2(b) => b.on_timer(store, id, tag),
             Exports::V1(b) => b.on_timer(store, id, tag),
         })
@@ -228,7 +263,8 @@ impl Instance {
 
     pub(crate) fn on_voice_event(&mut self, e: &VoiceEvent) -> wasmtime::Result<()> {
         self.call(|bot, store| match bot {
-            Exports::V3(b) => b.call_on_voice_event(store, e),
+            Exports::V4(b) => b.call_on_voice_event(store, e),
+            Exports::V3(b) => b.on_voice_event(store, e),
             Exports::V2(b) => b.on_voice_event(store, e),
             Exports::V1(b) => b.on_voice_event(store, e),
         })
@@ -241,9 +277,25 @@ impl Instance {
         config: &[(String, String)],
     ) -> wasmtime::Result<bool> {
         self.call(|bot, store| match bot {
-            Exports::V3(b) => b.call_on_config_change(store, config).map(|()| true),
+            Exports::V4(b) => b.call_on_config_change(store, config).map(|()| true),
+            Exports::V3(b) => b.on_config_change(store, config).map(|()| true),
             Exports::V2(b) => b.on_config_change(store, config).map(|()| true),
             Exports::V1(_) => Ok(false),
+        })
+    }
+
+    /// `on-review` within `budget`; `None` for a bot built before 0.4.0, which has none.
+    pub(crate) fn on_review(
+        &mut self,
+        item: &ReviewItem,
+        budget: Duration,
+    ) -> wasmtime::Result<Option<Verdict>> {
+        if !matches!(self.bot, Exports::V4(_)) {
+            return Ok(None);
+        }
+        self.call_within(budget, |bot, store| match bot {
+            Exports::V4(b) => b.call_on_review(store, item).map(Some),
+            Exports::V3(_) | Exports::V2(_) | Exports::V1(_) => Ok(None),
         })
     }
 

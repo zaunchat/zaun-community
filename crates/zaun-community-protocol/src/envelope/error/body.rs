@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{RateCategory, RateScope, Reason};
+use super::{RateCategory, RateScope, ReasonField};
 use crate::envelope::{Stream, VersionRange};
 use crate::error_code::ErrorCode;
 use crate::ids::ChannelId;
@@ -40,9 +40,10 @@ pub struct ErrorExtras {
     /// `FORBIDDEN`: the missing permission bits, as a JSON decimal string.
     #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_decimal")]
     pub missing: Option<u64>,
-    /// `FORBIDDEN` (`hierarchy`, `probation`, `lockdown`) or `CONFLICT` reason.
+    /// `FORBIDDEN` (`hierarchy`, `probation`, `lockdown`) or `CONFLICT` reason, or the free
+    /// text of a `BLOCKED` refusal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<Reason>,
+    pub reason: Option<ReasonField>,
     /// `SUSPENDED` / `TIMED_OUT`: end of the restriction, ms since the Unix epoch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<u64>,

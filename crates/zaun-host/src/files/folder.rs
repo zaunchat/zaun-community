@@ -10,7 +10,7 @@ use std::sync::{Mutex, PoisonError};
 use zaun_community_engine::clock::{Clock, SystemClock};
 use zaun_community_engine::transport::FileRef;
 
-use super::disk::{measure, move_into};
+use super::disk::take_in_path;
 use super::prepare::Prepares;
 use super::sending::Sending;
 
@@ -80,13 +80,18 @@ impl Files {
     /// # Errors
     /// I/O errors; the source is removed either way.
     pub fn take_in(&self, from: &Path, file: FileRef) -> io::Result<(u64, [u8; 32])> {
-        let to = self.path(file);
-        let result = move_into(from, &to).and_then(|()| measure(&to));
-        let _ = fs::remove_file(from); // gone after a rename; a copy's source must not stay
-        if result.is_err() {
-            let _ = fs::remove_file(&to);
-        }
-        result
+        take_in_path(from, &self.path(file))
+    }
+
+    /// Where relay-only files the host keeps are fetched to before they move in.
+    #[must_use]
+    pub fn fetch_dir(&self) -> PathBuf {
+        self.dir.join(".relay-fetch")
+    }
+
+    /// Removes what fetches left behind (at start, when none runs); none there is fine.
+    pub fn clear_fetches(&self) {
+        let _ = fs::remove_dir_all(self.fetch_dir());
     }
 
     /// Deletes `file`'s bytes; a file already gone is fine.

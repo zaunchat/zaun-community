@@ -158,8 +158,8 @@ pub(super) fn install_unseal(
     })
 }
 
-/// Seals every plaintext member secret and setting value (after migration 0018, or an
-/// import), and returns how many rows it sealed. Needs [`install`] on `conn`.
+/// Seals every plaintext member secret, setting value and relay-only attachment's sender
+/// description (after migration 0018, or an import), and returns how many rows it sealed. Needs [`install`] on `conn`.
 ///
 /// # Errors
 /// SQLite errors.
@@ -179,7 +179,15 @@ pub fn seal_plaintext(conn: &Connection) -> rusqlite::Result<usize> {
         ),
         [],
     )?;
-    Ok(bots + config)
+    let relay = conn.execute(
+        &format!(
+            "UPDATE attachments SET relay_sender_sealed = {SEAL}('attachment_sender', \
+             community_id, attachment_id, '', CAST(relay_sender AS BLOB)), relay_sender = NULL \
+             WHERE relay_sender IS NOT NULL"
+        ),
+        [],
+    )?;
+    Ok(bots + config + relay)
 }
 
 #[cfg(test)]

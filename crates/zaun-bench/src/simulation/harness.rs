@@ -167,7 +167,9 @@ impl Sim {
             Inbound::FileOffered { .. }
             | Inbound::FileReceived { .. }
             | Inbound::FileFailed { .. }
-            | Inbound::FileSent { .. } => "file",
+            | Inbound::FileSent { .. }
+            | Inbound::RelayGone(_) => "file",
+            Inbound::ReviewVerdict { .. } => "review",
         };
         let sw = Stopwatch::start();
         let effects = self.engine.handle(input);

@@ -29,6 +29,8 @@ pub enum ErrorCode {
     Banned,
     Busy,
     ResyncRequired,
+    /// A review bot refused a member's post or edit (§8.13 "Review"); `reason` says why.
+    Blocked,
     Internal,
 }
 
@@ -59,6 +61,12 @@ mod tests {
             "\"HOST_NOT_AUTHORIZED\""
         );
         assert!(!ErrorCode::Busy.is_recorded());
+        assert_eq!(
+            serde_json::to_string(&ErrorCode::Blocked).unwrap(),
+            "\"BLOCKED\""
+        );
+        // A blocked send answers its resend the same way (§7.3).
+        assert!(ErrorCode::Blocked.is_recorded());
         assert!(ErrorCode::Forbidden.is_recorded());
     }
 }

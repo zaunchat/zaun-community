@@ -32,6 +32,8 @@ pub struct Ctx<'a> {
     /// The host operator acting on this community (`zaun-host bot …`): owner-equivalent for
     /// bot management, with `actor_id` null on events and audit entries.
     pub(crate) operator: Option<CommunityId>,
+    /// The run of a held command after its review (§8.13 "Review"): publish, never hold.
+    pub(crate) review: Option<crate::service::review::ReviewPass>,
 }
 
 impl<'a> Ctx<'a> {
@@ -55,6 +57,7 @@ impl<'a> Ctx<'a> {
             actor,
             live: Vec::new(),
             operator: None,
+            review: None,
         }
     }
 

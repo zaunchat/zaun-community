@@ -114,6 +114,16 @@ pub const NEWCOMER_WINDOW_MAX_S: u64 = 30 * DAY_MS / 1000;
 pub const REPORT_DESCRIPTION_MAX: usize = 2_000;
 /// Report evidence, maximum messages.
 pub const REPORT_EVIDENCE_MAX: usize = 20;
+/// A review bot's `BLOCKED` or flag reason, maximum scalars (longer is cut, §8.13 "Review").
+pub const BLOCKED_REASON_MAX: usize = 200;
+/// Default time a review bot has for its verdict on one post or edit, ms (`[bots]
+/// review_timeout_ms`, within [`REVIEW_TIMEOUT_MS`]).
+pub const REVIEW_TIMEOUT_DEFAULT_MS: u64 = 3_000;
+/// Bounds of `[bots] review_timeout_ms`.
+pub const REVIEW_TIMEOUT_MS: (u64, u64) = (100, 10_000);
+/// Posts and edits held for review at once, per member and per community (§8.13
+/// "Review"); beyond them the community's `review_failure` applies.
+pub const REVIEW_HELD_MAX: (usize, usize) = (5, 200);
 /// `sync.ack` channels (as many as a community may have).
 pub const ACK_CHANNELS: usize = 500;
 /// Minimum interval between signals per member per channel, in milliseconds.
@@ -133,6 +143,13 @@ pub const ATTACHMENT_MIME_MAX: usize = 127;
 pub const ATTACHMENT_SIZE_MAX: u64 = 1 << 30;
 /// Attachments per message.
 pub const ATTACHMENTS_PER_MESSAGE: usize = 10;
+/// An attachment's `width` and `height` hints, pixels.
+pub const MEDIA_DIMENSION_MAX: u32 = 16_384;
+/// An attachment's `preview` (a ThumbHash), bytes.
+pub const MEDIA_PREVIEW_MAX: usize = 64;
+/// A relay-only upload's sender description, bytes: a 1 GiB file's 257 chunks take about
+/// 39 KB, and the command stays within its 65 536-byte envelope.
+pub const ATTACHMENT_DESCRIPTION_MAX: usize = 49_152;
 
 /// Embeds per message (§8.5).
 pub const EMBEDS_PER_MESSAGE: usize = 10;

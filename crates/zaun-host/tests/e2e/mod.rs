@@ -2,6 +2,7 @@
 //! read through the engine's `SystemClock` (`Instant::now` is denied workspace-wide).
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
+pub mod files;
 pub mod flow;
 pub mod host_proc;
 mod lookup;

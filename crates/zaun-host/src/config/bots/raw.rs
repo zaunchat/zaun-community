@@ -28,6 +28,7 @@ pub(in crate::config) struct RawBots {
     allow_voice: bool,
     voice_direct: bool,
     allow_dms: bool,
+    review_timeout_ms: u64,
     http_proxy: Option<String>,
     install_policy: InstallPolicyName,
     trusted_publishers: Vec<String>,
@@ -54,6 +55,7 @@ impl Default for RawBots {
             allow_voice: d.allow_voice,
             voice_direct: d.voice_direct,
             allow_dms: d.allow_dms,
+            review_timeout_ms: d.review_timeout_ms,
             http_proxy: d.http_proxy,
             install_policy: d.install_policy,
             trusted_publishers: Vec::new(),
@@ -75,6 +77,10 @@ impl RawBots {
         }
         if !(10..=60_000).contains(&self.cpu_ms_per_call) {
             return Err(ConfigError::Range("bots.cpu_ms_per_call", "10..=60000"));
+        }
+        let (lo, hi) = zaun_community_protocol::limits::REVIEW_TIMEOUT_MS;
+        if !(lo..=hi).contains(&self.review_timeout_ms) {
+            return Err(ConfigError::Range("bots.review_timeout_ms", "100..=10000"));
         }
         if !(1..=1024).contains(&self.max_storage_mb) {
             return Err(ConfigError::Range("bots.max_storage_mb", "1..=1024"));
@@ -131,6 +137,7 @@ impl RawBots {
             allow_voice: self.allow_voice,
             voice_direct: self.voice_direct,
             allow_dms: self.allow_dms,
+            review_timeout_ms: self.review_timeout_ms,
             http_proxy: self.http_proxy,
             install_policy: self.install_policy,
             trusted_publishers,

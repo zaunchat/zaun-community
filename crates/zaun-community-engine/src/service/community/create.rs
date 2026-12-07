@@ -1,7 +1,9 @@
 //! `community.create` (specification §8.1, §4.3, §4.4).
 
 use zaun_community_protocol::command::community::{Create, Created};
-use zaun_community_protocol::command::object::{ChannelCursor, CommunityProfile, Cursors};
+use zaun_community_protocol::command::object::{
+    ChannelCursor, CommunityProfile, Cursors, ReviewFailure,
+};
 use zaun_community_protocol::crypto::content_hash;
 use zaun_community_protocol::ids::DescriptorHash;
 use zaun_community_protocol::model::MembershipState;
@@ -72,6 +74,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
     let profile = CommunityProfile {
         system_channel_id: Some(general),
         default_slowmode_s: 0,
+        review_failure: ReviewFailure::Open,
     };
     let rec = CommunityRecord {
         descriptor: pair.descriptor().bytes().to_vec(),

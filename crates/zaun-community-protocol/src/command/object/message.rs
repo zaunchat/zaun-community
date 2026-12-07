@@ -2,6 +2,7 @@
 
 use crate::prelude::*;
 
+use super::MediaHints;
 use super::{Component, Embed, InteractionMetadata};
 use crate::ids::AttachmentId;
 use crate::limits::{MENTION_MEMBERS, MENTION_ROLES};
@@ -86,20 +87,31 @@ pub struct Attachment {
     /// `SHA3-256` of the bytes, base64url.
     #[serde(with = "crate::b64::bytes")]
     pub sha3_256: Vec<u8>,
-    /// Whether the host still holds the bytes.
+    /// Whether the file can still be downloaded, and how the host holds it.
     pub availability: Availability,
-    /// Why an upload never became `stored`; only with `availability: failed`.
+    /// A relay-only attachment's end, ms: `relay` until then, `expired` after. Absent for
+    /// a kept one, which never expires.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
+    /// Why an upload never became available (`failed`), or why keeping a relay-only one
+    /// failed (`relay`, in the keeper's `attachment.updated` only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<UploadFailure>,
+    /// What the uploader said of the picture, video or sound: hints only.
+    #[serde(flatten)]
+    pub media: MediaHints,
 }
 
 /// `availability` (§8.5). SPEC: a plain string, as written in the spec.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Availability {
-    /// The host holds the bytes.
+    /// Kept: the host holds the bytes, and the file never expires.
     Stored,
-    /// Retention expired.
+    /// Relay-only: the file is on the XFTP servers, and the host holds only its sender
+    /// description, until `expires_at`.
+    Relay,
+    /// A relay-only file whose `expires_at` passed: the host forgot its keys.
     Expired,
     /// Removed by moderation or the author.
     Removed,

@@ -28,7 +28,7 @@ mod version;
 
 pub use batch::{BatchError, EVENTS_TYPE, EventsBatch};
 pub use command::CommandEnvelope;
-pub use error::{ErrorBody, ErrorExtras, RateCategory, RateScope, Reason};
+pub use error::{ErrorBody, ErrorExtras, RateCategory, RateScope, Reason, ReasonField};
 pub use event::{EventEnvelope, EventError, MAX_JSON_INTEGER};
 pub use idempotency::{BodyHash, IdempotencyKey, Replay, is_mutating, is_recorded, replay};
 pub use inbound::{Rejection, command_limit, parse_command};

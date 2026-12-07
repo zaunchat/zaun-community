@@ -6,7 +6,7 @@ use crate::ids::RoleId;
 
 use super::denial::{Denial, Invalid, Refusal};
 use super::grants::{Grant, overrides_held};
-use super::hierarchy::{Party, Top, act_on, h3, h4, no_new_unknown};
+use super::hierarchy::{Party, Top, act_on, admin_only, h3, h4, no_new_unknown};
 use super::input::Role;
 
 /// `role.create`: H3 on the new role's bits. Returns the new role's position; the engine
@@ -23,6 +23,7 @@ pub fn role_create(
     max_position: u32,
 ) -> Result<u32, Refusal> {
     no_new_unknown(Permissions::empty(), permissions)?;
+    admin_only(actor, permissions)?;
     h3(actor, permissions, cp)?;
     match actor.top {
         Top::Owner => Ok(max_position.saturating_add(1)),
@@ -45,6 +46,7 @@ pub fn role_update(
     }
     h4(actor, role.position)?;
     no_new_unknown(role.permissions, new_permissions)?;
+    admin_only(actor, role.permissions ^ new_permissions)?;
     h3(actor, role.permissions ^ new_permissions, cp)?;
     Ok(())
 }
@@ -117,6 +119,7 @@ pub fn member_role_change(
     act_on(actor, target, true)?;
     h4(actor, role.position)?;
     if assign {
+        admin_only(actor, role.permissions)?;
         h3(actor, role.permissions & Permissions::KNOWN, cp)?;
         overrides_held(actor, grant.overrides)?;
     }
@@ -142,6 +145,7 @@ pub fn can_grant(actor: &Party, cp: Permissions, grant: &Grant<'_>) -> Result<()
         return Err(Denial::hierarchy());
     }
     h4(actor, role.position)?;
+    admin_only(actor, role.permissions)?;
     h3(actor, role.permissions & Permissions::KNOWN, cp)?;
     overrides_held(actor, grant.overrides)
 }

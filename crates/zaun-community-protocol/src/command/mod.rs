@@ -83,6 +83,7 @@ macros::commands! {
     "reaction.remove" => ReactionRemove(message::ReactionRemove) -> Empty;
     "attachment.upload" => AttachmentUpload(attachment::Upload) -> attachment::Uploading;
     "attachment.download" => AttachmentDownload(attachment::Download) -> object::Attachment;
+    "attachment.keep" => AttachmentKeep(attachment::Keep) -> object::Attachment;
     "invite.create" => InviteCreate(invite::Create) -> invite::Created;
     "invite.redeem" => InviteRedeem(invite::Redeem) -> invite::Admitted;
     "invite.revoke" => InviteRevoke(invite::Revoke) -> Empty;

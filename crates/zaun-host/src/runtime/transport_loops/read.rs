@@ -113,6 +113,7 @@ pub fn read(
                     })
             }
             TransportEvent::UploadEnded { name, end } => {
+                let end_failed = matches!(end, UploadEnd::Failed(_));
                 match end {
                     UploadEnd::Failed(why) => {
                         log.warn(format_args!("an attachment upload failed: {why}"));
@@ -121,7 +122,12 @@ pub fn read(
                     UploadEnd::Deleted => {}
                 }
                 prepare(port, files, log, |p, now| p.ended(&name, now));
-                None
+                // A relay upload that failed is gone from the servers (or expired): its
+                // attachment ends now.
+                match (crate::files::relay::relay_of(&name), end_failed) {
+                    (Some(file), true) => Some(Inbound::RelayGone(file)),
+                    _ => None,
+                }
             }
             TransportEvent::Exited => {
                 log.error(format_args!("the SimpleX client engine stopped"));

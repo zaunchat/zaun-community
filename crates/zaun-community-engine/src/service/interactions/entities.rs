@@ -96,7 +96,7 @@ impl<'c, 'a> Lookup<'c, 'a> {
         let id = AttachmentId::from_b64(text).map_err(|_| bad(field))?;
         let rec = attachments::get(self.ctx.tx, self.invoker.community, id)?
             .filter(|r| r.uploader == self.invoker.id() && r.channel == view.id())
-            .filter(|r| r.state == State::Stored && r.message.is_none())
+            .filter(|r| matches!(r.state, State::Stored | State::Relay) && r.message.is_none())
             .ok_or_else(|| bad(field))?;
         self.resolved.attachments.insert(id, rec.object());
         Ok(id)

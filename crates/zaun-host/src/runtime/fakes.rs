@@ -18,6 +18,12 @@ pub enum Call {
     DropUpload(String),
     /// Upload name, path.
     PrepareUpload(String, std::path::PathBuf),
+    /// Friend, adopted upload name, file name, caption.
+    SendRelay(i64, String, String, String),
+    DeleteRelay(String),
+    ForgetRelay(String),
+    /// The work folder.
+    FetchRelay(std::path::PathBuf),
 }
 
 pub struct FakePort {
@@ -82,6 +88,53 @@ impl Port for FakePort {
         self.calls
             .send(Call::DropUpload(upload.to_owned()))
             .unwrap();
+    }
+    fn send_relay(
+        &self,
+        friend: i64,
+        upload: &str,
+        file_name: &str,
+        _relay: &zaun_community_engine::transport::RelayFile,
+        caption: &str,
+    ) -> Result<u64, TransportError> {
+        let call = Call::SendRelay(
+            friend,
+            upload.to_owned(),
+            file_name.to_owned(),
+            caption.to_owned(),
+        );
+        self.calls.send(call).unwrap();
+        Ok(friend.unsigned_abs())
+    }
+    fn delete_relay(
+        &self,
+        upload: &str,
+        _file_name: &str,
+        _relay: &zaun_community_engine::transport::RelayFile,
+    ) {
+        self.calls
+            .send(Call::DeleteRelay(upload.to_owned()))
+            .unwrap();
+    }
+    fn forget_relay(&self, upload: &str) {
+        self.calls
+            .send(Call::ForgetRelay(upload.to_owned()))
+            .unwrap();
+    }
+    /// Writes the bytes `relay.size` names (a run of `b'r'`) and hands them back at once.
+    fn fetch_relay(
+        &self,
+        relay: &zaun_community_engine::transport::RelayFile,
+        work_dir: &std::path::Path,
+        done: crate::transport::FetchDone,
+    ) {
+        self.calls
+            .send(Call::FetchRelay(work_dir.to_owned()))
+            .unwrap();
+        std::fs::create_dir_all(work_dir).unwrap();
+        let path = work_dir.join("fetched");
+        std::fs::write(&path, vec![b'r'; usize::try_from(relay.size).unwrap()]).unwrap();
+        done(Ok(path));
     }
 }
 

@@ -33,14 +33,19 @@ log_level = "info"
 # Optional: read the store passphrase from another file (mode 0600), e.g. a systemd credential.
 # passphrase_file = "/run/credentials/zaun-host.service/simplex.key"
 
-# Attachments members upload (images, files). The host keeps the bytes under
-# <data_dir>/simplex/zaun-attachments/ and re-uploads one to the file servers for each
-# download, so keep the limits modest on shared servers.
+# Attachments members upload (images, files). By default they are relay-only: the member
+# puts the file on the file servers and the host keeps only its (sealed) sender description,
+# never the bytes, until the servers drop it. Members granted KEEP_FILES may keep a file: the
+# host then stores the bytes under <data_dir>/simplex/zaun-attachments/ and puts them on the
+# file servers again for readers, so keep the limits modest on shared servers.
 [attachments]
 enabled = true
-max_file_mb = 25           # largest file, 1..=1024
-community_quota_mb = 2048  # bytes one community may hold, 1..=1048576
-transfers = 8              # uploads plus downloads at once, host-wide, 1..=12
+max_file_mb = 25           # largest file, relay-only or kept, 1..=1024
+community_quota_mb = 2048  # kept files one community may hold, 1..=1048576
+transfers = 8              # kept uploads, keeps and downloads at once, host-wide, 1..=12
+keep = true                # whether this host keeps files at all (KEEP_FILES)
+relay_hours = 48           # how long the file servers keep a file, 3..=720; relay-only
+                           # files are served 2 hours less
 
 # Voice channels. Media never passes through the host: participants send audio to each other
 # (a mesh, so keep mesh_max small) and the host only relays signalling and encrypted keys.
@@ -93,6 +98,8 @@ allow_voice = true          # bots may be granted voice: join voice channels and
 voice_direct = false        # without a turn: server in [voice], let bots send media directly
                             # (shows this host's IP address to listeners)
 allow_dms = true            # may any bot be granted direct messages with members
+review_timeout_ms = 3000    # how long one review bot has for its verdict on a held post (100-10000);
+                            # past it the community's review_failure decides
 # http_proxy = "socks5h://127.0.0.1:9050"   # route bot requests through a proxy (e.g. Tor)
                             # registry downloads use it too, and look up no name locally
 # Bot registries: signed catalogs to search, install and update from (`zaun-host bot search`,

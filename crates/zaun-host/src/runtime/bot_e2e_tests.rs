@@ -29,7 +29,7 @@ use crate::files::Files;
 use crate::log::{Level, Logger};
 use crate::transport::TransportEvent;
 
-fn guest(name: &str) -> Vec<u8> {
+pub(super) fn guest(name: &str) -> Vec<u8> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../zaun-bot-runtime");
     let target = dir.join("../../target/guests");
     let status =
@@ -52,7 +52,12 @@ fn guest(name: &str) -> Vec<u8> {
 }
 
 /// An unsigned package of `component` (built for zaun:bot `world`), version `version`.
-fn package_of(component: &[u8], world: &str, version: &str, capabilities: &Value) -> Vec<u8> {
+pub(super) fn package_of(
+    component: &[u8],
+    world: &str,
+    version: &str,
+    capabilities: &Value,
+) -> Vec<u8> {
     // VIEW_CHANNEL | SEND_MESSAGES
     let manifest = serde_json::to_vec(&json!({"app_id": "org.zaun.echo", "version": version,
         "name": "Echo", "permissions": "65537", "capabilities": capabilities}))
@@ -73,7 +78,7 @@ fn package(component: &[u8]) -> Vec<u8> {
     package_of(component, "0.1.0", "1.0.0", &json!({}))
 }
 
-fn enabled() -> bool {
+pub(super) fn enabled() -> bool {
     if std::env::var("ZAUN_BOT_GUEST_TESTS").ok().as_deref() == Some("1") {
         return true;
     }
@@ -82,18 +87,18 @@ fn enabled() -> bool {
 }
 
 /// A host with the bot bridge, and its owner in a new community.
-struct Host {
+pub(super) struct Host {
     pipeline: Pipeline,
     bots: Option<Bots>,
     admin: Sender<AdminJob>,
-    owner: Owner,
+    pub(super) owner: Owner,
     community: CommunityId,
-    general: String,
+    pub(super) general: String,
     _dir: tempfile::TempDir,
 }
 
 impl Host {
-    fn start(attachments: bool) -> Self {
+    pub(super) fn start(attachments: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let host_key = SecretKey::generate().unwrap();
         let host_pk = host_key.public_key();
@@ -138,6 +143,7 @@ impl Host {
             files: Arc::new(Files::new(dir.path())),
             clock: Arc::clone(&clock),
             voice_direct: false,
+            review_timeout_ms: 3_000,
             crashed: Box::new(|_| {}),
         };
         let bots = Bots::start(setup, log).unwrap();
@@ -211,7 +217,7 @@ impl Host {
     }
 
     /// Runs an operator command; its answer.
-    fn operator(&self, op: OperatorBotOp) -> Value {
+    pub(super) fn operator(&self, op: OperatorBotOp) -> Value {
         let (reply, answer) = bounded(1);
         self.admin
             .send(AdminJob::Operator {
@@ -267,7 +273,7 @@ impl Host {
         );
     }
 
-    fn stop(mut self) {
+    pub(super) fn stop(mut self) {
         drop(self.bots.take());
         drop(self.owner);
         self.pipeline.join_reader();

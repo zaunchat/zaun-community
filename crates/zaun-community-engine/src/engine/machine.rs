@@ -101,6 +101,7 @@ impl Engine {
                 a
             }),
             file_servers: config.file_servers.clone(),
+            relay_check: config.relay_check,
             voice: config.voice.clone().map(|mut v| {
                 v.mesh_max = v.mesh_max.clamp(2, limits::VOICE_MESH_MAX);
                 v.ice_servers.truncate(limits::ICE_SERVERS_MAX);
@@ -111,8 +112,10 @@ impl Engine {
             ice_credentials: IceCredentialSlot::default(),
             sources: crate::bot_source::SourceSlot::default(),
             presences: std::cell::RefCell::default(),
+            reviews: std::cell::RefCell::default(),
         };
         crate::repo::attachments::reset_sends(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
+        crate::repo::attachments::reset_keeps(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
         // Every voice stay ended with the previous process (specification §8.12).
         crate::repo::voice::clear(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
         let rows = connections::all(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
@@ -190,6 +193,12 @@ impl Engine {
             } => self.on_file_received(file, size, &sha3_256, now, &mut out),
             Inbound::FileFailed { file, reason } => self.on_file_failed(file, reason, now),
             Inbound::FileSent { to, file } => self.on_file_sent(&to, file),
+            Inbound::RelayGone(file) => self.on_relay_gone(file, now, &mut out),
+            Inbound::ReviewVerdict {
+                review_id,
+                bot_id,
+                verdict,
+            } => self.on_review_verdict(review_id, bot_id, verdict, now, &mut out),
         }
         self.drain_trash(&mut out);
         self.distribute(now, &mut out);
@@ -201,7 +210,7 @@ impl Engine {
         let now = self.clock.now_ms();
         let mut out = Effects::default();
         self.run_timers(now, &mut out);
-        self.expire_attachments(now);
+        self.expire_attachments(now, &mut out);
         self.drain_trash(&mut out);
         self.distribute(now, &mut out);
         out

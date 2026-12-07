@@ -21,6 +21,9 @@ use crate::v1::World;
 
 /// Wake-ups queued for a bot's watchdog; more are not needed, one wakes it to look at all.
 const WATCH_QUEUE: usize = 16;
+/// Review items waiting for a bot (the host holds at most 200 per community); beyond it
+/// `deliver` reports the bot busy and the host does without its verdict.
+const REVIEW_QUEUE: usize = 256;
 
 /// Host-wide settings.
 #[derive(Debug, Clone, Default)]
@@ -52,6 +55,8 @@ pub enum RuntimeError {
 
 struct Loaded {
     tx: Sender<Msg>,
+    /// Review items, served before `tx`.
+    reviews: Sender<Msg>,
     /// Its interactions not yet handled, and the watchdog that defers them.
     guards: Guards,
     watch: Sender<Watch>,
@@ -170,6 +175,7 @@ impl Runtime {
         let busy = Arc::clone(&start.busy);
         let guards = Arc::clone(&start.guards);
         let (tx, rx) = crossbeam_channel::bounded(limits.queue_len.max(1));
+        let (reviews, review_rx) = crossbeam_channel::bounded(REVIEW_QUEUE);
         let (watch, watch_rx) = crossbeam_channel::bounded(WATCH_QUEUE);
         let watcher = (watch.clone(), watch_rx);
         let thread = {
@@ -181,7 +187,7 @@ impl Runtime {
                     if let Some(previous) = previous {
                         let _ = previous.join();
                     }
-                    supervisor::run(parts, &rx, &stop, watcher);
+                    supervisor::run(parts, (&rx, &review_rx), &stop, watcher);
                 })
                 .map_err(|e| RuntimeError::Engine(format!("thread: {e}")))?
         };
@@ -189,6 +195,7 @@ impl Runtime {
             bot_id.to_owned(),
             Loaded {
                 tx,
+                reviews,
                 guards,
                 watch,
                 busy,
@@ -199,7 +206,8 @@ impl Runtime {
         Ok(())
     }
 
-    /// Queues an input for the bot without blocking.
+    /// Queues an input for the bot without blocking (a review item in a queue of its own,
+    /// served first).
     ///
     /// # Errors
     /// [`RuntimeError::NotLoaded`] (unknown or disabled), [`RuntimeError::Busy`].
@@ -217,7 +225,18 @@ impl Runtime {
                 .and_then(|v| watchdog::arrive(&bot.guards, &v, crate::clock::now())),
             _ => None,
         };
-        let queued = bot.tx.try_send(Msg::Input(input)).map_err(|e| match e {
+        let (queue, msg) = match input {
+            BotInput::Review {
+                review_id,
+                item,
+                within,
+            } => {
+                let deadline = crate::clock::now() + within;
+                (&bot.reviews, Msg::Review(review_id, item, deadline))
+            }
+            other => (&bot.tx, Msg::Input(other)),
+        };
+        let queued = queue.try_send(msg).map_err(|e| match e {
             TrySendError::Full(_) => RuntimeError::Busy,
             TrySendError::Disconnected(_) => RuntimeError::NotLoaded,
         });
@@ -319,7 +338,7 @@ impl Runtime {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         Some(BotStatus {
-            queued: bot.tx.len(),
+            queued: bot.tx.len() + bot.reviews.len(),
             busy_for: since.map(|t| crate::clock::now().saturating_duration_since(t)),
         })
     }

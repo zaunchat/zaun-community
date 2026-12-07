@@ -8,11 +8,14 @@ use zaun_community_protocol::ids::MessageId;
 use crate::prelude::*;
 use crate::repo::messages::MessageRecord;
 use crate::repo::{attachments, interactions, messages};
+use crate::review::ReviewKind;
 use crate::service::common::error::body_error;
 use crate::service::interactions::post::component_files;
 use crate::service::interactions::shared::bots_only;
-use crate::service::messages::mentions::replace_on_edit;
+use crate::service::messages::mentions::{honoured_mentions, replace_on_edit};
 use crate::service::messages::send::{channel_of, embed_pictures, within_json_max};
+use crate::service::review::item::{self, Draft};
+use crate::service::review::{flags as review_flags, hold};
 
 /// Loads a live message of the envelope's channel; `NOT_FOUND` otherwise.
 pub(crate) fn live_message(
@@ -32,8 +35,11 @@ pub(crate) fn live_message(
 /// message; removing them (`[]`) needs neither. The edited message must keep content, an
 /// attachment or an embed.
 ///
+/// A channel some review bot reads holds the edit for review first (§8.13 "Review").
+///
 /// # Errors
-/// `NOT_FOUND`, `FORBIDDEN`, `TIMED_OUT`, `BAD_REQUEST`, `PAYLOAD_TOO_LARGE`, `INTERNAL`.
+/// `NOT_FOUND`, `FORBIDDEN`, `TIMED_OUT`, `BAD_REQUEST`, `PAYLOAD_TOO_LARGE`, `BLOCKED`,
+/// `INTERNAL`.
 pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
     let (view, msg) = live_message(ctx, body.message_id)?;
     let new_embeds = body.embeds.as_ref().is_some_and(|e| !e.is_empty());
@@ -81,6 +87,28 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
         return Err(ErrorBody::bad_request(Some("content")).into());
     }
     within_json_max(&body.content, embeds, components)?;
+    let draft = || {
+        let mentions_after = match &body.mentions {
+            Some(m) => honoured_mentions(ctx, &actor, &chp, m.clone())?,
+            None => msg.mentions.clone(),
+        };
+        let d = Draft {
+            kind: ReviewKind::Edit,
+            message_id: msg.message_id,
+            content: &body.content,
+            embeds,
+            files: &files,
+            mentions: &mentions_after,
+            reply_to: msg.reply_to,
+            previous: msg.content.clone(),
+        };
+        Ok(item::build(&actor, &view, &chp, d))
+    };
+    // The old version stays as it is until the edit is allowed.
+    if let Some(hold) = hold::decide(ctx, &actor, &view, msg.message_id, draft)? {
+        ctx.changes.hold = Some(hold);
+        return ok(&Empty {});
+    }
     messages::edit(
         ctx.tx,
         c,
@@ -101,6 +129,7 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
         edited_at: ctx.now_ms,
     });
     let sequence = ctx.emit_channel(view.id(), &event)?;
+    review_flags::file(ctx, &actor, msg.message_id)?;
     ok(&Sequenced { sequence })
 }
 

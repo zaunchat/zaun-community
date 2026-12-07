@@ -8,7 +8,7 @@ use zaun_community_protocol::event::MessageCreated;
 use zaun_community_protocol::ids::MessageId;
 
 use crate::prelude::*;
-use crate::repo::attachments::AttachmentRecord;
+use crate::repo::attachments::{AttachmentRecord, State};
 use crate::repo::messages::MessageRecord;
 use crate::repo::{attachments, messages};
 use crate::transport::{Control, FileRef};
@@ -16,6 +16,9 @@ use crate::transport::{Control, FileRef};
 /// A message to post, already checked.
 #[derive(Debug)]
 pub(crate) struct Post {
+    /// The id it takes; `None` draws a new one. A reviewed post keeps the id its review bots
+    /// saw (§8.13 "Review").
+    pub id: Option<MessageId>,
     pub content: String,
     pub embeds: Vec<Embed>,
     pub components: Vec<Component>,
@@ -40,7 +43,10 @@ pub(crate) fn post(
 ) -> Result<(MessageId, u64), ServiceError> {
     // Components without an `id` get one (§8.14).
     assign_ids(&mut p.components);
-    let message_id = ctx.new_id(MessageId::random)?;
+    let message_id = match p.id {
+        Some(id) => id,
+        None => ctx.new_id(MessageId::random)?,
+    };
     let ch = view.id();
     let event = Event::MessageCreated(MessageCreated {
         message_id,
@@ -76,12 +82,15 @@ pub(crate) fn post(
     messages::insert(ctx.tx, author.community, &rec)?;
     for (position, file) in p.files.iter().enumerate() {
         attachments::attach(ctx.tx, author.community, file.id, message_id, position)?;
-        // Readers open a posted file within seconds (pictures show inline): its upload to the
-        // file servers starts now rather than with the first `attachment.download`.
-        ctx.changes.controls.push(Control::PrepareFile(FileRef {
-            community: author.community,
-            attachment: file.id,
-        }));
+        // Readers open a posted file within seconds (pictures show inline): a kept file's
+        // upload to the file servers starts now rather than with the first
+        // `attachment.download`. A relay-only file is there already.
+        if file.state == State::Stored {
+            ctx.changes.controls.push(Control::PrepareFile(FileRef {
+                community: author.community,
+                attachment: file.id,
+            }));
+        }
     }
     Ok((message_id, sequence))
 }

@@ -103,7 +103,12 @@ fn every_download_of_an_attachment_names_one_upload_and_removing_it_drops_the_up
     for to in [4, 5] {
         let caption = "zaun-attachment:x".to_owned();
         let to = transport_ref(to);
-        let control = Control::SendFile { to, file, caption };
+        let control = Control::SendFile {
+            to,
+            file,
+            caption,
+            relay: None,
+        };
         file_control(control, &port, &files, &inbound_tx, log);
     }
     file_control(Control::RemoveFile(file), &port, &files, &inbound_tx, log);
@@ -141,6 +146,7 @@ fn a_download_the_client_refuses_frees_its_slot_at_once() {
         to: transport_ref(4),
         file,
         caption,
+        relay: None,
     };
     // The fake's handle for a send to friend 4 is 4.
     file_control(control, &port, &files, &inbound_tx, log);
@@ -226,6 +232,7 @@ fn posted_files_are_put_up_one_at_a_time_and_a_removed_one_is_dropped_not_prepar
         to,
         file: file(1),
         caption: caption.clone(),
+        relay: None,
     };
     file_control(control, &port, &files, &inbound_tx, log);
     assert_eq!(

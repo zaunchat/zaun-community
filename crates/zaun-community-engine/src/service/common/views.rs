@@ -3,7 +3,7 @@
 use rusqlite::Connection;
 use zaun_community_protocol::command::object as wire;
 use zaun_community_protocol::command::object::{
-    Channel, CommunityProfile, Member, Message, ReactionCount, Retention, Role,
+    Channel, CommunityProfile, Member, Message, ReactionCount, Retention, ReviewFailure, Role,
 };
 use zaun_community_protocol::ids::DescriptorHash;
 use zaun_community_protocol::json::SignedJson;
@@ -153,6 +153,7 @@ pub fn profile(rec: &CommunityRecord) -> CommunityProfile {
     serde_json::from_str(&rec.settings).unwrap_or(CommunityProfile {
         system_channel_id: None,
         default_slowmode_s: 0,
+        review_failure: ReviewFailure::Open,
     })
 }
 

@@ -1,6 +1,6 @@
 //! Grants by name, as `zaun-host bot install --grant` and `bot grant --capabilities` write
 //! them: permission names (`SEND_MESSAGES`), `message_content`, `members`, `presence`,
-//! `timers`, `attachments`, `voice`, `dms`, `storage:<MiB>`, `network:<host>`,
+//! `timers`, `attachments`, `voice`, `dms`, `review`, `storage:<MiB>`, `network:<host>`,
 //! `local_network:<host:port>`.
 
 use zaun_community_protocol::bits::Permissions;
@@ -17,6 +17,7 @@ fn capability(caps: &mut Capabilities, name: &str) -> Result<bool, String> {
         "attachments" => caps.attachments = true,
         "voice" => caps.voice = true,
         "dms" => caps.dms = true,
+        "review" => caps.review = true,
         _ => {
             if let Some(mib) = name.strip_prefix("storage:") {
                 let mib: u64 = mib
@@ -62,4 +63,15 @@ pub(super) fn choice(names: &[String]) -> Result<GrantChoice, String> {
         permissions: Some(bits),
         capabilities: Some(caps),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn review_is_a_capability_by_name() {
+        let caps = super::capabilities(&["review".to_owned(), "dms".to_owned()]).unwrap();
+        assert!(caps.review && caps.dms);
+        let choice = super::choice(&["SEND_MESSAGES".to_owned(), "review".to_owned()]).unwrap();
+        assert!(choice.capabilities.is_some_and(|c| c.review));
+    }
 }

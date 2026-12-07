@@ -24,6 +24,9 @@ impl Engine {
     /// Runs every due timer.
     pub(crate) fn run_timers(&mut self, now: u64, out: &mut Effects) {
         self.connection_timers(now, out);
+        // A review bot that stopped is noticed on the 1 s pass; its deadline on time.
+        let pass = now >= self.guard.next_pass_ms;
+        self.review_timers(now, pass, out);
         if now >= self.next_sweep_ms {
             self.next_sweep_ms = now.saturating_add(SWEEP_MS);
             self.retention(now);
@@ -128,6 +131,7 @@ impl Engine {
             self.pushes.digest_at,
             self.pushes.batches.next_due(),
             self.next_attachment_deadline(),
+            self.host.reviews.borrow().next_due(),
         ]
         .into_iter()
         .flatten()

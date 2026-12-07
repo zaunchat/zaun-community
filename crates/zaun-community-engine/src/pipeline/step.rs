@@ -11,6 +11,7 @@ use zaun_community_protocol::permissions::{Access, gate, gate_unbound, required}
 use crate::pipeline::idem::{gate_error, lookup, record};
 use crate::pipeline::limits;
 use crate::service::ratelimit::limiter::Limiter;
+use crate::service::review::ReviewPass;
 use crate::service::{
     Actor, Ctx, EnvelopeInfo, HostInfo, LiveEvent, ServiceError, SessionChanges, SessionInfo,
     body_error, dispatch,
@@ -21,6 +22,8 @@ use crate::service::{
 pub(crate) enum Step {
     /// Send this stored response again; nothing ran (§7.3).
     Replay(String),
+    /// The handler held the command for review (§8.13 "Review"): nothing is answered now.
+    Held(Box<SessionChanges>),
     /// The handler succeeded.
     Done {
         /// The response envelope JSON.
@@ -76,8 +79,15 @@ pub(crate) struct Input<'a> {
 }
 
 /// Runs idempotency → gating → parse → rate limits → handler → pending cap and quota
-/// counts → record, all in `tx`.
-pub(crate) fn run(tx: &Connection, inp: &Input<'_>, limiter: &mut Limiter) -> Result<Step, TxErr> {
+/// counts → record, all in `tx`. `review` is the run of a held command after its review: it
+/// was looked up and charged when it was held, so neither happens again, and it publishes.
+pub(crate) fn run(
+    tx: &Connection,
+    inp: &Input<'_>,
+    limiter: &mut Limiter,
+    review: Option<ReviewPass>,
+) -> Result<Step, TxErr> {
+    let reviewed = review.is_some();
     let kind = inp.env.kind.as_str();
     // A binding whose member row is gone (an expired pending request, §8.9) is not bound.
     let actor = match inp.session.binding {
@@ -97,6 +107,7 @@ pub(crate) fn run(tx: &Connection, inp: &Input<'_>, limiter: &mut Limiter) -> Re
             // `community.create` / `invite.redeem` made, before the unbound-only `CONFLICT` of
             // §6.1. A banned member hears `BANNED` instead (§6.4).
             if inp.mutating
+                && !reviewed
                 && a.state() != zaun_community_protocol::model::MembershipState::Banned
                 && let Some(step) = lookup(tx, inp, key)?
             {
@@ -126,9 +137,17 @@ pub(crate) fn run(tx: &Connection, inp: &Input<'_>, limiter: &mut Limiter) -> Re
     let command = Command::parse(kind, inp.env.body.get())
         .and_then(|c| c.validate_at(inp.now).map(|()| c))
         .map_err(|e| TxErr::Early(body_error(&e)))?;
-    let quotas = limits::before(tx, limiter, inp, &command, actor.as_ref())?;
+    let quotas = if reviewed {
+        Vec::new()
+    } else {
+        limits::before(tx, limiter, inp, &command, actor.as_ref())?
+    };
     let mut ctx = Ctx::new(tx, inp.now, inp.host, inp.info, inp.session, actor);
+    ctx.review = review;
     let body = dispatch(&command, &mut ctx)?;
+    if ctx.changes.hold.is_some() {
+        return Ok(Step::Held(Box::new(ctx.into_live().0)));
+    }
     limits::after(tx, limiter, inp, &command, &body, &quotas)?;
     let (changes, live) = ctx.into_live();
     let json = serde_json::to_string(&ResponseEnvelope::ok_json(inp.request_id, &body)?)?;

@@ -13,6 +13,7 @@ const CAPABILITIES: &[&str] = &[
     "attachments",
     "voice",
     "dms",
+    "review",
 ];
 
 /// A permission name (`SEND_MESSAGES`), a capability name, `storage:<MiB>`,

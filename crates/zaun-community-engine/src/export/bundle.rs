@@ -384,6 +384,7 @@ fn export(
                     position(&columns, "attachment_id")?,
                     position(&columns, "size")?,
                     position(&columns, "sha3_256")?,
+                    position(&columns, "state")?,
                 ))
             })
             .flatten();
@@ -399,7 +400,9 @@ fn export(
             let values = (0..columns.len())
                 .map(|i| row.get::<_, Value>(i))
                 .collect::<Result<Vec<_>, _>>()?;
-            if let Some((ia, is, ih)) = file_cols {
+            // A kept file's bytes follow the tables; a relay-only or expired one has none.
+            let kept = |st: usize| values.get(st) == Some(&Value::Text("stored".into()));
+            if let Some((ia, is, ih, _)) = file_cols.filter(|f| kept(f.3)) {
                 let Some(file) = attachment_of(&values, ia, is, ih) else {
                     return Err(ExportError::Encode("a stored attachment row".into()));
                 };
@@ -722,8 +725,10 @@ fn load(
             "the community row is not the revision and epoch the manifest names",
         ));
     }
-    // The bundle carries bot secrets opened; seal them under this host's key.
+    // The bundle carries bot secrets and relay descriptions opened; seal them under this
+    // host's key, then check the descriptions against this host's file servers.
     crate::db::secrets::seal_plaintext(tx)?;
+    crate::export::relay::recheck(tx, host, c, now)?;
     // Sources cleared, packages checked again: counts the hosted bots that will not start
     // once enabled, before every bot is disabled below.
     let bots_disabled = crate::export::bots::settle(tx, c, checks.policy)?;
@@ -843,12 +848,17 @@ impl Loader<'_> {
                     ) else {
                         return Err(bad("attachments without their columns"));
                     };
-                    if row.get(st) != Some(&Value::Text("stored".into())) {
-                        return Err(bad("an attachment that is not stored"));
-                    }
                     let (a, len, hash) = attachment_of(&row, ia, is, ih)
                         .ok_or_else(|| bad("a malformed attachment row"))?;
-                    self.attachments.insert(a, (len, hash));
+                    // A kept file's bytes follow; a relay-only one is its description, an
+                    // expired one only its record.
+                    match row.get(st) {
+                        Some(Value::Text(s)) if s == "stored" => {
+                            self.attachments.insert(a, (len, hash));
+                        }
+                        Some(Value::Text(s)) if s == "relay" || s == "expired" => {}
+                        _ => return Err(bad("an attachment that is not stored")),
+                    }
                 }
                 Kind::Packages => {
                     let (Some(ih), Some(ib)) =

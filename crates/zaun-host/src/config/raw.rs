@@ -59,6 +59,11 @@ pub(super) struct RawAttachments {
     pub(super) max_file_mb: u64,
     pub(super) community_quota_mb: u64,
     pub(super) transfers: u64,
+    /// Whether the host keeps files at all (`KEEP_FILES` uploads, `attachment.keep`).
+    pub(super) keep: bool,
+    /// How long the file servers keep a file, hours (48 for the official ones and
+    /// `xftp-server`'s default): relay-only files are served for 2 hours less.
+    pub(super) relay_hours: u64,
 }
 
 impl Default for RawAttachments {
@@ -69,6 +74,8 @@ impl Default for RawAttachments {
             max_file_mb: d.max_bytes / MB,
             community_quota_mb: d.community_bytes / MB,
             transfers: d.transfers,
+            keep: d.keep,
+            relay_hours: 48,
         }
     }
 }

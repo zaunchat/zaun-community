@@ -19,6 +19,7 @@ mod bots;
 mod bundle;
 mod codec;
 mod preview;
+mod relay;
 mod tables;
 
 pub use bundle::{
