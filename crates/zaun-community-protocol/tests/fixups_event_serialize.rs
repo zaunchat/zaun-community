@@ -179,7 +179,26 @@ fn samples() -> Vec<(&'static str, Value)> {
             "channel.activity",
             json!({"channels": [{"channel_id": A, "head_seq": 7}]}),
         ),
+        (
+            "expression.created",
+            json!({"expression": expression(), "rev": "r1"}),
+        ),
+        (
+            "expression.updated",
+            json!({"expression": expression(), "rev": "r2"}),
+        ),
+        (
+            "expression.deleted",
+            json!({"expression_id": A, "kind": {"t": "sticker"}, "rev": "r3"}),
+        ),
     ]
+}
+
+/// A sticker object (§8.16).
+fn expression() -> Value {
+    json!({"expression_id": A, "kind": {"t": "sticker"}, "name": "Cat", "animated": true,
+        "mime": "image/webp", "sha3_256": "A".repeat(43), "size": 10, "width": 320,
+        "height": 320, "description": "a cat", "tag": "😺", "created_at": 1})
 }
 
 fn known(name: &str, body: &str) -> Event {

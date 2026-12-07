@@ -180,7 +180,26 @@ fn samples() -> Vec<(&'static str, Value)> {
             "channel.activity",
             json!({"channels": [{"channel_id": A, "head_seq": 7}]}),
         ),
+        (
+            "expression.created",
+            json!({"expression": expression(), "rev": "r1"}),
+        ),
+        (
+            "expression.updated",
+            json!({"expression": expression(), "rev": "r2"}),
+        ),
+        (
+            "expression.deleted",
+            json!({"expression_id": A, "kind": {"t": "emoji"}, "rev": "r3"}),
+        ),
     ]
+}
+
+/// A custom emoji object (§8.16).
+fn expression() -> Value {
+    json!({"expression_id": A, "kind": {"t": "emoji"}, "name": "wave", "animated": false,
+        "mime": "image/png", "sha3_256": "A".repeat(43), "size": 10, "width": 8, "height": 8,
+        "created_at": 1})
 }
 
 #[test]
