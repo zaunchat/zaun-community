@@ -40,8 +40,9 @@ pub use decode::decode_response;
 pub use defaults::{CLIENT_CAPABILITIES, DEFAULT_TEXT_BUDGET, EVENTS_BATCH_TYPE};
 pub use error::{BuildError, ClientError, WelcomeError};
 pub use event::{ClientEvent, Gap, ProtocolError, ReceivedEvent, Response};
-pub use retry::RetryPolicy;
+pub use retry::{RetryPolicy, jitter};
 pub use session::{
-    ACK_LINGER_MS, KEEP_ALIVE_MS, RESUME_AFTER_SILENCE_MS, Session, SessionState, SessionStats,
+    ACK_LINGER_MS, KEEP_ALIVE_MS, REHELLO_SPREAD_MS, RESUME_AFTER_SILENCE_MS, Session,
+    SessionState, SessionStats,
 };
 pub use welcome::{Dialled, VerifiedWelcome};

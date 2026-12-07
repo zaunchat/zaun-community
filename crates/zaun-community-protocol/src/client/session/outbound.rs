@@ -43,6 +43,7 @@ impl Session {
         // A new session resumes from the cursors; a refused ack's retry is not held over
         // (its channels stay marked for the next ack).
         self.ack_retry_ms = None;
+        self.rehello_at = None;
         let id = self.submit(&body, None, None, Origin::Hello(nonce), now_ms)?;
         self.hello_sent = Some((id, nonce));
         self.held_sent = body.held_descriptor;

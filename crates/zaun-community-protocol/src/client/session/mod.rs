@@ -3,6 +3,7 @@
 mod catch_up;
 mod connection;
 mod incarnation;
+mod lost;
 mod outbound;
 mod receive;
 mod respond;
@@ -14,5 +15,6 @@ mod view;
 mod welcome;
 
 pub use connection::Session;
+pub use lost::REHELLO_SPREAD_MS;
 pub use state::{ACK_LINGER_MS, KEEP_ALIVE_MS, RESUME_AFTER_SILENCE_MS, SessionState};
 pub use stats::SessionStats;

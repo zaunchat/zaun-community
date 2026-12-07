@@ -20,6 +20,11 @@ impl Session {
         out: &mut Vec<ClientEvent>,
     ) {
         let Some(id) = response.request_id else {
+            if let Outcome::Err(e) = &response.outcome
+                && e.code == ErrorCode::HelloRequired
+            {
+                return self.host_restarted(now_ms);
+            }
             if let Outcome::Err(e) = response.outcome {
                 out.push(ClientEvent::ProtocolError(
                     ProtocolError::UncorrelatedError(e),

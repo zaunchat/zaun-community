@@ -96,6 +96,16 @@ impl RetryPolicy {
     }
 }
 
+/// A random wait in `0..max` ms (half of it if the OS random generator fails).
+#[must_use]
+pub fn jitter(max: u64) -> u64 {
+    let mut bytes = [0u8; 8];
+    if crate::ids::fill_random(&mut bytes).is_err() || max == 0 {
+        return max / 2;
+    }
+    u64::from_le_bytes(bytes) % max
+}
+
 /// Whether an error response is transient: not idempotency-recorded, so the same
 /// `request_id` may be retried (§7.3: `BUSY`, `RATE_LIMITED`, `INTERNAL`,
 /// `SLOWMODE_ACTIVE`).
