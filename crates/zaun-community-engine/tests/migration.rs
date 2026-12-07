@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod admin_common;
+mod relay_common;
 mod support;
 
 use std::collections::HashMap;
@@ -12,12 +13,12 @@ use std::io::{self, Read};
 use admin_common::{Root, raw, role, set};
 use serde_json::{Value, json};
 use support::{Client, Fixture, Net, code, community, invite, ok};
+use zaun_community_engine::AttachmentLimits;
 use zaun_community_engine::export::{
     Authority, FileSink, FileSource, ImportError, ImportSummary, Record, RecordSink, RecordSource,
 };
 use zaun_community_engine::service::AdoptError;
 use zaun_community_engine::transport::{Control, FileRef, Inbound};
-use zaun_community_engine::{AttachmentLimits, CreationPolicy, EngineConfig};
 use zaun_community_protocol::bits::Permissions as P;
 use zaun_community_protocol::client::member::{ReauthTarget, reauth_body};
 use zaun_community_protocol::client::owner::{self, delegate, next_revision, publish_body};
@@ -29,13 +30,9 @@ use zaun_community_protocol::signed::{ExportManifest, SignedObject};
 
 const PHOTO: &[u8] = b"the bytes of a photo that moves with its community";
 
-/// A host that stores attachments.
+/// A host that stores attachments and takes relay-only ones on [`relay_common::SERVER`].
 fn host() -> Net {
-    Net::with_config(EngineConfig {
-        creation: CreationPolicy::Open,
-        attachments: Some(AttachmentLimits::default()),
-        ..EngineConfig::default()
-    })
+    Net::with_config(relay_common::config(AttachmentLimits::default()))
 }
 
 /// Bundle records kept in memory, read back as a source.
@@ -941,4 +938,72 @@ fn an_import_never_keeps_a_registry_source_from_the_bundle() {
         .query_row("SELECT source_kind FROM bots", [], |r| r.get(0))
         .unwrap();
     assert_eq!(kind, None, "the mark does not move with the bundle");
+}
+
+/// A bundle carries a kept file's bytes, and a relay-only file as its description with its
+/// end, which keeps working on the new host until it expires; one whose server the new host
+/// does not list arrives expired, and an expired one as a record only.
+#[test]
+fn a_bundle_carries_kept_bytes_and_relay_files_as_descriptions() {
+    use relay_common::{SERVER, description, post, upload};
+    let mut b = before();
+    let c = b.f.genesis.community_id;
+    let ch = b.f.general;
+    let here = description(SERVER, 600);
+    let relay = |net: &mut Net, who: &mut Client, d: &str| -> AttachmentId {
+        let body = ok(&upload(net, who, ch, PHOTO, d));
+        serde_json::from_value(body["attachment_id"].clone()).unwrap()
+    };
+    let moving = relay(&mut b.old, &mut b.f.owner, &here);
+    // The old host also lists another server, which the new host does not.
+    b.old
+        .config
+        .file_servers
+        .push("xftp://b.example.org".into());
+    b.old.restart();
+    b.f.owner.hello(&mut b.old, Some(c));
+    let elsewhere = relay(
+        &mut b.old,
+        &mut b.f.owner,
+        &description("xftp://b.example.org", 600),
+    );
+    post(&mut b.old, &mut b.f.owner, ch, &[moving, elsewhere]);
+    b.message_count += 1;
+    let mut new = host();
+    let authority = hand_off(&b, &new);
+    publish(&mut b, &authority);
+    let bundle = export(&mut b);
+    let mut disk = Disk::default();
+    let summary = import(&mut new, &b, &mut bundle.clone(), &mut disk, None).unwrap();
+    assert_eq!(summary.attachments, 1, "only the kept photo's bytes");
+    let state = |a: AttachmentId| relay_common::column(&new, a, "state");
+    use rusqlite::types::Value as Sql;
+    assert_eq!(state(b.photo), Sql::Text("stored".into()));
+    assert_eq!(state(moving), Sql::Text("relay".into()));
+    assert_eq!(state(elsewhere), Sql::Text("expired".into()));
+    assert_eq!(
+        relay_common::column(&new, moving, "relay_sender"),
+        Sql::Null,
+        "sealed again"
+    );
+    // The new host sends it from the member's upload, under the same description and end.
+    let ends = relay_common::column(&b.old, moving, "expires_at");
+    assert_eq!(relay_common::column(&new, moving, "expires_at"), ends);
+    let (mut owner, resp) = reauth(&mut new, "owner-new", &b.f.owner.key, c, 2);
+    ok(&resp);
+    ok(&owner.call(
+        &mut new,
+        "attachment.download",
+        Some(ch),
+        json!({"attachment_id": moving}),
+    ));
+    let sent = new.transport.controls.iter().find_map(|ctl| match ctl {
+        Control::SendFile {
+            file,
+            relay: Some(r),
+            ..
+        } if file.attachment == moving => Some(r.sender.to_string()),
+        _ => None,
+    });
+    assert_eq!(sent.as_deref(), Some(here.as_str()));
 }
