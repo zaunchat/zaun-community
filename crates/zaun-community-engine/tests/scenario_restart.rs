@@ -108,3 +108,35 @@ fn a_re_announced_connection_keeps_its_binding_after_a_restart() {
             .any(|e| e["body"]["content"] == "welcome back")
     );
 }
+
+#[test]
+fn a_restarted_host_tells_each_bound_client_to_say_hello() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Nudge", 1);
+    let mut stranger = net.connect("stranger");
+    stranger.pull(&mut net);
+    net.restart();
+    for c in [&f.owner, &f.members[0], &stranger] {
+        net.feed(zaun_community_engine::transport::Inbound::Opened(
+            c.tref.clone(),
+        ));
+    }
+    let nudged = |c: &mut support::Client, net: &mut Net| {
+        c.pull(net);
+        c.responses
+            .iter()
+            .filter(|r| r["request_id"].is_null() && r["error"]["code"] == "HELLO_REQUIRED")
+            .count()
+    };
+    assert_eq!(
+        nudged(&mut f.members[0], &mut net),
+        1,
+        "a bound member hears it at once"
+    );
+    assert_eq!(nudged(&mut f.owner, &mut net), 1);
+    assert_eq!(
+        nudged(&mut stranger, &mut net),
+        0,
+        "an unbound connection is not told"
+    );
+}

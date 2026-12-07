@@ -68,7 +68,7 @@ impl Engine {
     /// caught up (a stall, or events while it was inactive) and was not told within
     /// `HINT_AGAIN_MS` (§10.5). Not after `sync.resume` or `session.hello`, which catch up
     /// themselves. Hosted bots get it too: their bridge runs the same client session.
-    pub(super) fn hint_resume(
+    pub(crate) fn hint_resume(
         &mut self,
         tref: &TransportRef,
         kind: &str,

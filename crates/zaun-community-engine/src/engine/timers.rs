@@ -1,6 +1,6 @@
 //! The timers of the connections that are due (`conn/timers.rs`): an unbound or closing
 //! connection past its deadline goes, a member with frames in flight and no ack for
-//! `STALL_MS` stalls (§10.5), expired fragment reassemblies are dropped (§5.2), and the
+//! `STALL_MS` stalls and is sent `sync.resume_hint` (§10.5), expired fragment reassemblies are dropped (§5.2), and the
 //! acknowledged member cursors that are due are written in one transaction. The pass that
 //! follows schedules each of them again.
 
@@ -12,6 +12,7 @@ impl Engine {
     /// Runs the timers of every connection due at `now`.
     pub(crate) fn connection_timers(&mut self, now: u64, out: &mut Effects) {
         let mut acks = Vec::new();
+        let mut stalled = Vec::new();
         for tref in self.conns.take_due(now) {
             let Some(conn) = self.conns.get_mut(&tref) else {
                 continue;
@@ -30,6 +31,7 @@ impl Engine {
             }
             if conn.flow.stall_due(now) {
                 conn.flow.stall();
+                stalled.push(tref.clone());
             }
             if let (Some((c, m)), Some(seq)) = (conn.binding, conn.flow.ack_to_persist(now, false))
             {
@@ -38,5 +40,10 @@ impl Engine {
             self.conns.expire_fragments_of(&tref, now);
         }
         self.write_acks(&acks);
+        // A stalled member is told at once, not when it next speaks: an idle one would hear
+        // nothing until its keep-alive, minutes later (§10.5).
+        for tref in stalled {
+            self.hint_resume(&tref, "", now, out);
+        }
     }
 }
