@@ -41,6 +41,11 @@ pub struct Fetched {
     /// Hashes of no live expression here.
     #[serde(with = "hashes")]
     pub missing: Vec<Vec<u8>>,
+    /// Images over [`INLINE_MAX`](crate::expression::INLINE_MAX): the host sends each as a
+    /// SimpleX file captioned [`image_caption`](crate::expression::image_caption) right after
+    /// this answer.
+    #[serde(default, with = "hashes", skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<Vec<u8>>,
 }
 
 impl Validate for Fetch {

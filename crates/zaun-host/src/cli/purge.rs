@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use zaun_community_engine::expression_store::ExpressionStore;
 use zaun_community_engine::transport::FileRef;
 use zaun_community_protocol::ids::CommunityId;
 
@@ -59,8 +60,15 @@ pub(super) fn purge(config: &FileConfig, community: &str, yes: bool) -> Result<(
             attachment: *a,
         })
         .collect();
+    // And the uploads of its big stickers (§8.16), named by the images still on disk.
+    let images: Vec<String> = crate::files::ExpressionFiles::new(&store_dir)
+        .list(c)
+        .unwrap_or_default()
+        .iter()
+        .map(|h| crate::files::image_upload_name(c, h))
+        .collect();
     let uploads = match &passphrase {
-        Some(p) => SimplexTransport::forget_stored(&store_dir, p, &files)?,
+        Some(p) => SimplexTransport::forget_stored(&store_dir, p, &files, &images)?,
         None => 0,
     };
     // The rows are gone; the files follow. A failure here leaves files no row names, which a

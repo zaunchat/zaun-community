@@ -122,6 +122,7 @@ impl SimplexTransport {
         store_dir: &Path,
         passphrase: &Passphrase,
         files: &[FileRef],
+        images: &[String],
     ) -> Result<usize, TransportError> {
         let names: Vec<String> = files
             .iter()
@@ -131,6 +132,7 @@ impl SimplexTransport {
                     crate::files::upload_name(*f),
                 ]
             })
+            .chain(images.iter().cloned())
             .collect();
         Client::builder(store_dir)
             .key_zeroizing(Zeroizing::new(passphrase.expose().to_owned()))

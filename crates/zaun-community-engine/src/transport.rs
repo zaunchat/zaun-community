@@ -188,6 +188,27 @@ pub enum Control {
     /// downloader receives is still made per [`Control::SendFile`], after that member's
     /// `attachment.download` passed its permission checks.
     PrepareFile(FileRef),
+    /// Send a custom emoji or sticker image (§8.16) on the connection as a SimpleX file with
+    /// `caption`, from the host's one upload of it to the file servers (made by the first
+    /// send, made again near the servers' expiry). The image is the expression store's
+    /// `community`/`sha3`. Nothing is reported back.
+    SendImage {
+        /// The connection.
+        to: TransportRef,
+        /// The community whose image it is.
+        community: CommunityId,
+        /// Its SHA3-256.
+        sha3: [u8; 32],
+        /// `zaun-expression:<sha3>`.
+        caption: String,
+    },
+    /// Take an expression image's upload off the file servers: no expression uses it any more.
+    DropImage {
+        /// The community.
+        community: CommunityId,
+        /// The image.
+        sha3: [u8; 32],
+    },
     /// Load or stop a hosted bot (ADR-0019); the adapter's bot runtime carries it out.
     Bot(crate::bot_policy::BotEffect),
 }

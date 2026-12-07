@@ -94,7 +94,11 @@ fn an_export_carries_each_image_and_the_import_stores_it() {
     let (mut old, old_store) = host();
     let mut f = community(&mut old, "Moving", 0);
     let c = f.genesis.community_id;
-    let (small, big) = (png(8, 8, 1), png(128, 128, 2));
+    // `big` is over the inline limit: it moves like any other image.
+    let (small, big) = (
+        png(8, 8, 1),
+        expression_kit::png_with(300, 300, &vec![2; 100_000], &[]),
+    );
     ok(&emoji(&mut old, &mut f.owner, "wave", &small));
     let cat = ok(&sticker(&mut old, &mut f.owner, "cat", &big));
     ok(&f.owner.call(

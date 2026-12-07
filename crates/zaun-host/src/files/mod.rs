@@ -17,7 +17,7 @@ mod store;
 mod tests;
 
 pub use disk::{measure, take_in_path, upload_name};
-pub use expressions::{EXPRESSIONS, ExpressionFiles};
+pub use expressions::{EXPRESSIONS, ExpressionFiles, image_upload_name};
 pub use folder::{FOLDER, Files};
 pub use prepare::Prepares;
 pub use store::Store;

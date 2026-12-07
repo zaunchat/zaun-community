@@ -130,7 +130,8 @@ fn images_are_fetched_inline_small_ones_together_large_ones_in_pieces() {
     let (mut net, _) = host();
     let mut f = community(&mut net, "Fetch", 1);
     let (a, b) = (png(8, 8, 1), png(8, 8, 2));
-    let big = png_with(300, 300, &vec![3; 150_000], &[]);
+    // Over one answer of 64 KiB, under the 80 KiB inline limit: two pieces.
+    let big = png_with(300, 300, &vec![3; 75_000], &[]);
     ok(&emoji(&mut net, &mut f.owner, "aa", &a));
     ok(&emoji(&mut net, &mut f.owner, "bb", &b));
     ok(&sticker(&mut net, &mut f.owner, "big", &big));
@@ -234,4 +235,55 @@ fn an_image_written_but_named_by_no_expression_is_removed_when_the_store_is_set(
     store.put(c, &[1; 32], b"left behind by a crash").unwrap();
     net.engine.set_expression_store(Box::new(store.clone()));
     assert!(!store.has(c, &[1; 32]));
+}
+
+#[test]
+fn a_sticker_over_the_inline_limit_goes_as_a_file_from_its_upload_and_the_upload_goes_with_it() {
+    use zaun_community_engine::transport::Control;
+    use zaun_community_protocol::expression::{INLINE_MAX, image_caption};
+    let (mut net, _) = host();
+    let mut f = community(&mut net, "Files", 1);
+    let c = f.genesis.community_id;
+    let limit = usize::try_from(INLINE_MAX).unwrap();
+    // A PNG of exactly the limit is inline; one byte more is a file.
+    let header = png_with(320, 320, &[], &[]).len();
+    let at = png_with(320, 320, &vec![1; limit - header], &[]);
+    let over = png_with(320, 320, &vec![2; limit - header + 1], &[]);
+    assert_eq!((at.len(), over.len()), (limit, limit + 1));
+    ok(&sticker(&mut net, &mut f.owner, "at", &at));
+    let big = id_of(&sticker(&mut net, &mut f.owner, "over", &over));
+    let m = &mut f.members[0];
+    net.transport.controls.clear();
+    let got = ok(&m.call(
+        &mut net,
+        "expression.fetch",
+        None,
+        json!({"hashes": [hash(&at), hash(&over)]}),
+    ));
+    assert_eq!(got["parts"][0]["sha3_256"], json!(hash(&at)));
+    assert_eq!(got["parts"].as_array().unwrap().len(), 1);
+    assert_eq!(got["files"], json!([hash(&over)]));
+    let h = content_hash(&over);
+    let sends = std::mem::take(&mut net.transport.controls);
+    assert_eq!(
+        sends,
+        [Control::SendImage {
+            to: m.tref.clone(),
+            community: c,
+            sha3: h,
+            caption: image_caption(&h)
+        }]
+    );
+    // Deleted, and no other expression uses the image: its upload goes with the file.
+    ok(&f.owner.call(
+        &mut net,
+        "expression.delete",
+        None,
+        json!({"expression_id": big}),
+    ));
+    net.advance(61_000);
+    assert!(net.transport.controls.contains(&Control::DropImage {
+        community: c,
+        sha3: h
+    }));
 }

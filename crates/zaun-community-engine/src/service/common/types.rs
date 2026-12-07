@@ -137,6 +137,9 @@ pub struct SessionChanges {
     pub removed: Vec<(CommunityId, MemberId, RemovalReason, Vec<String>)>,
     /// `attachment.download`: send this file on the connection after the response, from the
     /// member's upload when it is relay-only.
+    /// `expression.fetch`: big images (§8.16) to send on the connection as files after the
+    /// response, by SHA3-256.
+    pub send_images: Vec<[u8; 32]>,
     pub send_file: Option<(
         crate::transport::FileRef,
         Option<crate::transport::RelayFile>,

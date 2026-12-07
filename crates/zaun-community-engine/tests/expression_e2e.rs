@@ -10,9 +10,10 @@ mod support;
 use expression_kit::{hash, host, png_with, sticker};
 use serde_json::{Value, json};
 use support::{Client, Net, community, ok};
+use zaun_community_engine::transport::Control;
 use zaun_community_engine::transport::Inbound;
 use zaun_community_protocol::b64;
-use zaun_community_protocol::expression::UPLOAD_CHUNK_MAX;
+use zaun_community_protocol::expression::{INLINE_MAX, UPLOAD_CHUNK_MAX};
 use zaun_community_protocol::framing::{FragId, encode};
 use zaun_community_protocol::ids::RequestId;
 
@@ -72,7 +73,7 @@ fn fetch_cost(net: &mut Net, who: &mut Client, body: Value) -> (usize, Value) {
 }
 
 #[test]
-fn small_images_share_an_answer_and_a_large_sticker_costs_a_message_per_ten_kib() {
+fn small_images_share_an_answer_a_mid_sticker_is_inline_and_a_big_one_is_a_file() {
     let (mut net, _) = host();
     let mut f = community(&mut net, "Costs", 1);
     let small: Vec<Vec<u8>> = (0..8u8)
@@ -86,8 +87,12 @@ fn small_images_share_an_answer_and_a_large_sticker_costs_a_message_per_ten_kib(
             img,
         ));
     }
-    let big = png_with(320, 320, &vec![5; 500_000], &[]);
+    // The largest image still inline, and a sticker over it, which goes as a file.
+    let big = png_with(320, 320, &vec![5; 80 * 1024 - 100], &[]);
+    let huge = png_with(320, 320, &vec![6; 500_000], &[]);
+    assert!(big.len() as u64 <= INLINE_MAX && huge.len() as u64 > INLINE_MAX);
     ok(&sticker(&mut net, &mut f.owner, "big", &big));
+    ok(&sticker(&mut net, &mut f.owner, "huge", &huge));
     let m = &mut f.members[0];
     let hashes: Vec<String> = small.iter().map(|i| hash(i)).collect();
     let (eight, answer) = fetch_cost(&mut net, m, json!({"hashes": hashes}));
@@ -108,17 +113,26 @@ fn small_images_share_an_answer_and_a_large_sticker_costs_a_message_per_ten_kib(
         sticker_messages += n;
         pieces += 1;
     }
+    net.transport.controls.clear();
+    let (as_file, answer) = fetch_cost(&mut net, m, json!({"hashes": [hash(&huge)]}));
+    assert_eq!(answer["files"], json!([hash(&huge)]));
+    let sent = net
+        .transport
+        .controls
+        .iter()
+        .filter(|c| matches!(c, Control::SendImage { .. }))
+        .count();
     eprintln!(
         "fetch costs (transport messages): 8 emoji of 4 KiB in one answer: {eight}; one: {one}; \
-         a {} KiB sticker: {sticker_messages} in {pieces} answers",
-        big.len() / 1024
+         a {} KiB sticker inline: {sticker_messages} in {pieces} answers; a {} KiB one: \
+         {as_file} and a file",
+        big.len() / 1024,
+        huge.len() / 1024
     );
     assert_eq!(one, 1, "a 4 KiB emoji is one message");
     assert!(eight <= 5, "eight emoji in {eight} messages");
-    assert_eq!(pieces, big.len().div_ceil(64 * 1024));
+    assert_eq!(pieces, 2);
     // base64 at 4/3 in messages of 13 124 characters: about 10 KiB of image per message.
-    assert!(
-        sticker_messages <= big.len() / (9 * 1024) + pieces,
-        "{sticker_messages}"
-    );
+    assert!(sticker_messages <= 9, "{sticker_messages}");
+    assert_eq!((as_file, sent), (1, 1));
 }

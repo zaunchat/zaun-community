@@ -3,6 +3,8 @@
 
 mod files;
 mod gate;
+#[cfg(test)]
+mod image_tests;
 mod read;
 mod refs;
 mod relay;

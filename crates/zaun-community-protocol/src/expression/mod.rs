@@ -16,6 +16,18 @@ pub use markup::{EmojiRef, Segment, find, segments, with_fallbacks};
 pub use name::{emoji_name_from, emoji_name_ok, sticker_name_ok};
 pub use rev::rev;
 
+/// The caption of the SimpleX file that carries image `sha3` (§8.16).
+#[must_use]
+pub fn image_caption(sha3: &[u8; 32]) -> String {
+    format!("{IMAGE_CAPTION_PREFIX}{}", crate::b64::encode(sha3))
+}
+
+/// The image a caption names, when it is an expression image caption.
+#[must_use]
+pub fn parse_image_caption(text: &str) -> Option<[u8; 32]> {
+    crate::b64::decode_array(text.strip_prefix(IMAGE_CAPTION_PREFIX)?).ok()
+}
+
 use crate::command::object::ExpressionKind;
 
 /// The largest image and side `kind` may have: `(bytes, pixels)`.

@@ -26,6 +26,13 @@ pub const UPLOAD_CHUNK_MAX: usize = 46 * 1024;
 /// paged response, so an answer is at most seven SimpleX messages and other frames go
 /// between two answers.
 pub const FETCH_BYTES: usize = 64 * 1024;
+/// The largest image `expression.fetch` sends inline. A larger one (a big sticker) goes as a
+/// SimpleX file from the host's one upload to the XFTP servers: inline, 80 KiB is about eight
+/// SimpleX messages, each a relay round trip at the reader, while a file is two messages and
+/// about six round trips to the file server, whatever its size.
+pub const INLINE_MAX: u64 = 80 * 1024;
+/// What every expression image file's caption starts with; the image's SHA3-256 follows.
+pub const IMAGE_CAPTION_PREFIX: &str = "zaun-expression:";
 /// Hashes one `expression.fetch` names.
 pub const FETCH_HASHES: usize = 32;
 /// The most custom emoji a host may allow per community (`[expressions] max_emojis`).

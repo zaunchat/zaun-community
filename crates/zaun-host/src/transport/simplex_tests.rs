@@ -102,7 +102,7 @@ mod stored_uploads {
         // A purge runs with the client stopped: the store forgets every upload of the
         // community's attachments, and no other.
         let released =
-            SimplexTransport::forget_stored(dir.path(), &pass, &[expired, purged]).unwrap();
+            SimplexTransport::forget_stored(dir.path(), &pass, &[expired, purged], &[]).unwrap();
         assert_eq!(released, 1);
         assert_eq!(stored(dir.path(), &pass), [relay_name(kept)]);
     }

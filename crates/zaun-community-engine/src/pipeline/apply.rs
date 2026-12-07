@@ -109,6 +109,7 @@ impl Engine {
     ) {
         let removed = std::mem::take(&mut reply.changes.removed);
         let send_file = reply.changes.send_file.take();
+        let send_images = std::mem::take(&mut reply.changes.send_images);
         let end_community = reply.changes.end_community.take();
         let controls = std::mem::take(&mut reply.changes.controls);
         // §10.5: a successful `sync.ack` is not answered; the answer would tell the client
@@ -168,6 +169,16 @@ impl Engine {
                 caption: zaun_community_protocol::command::attachment::caption(file.attachment),
                 relay,
             });
+        }
+        if let Some((c, _)) = self.conns.get(tref).and_then(|s| s.binding) {
+            for sha3 in send_images {
+                out.control.push(Control::SendImage {
+                    to: tref.clone(),
+                    community: c,
+                    caption: zaun_community_protocol::expression::image_caption(&sha3),
+                    sha3,
+                });
+            }
         }
         out.control.extend(controls);
         for live in reply.live {

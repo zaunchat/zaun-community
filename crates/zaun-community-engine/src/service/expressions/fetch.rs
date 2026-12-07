@@ -1,9 +1,10 @@
 //! `expression.fetch` (§8.16): images by hash, inline, at most `FETCH_BYTES` of them per
-//! answer: whole images in the order asked, then a first piece of the next. Only images of
-//! this community's live expressions are served, so a hash says nothing about others.
+//! answer: whole images in the order asked, then a first piece of the next; an image over
+//! `INLINE_MAX` is sent as a SimpleX file instead. Only images of this community's live
+//! expressions are served, so a hash says nothing about others.
 
 use zaun_community_protocol::command::expression::{Fetch, Fetched, FetchedPart};
-use zaun_community_protocol::expression::FETCH_BYTES;
+use zaun_community_protocol::expression::{FETCH_BYTES, INLINE_MAX};
 
 use crate::prelude::*;
 use crate::repo::expressions::has_hash;
@@ -20,6 +21,7 @@ pub(crate) fn fetch(ctx: &mut Ctx<'_>, body: &Fetch) -> Handled {
     let mut out = Fetched {
         parts: Vec::new(),
         missing: Vec::new(),
+        files: Vec::new(),
     };
     let mut left = FETCH_BYTES;
     for h in &body.hashes {
@@ -28,6 +30,12 @@ pub(crate) fn fetch(ctx: &mut Ctx<'_>, body: &Fetch) -> Handled {
             out.missing.push(h.clone());
             continue;
         };
+        // A big sticker goes as a file from the host's one upload (§8.16).
+        if size > INLINE_MAX {
+            out.files.push(h.clone());
+            ctx.changes.send_images.push(hash);
+            continue;
+        }
         if left == 0 {
             continue;
         }

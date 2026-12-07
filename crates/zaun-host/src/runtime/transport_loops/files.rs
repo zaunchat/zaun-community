@@ -8,7 +8,7 @@ use zaun_community_protocol::command::object::UploadFailure;
 use super::refs::friend_id;
 use super::relay::label;
 use crate::files::relay::relay_name;
-use crate::files::{Files, Prepares, upload_name};
+use crate::files::{Files, Prepares, image_upload_name, upload_name};
 use crate::log::Logger;
 use crate::transport::{Port, ReceiveError};
 
@@ -124,6 +124,26 @@ pub(super) fn file_control(
             remove(files, file, log);
         }
         Control::PrepareFile(file) => prepare(port, files, log, |p, now| p.add(file, now)),
+        Control::SendImage {
+            to,
+            community,
+            sha3,
+            caption,
+        } => {
+            let Some(friend) = friend_id(&to) else {
+                return;
+            };
+            let (upload, path) = (
+                image_upload_name(community, &sha3),
+                files.image_path(community, &sha3),
+            );
+            if let Err(e) = port.send_file(friend, &upload, &path, &caption) {
+                log.warn(format_args!("connection {friend}: image send failed: {e}"));
+            }
+        }
+        Control::DropImage { community, sha3 } => {
+            port.drop_upload(&image_upload_name(community, &sha3));
+        }
         Control::DeleteRelay { file, relay } => {
             port.delete_relay(&relay_name(file), &label(file), &relay);
         }

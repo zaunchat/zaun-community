@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use crate::Engine;
 use crate::expression_store::ExpressionStore;
 use crate::repo::expressions::{trash, uploads};
+use crate::transport::{Control, Effects};
 
 /// Trashed images handled per pass.
 const TRASH_BATCH: usize = 256;
@@ -23,30 +24,39 @@ impl Engine {
     }
 
     /// Drops expired staged uploads and deletes trashed images; runs with retention.
-    pub(crate) fn expression_sweep(&mut self, now: u64) {
+    pub(crate) fn expression_sweep(&mut self, now: u64, out: &mut Effects) {
         if let Err(e) = self.db.transaction(|tx| uploads::expire(tx, now)) {
             self.note(format!("expression uploads: {e}"));
         }
-        if let Err(e) = self.expression_trash() {
+        if let Err(e) = self.expression_trash(out) {
             self.note(format!("expression trash: {e}"));
         }
     }
 
-    fn expression_trash(&mut self) -> Result<(), String> {
+    fn expression_trash(&mut self, out: &mut Effects) -> Result<(), String> {
         let due = trash::take(self.db.conn(), TRASH_BATCH).map_err(|e| e.to_string())?;
         for (c, hash) in due {
             let store = &self.host.expression_store.0;
-            self.db
+            let removed = self
+                .db
                 .transaction(|tx| {
                     // In use again (created anew since): only the trash row goes.
-                    if !trash::in_use(tx, c, &hash)? {
+                    let unused = !trash::in_use(tx, c, &hash)?;
+                    if unused {
                         store
                             .remove(c, &hash)
                             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
                     }
-                    trash::forget(tx, c, &hash)
+                    trash::forget(tx, c, &hash).map(|()| unused)
                 })
                 .map_err(|e: rusqlite::Error| e.to_string())?;
+            // A big sticker's upload on the file servers goes with its file.
+            if removed {
+                out.control.push(Control::DropImage {
+                    community: c,
+                    sha3: hash,
+                });
+            }
         }
         Ok(())
     }

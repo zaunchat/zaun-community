@@ -76,13 +76,16 @@ impl LocalRoute {
 
 fn control_is_local(control: &Control) -> bool {
     match control {
-        Control::Close(to) | Control::SendFile { to, .. } => is_local(to),
+        Control::Close(to) | Control::SendFile { to, .. } | Control::SendImage { to, .. } => {
+            is_local(to)
+        }
         Control::ReceiveFile { from, .. } => is_local(from),
         Control::RemoveFile(_)
         | Control::PrepareFile(_)
         | Control::DeleteRelay { .. }
         | Control::ForgetRelay(_)
-        | Control::FetchRelay { .. } => false,
+        | Control::FetchRelay { .. }
+        | Control::DropImage { .. } => false,
         // Hosted bots are loaded and stopped by the bot runtime, never by SimpleX.
         Control::Bot(_) => true,
     }

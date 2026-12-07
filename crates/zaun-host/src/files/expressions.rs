@@ -15,6 +15,24 @@ use zaun_community_protocol::ids::CommunityId;
 /// The folder name under the SimpleX store.
 pub const EXPRESSIONS: &str = "zaun-expressions";
 
+/// The name a big image's upload goes under in `simplex-client` (§8.16): one upload, a
+/// recipient per member who fetches it, made again when the servers are about to expire it.
+/// Derived from ids and the hash only, so a restarted host finds the same upload.
+#[must_use]
+pub fn image_upload_name(c: CommunityId, sha3: &[u8; 32]) -> String {
+    format!("zaun-image/{}/{}", c.to_b64(), b64::encode(sha3))
+}
+
+impl super::Files {
+    /// Where image `sha3` of `c` is (beside the attachment folder, under the SimpleX folder,
+    /// from which `simplex-client` sends files).
+    #[must_use]
+    pub fn image_path(&self, c: CommunityId, sha3: &[u8; 32]) -> PathBuf {
+        let simplex = self.dir.parent().unwrap_or(&self.dir);
+        ExpressionFiles::new(simplex).path(c, sha3)
+    }
+}
+
 /// The image folder of one data directory.
 #[derive(Debug, Clone)]
 pub struct ExpressionFiles {
@@ -34,7 +52,7 @@ impl ExpressionFiles {
         self.dir.join(c.to_b64())
     }
 
-    fn path(&self, c: CommunityId, sha3: &[u8; 32]) -> PathBuf {
+    pub(super) fn path(&self, c: CommunityId, sha3: &[u8; 32]) -> PathBuf {
         self.folder(c).join(b64::encode(sha3))
     }
 }
