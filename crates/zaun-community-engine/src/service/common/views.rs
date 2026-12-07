@@ -224,6 +224,7 @@ pub fn message(
             .iter()
             .map(crate::repo::attachments::AttachmentRecord::object)
             .collect(),
+        sticker_ids: crate::repo::expressions::stickers::of(conn, c, r.message_id)?,
         reactions,
     })
 }

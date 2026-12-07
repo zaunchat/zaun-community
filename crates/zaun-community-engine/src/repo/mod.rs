@@ -23,6 +23,7 @@ pub mod counters;
 pub mod delivery;
 pub mod dms;
 pub mod events;
+pub mod expressions;
 pub mod floors;
 pub mod idempotency;
 pub mod interactions;

@@ -209,6 +209,20 @@ fn samples() -> Vec<(&'static str, Value)> {
             json!({"text": "Away for lunch", "emoji": "🍔", "expires_at": 1_000}),
         ),
         ("presence.list", json!({})),
+        (
+            "expression.upload",
+            json!({"sha3_256": id32, "size": 3, "offset": 0, "data": "AQID"}),
+        ),
+        (
+            "expression.create",
+            json!({"kind": {"t": "emoji"}, "name": "wave", "sha3_256": id32, "mime": "image/png"}),
+        ),
+        (
+            "expression.update",
+            json!({"expression_id": A, "name": "hello"}),
+        ),
+        ("expression.delete", json!({"expression_id": A})),
+        ("expression.fetch", json!({"hashes": [id32]})),
     ]
 }
 
@@ -331,7 +345,12 @@ fn reserialize(command: &Command) -> Value {
         MemberSettingsGet,
         MemberSettingsUpdate,
         MemberStatusSet,
-        PresenceList
+        PresenceList,
+        ExpressionUpload,
+        ExpressionCreate,
+        ExpressionUpdate,
+        ExpressionDelete,
+        ExpressionFetch
     )
 }
 

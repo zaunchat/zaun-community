@@ -128,6 +128,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0022_bot_source",
         sql: include_str!("../../migrations/0022_bot_source.sql"),
     },
+    Migration {
+        version: 23,
+        name: "0023_expressions",
+        sql: include_str!("../../migrations/0023_expressions.sql"),
+    },
 ];
 
 /// The newest schema version this binary knows.
@@ -174,3 +179,7 @@ pub(super) fn apply(conn: &mut Connection, migrations: &[Migration]) -> Result<u
 #[cfg(test)]
 #[path = "migrate_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "migrate_0023_tests.rs"]
+mod migrate_0023_tests;

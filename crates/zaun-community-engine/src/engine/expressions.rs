@@ -1,0 +1,71 @@
+//! The images of custom emoji and stickers on disk (§8.16): staged uploads past their window
+//! are dropped, trashed images are deleted once no expression uses them, and, when the host
+//! sets its store, images no expression names (a crash between writing one and committing
+//! its expression) are removed.
+
+use std::collections::HashSet;
+
+use crate::Engine;
+use crate::expression_store::ExpressionStore;
+use crate::repo::expressions::{trash, uploads};
+
+/// Trashed images handled per pass.
+const TRASH_BATCH: usize = 256;
+
+impl Engine {
+    /// Where custom emoji and sticker images are kept, in place of memory. Images in it that
+    /// no expression names are removed now.
+    pub fn set_expression_store(&mut self, store: Box<dyn ExpressionStore>) {
+        self.host.expression_store.0 = store;
+        if let Err(e) = self.expression_orphans() {
+            self.note(format!("expression images: {e}"));
+        }
+    }
+
+    /// Drops expired staged uploads and deletes trashed images; runs with retention.
+    pub(crate) fn expression_sweep(&mut self, now: u64) {
+        if let Err(e) = self.db.transaction(|tx| uploads::expire(tx, now)) {
+            self.note(format!("expression uploads: {e}"));
+        }
+        if let Err(e) = self.expression_trash() {
+            self.note(format!("expression trash: {e}"));
+        }
+    }
+
+    fn expression_trash(&mut self) -> Result<(), String> {
+        let due = trash::take(self.db.conn(), TRASH_BATCH).map_err(|e| e.to_string())?;
+        for (c, hash) in due {
+            let store = &self.host.expression_store.0;
+            self.db
+                .transaction(|tx| {
+                    // In use again (created anew since): only the trash row goes.
+                    if !trash::in_use(tx, c, &hash)? {
+                        store
+                            .remove(c, &hash)
+                            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+                    }
+                    trash::forget(tx, c, &hash)
+                })
+                .map_err(|e: rusqlite::Error| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    fn expression_orphans(&mut self) -> Result<(), String> {
+        let conn = self.db.conn();
+        for c in trash::communities(conn).map_err(|e| e.to_string())? {
+            let named: HashSet<Vec<u8>> = crate::repo::expressions::list(conn, c)
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .map(|e| e.sha3_256)
+                .collect();
+            let store = &self.host.expression_store.0;
+            for hash in store.list(c).map_err(|e| e.to_string())? {
+                if !named.contains(hash.as_slice()) {
+                    store.remove(c, &hash).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        Ok(())
+    }
+}

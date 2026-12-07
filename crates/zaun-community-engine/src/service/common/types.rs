@@ -44,6 +44,10 @@ pub struct HostInfo {
     pub sources: crate::bot_source::SourceSlot,
     /// Live presence (§10.5), in memory only.
     pub presences: std::cell::RefCell<crate::service::presence::state::Presences>,
+    /// Custom emoji and stickers (§8.16); `None` when turned off.
+    pub expressions: Option<crate::expression_store::ExpressionLimits>,
+    /// Where their images are kept.
+    pub expression_store: crate::expression_store::ExpressionSlot,
 }
 
 /// The envelope fields a handler may need.

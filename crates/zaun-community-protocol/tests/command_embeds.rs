@@ -88,6 +88,7 @@ fn a_full_embed_is_accepted_and_round_trips() {
 fn a_message_without_embeds_keeps_its_old_shape() {
     let send = message::Send {
         components: Vec::new(),
+        sticker_ids: Vec::new(),
         flags: None,
         content: "hi".into(),
         embeds: Vec::new(),

@@ -93,6 +93,23 @@ pub struct Welcome {
     /// before the first join with it (who learns their address depends on `ice_policy`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<HostVoice>,
+    /// The custom emoji and stickers this host keeps per community (§8.16); absent when it
+    /// keeps none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expressions: Option<HostExpressions>,
+}
+
+/// `session.welcome.expressions` (§8.16): how many custom emoji and stickers a community may
+/// have here and the bytes they may take together. The per-image caps are the protocol's
+/// ([`crate::expression`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostExpressions {
+    /// Custom emoji per community.
+    pub max_emojis: u32,
+    /// Stickers per community.
+    pub max_stickers: u32,
+    /// Image bytes per community, emoji and stickers together.
+    pub max_bytes: u64,
 }
 
 /// `session.welcome.voice` (§6.2, §8.12).

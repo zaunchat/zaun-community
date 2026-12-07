@@ -15,6 +15,7 @@ fn part() -> Snapshot {
         part: SnapshotPart::Roles,
         after: None,
         limit: None,
+        rev: None,
     }
 }
 
@@ -23,6 +24,7 @@ fn empty_page() -> SnapshotPage {
         as_of_member_seq: 0,
         items: Vec::new(),
         next: None,
+        rev: None,
     }
 }
 

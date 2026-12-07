@@ -97,6 +97,16 @@ pub fn charges(
             bill.add(me, K::Attachments, 1);
             bill.aggregate(community, K::Attachments);
         }
+        // Each change reaches every member's stream: a manager's churn is paced like uploads.
+        // Pieces of an image cost only `commands`; images are read like sync pages.
+        C::ExpressionCreate(_) | C::ExpressionUpdate(_) | C::ExpressionDelete(_) => {
+            bill.add(me, K::Attachments, 1);
+            bill.aggregate(community, K::Attachments);
+        }
+        C::ExpressionFetch(_) => {
+            bill.add(me, K::Sync, 1);
+            bill.aggregate(community, K::Sync);
+        }
         // Joins, signalling and keys of a mesh: about 2 × (participants − 1) signals per
         // joiner plus trickled ICE candidates. Keys fan out to every participant and signals
         // land on one, so each has a budget of its own besides.

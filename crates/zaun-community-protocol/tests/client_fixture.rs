@@ -121,6 +121,7 @@ pub fn sequences(events: &[ClientEvent]) -> Vec<u64> {
 pub fn send_message(s: &mut Session, genesis_id: CommunityId, now: u64) -> RequestId {
     let body = message::Send {
         components: Vec::new(),
+        sticker_ids: Vec::new(),
         flags: None,
         content: "hello".into(),
         reply_to: None,

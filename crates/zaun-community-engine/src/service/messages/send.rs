@@ -84,6 +84,7 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
             return Err(ErrorBody::not_found().into());
         }
     }
+    crate::service::expressions::stickers::check(ctx, &body.sticker_ids)?;
     let mentions = honoured_mentions(ctx, &actor, &chp, body.mentions.clone().unwrap_or_default())?;
     let (message_id, sequence) = post(
         ctx,
@@ -98,6 +99,7 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
             reply_to: body.reply_to,
             mentions,
             files,
+            stickers: body.sticker_ids.clone(),
         },
     )?;
     delivery::slowmode_touch(ctx.tx, actor.community, ch, actor.id(), ctx.now_ms)?;

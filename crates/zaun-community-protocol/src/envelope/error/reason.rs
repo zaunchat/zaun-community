@@ -38,6 +38,8 @@ pub enum Reason {
     /// `FORBIDDEN`: the member does not take direct messages from bots, or closed this one
     /// (§8.15).
     DmsClosed,
+    /// `CONFLICT`: another custom emoji (or sticker) of the community has that name (§8.16).
+    NameTaken,
 }
 
 /// `RATE_LIMITED` scope (§11).

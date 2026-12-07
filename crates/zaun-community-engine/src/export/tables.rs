@@ -24,6 +24,9 @@ pub enum Kind {
     /// `bytes` (a bot package, up to 64 MiB) travels empty; the package's bytes follow the
     /// attachments' in package chunks.
     Packages,
+    /// Custom emoji and stickers (§8.16): each row carries its image (at most 512 KiB) in a
+    /// bundle-only `image` column, from and to the expression store.
+    Expressions,
 }
 
 /// The exported tables, parents before children. An import must see them in this order.
@@ -69,6 +72,9 @@ pub const TABLES: &[(&str, Kind)] = &[
     ("member_settings", Kind::Plain),
     // Custom status text (§8.3) goes with its member; live presence is never stored.
     ("member_status", Kind::Plain),
+    // Custom emoji and stickers (§8.16), with their images; the stickers messages show.
+    ("expressions", Kind::Expressions),
+    ("message_stickers", Kind::Plain),
 ];
 
 /// Tables that never leave the host.
@@ -81,6 +87,9 @@ pub const HOST_LOCAL: &[&str] = &[
     "public_distribution",
     "public_events",
     "attachment_trash",
+    // An upload in progress, and images waiting to be deleted (§8.16).
+    "expression_uploads",
+    "expression_trash",
     "attachment_sends",
     // Stays in voice channels end with the connection (and on every restart).
     "voice_participants",
@@ -101,6 +110,7 @@ const SEALED: &[(&str, &str, &str)] = &[
 fn exported(table: &str, column: &str) -> String {
     let opened = match (table, column) {
         ("bot_packages", "bytes") => return "X'' AS bytes".to_owned(),
+        ("expressions", super::expressions::IMAGE) => return "X'' AS image".to_owned(),
         ("bots", "member_secret") => {
             "zaun_unseal('member_secret', community_id, bot_id, '', member_secret_sealed)"
         }
@@ -136,6 +146,9 @@ pub fn columns(conn: &Connection, table: &str, kind: Kind) -> rusqlite::Result<V
         if !(kind == Kind::Audit && name == "seq") && !sealed {
             out.push(name);
         }
+    }
+    if kind == Kind::Expressions {
+        out.push(super::expressions::IMAGE.to_owned());
     }
     Ok(out)
 }

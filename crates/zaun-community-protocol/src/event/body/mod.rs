@@ -2,6 +2,7 @@
 
 mod activity;
 mod bot;
+mod expression;
 mod member;
 mod message;
 mod structure;
@@ -11,6 +12,7 @@ pub use bot::{
     BotRemoved, CommandsUpdated, DmClosed, EphemeralOp, FailReason, InteractionAutocomplete,
     InteractionFailed, InteractionMessage, InteractionModal,
 };
+pub use expression::{ExpressionChanged, ExpressionDeleted};
 pub use member::{
     MemberLeft, MemberRemoved, MemberRolesUpdated, MemberTimedOut, MembershipUpdated,
     PresenceSignal, PresenceSignals, RemovalReason, TypingSignal,

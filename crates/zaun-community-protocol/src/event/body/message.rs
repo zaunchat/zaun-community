@@ -40,6 +40,9 @@ pub struct MessageCreated {
     /// Attachments, in the order the author listed them.
     #[serde(default)]
     pub attachments: Vec<Attachment>,
+    /// Stickers (§8.16), in the author's order; absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sticker_ids: Vec<crate::ids::ExpressionId>,
 }
 
 /// `message.updated`: `{message_id, content, embeds?, components?, flags?, mentions?, edited_at}`.

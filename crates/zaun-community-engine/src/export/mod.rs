@@ -18,6 +18,7 @@
 mod bots;
 mod bundle;
 mod codec;
+mod expressions;
 mod preview;
 mod tables;
 

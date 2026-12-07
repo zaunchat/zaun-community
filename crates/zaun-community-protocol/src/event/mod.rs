@@ -11,11 +11,12 @@ mod voice;
 
 pub use body::{
     ActivityEntry, BotRemoved, ChannelActivity, ChannelCreated, ChannelDeleted, ChannelsReordered,
-    CommandsUpdated, DescriptorUpdated, DmClosed, EphemeralOp, FailReason, InteractionAutocomplete,
-    InteractionFailed, InteractionMessage, InteractionModal, MemberLeft, MemberRemoved,
-    MemberRolesUpdated, MemberTimedOut, MembershipUpdated, MessageCreated, MessageDeleted,
-    MessageUpdated, MessagesBulkDeleted, PresenceSignal, PresenceSignals, ReactionChanged,
-    RemovalReason, RoleDeleted, RolesReordered, TypingSignal, VisibilityReason,
+    CommandsUpdated, DescriptorUpdated, DmClosed, EphemeralOp, ExpressionChanged,
+    ExpressionDeleted, FailReason, InteractionAutocomplete, InteractionFailed, InteractionMessage,
+    InteractionModal, MemberLeft, MemberRemoved, MemberRolesUpdated, MemberTimedOut,
+    MembershipUpdated, MessageCreated, MessageDeleted, MessageUpdated, MessagesBulkDeleted,
+    PresenceSignal, PresenceSignals, ReactionChanged, RemovalReason, RoleDeleted, RolesReordered,
+    TypingSignal, VisibilityReason,
 };
 
 use crate::command::BodyError;
@@ -87,4 +88,8 @@ macros::events! {
     "sync.resume_hint" => SyncResumeHint(Empty) [Live];
     // Tiered push (§10.5): the heads of channels whose events a non-viewer was not sent.
     "channel.activity" => ChannelActivity(ChannelActivity) [Live];
+    // Custom emoji and stickers (§8.16): every admitted member's stream.
+    "expression.created" => ExpressionCreated(Box<ExpressionChanged>) [Member];
+    "expression.updated" => ExpressionUpdated(Box<ExpressionChanged>) [Member];
+    "expression.deleted" => ExpressionDeleted(ExpressionDeleted) [Member];
 }

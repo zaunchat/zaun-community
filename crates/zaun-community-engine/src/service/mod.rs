@@ -13,6 +13,7 @@ pub(crate) mod channels;
 pub(crate) mod common;
 pub(crate) mod community;
 pub(crate) mod dms;
+pub(crate) mod expressions;
 pub(crate) mod interactions;
 pub(crate) mod invites;
 pub(crate) mod lockdown;
@@ -177,5 +178,11 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         | C::DmList(_)
         | C::MemberSettingsGet(_)
         | C::MemberSettingsUpdate(_) => dms::route(ctx, command),
+        // custom emoji and stickers (§8.16)
+        C::ExpressionUpload(_)
+        | C::ExpressionCreate(_)
+        | C::ExpressionUpdate(_)
+        | C::ExpressionDelete(_)
+        | C::ExpressionFetch(_) => expressions::route(ctx, command),
     }
 }

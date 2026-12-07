@@ -28,6 +28,9 @@ pub struct EngineConfig {
     /// Bots (ADR-0019), or `None` when the operator turned them off: then `bot.*` answers
     /// `UNSUPPORTED_FEATURE{feature:"bots"}` and no hosted bot loads.
     pub bots: Option<crate::bot_policy::BotPolicy>,
+    /// Custom emoji and stickers (§8.16), or `None` when the operator turned them off: then
+    /// `expression.*` answers `UNSUPPORTED_FEATURE{feature:"expressions"}`.
+    pub expressions: Option<crate::expression_store::ExpressionLimits>,
 }
 
 /// What voice channels use (`hosting.md`, "Voice"). The host relays signalling and keys;
@@ -179,6 +182,7 @@ impl Default for EngineConfig {
             file_servers: Vec::new(),
             voice: None,
             bots: None,
+            expressions: Some(crate::expression_store::ExpressionLimits::default()),
         }
     }
 }

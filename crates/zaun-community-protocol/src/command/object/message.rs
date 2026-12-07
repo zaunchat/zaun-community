@@ -43,6 +43,10 @@ pub struct Message {
     pub mentions: Mentions,
     /// Attachments, in the order the author listed them.
     pub attachments: Vec<Attachment>,
+    /// Stickers (§8.16), in the author's order; absent when none. An id the catalogue no
+    /// longer has is a deleted sticker, shown as a placeholder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sticker_ids: Vec<crate::ids::ExpressionId>,
     /// Reaction counts.
     pub reactions: Vec<ReactionCount>,
 }

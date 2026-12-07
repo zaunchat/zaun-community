@@ -52,6 +52,9 @@ pub const AUDIT_ACTIONS: &[&str] = &[
     "bot.register",
     "bot.configure",
     "bot.crashed",
+    "expression.create",
+    "expression.update",
+    "expression.delete",
 ];
 
 /// An audit entry (§8.8).
