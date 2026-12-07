@@ -97,7 +97,7 @@ fn a_renewed_command_keeps_its_body_under_a_new_id_and_signals_are_never_prepare
     };
     assert_eq!(body(&renewed), body(&made));
     assert_eq!(renewed.kind, made.kind);
-    let typing = signal::Typing { channel_id: None };
+    let typing = signal::Typing::default();
     assert!(matches!(
         Prepared::new(&typing, None, None),
         Err(ClientError::WrongKind(_))

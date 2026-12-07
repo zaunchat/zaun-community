@@ -203,6 +203,10 @@ pub const ICE_FIELD_MAX: usize = 256;
 /// a larger channel never learns exactly how many are typing.
 pub const TYPING_COUNT_CAP: u32 = 3;
 
+/// A typist leaves its channel's list this long after its last `signal.typing` (§10.5); a
+/// client refreshes every 3 s while typing goes on.
+pub const TYPING_TTL_MS: u64 = 6_000;
+
 /// Bot package header, manifest and component sizes, bytes (§4.9).
 pub const BOT_HEADER_MAX: usize = 4_096;
 /// The manifest JSON inside a bot package, bytes.
