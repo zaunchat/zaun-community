@@ -68,6 +68,7 @@ fn largest_attachment(n: u8) -> Attachment {
         mime: "\"".repeat(ATTACHMENT_MIME_MAX),
         sha3_256: vec![0xff; 32],
         availability: Availability::Expired,
+        expires_at: Some(u64::MAX),
         failure: Some(UploadFailure::NotReceived),
     }
 }

@@ -38,6 +38,9 @@ pub enum Reason {
     /// `FORBIDDEN`: the member does not take direct messages from bots, or closed this one
     /// (§8.15).
     DmsClosed,
+    /// `FORBIDDEN`: the host keeps no files (`[attachments] keep = false`), so no upload or
+    /// attachment can be kept, whatever the member's permissions (§8.5).
+    NoStorage,
 }
 
 /// `RATE_LIMITED` scope (§11).

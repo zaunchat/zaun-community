@@ -80,7 +80,7 @@ impl App {
             "attachment.upload",
             Some(&self.general.clone()),
             json!({"name": "file.bin", "size": bytes.len(), "mime": "application/octet-stream",
-                "sha3_256": zaun_community_protocol::b64::encode(&content_hash(bytes))}),
+                "sha3_256": zaun_community_protocol::b64::encode(&content_hash(bytes)), "keep": true}),
         );
         let id: AttachmentId = serde_json::from_value(body["attachment_id"].clone()).unwrap();
         self.item += 1;

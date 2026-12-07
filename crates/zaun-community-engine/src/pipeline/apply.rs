@@ -157,11 +157,12 @@ impl Engine {
         if !quiet {
             self.send_json(tref, &reply.json, out);
         }
-        if let Some(file) = send_file {
+        if let Some((file, relay)) = send_file {
             out.control.push(Control::SendFile {
                 to: tref.clone(),
                 file,
                 caption: zaun_community_protocol::command::attachment::caption(file.attachment),
+                relay,
             });
         }
         out.control.extend(controls);

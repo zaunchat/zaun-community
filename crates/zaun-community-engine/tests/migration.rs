@@ -139,7 +139,7 @@ fn upload_photo(net: &mut Net, who: &mut Client, ch: ChannelId, disk: &mut Disk)
         "attachment.upload",
         Some(ch),
         json!({"name": "photo.jpg", "size": PHOTO.len(), "mime": "image/jpeg",
-            "sha3_256": zaun_community_protocol::b64::encode(&content_hash(PHOTO))}),
+            "sha3_256": zaun_community_protocol::b64::encode(&content_hash(PHOTO)), "keep": true}),
     ));
     let id: AttachmentId = serde_json::from_value(body["attachment_id"].clone()).unwrap();
     net.feed(Inbound::FileOffered {

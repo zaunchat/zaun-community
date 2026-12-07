@@ -32,6 +32,8 @@ pub struct HostInfo {
     pub attachments: Option<crate::AttachmentLimits>,
     /// The XFTP servers the transport downloads uploads from.
     pub file_servers: Vec<String>,
+    /// The host's check of relay-only uploads' descriptions.
+    pub relay_check: Option<crate::RelayCheck>,
     /// Voice; `None` when turned off.
     pub voice: Option<crate::VoiceConfig>,
     /// Bots; `None` when turned off (ADR-0019).
@@ -75,6 +77,8 @@ pub struct SessionInfo {
     /// The descriptor the client holds since this session's welcome (§6.2): responses leave
     /// out a pair with this hash.
     pub held_pair: Option<DescriptorHash>,
+    /// A hosted bot's connection (`bot:`): it runs on the host, so its uploads are kept.
+    pub local: bool,
 }
 
 /// The signed `HostSessionProof` of a welcome (§6.2) and what it names: a resend of the same
@@ -121,8 +125,12 @@ pub struct SessionChanges {
     /// envelope texts (`member.removed`, `BANNED`), then closes like an ended binding, but
     /// waits for the client's next hello first (`REMOVED_KEEP_MS`) to tell it again why.
     pub removed: Vec<(CommunityId, MemberId, RemovalReason, Vec<String>)>,
-    /// `attachment.download`: send this file on the connection after the response.
-    pub send_file: Option<crate::transport::FileRef>,
+    /// `attachment.download`: send this file on the connection after the response, from the
+    /// member's upload when it is relay-only.
+    pub send_file: Option<(
+        crate::transport::FileRef,
+        Option<crate::transport::RelayFile>,
+    )>,
     /// Adapter controls to emit after the response (hosted bots load, stop, close).
     pub controls: Vec<crate::transport::Control>,
 }

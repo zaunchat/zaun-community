@@ -157,8 +157,17 @@ fn source_uploads_follow_the_package_rules() {
     let mut f = community(&mut net, "src", 1);
     let ch = f.general;
     let pkg = signed(&SecretKey::generate().unwrap(), "1.0.0", json!({}));
-    // Another member's upload is not found.
+    // Another member's upload is not found (kept: the member may keep files here).
     let mut m = f.members.remove(0);
+    let keep = json!({
+        "set": [{ "target": { "t": "member", "c": m.member.unwrap() }, "allow":
+            zaun_community_protocol::bits::Permissions::KEEP_FILES.bits().to_string(),
+            "deny": "0" }],
+        "remove": [],
+    });
+    ok(&f
+        .owner
+        .call(&mut net, "channel.permissions.update", Some(ch), keep));
     let theirs = upload(&mut net, &files, &mut m, ch, b"good");
     let r = install(
         &mut net,

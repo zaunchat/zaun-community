@@ -12,6 +12,7 @@ use std::collections::VecDeque;
 
 use zaun_community_protocol::command::object::UploadFailure;
 use zaun_community_protocol::ids::{AttachmentId, CommunityId};
+use zeroize::Zeroizing;
 
 /// The adapter's stable name for a connection (for SimpleX: the contact id as text).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -33,6 +34,29 @@ impl FileRef {
     #[must_use]
     pub fn relative_path(&self) -> String {
         format!("{}/{}", self.community.to_b64(), self.attachment.to_b64())
+    }
+}
+
+/// A relay-only attachment's file: the member's upload on the transport's file servers, which
+/// the adapter takes over from its sender description (`zaun-relay/<community>/<attachment>`
+/// for SimpleX). The description's keys add recipients and delete the file, so it is never
+/// printed.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RelayFile {
+    /// The XFTP sender description.
+    pub sender: Zeroizing<String>,
+    /// The file's size before encryption, as declared.
+    pub size: u64,
+    /// When the host stops serving it, ms: the adapter's upload is usable until then.
+    pub expires_at: u64,
+}
+
+impl std::fmt::Debug for RelayFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RelayFile")
+            .field("size", &self.size)
+            .field("expires_at", &self.expires_at)
+            .finish_non_exhaustive()
     }
 }
 
@@ -82,6 +106,8 @@ pub enum Inbound {
         /// The file.
         file: FileRef,
     },
+    /// The file servers no longer have a relay-only attachment's upload: it expired early.
+    RelayGone(FileRef),
 }
 
 /// A text the engine wants delivered on a connection, in order.
@@ -110,7 +136,8 @@ pub enum Control {
         file: FileRef,
     },
     /// Send the file at the [`FileRef`] path with `caption`, then report
-    /// [`Inbound::FileSent`].
+    /// [`Inbound::FileSent`]. A relay-only attachment (`relay`) has no file at the path: the
+    /// adapter takes over the member's upload and sends it from the file servers.
     SendFile {
         /// The connection.
         to: TransportRef,
@@ -118,6 +145,27 @@ pub enum Control {
         file: FileRef,
         /// The caption the receiver matches (`zaun-attachment:<id>`).
         caption: String,
+        /// A relay-only attachment's upload.
+        relay: Option<RelayFile>,
+    },
+    /// Take a relay-only attachment's upload off the file servers (its row was deleted).
+    DeleteRelay {
+        /// The attachment.
+        file: FileRef,
+        /// Its upload.
+        relay: RelayFile,
+    },
+    /// Forget a relay-only attachment's upload without deleting it (it expired, or the host
+    /// now keeps the file): nothing more is sent from it, and the servers drop it in time.
+    ForgetRelay(FileRef),
+    /// Fetch a relay-only attachment's upload into the [`FileRef`] path, to keep it, then
+    /// report [`Inbound::FileReceived`] or [`Inbound::FileFailed`]. Only a file server on the
+    /// host's list is contacted, and no more than `relay.size` allows is fetched.
+    FetchRelay {
+        /// The attachment.
+        file: FileRef,
+        /// Its upload.
+        relay: RelayFile,
     },
     /// Delete the file at the [`FileRef`] path (gone already is fine), and whatever the
     /// adapter made of it on the transport's file servers.

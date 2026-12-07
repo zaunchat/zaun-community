@@ -98,6 +98,8 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
         attachments: ctx.host.attachments.map(|a| HostAttachments {
             max_bytes: a.max_bytes,
             file_servers: ctx.host.file_servers.clone(),
+            relay_ttl_s: a.relay_ttl_ms / 1000,
+            keep: a.keep,
         }),
         voice: ctx.host.voice.as_ref().map(|v| HostVoice {
             mesh_max: v.mesh_max,

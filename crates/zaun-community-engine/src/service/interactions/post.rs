@@ -8,7 +8,7 @@ use zaun_community_protocol::event::MessageCreated;
 use zaun_community_protocol::ids::MessageId;
 
 use crate::prelude::*;
-use crate::repo::attachments::AttachmentRecord;
+use crate::repo::attachments::{AttachmentRecord, State};
 use crate::repo::messages::MessageRecord;
 use crate::repo::{attachments, messages};
 use crate::transport::{Control, FileRef};
@@ -76,12 +76,15 @@ pub(crate) fn post(
     messages::insert(ctx.tx, author.community, &rec)?;
     for (position, file) in p.files.iter().enumerate() {
         attachments::attach(ctx.tx, author.community, file.id, message_id, position)?;
-        // Readers open a posted file within seconds (pictures show inline): its upload to the
-        // file servers starts now rather than with the first `attachment.download`.
-        ctx.changes.controls.push(Control::PrepareFile(FileRef {
-            community: author.community,
-            attachment: file.id,
-        }));
+        // Readers open a posted file within seconds (pictures show inline): a kept file's
+        // upload to the file servers starts now rather than with the first
+        // `attachment.download`. A relay-only file is there already.
+        if file.state == State::Stored {
+            ctx.changes.controls.push(Control::PrepareFile(FileRef {
+                community: author.community,
+                attachment: file.id,
+            }));
+        }
     }
     Ok((message_id, sequence))
 }

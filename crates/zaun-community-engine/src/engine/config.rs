@@ -22,6 +22,9 @@ pub struct EngineConfig {
     /// The XFTP servers the transport downloads uploads from, as `xftp://` addresses. They
     /// go to members in `session.welcome.attachments` so their clients upload there.
     pub file_servers: Vec<String>,
+    /// Reads a relay-only upload's sender description; `None` refuses relay-only uploads
+    /// (`UNSUPPORTED_FEATURE{feature:"attachments"}`).
+    pub relay_check: Option<crate::RelayCheck>,
     /// Voice channels, or `None` when the operator turned them off: then `voice.join`
     /// answers `UNSUPPORTED_FEATURE`.
     pub voice: Option<VoiceConfig>,
@@ -140,6 +143,12 @@ pub struct AttachmentLimits {
     pub upload_window_ms: u64,
     /// How long a stored upload may stay on no message, in milliseconds.
     pub attach_window_ms: u64,
+    /// Whether the host keeps files at all (`[attachments] keep`); `false` refuses keeping
+    /// with `FORBIDDEN{reason:"no_storage"}`.
+    pub keep: bool,
+    /// How long a relay-only attachment is served after its upload, ms: the file servers'
+    /// retention less the time a reader needs to fetch it.
+    pub relay_ttl_ms: u64,
 }
 
 impl Default for AttachmentLimits {
@@ -151,6 +160,9 @@ impl Default for AttachmentLimits {
             member_downloads: 2,
             upload_window_ms: 15 * 60_000,
             attach_window_ms: 24 * 3_600_000,
+            keep: true,
+            // The servers keep a file 48 h; the last 2 h are left for readers to fetch it.
+            relay_ttl_ms: 46 * 3_600_000,
         }
     }
 }
@@ -177,6 +189,7 @@ impl Default for EngineConfig {
             creation: CreationPolicy::Closed,
             attachments: None,
             file_servers: Vec::new(),
+            relay_check: None,
             voice: None,
             bots: None,
         }

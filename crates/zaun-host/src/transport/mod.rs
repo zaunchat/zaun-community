@@ -25,11 +25,12 @@ mod classify;
 mod error;
 mod event;
 mod port;
+mod relay_fetch;
 mod simplex;
 pub mod wire;
 
 pub use classify::classify;
 pub use error::{ReceiveError, TransportError};
 pub use event::{TransportEvent, UploadEnd};
-pub use port::Port;
+pub use port::{FetchDone, Port};
 pub use simplex::SimplexTransport;

@@ -58,7 +58,7 @@ macros::events! {
     "admission.policy.updated" => AdmissionPolicyUpdated(PolicyView) [Member];
     "moderation.lockdown.updated" => LockdownUpdated(LockdownView) [Member];
     // The uploader's own stream: the host stored the file (or gave up on it).
-    "attachment.updated" => AttachmentUpdated(Attachment) [Member];
+    "attachment.updated" => AttachmentUpdated(Attachment) [Member, Channel];
     "report.created" => ReportCreated(Box<Report>) [Member];
     "report.updated" => ReportUpdated(Box<Report>) [Member];
     // Voice (§8.12): live only; participants exist while connected.

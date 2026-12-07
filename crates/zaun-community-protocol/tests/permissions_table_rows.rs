@@ -62,6 +62,7 @@ fn rows() -> Vec<(&'static str, Scope, P, Option<P>)> {
             None,
         ),
         ("attachment.download", Ch, VR, None),
+        ("attachment.keep", Ch, VR | P::KEEP_FILES, None),
         ("voice.join", Ch, V | P::CONNECT, None),
         ("voice.moderate", Cg, V, None),
         (
@@ -129,6 +130,7 @@ fn flags_and_conditional_bits() {
     assert_eq!(cond("message.send"), P::ATTACH_FILES | P::EMBED_LINKS);
     assert_eq!(cond("message.edit"), P::SEND_MESSAGES | P::EMBED_LINKS);
     assert_eq!(cond("reaction.add"), P::ADD_REACTIONS);
+    assert_eq!(cond("attachment.upload"), P::KEEP_FILES);
     assert_eq!(cond("invite.create"), P::APPROVE_MEMBERS);
     assert_eq!(cond("sync.events"), VR);
     assert_eq!(cond("admission.policy.get"), P::MANAGE_SAFETY);

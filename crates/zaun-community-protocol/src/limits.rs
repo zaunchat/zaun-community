@@ -133,6 +133,9 @@ pub const ATTACHMENT_MIME_MAX: usize = 127;
 pub const ATTACHMENT_SIZE_MAX: u64 = 1 << 30;
 /// Attachments per message.
 pub const ATTACHMENTS_PER_MESSAGE: usize = 10;
+/// A relay-only upload's sender description, bytes: a 1 GiB file's 257 chunks take about
+/// 39 KB, and the command stays within its 65 536-byte envelope.
+pub const ATTACHMENT_DESCRIPTION_MAX: usize = 49_152;
 
 /// Embeds per message (§8.5).
 pub const EMBEDS_PER_MESSAGE: usize = 10;

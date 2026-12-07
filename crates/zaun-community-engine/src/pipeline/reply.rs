@@ -45,6 +45,7 @@ impl Engine {
                 .binding
                 .filter(|_| hello_hash.is_none() || conn.removed.is_none()),
             held_pair: conn.held_pair,
+            local: tref.0.starts_with(crate::bot_policy::BOT_REF_PREFIX),
         };
         if session.binding.is_none() && mutating {
             let hash = *env.body_hash().as_bytes();

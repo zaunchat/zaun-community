@@ -53,6 +53,7 @@ impl HostConfig {
                 None => Vec::new(),
             },
             attachments,
+            relay_check: Some(crate::files::relay::check),
             voice: self.voice.clone(),
             bots: self
                 .bots

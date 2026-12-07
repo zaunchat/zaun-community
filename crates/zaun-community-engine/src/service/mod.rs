@@ -32,7 +32,7 @@ pub(crate) mod voice;
 
 pub use presence::state as presence_state;
 
-pub use attachments::upload::{UploadOutcome, notify_uploader};
+pub use attachments::notify::{UploadOutcome, announce_kept, notify_keeper, notify_uploader};
 pub use channels::view::{ChannelView, floor_of, floor_or_head};
 pub use common::actor::Actor;
 pub use common::audience::{
@@ -106,6 +106,7 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         C::ReactionAdd(_) | C::ReactionRemove(_) => reactions::route(ctx, command),
         C::AttachmentUpload(b) => attachments::upload::upload(ctx, b),
         C::AttachmentDownload(b) => attachments::download::download(ctx, b),
+        C::AttachmentKeep(b) => attachments::keep::keep(ctx, b),
         // invite
         C::InviteCreate(b) => invites::create::create(ctx, b),
         C::InviteRedeem(b) => invites::redeem::redeem(ctx, b),

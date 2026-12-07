@@ -36,6 +36,20 @@ pub(super) fn move_into(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Moves `from` to `to` (mode 0600) and measures it; the source never stays, and a failed
+/// move leaves nothing at `to`.
+///
+/// # Errors
+/// I/O errors.
+pub fn take_in_path(from: &Path, to: &Path) -> io::Result<(u64, [u8; 32])> {
+    let result = move_into(from, to).and_then(|()| measure(to));
+    let _ = fs::remove_file(from); // gone after a rename; a copy's source must not stay
+    if result.is_err() {
+        let _ = fs::remove_file(to);
+    }
+    result
+}
+
 /// The size and SHA3-256 of the file at `path`, read in 64 KiB pieces.
 ///
 /// # Errors

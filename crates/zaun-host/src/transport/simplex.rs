@@ -2,7 +2,9 @@
 
 use std::path::Path;
 
+use simplex_client::types::model::SenderDescription;
 use simplex_client::{ChatRef, Client, ClientBuilder, Request};
+use zaun_community_engine::transport::RelayFile;
 use zeroize::Zeroizing;
 
 use super::{Port, ReceiveError, TransportError, TransportEvent, classify, wire};
@@ -94,6 +96,31 @@ impl SimplexTransport {
     }
 }
 
+impl SimplexTransport {
+    /// Adopts a relay-only attachment's upload as `upload`, usable until its end (the client
+    /// stops two hours before the expiry it is given, so it is given the end plus that).
+    fn adopt(
+        &self,
+        upload: &str,
+        file_name: &str,
+        relay: &RelayFile,
+    ) -> Result<(), TransportError> {
+        let expires = relay.expires_at.saturating_add(ADOPT_MARGIN_MS) / 1000;
+        self.client
+            .adopt_upload(
+                upload,
+                SenderDescription::new(relay.sender.to_string()),
+                file_name,
+                relay.size,
+                i64::try_from(expires).ok(),
+            )
+            .map_err(|e| describe(&e))
+    }
+}
+
+/// The margin `simplex-client` keeps before an upload's expiry (`shared.rs` `MARGIN_MS`).
+const ADOPT_MARGIN_MS: u64 = 2 * 3_600_000;
+
 impl Port for SimplexTransport {
     fn accept(&self, request: i64) -> Result<(), TransportError> {
         self.client.accept(request).map_err(|e| describe(&e))
@@ -164,6 +191,39 @@ impl Port for SimplexTransport {
         let _ = self.client.request(Request::DeleteUpload {
             name: upload.to_owned(),
         });
+    }
+
+    /// `AdoptUpload` keeps an adoption of the same description; `SendUploaded` then adds the
+    /// friend a recipient. The client processes both in order.
+    fn send_relay(
+        &self,
+        friend: i64,
+        upload: &str,
+        file_name: &str,
+        relay: &RelayFile,
+        caption: &str,
+    ) -> Result<u64, TransportError> {
+        self.adopt(upload, file_name, relay)?;
+        self.client
+            .send_uploaded(ChatRef::Direct(friend), upload, caption)
+            .map(|handle| handle.0)
+            .map_err(|e| describe(&e))
+    }
+
+    fn delete_relay(&self, upload: &str, file_name: &str, relay: &RelayFile) {
+        // A refusal says only that there is nothing to delete; the servers drop it in time.
+        if self.adopt(upload, file_name, relay).is_ok() {
+            let _ = self.client.delete_upload(upload);
+        }
+    }
+
+    fn forget_relay(&self, upload: &str) {
+        // An upload never adopted (nobody downloaded it) has nothing to forget.
+        let _ = self.client.release_upload(upload);
+    }
+
+    fn fetch_relay(&self, relay: &RelayFile, work_dir: &Path, done: super::FetchDone) {
+        super::relay_fetch::start(relay, work_dir, done);
     }
 
     fn ready_friends(&self) -> Vec<(i64, bool)> {

@@ -132,7 +132,8 @@ pub(crate) fn own_uploads(
         let rec = attachments::get(ctx.tx, actor.community, *id)?
             .filter(|r| r.uploader == actor.id() && r.channel == ch)
             .ok_or_else(ErrorBody::not_found)?;
-        if rec.state != AttachmentState::Stored || rec.message.is_some() {
+        let ready = matches!(rec.state, AttachmentState::Stored | AttachmentState::Relay);
+        if !ready || rec.message.is_some() {
             return Err(ErrorBody::conflict(Reason::InvalidState).into());
         }
         out.push(rec);

@@ -134,6 +134,8 @@ fn the_verified_welcome_carries_the_hosts_file_servers() {
     host.attachments = Some(HostAttachments {
         max_bytes: 1_000,
         file_servers: servers.clone(),
+        relay_ttl_s: 165_600,
+        keep: false,
     });
     let mut s = Session::new(SessionConfig::new(
         ExpectedHost::Key(key(HOST).public_key()),

@@ -1,4 +1,13 @@
-//! Attachment rows, the trash of files to remove, and the download slots (migration 0002).
+//! Attachment rows, the trash of files to remove, and the download slots (migrations 0002,
+//! 0023).
+
+mod relay;
+mod trash;
+
+pub use relay::{
+    due_expiry, expire, insert_relay, keep_failed, keeper, kept, next_expiry, sender, start_keep,
+};
+pub use trash::{Trashed, take_trash};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use zaun_community_protocol::command::object::{Attachment, Availability};
@@ -6,13 +15,28 @@ use zaun_community_protocol::ids::{AttachmentId, ChannelId, CommunityId, MemberI
 
 use crate::repo::sql;
 
-/// Whether the host holds the bytes yet.
+/// What the host holds of an attachment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
-    /// Declared; the file has not arrived.
+    /// A kept upload, declared; the file has not arrived.
     Receiving,
-    /// The host holds the checked bytes.
+    /// Kept: the host holds the checked bytes.
     Stored,
+    /// Relay-only: the host holds the upload's sealed sender description, until `expires_at`.
+    Relay,
+    /// Relay-only, past `expires_at`: the description is gone.
+    Expired,
+}
+
+impl State {
+    fn from_sql(s: &str) -> Self {
+        match s {
+            "stored" => Self::Stored,
+            "relay" => Self::Relay,
+            "expired" => Self::Expired,
+            _ => Self::Receiving,
+        }
+    }
 }
 
 /// One `attachments` row.
@@ -42,13 +66,19 @@ pub struct AttachmentRecord {
     pub accepted: bool,
     /// When a receiving or unattached row is removed.
     pub deadline: Option<u64>,
+    /// A relay-only attachment's end: when the host stops serving it.
+    pub expires_at: Option<u64>,
 }
 
 impl AttachmentRecord {
-    /// The wire object (§8.5).
+    /// The wire object (§8.5), its availability from the state.
     #[must_use]
     pub fn object(&self) -> Attachment {
-        self.object_as(Availability::Stored)
+        self.object_as(match self.state {
+            State::Receiving | State::Stored => Availability::Stored,
+            State::Relay => Availability::Relay,
+            State::Expired => Availability::Expired,
+        })
     }
 
     /// The wire object with `availability`.
@@ -61,13 +91,14 @@ impl AttachmentRecord {
             mime: self.mime.clone(),
             sha3_256: self.sha3_256.to_vec(),
             availability,
+            expires_at: self.expires_at,
             failure: None,
         }
     }
 }
 
 const COLUMNS: &str = "community_id, attachment_id, channel_id, uploader_id, message_id, \
-    file_name, media_type, size, sha3_256, state, accepted, deadline_at";
+    file_name, media_type, size, sha3_256, state, accepted, deadline_at, expires_at";
 
 fn decode(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
     let state: String = row.get(9)?;
@@ -81,13 +112,10 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
         mime: row.get(6)?,
         size: sql::uint(row, 7)?,
         sha3_256: sql::array(row, 8)?,
-        state: if state == "stored" {
-            State::Stored
-        } else {
-            State::Receiving
-        },
+        state: State::from_sql(&state),
         accepted: row.get::<_, i64>(10)? != 0,
         deadline: sql::opt_uint(row, 11)?,
+        expires_at: sql::opt_uint(row, 12)?,
     })
 }
 
@@ -149,25 +177,31 @@ pub fn of_message(
     rows.collect()
 }
 
-/// Bytes the community holds or is receiving (its quota use).
+/// Bytes of kept files the community holds or is receiving (its quota use); relay-only
+/// files cost the host nothing but a description and count only once it fetches one to keep.
 ///
 /// # Errors
 /// SQLite errors.
 pub fn bytes_used(conn: &Connection, c: CommunityId) -> rusqlite::Result<u64> {
     let n: i64 = conn
-        .prepare_cached("SELECT coalesce(sum(size), 0) FROM attachments WHERE community_id = ?1")?
+        .prepare_cached(
+            "SELECT coalesce(sum(size), 0) FROM attachments WHERE community_id = ?1 \
+             AND (state IN ('receiving', 'stored') OR (state = 'relay' AND accepted = 1))",
+        )?
         .query_row([c.as_bytes()], |r| r.get(0))?;
     Ok(u64::try_from(n).unwrap_or(0))
 }
 
-/// Transfers in progress host-wide: uploads not yet stored, and downloads being sent.
+/// Transfers in progress host-wide: kept uploads not yet stored, relay files the host fetches
+/// to keep, and downloads being sent.
 ///
 /// # Errors
 /// SQLite errors.
 pub fn transfers(conn: &Connection) -> rusqlite::Result<u64> {
     let n: i64 = conn
         .prepare_cached(
-            "SELECT (SELECT count(*) FROM attachments WHERE state = 'receiving') \
+            "SELECT (SELECT count(*) FROM attachments WHERE state = 'receiving' \
+                OR (state = 'relay' AND accepted = 1)) \
               + (SELECT count(*) FROM attachment_sends)",
         )?
         .query_row([], |r| r.get(0))?;
@@ -219,7 +253,7 @@ pub fn store(
     Ok(())
 }
 
-/// Puts a stored, unattached row on message `m` at `position`.
+/// Puts a stored or relay-only, unattached row on message `m` at `position`.
 ///
 /// # Errors
 /// SQLite errors.
@@ -232,7 +266,7 @@ pub fn attach(
 ) -> rusqlite::Result<()> {
     conn.prepare_cached(
         "UPDATE attachments SET message_id = ?3, position = ?4, deadline_at = NULL \
-         WHERE community_id = ?1 AND attachment_id = ?2 AND state = 'stored' \
+         WHERE community_id = ?1 AND attachment_id = ?2 AND state IN ('stored', 'relay') \
          AND message_id IS NULL",
     )?
     .execute(params![
@@ -279,31 +313,6 @@ pub fn next_deadline(conn: &Connection) -> rusqlite::Result<Option<u64>> {
         .prepare_cached("SELECT min(deadline_at) FROM attachments WHERE deadline_at IS NOT NULL")?
         .query_row([], |r| r.get(0))?;
     Ok(n.and_then(|n| u64::try_from(n).ok()))
-}
-
-/// Takes up to `limit` files whose row is gone.
-///
-/// # Errors
-/// SQLite errors.
-pub fn take_trash(
-    conn: &Connection,
-    limit: usize,
-) -> rusqlite::Result<Vec<(CommunityId, AttachmentId)>> {
-    let taken: Vec<(CommunityId, AttachmentId)> = {
-        let mut stmt = conn
-            .prepare_cached("SELECT community_id, attachment_id FROM attachment_trash LIMIT ?1")?;
-        let rows = stmt.query_map([i64::try_from(limit).unwrap_or(i64::MAX)], |r| {
-            Ok((sql::id(r, 0)?, sql::id(r, 1)?))
-        })?;
-        rows.collect::<rusqlite::Result<_>>()?
-    };
-    for (c, a) in &taken {
-        conn.prepare_cached(
-            "DELETE FROM attachment_trash WHERE community_id = ?1 AND attachment_id = ?2",
-        )?
-        .execute(params![c.as_bytes(), a.as_bytes()])?;
-    }
-    Ok(taken)
 }
 
 /// A download started to connection `conn_ref`.

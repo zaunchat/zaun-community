@@ -1,20 +1,16 @@
 //! The engine's side of attachment transfers (specification §8.5): file offers and results
-//! from the transport, deadlines, and the trash of files to remove. The bytes never pass
-//! through the engine; the adapter moves, measures and deletes them.
+//! from the transport (kept uploads and keeps of relay-only files), deadlines and relay
+//! expiries, and the trash of files to remove. The bytes never pass through the engine; the
+//! adapter moves, measures and deletes them, and takes relay uploads off the file servers.
 
 use zaun_community_protocol::command::attachment::parse_caption;
 use zaun_community_protocol::command::object::UploadFailure;
 
 use crate::Engine;
 use crate::repo::attachments;
-use crate::repo::attachments::State;
-use crate::service::{ServiceError, UploadOutcome, notify_uploader};
+use crate::repo::attachments::{AttachmentRecord, State};
+use crate::service::{ServiceError, UploadOutcome, announce_kept, notify_keeper, notify_uploader};
 use crate::transport::{Control, Effects, FileRef, TransportRef};
-
-/// A download slot the transport never reported back is freed after this long.
-const SEND_SLOT_MS: u64 = 30 * 60_000;
-/// Rows expired per tick, and trash entries handed out per input.
-const BATCH: usize = 64;
 
 impl Engine {
     /// Accepts an offer only for a pending upload of this connection's member, with this
@@ -57,7 +53,9 @@ impl Engine {
     }
 
     /// Stores a received file whose size and hash match its declaration; removes it
-    /// otherwise. Either way the uploader hears `attachment.updated`.
+    /// otherwise. A kept upload's uploader hears `attachment.updated`; a relay-only file
+    /// fetched to keep it is kept, and its channel told, or it stays relay-only and the keeper
+    /// hears why.
     pub(crate) fn on_file_received(
         &mut self,
         file: FileRef,
@@ -72,36 +70,58 @@ impl Engine {
         };
         let (c, a) = (file.community, file.attachment);
         let result = self.db.transaction(|tx| {
-            let Some(rec) =
-                attachments::get(tx, c, a)?.filter(|r| r.state == State::Receiving && r.accepted)
-            else {
-                return Ok(false);
+            let Some(rec) = attachments::get(tx, c, a)?.filter(|r| r.accepted) else {
+                return Ok::<_, ServiceError>(Received::Unwanted);
             };
-            if rec.size == size && &rec.sha3_256 == sha3_256 {
-                attachments::store(tx, c, a, now.saturating_add(limits.attach_window_ms))?;
-                notify_uploader(tx, &rec, UploadOutcome::Stored, now)?;
-            } else {
-                attachments::delete(tx, c, a)?;
-                let failed = UploadOutcome::Failed(UploadFailure::Mismatch);
-                notify_uploader(tx, &rec, failed, now)?;
+            let matches = rec.size == size && &rec.sha3_256 == sha3_256;
+            match (rec.state, matches) {
+                (State::Receiving, true) => {
+                    attachments::store(tx, c, a, now.saturating_add(limits.attach_window_ms))?;
+                    notify_uploader(tx, &rec, UploadOutcome::Stored, now)?;
+                    Ok(Received::Stored)
+                }
+                (State::Receiving, false) => {
+                    attachments::delete(tx, c, a)?;
+                    let failed = UploadOutcome::Failed(UploadFailure::Mismatch);
+                    notify_uploader(tx, &rec, failed, now)?;
+                    Ok(Received::Stored)
+                }
+                (State::Relay, true) => {
+                    attachments::kept(tx, c, a)?;
+                    announce_kept(tx, &rec, now)?;
+                    Ok(Received::Kept)
+                }
+                (State::Relay, false) => {
+                    keep_ended(tx, &rec, UploadFailure::Mismatch, now)?;
+                    Ok(Received::Unwanted)
+                }
+                (State::Stored | State::Expired, _) => Ok(Received::Unwanted),
             }
-            Ok::<_, ServiceError>(true)
         });
         match result {
-            Ok(true) => {}
-            // No upload waits for it (expired meanwhile): the bytes must not stay.
-            Ok(false) => out.control.push(Control::RemoveFile(file)),
+            Ok(Received::Stored) => {}
+            // The host has the bytes now: the member's upload is no longer sent from.
+            Ok(Received::Kept) => out.control.push(Control::ForgetRelay(file)),
+            // No upload or keep waits for it (expired meanwhile): the bytes must not stay.
+            Ok(Received::Unwanted) => out.control.push(Control::RemoveFile(file)),
             Err(e) => self.note(format!("file received: {e:?}")),
         }
     }
 
-    /// The upload's transfer failed: the upload is removed and the uploader told why.
+    /// The upload's transfer failed: the upload is removed and the uploader told why. A
+    /// relay-only file the host failed to fetch stays relay-only, and the keeper is told.
     pub(crate) fn on_file_failed(&mut self, file: FileRef, reason: UploadFailure, now: u64) {
         let (c, a) = (file.community, file.attachment);
         let result = self.db.transaction(|tx| {
-            if let Some(rec) = attachments::get(tx, c, a)?.filter(|r| r.state == State::Receiving) {
-                attachments::delete(tx, c, a)?;
-                notify_uploader(tx, &rec, UploadOutcome::Failed(reason), now)?;
+            match attachments::get(tx, c, a)? {
+                Some(rec) if rec.state == State::Receiving => {
+                    attachments::delete(tx, c, a)?;
+                    notify_uploader(tx, &rec, UploadOutcome::Failed(reason), now)?;
+                }
+                Some(rec) if rec.state == State::Relay && rec.accepted => {
+                    keep_ended(tx, &rec, reason, now)?;
+                }
+                Some(_) | None => {}
             }
             Ok::<_, ServiceError>(())
         });
@@ -121,44 +141,29 @@ impl Engine {
             self.note(format!("file sent: {e}"));
         }
     }
+}
 
-    /// Removes uploads whose file never arrived and stored files never attached, and frees
-    /// download slots the transport never reported back.
-    pub(crate) fn expire_attachments(&mut self, now: u64) {
-        let result = self.db.transaction(|tx| {
-            for rec in attachments::due(tx, now, BATCH)? {
-                attachments::delete(tx, rec.community, rec.id)?;
-                let outcome = match rec.state {
-                    State::Receiving => UploadOutcome::Failed(UploadFailure::NotReceived),
-                    State::Stored => UploadOutcome::Removed,
-                };
-                notify_uploader(tx, &rec, outcome, now)?;
-            }
-            attachments::expire_sends(tx, now.saturating_sub(SEND_SLOT_MS))?;
-            Ok::<_, ServiceError>(())
-        });
-        if let Err(e) = result {
-            self.note(format!("attachment expiry: {e:?}"));
-        }
-    }
+/// What a received file became.
+enum Received {
+    /// A kept upload's file, stored or refused (the uploader is told).
+    Stored,
+    /// A relay-only file the host fetched to keep, kept now.
+    Kept,
+    /// Nothing wants the bytes.
+    Unwanted,
+}
 
-    /// Hands the adapter the files whose rows are gone (expiry, deletion, cascades).
-    pub(crate) fn drain_trash(&mut self, out: &mut Effects) {
-        match self.db.transaction(|tx| attachments::take_trash(tx, BATCH)) {
-            Ok(files) => out
-                .control
-                .extend(files.into_iter().map(|(community, attachment)| {
-                    Control::RemoveFile(FileRef {
-                        community,
-                        attachment,
-                    })
-                })),
-            Err(e) => self.note(format!("attachment trash: {e}")),
-        }
-    }
-
-    /// The next attachment deadline, for [`Engine::next_deadline_ms`].
-    pub(crate) fn next_attachment_deadline(&self) -> Option<u64> {
-        attachments::next_deadline(self.db.conn()).ok().flatten()
+/// A keep of `rec` failed: it stays relay-only, and its keeper hears why.
+fn keep_ended(
+    tx: &rusqlite::Connection,
+    rec: &AttachmentRecord,
+    why: UploadFailure,
+    now: u64,
+) -> Result<(), ServiceError> {
+    let keeper = attachments::keeper(tx, rec.community, rec.id)?;
+    attachments::keep_failed(tx, rec.community, rec.id)?;
+    match keeper {
+        Some(k) => notify_keeper(tx, rec, k, why, now),
+        None => Ok(()),
     }
 }

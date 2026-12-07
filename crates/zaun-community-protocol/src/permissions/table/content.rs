@@ -79,6 +79,8 @@ pub(super) const ROWS: &[(&str, R)] = &[
     (
         "attachment.upload",
         R {
+            // `KEEP_FILES` for `keep: true`, except a hosted bot's upload (§8.5).
+            conditional: P::KEEP_FILES,
             not_timed_out: true,
             not_waiting: true,
             ..ch(VIEW.union(P::SEND_MESSAGES).union(P::ATTACH_FILES))
@@ -86,6 +88,8 @@ pub(super) const ROWS: &[(&str, R)] = &[
     ),
     // The engine also requires that the member may read the attachment's message (§10.6).
     ("attachment.download", ch(READ)),
+    // As a download, plus `KEEP_FILES` in the channel (§8.5).
+    ("attachment.keep", ch(READ.union(P::KEEP_FILES))),
     (
         "invite.create",
         R {

@@ -93,7 +93,7 @@ pub fn charges(
             bill.channel((community, channel), K::Reactions);
             bill.aggregate(community, K::Reactions);
         }
-        C::AttachmentUpload(_) | C::AttachmentDownload(_) => {
+        C::AttachmentUpload(_) | C::AttachmentDownload(_) | C::AttachmentKeep(_) => {
             bill.add(me, K::Attachments, 1);
             bill.aggregate(community, K::Attachments);
         }

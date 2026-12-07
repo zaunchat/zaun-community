@@ -38,6 +38,7 @@ pub mod transport;
 pub use engine::purge::{PurgeError, PurgeSummary};
 pub use engine::{
     AttachmentLimits, CreationPolicy, Engine, EngineConfig, EngineError, HostedBot,
-    IceCredentialSlot, IceCredentialSource, OperatorBotOp, VoiceConfig, Work,
+    IceCredentialSlot, IceCredentialSource, OperatorBotOp, RelayCheck, RelayQuery, RelayRefusal,
+    VoiceConfig, Work,
 };
 pub use host_keys::{HOST_SECRET_LEN, HostKeys, HostSecret};

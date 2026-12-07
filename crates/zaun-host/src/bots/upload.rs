@@ -24,6 +24,8 @@ pub(super) fn declare(name: &str, mime: &str, bytes: &[u8]) -> String {
         "size": bytes.len(),
         "mime": mime,
         "sha3_256": zaun_community_protocol::b64::encode(&hash),
+        // A hosted bot runs on the host and has no file servers: its files are kept.
+        "keep": true,
     })
     .to_string()
 }

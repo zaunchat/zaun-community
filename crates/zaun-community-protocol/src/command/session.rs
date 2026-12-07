@@ -113,4 +113,10 @@ pub struct HostAttachments {
     /// uploads only to these; the host never fetches from any other server, so an upload
     /// to another one fails with `failure: file_server`.
     pub file_servers: Vec<String>,
+    /// How long a relay-only attachment stays downloadable after its upload, seconds: the
+    /// file servers' retention less the time a reader needs to fetch it.
+    pub relay_ttl_s: u64,
+    /// Whether the host keeps files at all (`attachment.upload { keep: true }`,
+    /// `attachment.keep`); `false` refuses both with `FORBIDDEN{reason: "no_storage"}`.
+    pub keep: bool,
 }
