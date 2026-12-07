@@ -35,7 +35,10 @@ fn a_version_22_database_migrates_through_0023_0024_and_0025() {
     let c = common::community_id(1);
     let author = MemberId::random().unwrap();
     let ch = ChannelId::random().unwrap();
-    let (m, file) = (MessageId::random().unwrap(), AttachmentId::random().unwrap());
+    let (m, file) = (
+        MessageId::random().unwrap(),
+        AttachmentId::random().unwrap(),
+    );
     {
         let conn = at_version_22(&path);
         let (c, a, ch, m) = (c.as_bytes(), author.as_bytes(), ch.as_bytes(), m.as_bytes());
