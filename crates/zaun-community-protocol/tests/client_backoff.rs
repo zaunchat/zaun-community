@@ -115,3 +115,22 @@ fn an_internal_failure_that_repeats_is_final() {
     );
     assert_eq!(s.pending_count(), 0);
 }
+
+#[test]
+fn texts_held_back_keep_only_the_newest() {
+    let g = make_genesis();
+    let mut host = FakeHost::new();
+    let mut s = bound_quiet_session(&mut host, &g);
+    let ids: Vec<_> = (0..5)
+        .map(|_| send_message(&mut s, g.community_id(), NOW))
+        .collect();
+    assert_eq!(s.hold_transmit(2), 3);
+    let kept = s.drain_transmit();
+    assert_eq!(kept.len(), 2);
+    assert!(
+        kept[1].contains(&serde_json::to_string(&ids[4]).unwrap()),
+        "the newest stays"
+    );
+    // What was dropped is still pending: the session sends it again.
+    assert_eq!(s.pending_count(), 5);
+}

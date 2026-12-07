@@ -184,6 +184,16 @@ impl Session {
         self.transmit.drain(..).collect()
     }
 
+    /// Keeps at most the `max` newest queued texts, while the caller holds them back (a
+    /// connection waiting for post-quantum): the oldest go first. Nothing tracked is lost: the
+    /// session resends unanswered requests, and acks carry the cursors again. Returns how many
+    /// were dropped.
+    pub fn hold_transmit(&mut self, max: usize) -> usize {
+        let extra = self.transmit.len().saturating_sub(max);
+        self.transmit.drain(..extra);
+        extra
+    }
+
     /// The bound community, else the configured target.
     pub(super) fn community_id(&self) -> Option<CommunityId> {
         self.binding
