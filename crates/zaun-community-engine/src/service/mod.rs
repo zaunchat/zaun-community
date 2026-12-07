@@ -33,7 +33,6 @@ pub(crate) mod voice;
 pub use presence::state as presence_state;
 
 pub use attachments::upload::{UploadOutcome, notify_uploader};
-pub use channels::resolutions::SharedResolutions;
 pub use channels::view::{ChannelView, floor_of, floor_or_head};
 pub use common::actor::Actor;
 pub use common::audience::{

@@ -1,10 +1,10 @@
-//! The distributor's batched reads and shared resolutions against per-member resolution
+//! The distributor's batched reads against per-member reads and resolution
 //! (specification §10.5, permissions §3): for random communities (roles, role and member
 //! overrides on a channel, a category and its synced child, locked channels, timeouts,
 //! membership states, probation, waiting periods, invitation overrides, lockdowns, floors),
 //! who gets a post is exactly who `Actor::load` + `channel_permissions` + `floor_of` says,
-//! one post per drain and two channels in one drain, and every shared result equals the
-//! member's own.
+//! one post per drain and two channels in one drain, and every batched actor resolves as
+//! the member's own.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod support;
@@ -17,9 +17,7 @@ use rusqlite::{Connection, params};
 use serde_json::json;
 use support::{Client, Fixture, Net, community, ok};
 use zaun_community_engine::repo::{counters, overrides};
-use zaun_community_engine::service::{
-    Actor, ChannelView, CommunityScope, SharedResolutions, floor_of,
-};
+use zaun_community_engine::service::{Actor, ChannelView, CommunityScope, floor_of};
 use zaun_community_protocol::bits::Permissions as P;
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, RoleId};
 use zaun_community_protocol::permissions::{Override, OverrideTarget};
@@ -27,7 +25,7 @@ use zaun_community_protocol::permissions::{Override, OverrideTarget};
 const MIN: u64 = 60_000;
 const MEMBERS: usize = 9;
 
-/// A drawn community state; small domains, so members often share inputs.
+/// A drawn community state; small domains, so members often have equal inputs.
 #[derive(Debug, Clone)]
 struct World {
     everyone: P,
@@ -106,7 +104,6 @@ struct Place {
     c: CommunityId,
     /// general, category, child (synced with the category).
     channels: [ChannelId; 3],
-    computed: usize,
     asked: usize,
 }
 
@@ -147,7 +144,6 @@ impl Place {
             f,
             c,
             channels: [general, cat, child],
-            computed: 0,
             asked: 0,
         };
         pull_all(&mut place);
@@ -327,8 +323,8 @@ impl Place {
         }
     }
 
-    /// Who should get the newest post in `ch`, per member, resolved one by one; and the
-    /// shared resolutions over the batched actors checked against each member's own.
+    /// Who should get the newest post in `ch`, per member, resolved one by one; and each
+    /// batched actor's resolution in every channel checked against the member's own.
     fn expected(&mut self, ch: ChannelId, now: u64) -> Vec<bool> {
         let conn = db(&self.net);
         let ids: Vec<MemberId> = std::iter::once(&self.f.owner)
@@ -341,17 +337,16 @@ impl Place {
             .actors(&conn, &ids)
             .unwrap();
         for v in self.channels {
-            let mut shared =
-                SharedResolutions::new(ChannelView::load(&conn, self.c, v).unwrap().unwrap(), now);
+            let view = ChannelView::load(&conn, self.c, v).unwrap().unwrap();
             for m in &ids {
                 let one = Actor::load(&conn, self.c, *m, now).unwrap();
                 assert_eq!(one.as_ref(), batched.get(m), "batched actor");
                 let Some(one) = one else { continue };
-                let own = one.resolver(now).channel(&shared.view().input());
-                assert_eq!(shared.of(&batched[m]), own, "shared resolution");
+                let own = one.resolver(now).channel(&view.input());
+                let from_batch = batched[m].resolver(now).channel(&view.input());
+                assert_eq!(from_batch, own, "batched resolution");
                 self.asked += 1;
             }
-            self.computed += shared.computed();
         }
         let view = ChannelView::load(&conn, self.c, ch).unwrap().unwrap();
         ids.iter()
@@ -368,7 +363,7 @@ impl Place {
 }
 
 #[test]
-fn cached_fan_out_equals_per_member_resolution() {
+fn batched_fan_out_equals_per_member_resolution() {
     let place = RefCell::new(Place::new());
     let mut runner = TestRunner::new(Config {
         cases: 128,
@@ -413,14 +408,9 @@ fn cached_fan_out_equals_per_member_resolution() {
             Ok(())
         })
         .unwrap();
-    // Not vacuous: members really shared results (about one in seven with these domains).
+    // Not vacuous: members were really compared.
     let p = place.borrow();
-    assert!(
-        p.computed + p.asked / 20 < p.asked,
-        "members shared: {} computed of {}",
-        p.computed,
-        p.asked
-    );
+    assert!(p.asked > 128, "members compared: {}", p.asked);
 }
 
 fn counts(p: &Place, ch: ChannelId) -> Vec<usize> {

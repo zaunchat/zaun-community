@@ -4,9 +4,8 @@ one directory per contract version the host runs:
 - 0.1.0/: zaun:bot@0.1.0 (zaun-bot v0.1.0). Bots built against it keep loading; the runtime
   links its imports to the 0.3.0 implementation (src/v1/).
 - 0.2.0/: zaun:bot@0.2.0 (zaun-bot v0.2.0), linked the same way (src/v2/).
-- 0.3.0/: zaun:bot@0.3.0, the bindings in src/bindings.rs. It is 0.2.0 plus
-  `retention: option<retention>` on `channel`, and is AHEAD of zaun-bot: it was written here
-  first (2026-12-06), and zaun-bot must publish the same files as its v0.3.0.
+- 0.3.0/: zaun:bot@0.3.0 (zaun-bot v0.3.0), the bindings in src/bindings.rs. It is 0.2.0
+  plus `retention: option<retention>` on `channel`.
 
 A new contract version is a new directory next to these, never an edit of an old one. After
 copying, rebuild this crate and run `cargo test -p zaun-bot-runtime`, with
