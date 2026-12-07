@@ -200,3 +200,24 @@ fn the_total_is_exact_up_to_the_cap_and_then_says_more() {
         (Some(1_000), Some(true))
     );
 }
+
+#[test]
+fn wherever_the_budget_runs_out_the_answer_is_a_whole_page_or_query_timeout() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Sweep", 0);
+    let g = f.general;
+    for i in 0..60 {
+        post(&mut net, &mut f.owner, g, &format!("sweep word {i}"));
+    }
+    for ticks in 0..80 {
+        net.engine.set_search_budget(Limits { ticks, ms: 250 });
+        net.clock.advance(3_100);
+        let body = json!({ "content": "sweep", "sort": "relevance" });
+        let resp = call(&mut net, &mut f.owner, body);
+        if resp["ok"] == true {
+            assert_eq!(resp["body"]["total"], 60, "ticks {ticks}: {resp}");
+        } else {
+            assert_eq!(code(&resp), "QUERY_TIMEOUT", "ticks {ticks}");
+        }
+    }
+}

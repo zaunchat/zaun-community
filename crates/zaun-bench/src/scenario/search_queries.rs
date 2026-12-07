@@ -127,7 +127,7 @@ fn tight(sim: &mut Sim, me: usize, report: &mut Report) -> Result<()> {
     };
     let c = sim.community;
     sim.engine.set_search_budget(Limits {
-        ticks: 2_000,
+        ticks: 100,
         ms: 250,
     });
     let mut timeouts = 0;
@@ -141,7 +141,7 @@ fn tight(sim: &mut Sim, me: usize, report: &mut Report) -> Result<()> {
     let s = sim.take_meter().of("message.search");
     report.row(
         "search",
-        "relevance under a 2 000-tick budget: timeouts, p99",
+        "relevance under a 100-tick budget: timeouts, p99",
         format!("{timeouts}/{RUNS}, {}", us(s.quantile(0.99))),
     );
     Ok(())
