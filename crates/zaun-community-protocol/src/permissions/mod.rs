@@ -45,7 +45,7 @@ pub use lockdown::{
 };
 pub use requirement::{Access, Requirement, Scope};
 pub use resolve::{
-    ALL, DM_GRANTS, DM_IF_GRANTED, LOCK_MASK, Resolved, Resolver, ShareKey, Steps, TIMEOUT_KEEP,
+    ALL, DM_GRANTS, DM_IF_GRANTED, LOCK_MASK, Resolved, Resolver, Steps, TIMEOUT_KEEP,
     WAITING_MASK, all_in, applicable, base, channel_grants, community_dependencies, dependencies,
     with_dependants,
 };

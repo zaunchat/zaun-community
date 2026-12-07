@@ -1,6 +1,6 @@
 //! What one drain batch reads for its channel events, each at most once and for every
 //! recipient at once: the community-wide permission inputs, the recipients' member rows and
-//! roles, each channel with its shared resolutions, each channel's head and the recipients'
+//! roles, each channel, each channel's head and the recipients'
 //! floors there. Nothing is written between these reads and `mark_done`, and they all run in
 //! the batch's read transaction.
 
@@ -11,7 +11,7 @@ use rusqlite::Connection;
 
 use crate::prelude::*;
 use crate::repo::{counters, floors};
-use crate::service::{CommunityScope, SharedResolutions};
+use crate::service::CommunityScope;
 
 /// Per-drain-batch caches. Eviction: dropped with the batch; each map holds at most one entry
 /// per community, channel or recipient the batch's events named.
@@ -21,7 +21,7 @@ pub(super) struct Cache {
     /// `None`: no such member.
     pub(super) actors: HashMap<(CommunityId, MemberId), Option<Actor>>,
     /// `None`: no such channel.
-    pub(super) channels: HashMap<(CommunityId, ChannelId), Option<SharedResolutions>>,
+    pub(super) channels: HashMap<(CommunityId, ChannelId), Option<ChannelView>>,
     heads: HashMap<(CommunityId, ChannelId), u64>,
     /// Stored `floor_seq` per member read so far; `None`: no row (the floor is the head).
     floors: HashMap<(CommunityId, ChannelId), HashMap<MemberId, Option<u64>>>,
@@ -36,11 +36,9 @@ impl Cache {
         conn: &Connection,
         c: CommunityId,
         ch: ChannelId,
-        now: u64,
     ) -> Result<(), ServiceError> {
         if let Entry::Vacant(slot) = self.channels.entry((c, ch)) {
-            let view = ChannelView::load(conn, c, ch)?;
-            slot.insert(view.map(|v| SharedResolutions::new(v, now)));
+            slot.insert(ChannelView::load(conn, c, ch)?);
         }
         Ok(())
     }

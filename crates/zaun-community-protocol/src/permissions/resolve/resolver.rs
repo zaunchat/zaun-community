@@ -37,13 +37,13 @@ pub const DM_IF_GRANTED: Permissions = Permissions::EMBED_LINKS.union(Permission
 pub struct Resolver<'a> {
     pub(super) subject: Subject<'a>,
     pub(super) owner: bool,
-    pub(super) admitted: bool,
+    admitted: bool,
     pub(super) base: Permissions,
     pub(super) admin: bool,
     pub(super) timed_out: bool,
     pub(super) waiting: bool,
-    pub(super) probation: Permissions,
-    pub(super) lockdown: Permissions,
+    probation: Permissions,
+    lockdown: Permissions,
 }
 
 impl<'a> Resolver<'a> {

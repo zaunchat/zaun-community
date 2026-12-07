@@ -22,8 +22,8 @@ pub(super) type Delivery = (CommunityId, MemberId, Queued, Push);
 impl Engine {
     /// Who gets `p` now, with the rendered envelope and how (§10.5 tiers).
     ///
-    /// For a channel event the recipients' rows are read for all of them at once, and their
-    /// permissions resolved once per class of equal inputs ([`crate::service::SharedResolutions`]).
+    /// For a channel event the recipients' rows are read for all of them at once, in the
+    /// batch's read transaction; each recipient's permissions are then resolved from them.
     pub(super) fn recipients(
         &self,
         p: &Pending,
@@ -54,11 +54,12 @@ impl Engine {
             return Ok(out);
         }
 
-        cache.load_channel(conn, c, ch, now)?;
+        cache.load_channel(conn, c, ch)?;
         cache.load_actors(conn, c, &targets, now)?;
-        let Some(Some(shared)) = cache.channels.get_mut(&(c, ch)) else {
+        let Some(Some(view)) = cache.channels.get(&(c, ch)) else {
             return Ok(out);
         };
+        let input = view.input();
         // One resolution answers both visibility and the push tier.
         let mut viewers: Vec<(MemberId, Resolved)> = Vec::new();
         for m in targets {
@@ -66,7 +67,7 @@ impl Engine {
             let Some(actor) = actor.filter(|a| a.state().is_admitted()) else {
                 continue;
             };
-            let perms = shared.of(actor);
+            let perms = actor.resolver(now).channel(&input);
             if perms.has(Permissions::VIEW_CHANNEL) {
                 viewers.push((m, perms));
             }
@@ -78,7 +79,7 @@ impl Engine {
         let json: Arc<str> = render_event(&p.payload, Some(seq))?.into();
         let mentions = mentions_of(&p.payload);
         for ((m, perms), floor) in viewers.into_iter().zip(floors) {
-            let (Some(Some(actor)), Some(Some(shared))) =
+            let (Some(Some(actor)), Some(Some(view))) =
                 (cache.actors.get(&(c, m)), cache.channels.get(&(c, ch)))
             else {
                 continue;
@@ -98,7 +99,7 @@ impl Engine {
             } else {
                 Arc::clone(&json)
             };
-            let push = push_for(actor, shared.view(), &perms, mentions.as_ref());
+            let push = push_for(actor, view, &perms, mentions.as_ref());
             let item = Queued {
                 json,
                 member_seq: None,
