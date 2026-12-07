@@ -61,6 +61,8 @@ pub struct HostConfig {
     pub turn_credential_ttl_s: u64,
     /// Bots (`[bots]`): the ceiling on every bot's grants.
     pub bots: BotsConfig,
+    /// Custom emoji and stickers; `None` turns them off.
+    pub expressions: Option<zaun_community_engine::expression_store::ExpressionLimits>,
 }
 
 impl HostConfig {
@@ -92,6 +94,7 @@ impl HostConfig {
             turn_secret_file: None,
             turn_credential_ttl_s: crate::config::TURN_CREDENTIAL_TTL_S,
             bots: BotsConfig::default(),
+            expressions: Some(zaun_community_engine::expression_store::ExpressionLimits::default()),
         }
     }
 
@@ -127,6 +130,7 @@ impl HostConfig {
             config.turn_credential_ttl_s = v.turn_credential_ttl_s;
         }
         config.bots = file.bots.clone();
+        config.expressions = file.expressions;
         Ok(config)
     }
 }

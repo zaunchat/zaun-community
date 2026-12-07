@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::backup_layout::{CHAT_DB, KEYS, KV_DB, key_paths};
 use super::copy;
-use crate::files::FOLDER;
+use crate::files::{EXPRESSIONS, FOLDER};
 use crate::prelude::*;
 
 /// `zaun-host backup DIR`: copies the host's state into the new directory `dir`.
@@ -34,6 +34,12 @@ pub(super) fn backup(config: &FileConfig, dir: &Path) -> Result<(), HostError> {
         true => copy::tree(&files, &dir.join("simplex").join(FOLDER))?,
         false => 0,
     };
+    // Custom emoji and sticker images (§8.16), named by community and hash.
+    let images = layout.simplex_dir().join(EXPRESSIONS);
+    let expressions = match images.is_dir() {
+        true => copy::tree(&images, &dir.join("simplex").join(EXPRESSIONS))?,
+        false => 0,
+    };
     let bots = bot_stores(&layout.bots_dir(), &dir.join("bots"), in_use)?;
     let mut keys = Vec::new();
     for (name, path) in KEYS.iter().zip(key_paths(config)) {
@@ -45,6 +51,7 @@ pub(super) fn backup(config: &FileConfig, dir: &Path) -> Result<(), HostError> {
     say!("backup of {} in {}", layout.dir().display(), dir.display());
     say!("  host.db{}", if store { ", simplex/chat.db" } else { "" });
     say!("  {attachments} attachment files, {bots} bot stores");
+    say!("  {expressions} custom emoji and sticker images");
     say!("  key files: {}", keys.join(", "));
     say!("  it holds every secret of this host: keep it on encrypted storage");
     Ok(())

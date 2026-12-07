@@ -54,6 +54,7 @@ impl HostConfig {
             },
             attachments,
             voice: self.voice.clone(),
+            expressions: self.expressions,
             bots: self
                 .bots
                 .enabled

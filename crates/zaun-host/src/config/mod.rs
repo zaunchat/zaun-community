@@ -8,6 +8,7 @@ mod bots;
 mod bots_tests;
 mod creation;
 mod error;
+mod expressions;
 mod file;
 mod raw;
 mod registry;
