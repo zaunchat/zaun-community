@@ -164,6 +164,11 @@ fn the_shipped_example_config_parses() {
     }
     let a = c.attachments.unwrap();
     assert_eq!((a.max_bytes, a.transfers), (25 * 1024 * 1024, 8));
+    assert!(
+        text.contains("[expressions]"),
+        "the example shows every section"
+    );
+    assert!(c.expressions.is_some());
 }
 
 #[test]

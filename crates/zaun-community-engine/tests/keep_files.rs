@@ -255,6 +255,14 @@ fn keeping_a_relay_file_fetches_checks_and_stores_it_and_tells_the_channel() {
         .owner
         .call(&mut net, "audit.list", None, json!({"limit": 10})));
     assert!(audit.to_string().contains("attachment.keep"), "{audit}");
+    // `attachment.keep` is a known action, so the audit log filters by it (§8.8).
+    let only = ok(&f.owner.call(
+        &mut net,
+        "audit.list",
+        None,
+        json!({"limit": 10, "action": "attachment.keep"}),
+    ));
+    assert!(only.to_string().contains("attachment.keep"), "{only}");
 }
 
 #[test]

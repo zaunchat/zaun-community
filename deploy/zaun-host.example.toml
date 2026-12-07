@@ -47,6 +47,14 @@ keep = true                # whether this host keeps files at all (KEEP_FILES)
 relay_hours = 48           # how long the file servers keep a file, 3..=720; relay-only
                            # files are served 2 hours less
 
+# Custom emoji and stickers, stored on the host (hosting.md). Members with MANAGE_EMOJIS
+# upload them; images above 80 KiB reach members through the file servers.
+[expressions]
+enabled = true
+max_emojis = 100           # per community, 0..=250
+max_stickers = 50          # per community, 0..=100
+community_quota_mb = 32    # image bytes one community may hold, 1..=1024
+
 # Voice channels. Media never passes through the host: participants send audio to each other
 # (a mesh, so keep mesh_max small) and the host only relays signalling and encrypted keys.
 # Peer-to-peer media shows each participant's IP address to the others. List a TURN server

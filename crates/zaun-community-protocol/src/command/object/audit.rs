@@ -53,6 +53,7 @@ pub const AUDIT_ACTIONS: &[&str] = &[
     "bot.configure",
     "bot.crashed",
     "message.block",
+    "attachment.keep",
     "expression.create",
     "expression.update",
     "expression.delete",
