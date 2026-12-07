@@ -81,7 +81,8 @@ impl Engine {
         let Some(conn) = self.conns.get_mut(tref) else {
             return;
         };
-        let live = conn.version.is_some() && !conn.closing;
+        // Not while post-quantum is off: the hint could not go, and it would count as said.
+        let live = conn.version.is_some() && !conn.closing && conn.quantum_safe();
         let Some((c, _)) = conn.binding.filter(|_| live) else {
             return;
         };

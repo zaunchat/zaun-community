@@ -19,7 +19,7 @@ pub use flow::{
 };
 pub use fragments::{UNBOUND_BUFFERED, UNBOUND_FRAME, unbound_reassembler};
 pub use state::{
-    ANSWERED_MAX, Answered, CHALLENGE_MS, ConnState, IssuedHello, REPEAT_QUIET_MS, UNBOUND_RECORDS,
-    UnboundRecord,
+    ANSWERED_MAX, Answered, CHALLENGE_MS, ConnState, IssuedHello, PQ_WAIT_MS, REPEAT_QUIET_MS,
+    UNBOUND_RECORDS, UnboundRecord,
 };
 pub use table::ConnTable;

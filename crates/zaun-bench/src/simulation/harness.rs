@@ -158,6 +158,7 @@ impl Sim {
         let kind = match &input {
             Inbound::Opened(_) => "open",
             Inbound::Closed(_) => "close",
+            Inbound::PostQuantum(..) => "pq",
             Inbound::Text(tref, text) => {
                 self.meter.inbound_msgs += 1;
                 self.meter.inbound_bytes += text.len() as u64;

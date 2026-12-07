@@ -7,6 +7,7 @@ mod guard;
 mod idem;
 mod inbound;
 mod limits;
+mod pq;
 mod reply;
 mod send;
 mod signal_push;

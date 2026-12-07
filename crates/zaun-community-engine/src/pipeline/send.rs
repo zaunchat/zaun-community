@@ -24,6 +24,11 @@ impl Engine {
     pub(crate) fn send_json(&mut self, tref: &TransportRef, json: &str, out: &mut Effects) {
         let messages = frame(json, self.host.text_budget);
         let now = self.clock.now_ms();
+        // No content without post-quantum (ADR-0017): what would go now is dropped, and the
+        // client asks again (its request ids, its cursors) once post-quantum is back.
+        if self.conns.get(tref).is_some_and(|c| !c.quantum_safe()) {
+            return;
+        }
         if let Some(conn) = self.conns.get_mut(tref)
             && conn.binding.is_some()
         {

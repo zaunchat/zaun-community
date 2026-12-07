@@ -177,6 +177,7 @@ impl Engine {
             Inbound::Opened(tref) => self.on_opened(&tref, now, &mut out),
             Inbound::Text(tref, text) => self.on_text(&tref, &text, now, &mut out),
             Inbound::Closed(tref) => self.on_closed(&tref, now, &mut out),
+            Inbound::PostQuantum(tref, on) => self.on_post_quantum(&tref, on, now, &mut out),
             Inbound::FileOffered {
                 from,
                 offer,

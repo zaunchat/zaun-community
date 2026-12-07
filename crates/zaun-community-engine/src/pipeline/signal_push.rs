@@ -181,7 +181,8 @@ impl Engine {
             return false;
         };
         let capped = conn.flow.signals_unacked.saturating_add(cost) > SIGNALS_UNACKED_MAX;
-        if capped || !conn.flow.queue.is_empty() || !conn.flow.fits(cost) {
+        let held = !conn.flow.queue.is_empty() || !conn.flow.fits(cost) || !conn.quantum_safe();
+        if capped || held {
             return false;
         }
         conn.flow.signals_unacked += cost;

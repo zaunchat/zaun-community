@@ -30,7 +30,12 @@ impl ConnState {
         let live = self.version.is_some() && !self.closing && !self.flow.stalled;
         let inactive = (live && self.flow.active(now))
             .then(|| self.flow.last_active_ms.saturating_add(ACTIVE_MS + 1));
+        let pq = self
+            .pq_off_since
+            .filter(|_| !self.closing)
+            .map(|since| since.saturating_add(crate::conn::PQ_WAIT_MS));
         [
+            pq,
             self.deadline,
             self.flow.stall_deadline(),
             self.flow.persist_due(),

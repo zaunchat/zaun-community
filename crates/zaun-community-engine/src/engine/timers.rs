@@ -18,6 +18,18 @@ impl Engine {
                 continue;
             };
             self.work.timers += 1;
+            let pq_gone = !conn.closing
+                && conn
+                    .pq_off_since
+                    .is_some_and(|since| now >= since.saturating_add(crate::conn::PQ_WAIT_MS));
+            if pq_gone {
+                // Post-quantum did not come back: closed as one without it ever is (ADR-0017).
+                conn.closing = true;
+                let id = conn.conn_id;
+                self.note(format!("connection {id}: no post-quantum; closing it"));
+                out.control.push(Control::Close(tref));
+                continue;
+            }
             if conn.deadline.is_some_and(|d| d <= now) {
                 let id = conn.conn_id;
                 if let Some(mut state) = self.conns.remove(&tref) {

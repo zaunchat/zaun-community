@@ -28,7 +28,11 @@ pub(crate) fn flush(conn: &mut ConnState, budget: usize, now: u64, out: &mut Eff
     let tail = "]}}";
     let room = budget.saturating_sub(WHOLE_PREFIX.len() + escaped_len(&head) + tail.len());
     let mut built = 0;
-    while conn.pushable(now) && !conn.flow.queue.is_empty() && conn.flow.fits(1) {
+    while conn.pushable(now)
+        && conn.quantum_safe()
+        && !conn.flow.queue.is_empty()
+        && conn.flow.fits(1)
+    {
         built += 1;
         let mut taken: Vec<Queued> = Vec::new();
         let mut size = 0;
