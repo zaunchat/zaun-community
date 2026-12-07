@@ -83,6 +83,7 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("message.edit", json!({"message_id": A, "content": "hi"})),
         ("message.delete", json!({"message_id": A})),
         ("message.history", json!({"limit": 1})),
+        ("message.search", json!({"content": "hello"})),
         ("reaction.add", json!({"message_id": A, "emoji": "👍"})),
         ("reaction.remove", json!({"message_id": A, "emoji": "👍"})),
         (
@@ -268,6 +269,7 @@ fn reserialize(command: &Command) -> Value {
         MessageEdit,
         MessageDelete,
         MessageHistory,
+        MessageSearch,
         ReactionAdd,
         ReactionRemove,
         InviteCreate,

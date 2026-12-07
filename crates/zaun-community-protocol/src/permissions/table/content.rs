@@ -60,6 +60,8 @@ pub(super) const ROWS: &[(&str, R)] = &[
         },
     ),
     ("message.history", ch(READ)),
+    // Each channel searched needs READ in it; the handler leaves out the others (§8.5).
+    ("message.search", MEMBER),
     (
         "reaction.add",
         R {

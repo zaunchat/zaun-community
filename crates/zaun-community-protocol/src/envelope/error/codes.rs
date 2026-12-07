@@ -65,6 +65,8 @@ impl ErrorBody {
         invite_invalid => InviteInvalid, "invitation is invalid";
         /// `BANNED`: sent once, then the session ends.
         banned => Banned, "member is banned";
+        /// `QUERY_TIMEOUT`: a search ran out of its time budget; nothing was returned.
+        query_timeout => QueryTimeout, "the search took too long; narrow it";
         /// `INTERNAL`: details are logged on the host, never sent.
         internal => Internal, "internal error";
     }

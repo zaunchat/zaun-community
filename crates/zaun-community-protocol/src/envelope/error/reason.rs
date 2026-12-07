@@ -74,6 +74,8 @@ pub enum RateCategory {
     Attachments,
     /// `history`.
     History,
+    /// `search`: `message.search` (§8.5).
+    Search,
     /// `sync`.
     Sync,
     /// `reactions`.

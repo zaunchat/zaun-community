@@ -24,6 +24,7 @@ fn read_only_commands_per_the_documented_rule() {
         "report.list",
         "moderation.lockdown.get",
         "message.history",
+        "message.search",
         "audit.list",
         "sync.ack",
         "sync.events",

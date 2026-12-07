@@ -28,6 +28,7 @@ pub enum ErrorCode {
     TimedOut,
     Banned,
     Busy,
+    QueryTimeout,
     ResyncRequired,
     Internal,
 }
@@ -39,7 +40,11 @@ impl ErrorCode {
     pub const fn is_recorded(self) -> bool {
         !matches!(
             self,
-            Self::Busy | Self::RateLimited | Self::Internal | Self::SlowmodeActive
+            Self::Busy
+                | Self::QueryTimeout
+                | Self::RateLimited
+                | Self::Internal
+                | Self::SlowmodeActive
         )
     }
 }
