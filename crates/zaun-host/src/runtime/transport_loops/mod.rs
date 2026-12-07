@@ -9,6 +9,8 @@ mod send;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+pub(crate) use gate::PQ_GRACE_FRAMES;
 pub use read::{Limits, read};
 pub(crate) use send::Out;
 pub use send::send;
