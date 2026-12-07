@@ -47,6 +47,14 @@ impl Writer {
         Ok(Self { conn })
     }
 
+    /// Installs `budget`'s progress handler on the write connection ([`crate::db::budget`]).
+    ///
+    /// # Errors
+    /// SQLite errors.
+    pub fn watch(&mut self, budget: &crate::db::budget::Budget) -> Result<(), DbError> {
+        Ok(budget.install(&mut self.conn)?)
+    }
+
     /// Runs `f` in one `BEGIN IMMEDIATE` transaction. Commits when `f` returns `Ok`; rolls
     /// back when it returns `Err` (or panics).
     ///

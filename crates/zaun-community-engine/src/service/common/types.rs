@@ -44,6 +44,10 @@ pub struct HostInfo {
     pub sources: crate::bot_source::SourceSlot,
     /// Live presence (§10.5), in memory only.
     pub presences: std::cell::RefCell<crate::service::presence::state::Presences>,
+    /// `message.search`'s budget on the writer connection (§8.5).
+    pub search: crate::db::budget::Budget,
+    /// What one search may spend.
+    pub search_limits: crate::db::budget::Limits,
 }
 
 /// The envelope fields a handler may need.
