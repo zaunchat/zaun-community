@@ -30,7 +30,7 @@ fn count(conn: &Connection, sql: &str) -> i64 {
 
 #[test]
 fn a_version_22_database_migrates_through_0023_0024_and_0025() {
-    assert_eq!(SCHEMA_VERSION, 25);
+    assert_eq!(SCHEMA_VERSION, 26);
     let (_dir, path) = common::temp_db();
     let c = common::community_id(1);
     let author = MemberId::random().unwrap();
@@ -91,8 +91,30 @@ fn a_version_22_database_migrates_through_0023_0024_and_0025() {
     }
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     let w = Writer::open(&path).unwrap();
-    assert_eq!(w.schema_version().unwrap(), 25);
+    assert_eq!(w.schema_version().unwrap(), 26);
     let conn = w.conn();
+    // 0026: `expressions` no longer requires a sticker's tag, and keeps its index and trigger.
+    let table: String = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE name = 'expressions'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!table.contains("tag IS NOT NULL"), "{table}");
+    for (kind, name) in [
+        ("index", "expressions_by_hash"),
+        ("trigger", "expressions_trash"),
+    ] {
+        let n: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = ?1 AND name = ?2",
+                [kind, name],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 1, "{kind} {name}");
+    }
     // 0023: the stored file stays kept, with no expiry.
     let (state, expires): (String, Option<i64>) = conn
         .query_row("SELECT state, expires_at FROM attachments", [], |r| {

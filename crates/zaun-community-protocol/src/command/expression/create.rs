@@ -21,7 +21,7 @@ pub struct Create {
     /// Stickers only: 1–100 scalars.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// Stickers only, required: a related Unicode emoji.
+    /// Stickers only, optional: a related Unicode emoji (one emoji when present).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
 }
@@ -50,11 +50,10 @@ impl Validate for Create {
                     return Err(BodyError::bad("name", "2-32 characters"));
                 }
                 super::description(self.description.as_ref())?;
-                let tag = self
-                    .tag
-                    .as_deref()
-                    .ok_or_else(|| BodyError::bad("tag", "missing"))?;
-                check::emoji("tag", tag)
+                match self.tag.as_deref() {
+                    Some(tag) => check::emoji("tag", tag),
+                    None => Ok(()),
+                }
             }
         }
     }

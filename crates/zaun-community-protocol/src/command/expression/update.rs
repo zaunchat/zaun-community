@@ -18,7 +18,7 @@ pub struct Update {
     /// A sticker's new description; `null` removes it.
     #[serde(default, skip_serializing_if = "Patch::is_keep")]
     pub description: Patch<String>,
-    /// A sticker's new tag.
+    /// A sticker's new tag; `null` removes it.
     #[serde(default, skip_serializing_if = "Patch::is_keep")]
     pub tag: Patch<String>,
 }
@@ -29,7 +29,6 @@ impl Validate for Update {
             return Err(BodyError::bad("body", "no field to update"));
         }
         check::not_null("name", &self.name)?;
-        check::not_null("tag", &self.tag)?;
         if let Some(name) = check::set(&self.name)
             && !sticker_name_ok(name)
         {

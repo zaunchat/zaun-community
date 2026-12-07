@@ -48,8 +48,10 @@ pub(crate) fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
         Patch::Clear => e.description = None,
         Patch::Set(d) => e.description = Some(d.clone()),
     }
-    if let Patch::Set(tag) = &body.tag {
-        e.tag = Some(tag.clone());
+    match &body.tag {
+        Patch::Keep => {}
+        Patch::Clear => e.tag = None,
+        Patch::Set(t) => e.tag = Some(t.clone()),
     }
     if e == old {
         return ok(&e);
