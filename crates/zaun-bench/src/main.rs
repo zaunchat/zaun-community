@@ -4,8 +4,9 @@
 //!
 //! ```text
 //! cargo run --release -p zaun-bench -- <scenario> <members> [posts]
-//!   scenario: setup | fanout | catchup | fanout-all | all | store   (default: all 10)
-//!   posts:    messages posted in each fan-out phase (in `store`: the seed) (default: 100)
+//!   scenario: setup | fanout | catchup | fanout-all | all | store | search   (default: all 10)
+//!   posts:    messages posted in each fan-out phase (in `store`: the seed; in `search`: the
+//!             messages loaded into the searched history) (default: 100)
 //! ```
 //!
 //! `fanout` runs with `K = min(N, 100)` members online; `catchup` adds the other `N - K`
@@ -14,6 +15,8 @@
 //! catch up when they view it, §10.5);
 //! `all` runs fan-out, catch-up and fan-out-all in one process. `store` posts `posts` messages
 //! within an hour from a few members, pages back through them and restarts the engine.
+//! `search` measures `message.send` with and without the search index, loads `posts` messages
+//! straight into `host.db`, reports the index's size and times typical searches.
 
 use crate::prelude::*;
 
@@ -24,7 +27,7 @@ mod simulation;
 #[cfg(test)]
 mod tests;
 
-use scenario::{catchup, fanout, store};
+use scenario::{catchup, fanout, search, store};
 use simulation::online::View;
 
 /// Errors end the run with a message; the benchmark has no recovery.
@@ -53,11 +56,11 @@ fn main() -> std::process::ExitCode {
 fn run(scenario: &str, n: usize, posts: usize, active_max: usize) -> Result<String> {
     if !matches!(
         scenario,
-        "setup" | "fanout" | "catchup" | "fanout-all" | "all" | "store"
+        "setup" | "fanout" | "catchup" | "fanout-all" | "all" | "store" | "search"
     ) || n == 0
     {
         return Err(
-            "usage: zaun-bench <setup|fanout|catchup|fanout-all|all|store> <members> [posts]"
+            "usage: zaun-bench <setup|fanout|catchup|fanout-all|all|store|search> <members> [posts]"
                 .into(),
         );
     }
@@ -99,6 +102,9 @@ fn run(scenario: &str, n: usize, posts: usize, active_max: usize) -> Result<Stri
     }
     if scenario == "store" {
         store::run(&mut sim, &members, posts, &mut report)?;
+    }
+    if scenario == "search" {
+        search::run(&mut sim, &members, posts, &mut report)?;
     }
     measure::profile::run(&sim, &mut report)?;
     let anomalies: u64 = sim.nodes.iter().map(|x| x.anomalies).sum();
