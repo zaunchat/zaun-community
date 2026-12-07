@@ -115,3 +115,8 @@ opt-level = 3
 # Keep this table for releases too: without it the graph holds a second protocol crate.
 [patch."https://github.com/zaunchat/zaun-community"]
 zaun-community-protocol = { path = "crates/zaun-community-protocol" }
+
+# TEMP: the local zaun-client fork (simplex-client) with AdoptUpload/ReleaseUpload; replace
+# with the pushed revision before merging.
+[patch."https://github.com/zaunchat/zaun-client"]
+simplex-client = { path = "../zaun-client-files" }
