@@ -23,6 +23,8 @@ mod store;
 mod tests;
 mod volume;
 
+pub(super) use files::CHAT_DB;
+
 pub(crate) use env::Env;
 pub(crate) use report::{Level, Report};
 pub(super) use run::doctor;

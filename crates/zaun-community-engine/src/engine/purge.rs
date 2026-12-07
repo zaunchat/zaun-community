@@ -7,10 +7,12 @@
 //! with their events, and the `communities` row last, in one transaction. `secure_delete`
 //! overwrites the freed cells; the `VACUUM` and WAL truncation after it leave no copy in free
 //! pages or in `host.db-wal`. Files outside `host.db` (attachments, bot storage) are the
-//! caller's: [`PurgeSummary::bots`] names the bots whose data to remove.
+//! caller's: [`PurgeSummary::bots`] names the bots whose data to remove, and
+//! [`PurgeSummary::attachments`] the attachments whose uploads the transport still holds (a
+//! relay-only file's adopted sender description) and must forget.
 
 use rusqlite::{Connection, OptionalExtension};
-use zaun_community_protocol::ids::{BotId, CommunityId};
+use zaun_community_protocol::ids::{AttachmentId, BotId, CommunityId};
 
 use crate::Engine;
 use crate::db::DbError;
@@ -43,6 +45,9 @@ pub struct PurgeSummary {
     pub rows: u64,
     /// Its bots, whose storage the caller removes (`bots/<bot_id>/`).
     pub bots: Vec<BotId>,
+    /// Its attachments, and those in the trash: the caller has the transport forget their
+    /// uploads (the sender descriptions of relay-only files it took over, and its own).
+    pub attachments: Vec<AttachmentId>,
     /// Whether the compaction after it completed (another reader can keep the WAL from
     /// emptying; [`Engine::compact`] then finishes the job).
     pub compacted: bool,
@@ -115,6 +120,15 @@ fn purge(tx: &Connection, c: CommunityId) -> Result<PurgeSummary, PurgeError> {
             Err(e) => Some(Err(e)),
         })
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let attachments = ids(
+        tx,
+        "SELECT attachment_id FROM attachments WHERE community_id = ?1 \
+         UNION SELECT attachment_id FROM attachment_trash WHERE community_id = ?1",
+        id,
+    )?
+    .into_iter()
+    .map(AttachmentId::from_bytes)
+    .collect();
     // Rows refer to each other within the community (members to members, the owner row);
     // every foreign key is checked once, at commit.
     tx.execute_batch("PRAGMA defer_foreign_keys = ON")?;
@@ -140,6 +154,19 @@ fn purge(tx: &Connection, c: CommunityId) -> Result<PurgeSummary, PurgeError> {
         community_id: c,
         rows,
         bots,
+        attachments,
         compacted: false,
     })
+}
+
+/// The 16-byte ids `sql` selects for community `id`; a malformed one is skipped.
+fn ids(tx: &Connection, sql: &str, id: &[u8]) -> rusqlite::Result<Vec<[u8; 16]>> {
+    let mut stmt = tx.prepare(sql)?;
+    let rows = stmt
+        .query_map([id], |r| r.get::<_, Vec<u8>>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|b| <[u8; 16]>::try_from(b).ok())
+        .collect())
 }

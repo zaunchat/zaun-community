@@ -7,7 +7,7 @@ use super::Report;
 use crate::prelude::*;
 
 /// The `simplex-client` store file in `simplex/` (`client/spawn.rs`, `STORE_FILE`).
-pub(super) const CHAT_DB: &str = "chat.db";
+pub(in crate::cli) const CHAT_DB: &str = "chat.db";
 /// The lock `simplex-client` 0.5 holds while a client has the store open
 /// (`client/spawn.rs`, `LOCK_FILE`).
 pub(super) const CHAT_DB_LOCK: &str = "chat.db.lock";

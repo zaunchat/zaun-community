@@ -3,11 +3,15 @@
 
 use std::path::Path;
 
+use zaun_community_engine::transport::FileRef;
 use zaun_community_protocol::ids::CommunityId;
 
+use super::doctor::CHAT_DB;
 use super::store::engine;
 use crate::files::{EXPRESSIONS, FOLDER};
+use crate::keys::passphrase::Passphrase;
 use crate::prelude::*;
+use crate::transport::SimplexTransport;
 
 /// Removes `dir` and everything in it; absent is fine.
 fn remove_tree(dir: &Path) -> Result<bool, HostError> {
@@ -22,7 +26,8 @@ fn remove_tree(dir: &Path) -> Result<bool, HostError> {
 }
 
 /// `zaun-host purge --community ID --yes`: deletes the community's rows, its stored
-/// attachment files and its bots' storage, then compacts `host.db`.
+/// attachment files and its bots' storage, then compacts `host.db`; its attachments' uploads
+/// leave the SimpleX store.
 pub(super) fn purge(config: &FileConfig, community: &str, yes: bool) -> Result<(), HostError> {
     let c = CommunityId::from_b64(community)
         .map_err(|_| HostError::Invalid("--community is not a community id"))?;
@@ -32,8 +37,30 @@ pub(super) fn purge(config: &FileConfig, community: &str, yes: bool) -> Result<(
         ));
     }
     let layout = config.layout();
+    // Read first, when there is a SimpleX store: a purge that could not open it to forget the
+    // community's uploads would delete nothing.
+    let store_dir = layout.simplex_dir();
+    let passphrase = if store_dir.join(CHAT_DB).exists() {
+        Some(Passphrase::resolve(config)?.0)
+    } else {
+        None
+    };
     let (_lock, mut engine) = engine(config)?;
     let summary = engine.purge_community(c)?;
+    // The SimpleX store still holds the uploads of its attachments: a relay-only file's
+    // adopted sender description (its keys) and the host's own upload of a kept one.
+    let files: Vec<FileRef> = summary
+        .attachments
+        .iter()
+        .map(|a| FileRef {
+            community: c,
+            attachment: *a,
+        })
+        .collect();
+    let uploads = match &passphrase {
+        Some(p) => SimplexTransport::forget_stored(&store_dir, p, &files)?,
+        None => 0,
+    };
     // The rows are gone; the files follow. A failure here leaves files no row names, which a
     // second purge cannot find, so it is reported with the paths to remove by hand.
     let files = layout.simplex_dir().join(FOLDER).join(c.to_b64());
@@ -45,9 +72,10 @@ pub(super) fn purge(config: &FileConfig, community: &str, yes: bool) -> Result<(
     }
     say!("purged community {}", c.to_b64());
     say!(
-        "  {} rows, {} bot(s) with their storage, its attachment files",
+        "  {} rows, {} bot(s) with their storage, its attachment files and {} upload(s) in the SimpleX store",
         summary.rows,
-        summary.bots.len()
+        summary.bots.len(),
+        uploads
     );
     if summary.compacted {
         say!("  host.db compacted, its WAL emptied");

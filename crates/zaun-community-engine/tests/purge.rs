@@ -93,9 +93,35 @@ fn a_purge_deletes_every_row_of_one_community_and_nothing_else() {
     let raw = Connection::open(&net.path).unwrap();
     assert!(!rows_of(&raw, g.as_bytes()).is_empty());
     let kept_before = rows_of(&raw, k.as_bytes());
+    // A deleted upload waits in the trash (a relay-only one with its sealed description).
+    raw.execute(
+        "INSERT INTO attachment_trash (community_id, attachment_id) VALUES (?1, ?2)",
+        rusqlite::params![g.as_bytes(), [8u8; 16]],
+    )
+    .unwrap();
+    let mut files_of: Vec<Vec<u8>> = raw
+        .prepare(
+            "SELECT attachment_id FROM attachments WHERE community_id = ?1 \
+             UNION SELECT attachment_id FROM attachment_trash WHERE community_id = ?1",
+        )
+        .unwrap()
+        .query_map([g.as_bytes()], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    files_of.sort();
+    assert!(!files_of.is_empty(), "{files_of:?}");
 
     let summary = net.engine.purge_community(g).unwrap();
     assert_eq!(summary.bots, [bot_id(&card)]);
+    // Their uploads are the caller's to forget at the transport.
+    let mut named: Vec<Vec<u8>> = summary
+        .attachments
+        .iter()
+        .map(|a| a.as_bytes().to_vec())
+        .collect();
+    named.sort();
+    assert_eq!(named, files_of);
     assert!(summary.compacted);
     assert!(summary.rows > 20, "{summary:?}");
     assert_eq!(

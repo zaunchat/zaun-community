@@ -4,7 +4,7 @@ use std::path::Path;
 
 use simplex_client::types::model::SenderDescription;
 use simplex_client::{ChatRef, Client, ClientBuilder, Request};
-use zaun_community_engine::transport::RelayFile;
+use zaun_community_engine::transport::{FileRef, RelayFile};
 use zeroize::Zeroizing;
 
 use super::{Port, ReceiveError, TransportError, TransportEvent, classify, wire};
@@ -93,6 +93,35 @@ impl SimplexTransport {
     /// Stops the client: the network closes and the store is saved; `events()` ends.
     pub fn close(&self) {
         self.client.close();
+    }
+
+    /// Forgets the uploads of `files` in the store on `store_dir` while no client runs on it
+    /// (`zaun-host purge`): a relay-only file's adopted sender description and the host's own
+    /// upload of a kept file leave the store, without starting the client (which would
+    /// take in messages nobody serves) and without deleting anything from the servers.
+    /// Returns how many the store held.
+    ///
+    /// # Errors
+    /// [`TransportError`] when the store is open elsewhere or does not open.
+    pub fn forget_stored(
+        store_dir: &Path,
+        passphrase: &Passphrase,
+        files: &[FileRef],
+    ) -> Result<usize, TransportError> {
+        let names: Vec<String> = files
+            .iter()
+            .flat_map(|f| {
+                [
+                    crate::files::relay::relay_name(*f),
+                    crate::files::upload_name(*f),
+                ]
+            })
+            .collect();
+        Client::builder(store_dir)
+            .key_zeroizing(Zeroizing::new(passphrase.expose().to_owned()))
+            .release_stored_uploads(&names)
+            .map(|released| released.len())
+            .map_err(|e| describe(&e))
     }
 }
 
@@ -214,6 +243,10 @@ impl Port for SimplexTransport {
         // A refusal says only that there is nothing to delete; the servers drop it in time.
         if self.adopt(upload, file_name, relay).is_ok() {
             let _ = self.client.delete_upload(upload);
+        } else {
+            // An adoption from before (its server since taken off the list) still holds the
+            // sender description: it leaves the store all the same.
+            let _ = self.client.release_upload(upload);
         }
     }
 
