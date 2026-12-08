@@ -81,6 +81,10 @@ fn rows() -> Vec<(&'static str, Scope, P, Option<P>)> {
         let name: &'static str = Box::leak(format!("expression.{verb}").into_boxed_str());
         out.push((name, Co, P::MANAGE_EMOJIS, None));
     }
+    // Avatars (§8.3): one's own with the nickname bit, another's with the moderator's.
+    out.push(("member.avatar.upload", Co, P::CHANGE_NICKNAME, None));
+    out.push(("member.avatar.set", Co, P::CHANGE_NICKNAME, None));
+    out.push(("member.avatar.reset", Co, P::MANAGE_NICKNAMES, None));
     for verb in ["create", "update", "delete", "list"] {
         let name: &'static str = Box::leak(format!("automod.rule.{verb}").into_boxed_str());
         out.push((name, Co, P::MANAGE_SAFETY, None));
