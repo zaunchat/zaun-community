@@ -3,8 +3,8 @@
 use crate::prelude::*;
 
 use crate::command::object::{
-    Component, Embed, Mentions, check_embeds, check_message_components, check_pictures,
-    component_attachments,
+    Component, Embed, Mentions, check_embeds, check_link_previews, check_message_components,
+    check_pictures, component_attachments,
 };
 use crate::ids::AttachmentId;
 use crate::limits::{ATTACHMENTS_PER_MESSAGE, MESSAGE_CONTENT};
@@ -104,6 +104,7 @@ impl MessageBody {
         check_message_components(components, v2)?;
         if whole {
             check_pictures(embeds, &self.attachments)?;
+            check_link_previews(content, embeds)?;
             for (field, id) in component_attachments(components) {
                 if !self.attachments.contains(&id) {
                     return Err(BodyError::bad(

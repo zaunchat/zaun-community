@@ -367,8 +367,9 @@ fn normalized(url: &str) -> Option<(String, String)> {
 }
 
 /// The `https://` links of `content`, normalised: each runs from `https://` (any case) to the
-/// next whitespace, `<`, `>` or `"`, less trailing punctuation (`.,;:!?'` and closing
-/// brackets), as in `<https://…>`, `(https://…)` or a link that ends a sentence.
+/// next whitespace, `<`, `>` or `"`, taken both whole and less trailing punctuation
+/// (`.,;:!?'` and closing brackets), so `(https://…)`, a link that ends a sentence and a
+/// link that ends in a bracket of its own (`…/Rust_(language)`) all count.
 fn content_links(content: &str) -> Vec<(String, String)> {
     let lower = content.to_ascii_lowercase();
     let mut out = Vec::new();
@@ -378,9 +379,12 @@ fn content_links(content: &str) -> Vec<(String, String)> {
         let len = content[start..]
             .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"'))
             .unwrap_or(content.len() - start);
-        let raw = content[start..start + len]
-            .trim_end_matches(['.', ',', ';', ':', '!', '?', '\'', ')', ']', '}']);
-        out.extend(normalized(raw));
+        let whole = &content[start..start + len];
+        let trimmed = whole.trim_end_matches(['.', ',', ';', ':', '!', '?', '\'', ')', ']', '}']);
+        out.extend(normalized(whole));
+        if trimmed != whole {
+            out.extend(normalized(trimmed));
+        }
         from = start + 8;
     }
     out

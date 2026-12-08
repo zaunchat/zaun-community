@@ -118,6 +118,23 @@ fn a_person_s_link_preview_with_its_picture_reaches_readers_and_history() {
         .unwrap();
     assert_eq!(shown["embeds"], json!([embed]));
     assert_eq!(shown["embeds"][0]["type"], "link");
+    // A link that ends in a bracket of its own, and one inside brackets.
+    for (content, url) in [
+        (
+            "see https://en.wikipedia.org/wiki/Rust_(programming_language)",
+            "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+        ),
+        ("(https://example.com/a)", "https://example.com/a"),
+    ] {
+        let mut embed = preview();
+        embed["url"] = json!(url);
+        ok(&send(
+            &mut f.members[0],
+            &mut net,
+            ch,
+            json!({"content": content, "embeds": [embed]}),
+        ));
+    }
     // A video names its provider and id, never an address; the link must be that site's.
     let mut video = preview();
     video["url"] = json!("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
