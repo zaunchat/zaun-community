@@ -47,6 +47,7 @@ pub fn body(event: &Event) -> serde_json::Result<Value> {
         E::BotUpdated(b) => v(b),
         E::BotRemoved(b) => v(b),
         E::CommandUpdated(b) => v(b),
+        E::CommandPermissionsUpdated(b) => v(b),
         E::InteractionCreated(b) => v(b),
         E::InteractionMessage(b) => v(b),
         E::InteractionModal(b) => v(b),

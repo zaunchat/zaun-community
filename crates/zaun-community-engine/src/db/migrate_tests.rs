@@ -17,12 +17,17 @@ fn table_exists(conn: &Connection, name: &str) -> bool {
 }
 
 #[test]
-fn versions_are_contiguous_from_one() {
-    for (i, m) in MIGRATIONS.iter().enumerate() {
-        assert_eq!(m.version as usize, i + 1, "{}", m.name);
+fn versions_increase_from_one() {
+    // Numbers are handed out to branches ahead of their merge, so a gap can stand until the
+    // branch holding it lands; each version still runs once, in order.
+    assert_eq!(MIGRATIONS.first().map(|m| m.version), Some(1));
+    for pair in MIGRATIONS.windows(2) {
+        assert!(pair[0].version < pair[1].version, "{}", pair[1].name);
+    }
+    for m in MIGRATIONS {
         assert!(m.name.starts_with(&format!("{:04}_", m.version)));
     }
-    assert_eq!(SCHEMA_VERSION as usize, MIGRATIONS.len());
+    assert_eq!(Some(SCHEMA_VERSION), MIGRATIONS.last().map(|m| m.version));
 }
 
 #[test]

@@ -148,6 +148,17 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0026_sticker_tag_optional",
         sql: include_str!("../../migrations/0026_sticker_tag_optional.sql"),
     },
+    // 0027–0030 belong to work on other branches; versions only have to increase.
+    Migration {
+        version: 31,
+        name: "0031_command_permissions",
+        sql: include_str!("../../migrations/0031_command_permissions.sql"),
+    },
+    Migration {
+        version: 32,
+        name: "0032_bot_logs",
+        sql: include_str!("../../migrations/0032_bot_logs.sql"),
+    },
 ];
 
 /// The newest schema version this binary knows.

@@ -124,7 +124,10 @@ impl Engine {
                     ..Reply::answer(json)
                 };
             }
-            Err(TxErr::Early(e)) => return error_reply(request_id, e),
+            Err(TxErr::Early(e)) => {
+                self.note_bot_refusal(session.binding, &env.kind, &e, now);
+                return error_reply(request_id, e);
+            }
             Err(TxErr::Internal(note)) => {
                 self.note(format!("{}: {note}", env.kind));
                 return error_reply(request_id, ErrorBody::internal());
@@ -154,6 +157,7 @@ impl Engine {
                 }
             }
         }
+        self.note_bot_refusal(session.binding, &env.kind, &failure, now);
         reply
     }
 }

@@ -31,6 +31,7 @@ const LOCAL_TABLES: &[&str] = &[
     "expression_uploads",
     "voice_participants",
     "interactions",
+    "bot_logs",
 ];
 
 /// `rate_counters` scopes keyed by a community id.

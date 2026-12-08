@@ -66,6 +66,8 @@ pub const TABLES: &[(&str, Kind)] = &[
     ("bot_packages", Kind::Packages),
     ("bots", Kind::Plain),
     ("app_commands", Kind::Plain),
+    // Who may use them (§8.14 "Command permissions"), by command id and bot-wide.
+    ("command_permissions", Kind::Plain),
     // Settings' values, secrets included: the bundle is encrypted.
     ("bot_config", Kind::Plain),
     // Direct messages (§8.15): after their channels and members.
@@ -96,6 +98,8 @@ pub const HOST_LOCAL: &[&str] = &[
     "voice_participants",
     // Interactions live 15 minutes and end with the host they started on (§8.14).
     "interactions",
+    // Bots' log entries are operational: they stay with the host that ran the bot (§8.13).
+    "bot_logs",
     // The search index (migration 0025) is derived from `messages`: an import rebuilds it, as
     // the importing host's triggers index each message it inserts.
     "message_search",

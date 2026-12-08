@@ -11,6 +11,7 @@ use crate::repo::bots::BotRow;
 use crate::service::bots::card::{card_for, load_effect, unload_effects};
 use crate::service::bots::events::{announce, announce_commands};
 use crate::service::bots::shared::{found, owner_community};
+use zaun_community_protocol::command::bot::{LogKind, LogLevel};
 
 /// `bot.enable` / `bot.disable`. Disabling stops a hosted bot, closes its connection and
 /// hides its commands; enabling (also after a crash) brings both back.
@@ -47,6 +48,21 @@ pub(crate) fn switch(
         announce_commands(ctx, c, &row, on)?;
     }
     let action = if on { "bot.enable" } else { "bot.disable" };
+    let by = if ctx.operator().is_some() {
+        "the host operator"
+    } else {
+        "the owner"
+    };
+    let (kind, level, text) = if on {
+        (LogKind::Enabled, LogLevel::Info, format!("enabled by {by}"))
+    } else {
+        (
+            LogKind::Disabled,
+            LogLevel::Warn,
+            format!("disabled by {by}"),
+        )
+    };
+    crate::service::bots::logs::note(ctx, c, row.bot_id, kind, level, &text)?;
     ctx.audit(
         action,
         ("member", Some(row.member_id.as_bytes().to_vec())),

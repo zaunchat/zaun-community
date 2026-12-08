@@ -21,6 +21,7 @@ pub(crate) mod options;
 pub(crate) mod original;
 pub(crate) mod original_delete;
 pub(crate) mod original_edit;
+pub(crate) mod permissions;
 pub(crate) mod post;
 pub(crate) mod reply;
 pub(crate) mod respond;
@@ -42,6 +43,8 @@ pub fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
     match command {
         C::CommandSet(b) => commands::set(ctx, b),
         C::CommandList(_) => commands::list(ctx),
+        C::CommandPermissionsGet(b) => permissions::get(ctx, b),
+        C::CommandPermissionsUpdate(b) => permissions::update(ctx, b),
         C::InteractionCreate(b) => create::create(ctx, b),
         C::InteractionRespond(b) => respond::respond(ctx, b),
         C::InteractionFollowup(b) => followup::followup(ctx, b),

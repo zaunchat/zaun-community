@@ -30,7 +30,7 @@ fn count(conn: &Connection, sql: &str) -> i64 {
 
 #[test]
 fn a_version_22_database_migrates_through_0023_0024_and_0025() {
-    assert_eq!(SCHEMA_VERSION, 26);
+    assert_eq!(SCHEMA_VERSION, 32);
     let (_dir, path) = common::temp_db();
     let c = common::community_id(1);
     let author = MemberId::random().unwrap();
@@ -91,7 +91,7 @@ fn a_version_22_database_migrates_through_0023_0024_and_0025() {
     }
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     let w = Writer::open(&path).unwrap();
-    assert_eq!(w.schema_version().unwrap(), 26);
+    assert_eq!(w.schema_version().unwrap(), 32);
     let conn = w.conn();
     // 0026: `expressions` no longer requires a sticker's tag, and keeps its index and trigger.
     let table: String = conn

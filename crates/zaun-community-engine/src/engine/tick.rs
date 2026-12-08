@@ -9,7 +9,7 @@
 pub(crate) use crate::service::membership::defaults::default_activity;
 
 use crate::Engine;
-use crate::repo::retention;
+use crate::repo::{bot_logs, retention};
 use crate::service::ratelimit::quota;
 use crate::transport::Effects;
 
@@ -37,6 +37,10 @@ impl Engine {
             }
             if let Err(e) = self.db.transaction(|tx| quota::prune(tx, now)) {
                 self.note(format!("rate counters: {e}"));
+            }
+            // Bot log entries keep 24 hours (§8.13 `bot.logs`).
+            if let Err(e) = self.db.transaction(|tx| bot_logs::sweep(tx, now)) {
+                self.note(format!("bot logs: {e}"));
             }
         }
         if now >= self.guard.next_pass_ms {

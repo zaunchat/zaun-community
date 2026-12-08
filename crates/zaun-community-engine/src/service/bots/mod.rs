@@ -9,6 +9,7 @@ pub(crate) mod get;
 pub(crate) mod grant;
 pub(crate) mod install;
 pub(crate) mod list;
+pub(crate) mod logs;
 pub(crate) mod member;
 pub(crate) mod package;
 pub(crate) mod register;
@@ -45,6 +46,7 @@ pub fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
         }
         Command::BotList(_) => return list::list(ctx),
         Command::BotGet(b) => return get::get(ctx, b.bot_id),
+        Command::BotLogs(b) => return logs::logs(ctx, b),
         _ => {}
     }
     let policy = policy(ctx)?;
