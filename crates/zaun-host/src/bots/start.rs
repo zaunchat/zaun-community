@@ -14,7 +14,7 @@ pub type LogLine = (zaun_community_protocol::ids::BotId, NewEntry);
 /// Hands log entries to the engine without waiting; gives them back when it cannot.
 pub type LogSender = Box<dyn Fn(Vec<LogLine>) -> Result<(), Vec<LogLine>> + Send>;
 
-/// The [`LogSender`] onto the engine's admin queue (`AdminJob::BotLogs`).
+/// The `LogSender` onto the engine's admin queue (`AdminJob::BotLogs`).
 pub fn log_sender(admin: Sender<crate::runtime::AdminJob>) -> LogSender {
     use crate::runtime::AdminJob;
     Box::new(
