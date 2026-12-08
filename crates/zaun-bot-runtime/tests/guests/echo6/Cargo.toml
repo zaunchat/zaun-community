@@ -1,0 +1,20 @@
+[package]
+name = "zaun-bot-test-echo6"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-only"
+
+# Not part of the zaun-community workspace: built for wasm32-wasip2 by the runtime's guest
+# tests (ZAUN_BOT_GUEST_TESTS=1).
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "0.57"
+
+[profile.release]
+opt-level = "s"
+strip = true
