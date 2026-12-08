@@ -39,6 +39,19 @@ pub(super) struct Owner {
 
 impl Owner {
     pub(super) fn send(&mut self, kind: &str, channel: Option<&str>, body: &Value) -> RequestId {
+        self.send_as(FRIEND, kind, channel, body)
+    }
+
+    /// Sends a command over contact `friend`: another member on the same fake port. What
+    /// the host sends that contact is read by [`Owner::pump`] too, but only its responses
+    /// are kept.
+    pub(super) fn send_as(
+        &mut self,
+        friend: i64,
+        kind: &str,
+        channel: Option<&str>,
+        body: &Value,
+    ) -> RequestId {
         let rid = RequestId::random().unwrap();
         let mut env = json!({"v": 1, "type": kind, "request_id": rid,
             "community_id": self.community, "body": body});
@@ -50,7 +63,7 @@ impl Owner {
             .into_messages();
         for text in messages {
             self.events
-                .send(TransportEvent::Frame(FRIEND, text))
+                .send(TransportEvent::Frame(friend, text))
                 .unwrap();
         }
         rid
@@ -61,7 +74,7 @@ impl Owner {
         let Ok(call) = self.calls.recv_timeout(wait) else {
             return false;
         };
-        let Call::Send(FRIEND, text) = call else {
+        let Call::Send(friend, text) = call else {
             return true;
         };
         let json = match classify(&text) {
@@ -75,6 +88,8 @@ impl Owner {
         let v: Value = serde_json::from_str(&json).unwrap();
         match v["type"].as_str() {
             Some("response") => self.responses.push(v),
+            // Another contact's events are not the owner's.
+            _ if friend != FRIEND => {}
             Some("events") => self
                 .received
                 .extend(v["body"]["events"].as_array().unwrap().iter().cloned()),
@@ -84,7 +99,18 @@ impl Owner {
     }
 
     pub(super) fn call(&mut self, kind: &str, channel: Option<&str>, body: Value) -> Value {
-        let rid = json!(self.send(kind, channel, &body));
+        self.call_as(FRIEND, kind, channel, body)
+    }
+
+    /// [`Owner::call`] over contact `friend` ([`Owner::send_as`]).
+    pub(super) fn call_as(
+        &mut self,
+        friend: i64,
+        kind: &str,
+        channel: Option<&str>,
+        body: Value,
+    ) -> Value {
+        let rid = json!(self.send_as(friend, kind, channel, &body));
         for _ in 0..POLLS {
             if let Some(i) = self.responses.iter().position(|r| r["request_id"] == rid) {
                 let resp = self.responses.remove(i);
