@@ -315,9 +315,8 @@ impl Runtime {
                     Ok(()) => {}
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                     Err(e) => {
-                        let _ = reports.try_send(RuntimeReport::Log {
+                        let _ = reports.try_send(RuntimeReport::Note {
                             bot_id: id,
-                            level: crate::report::LogLevel::Warn,
                             line: format!("storage not deleted: {e}"),
                         });
                     }

@@ -18,7 +18,7 @@ use crate::convert::inbound::interaction::interaction;
 use crate::convert::outbound::command::choice;
 use crate::imports::set_commands;
 use crate::instance::{Instance, Parts};
-use crate::report::{BotInput, LogLevel, RuntimeReport};
+use crate::report::{BotInput, RuntimeReport};
 
 /// Traps within [`TRAP_WINDOW`] that disable a bot.
 const TRAPS_TO_DISABLE: usize = 5;
@@ -212,9 +212,8 @@ impl Supervisor {
     }
 
     fn log(&self, line: &str) {
-        self.report(RuntimeReport::Log {
+        self.report(RuntimeReport::Note {
             bot_id: self.parts.bot_id.clone(),
-            level: LogLevel::Error,
             line: line.to_owned(),
         });
     }

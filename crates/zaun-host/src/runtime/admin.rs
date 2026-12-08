@@ -1,8 +1,10 @@
 //! Work for the engine thread that does not come from a connection: the operator's bot
-//! commands (`zaun-host bot …`) and the bot runtime's crash reports (ADR-0019).
+//! commands (`zaun-host bot …`), the bot runtime's crash reports and its bots' log entries
+//! (ADR-0019).
 
 use crossbeam_channel::Sender;
 use serde_json::Value;
+use zaun_community_engine::repo::bot_logs::NewEntry;
 use zaun_community_engine::{HostedBot, OperatorBotOp};
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::ids::{BotId, CommunityId};
@@ -14,6 +16,8 @@ pub enum AdminJob {
     LoadHosted,
     /// A bot crashed too often: mark it so and tell the members.
     Crashed(BotId),
+    /// Hosted bots' log entries, for `bot.logs` (specification §8.13).
+    BotLogs(Vec<(BotId, NewEntry)>),
     /// An operator command on a community's bots.
     Operator {
         /// The community.

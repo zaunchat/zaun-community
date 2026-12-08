@@ -6,6 +6,13 @@ use std::thread::JoinHandle;
 use crossbeam_channel::{Sender, bounded};
 use zaun_bot_runtime::{Runtime, RuntimeConfig};
 use zaun_community_engine::clock::Clock;
+use zaun_community_engine::repo::bot_logs::NewEntry;
+
+/// A bot's log entry on its way to the engine.
+pub type LogLine = (zaun_community_protocol::ids::BotId, NewEntry);
+
+/// Hands log entries to the engine without waiting; gives them back when it cannot.
+pub type LogSender = Box<dyn Fn(Vec<LogLine>) -> Result<(), Vec<LogLine>> + Send>;
 use zaun_community_protocol::keys::PublicKey;
 
 use super::bridge;
@@ -40,6 +47,9 @@ pub struct BotsSetup {
     pub review_timeout_ms: u64,
     /// Where crash reports go: the engine's admin queue.
     pub crashed: Box<dyn Fn(zaun_community_protocol::ids::BotId) + Send>,
+    /// Where log entries go for `bot.logs`: the engine's admin queue, never waiting. A full
+    /// queue hands them back, and the bridge tries again on its next timer.
+    pub log_entries: LogSender,
 }
 
 impl Bots {

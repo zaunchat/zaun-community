@@ -38,6 +38,8 @@ pub(in crate::bots) struct Bridge {
     pub(super) gap_warned: watch::Every,
     /// Review items handed to bots and not answered yet (`review.rs`).
     pub(super) reviews: super::review::Pending,
+    /// Log entries not yet handed to the engine (`reports.rs`).
+    pub(super) log_lines: Vec<crate::bots::start::LogLine>,
 }
 
 impl Bridge {
@@ -61,6 +63,7 @@ impl Bridge {
             busy_warned: watch::Every::default(),
             gap_warned: watch::Every::default(),
             reviews: super::review::Pending::default(),
+            log_lines: Vec::new(),
         }
     }
 
@@ -106,6 +109,7 @@ impl Bridge {
             self.flush_presence(bot);
         }
         self.check_stuck(now);
+        self.flush_logs();
     }
 
     /// Logs the interactions bots were handed and have not answered (`watch.rs`).

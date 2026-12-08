@@ -29,6 +29,7 @@ pub(super) fn start_bots(
         },
     };
     let crash_tx = admin.clone();
+    let logs_tx = admin.clone();
     let setup = crate::bots::BotsSetup {
         link,
         runtime,
@@ -38,6 +39,15 @@ pub(super) fn start_bots(
         voice_direct: config.bots.voice_direct,
         review_timeout_ms: config.bots.review_timeout_ms,
         crashed: Box::new(move |bot| drop(crash_tx.send(AdminJob::Crashed(bot)))),
+        log_entries: Box::new(
+            move |lines| match logs_tx.try_send(AdminJob::BotLogs(lines)) {
+                Ok(()) => Ok(()),
+                Err(e) => match e.into_inner() {
+                    AdminJob::BotLogs(lines) => Err(lines),
+                    _ => Ok(()),
+                },
+            },
+        ),
     };
     let bots = crate::bots::Bots::start(setup, log)?;
     drop(admin.send(AdminJob::LoadHosted));

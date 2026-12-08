@@ -145,6 +145,7 @@ impl Host {
             voice_direct: false,
             review_timeout_ms: 3_000,
             crashed: Box::new(|_| {}),
+            log_entries: Box::new(|_| Ok(())),
         };
         let bots = Bots::start(setup, log).unwrap();
         let admin = pipeline.admin().unwrap();

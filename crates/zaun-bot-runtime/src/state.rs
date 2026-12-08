@@ -45,6 +45,13 @@ impl LogSink {
             _ => (now, 0),
         };
         if used >= LOG_BUDGET.0 {
+            // The first line over budget says so; the rest of the window is silent.
+            if used == LOG_BUDGET.0 {
+                self.window = Some((start, used + 1));
+                let _ = self.reports.try_send(RuntimeReport::LogsDropped {
+                    bot_id: self.bot_id.clone(),
+                });
+            }
             return;
         }
         self.window = Some((start, used + 1));
@@ -166,5 +173,30 @@ impl WasiView for State {
             ctx: &mut self.wasi,
             table: &mut self.table,
         }
+    }
+}
+
+#[cfg(test)]
+mod log_tests {
+    use super::*;
+
+    #[test]
+    fn a_spent_budget_is_reported_once_per_window() {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let mut sink = LogSink::new("b".into(), tx);
+        for i in 0..LOG_BUDGET.0 + 50 {
+            sink.line(LogLevel::Info, &format!("{i}"));
+        }
+        let reports: Vec<_> = rx.try_iter().collect();
+        let lines = reports
+            .iter()
+            .filter(|r| matches!(r, RuntimeReport::Log { .. }))
+            .count();
+        let dropped = reports
+            .iter()
+            .filter(|r| matches!(r, RuntimeReport::LogsDropped { bot_id } if bot_id == "b"))
+            .count();
+        assert_eq!(lines, LOG_BUDGET.0 as usize);
+        assert_eq!(dropped, 1);
     }
 }
