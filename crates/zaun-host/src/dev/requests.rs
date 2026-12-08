@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use zaun_community_protocol::command::object::{CommandOption, OptionType};
@@ -11,6 +12,9 @@ use zaun_community_protocol::command::object::{CommandOption, OptionType};
 use super::options::{options, words};
 use super::session::Session;
 use super::setup::MEMBERS;
+
+/// How long a command waits for a bot still starting to register.
+const SLOW_START: Duration = Duration::from_secs(30);
 
 fn failed(message: impl Into<String>) -> Value {
     json!({"code": "DEV", "message": message.into()})
@@ -46,7 +50,9 @@ impl Session<'_> {
                 )
             }
             "config" => self.config(&arg),
-            "commands" => self.call(self.who(&arg), "command.list", None, &json!({})),
+            "commands" => self
+                .who(&arg)
+                .and_then(|w| self.call(w, "command.list", None, &json!({}))),
             "quit" => return false,
             other => Err(failed(format!("unknown request {other:?}"))),
         };
@@ -62,9 +68,12 @@ impl Session<'_> {
     }
 
     /// The member `arg.as` names (default "you").
-    fn who(&self, arg: &Value) -> usize {
+    fn who(&self, arg: &Value) -> Result<usize, Value> {
         let name = arg["as"].as_str().unwrap_or(MEMBERS[0]);
-        MEMBERS.iter().position(|m| *m == name).unwrap_or(0)
+        MEMBERS
+            .iter()
+            .position(|m| *m == name)
+            .ok_or_else(|| failed(format!("no member {name:?}: there is you and tester")))
     }
 
     /// The channel `arg.channel` names (default `#general`).
@@ -83,22 +92,31 @@ impl Session<'_> {
         if let Some(r) = arg.get("reply_to") {
             body["reply_to"] = r.clone();
         }
-        self.call(self.who(arg), "message.send", Some(&channel), &body)
+        let who = self.who(arg)?;
+        self.call(who, "message.send", Some(&channel), &body)
     }
 
     fn command(&mut self, arg: &Value) -> Result<Value, Value> {
-        let who = self.who(arg);
+        let who = self.who(arg)?;
         let channel = self.channel(arg)?;
         let name = arg["name"]
             .as_str()
             .ok_or_else(|| failed("command needs a name"))?;
         let name = name.trim_start_matches('/');
-        let list = self.call(who, "command.list", None, &json!({}))?;
-        let commands = list["commands"].as_array().cloned().unwrap_or_default();
-        let def = commands
-            .iter()
-            .find(|c| c["name"] == name && c["type"].as_u64().unwrap_or(1) == 1)
-            .ok_or_else(|| failed(format!("no command /{name}")))?;
+        let mut commands = self.commands(who)?;
+        let found = |list: &[Value]| {
+            list.iter()
+                .find(|c| c["name"] == name && c["type"].as_u64().unwrap_or(1) == 1)
+                .cloned()
+        };
+        // A bot that has not registered since it was loaded may still be compiling (a
+        // JavaScript one takes seconds): wait for it once.
+        if found(&commands).is_none() && self.registrations <= self.load_mark {
+            let mark = self.load_mark;
+            self.pump_until(|s| s.registrations > mark, SLOW_START);
+            commands = self.commands(who)?;
+        }
+        let def = found(&commands).ok_or_else(|| failed(format!("no command /{name}")))?;
         let opts = match arg.get("options") {
             Some(o) => o.clone(),
             None => {
@@ -117,6 +135,12 @@ impl Session<'_> {
         self.interact(who, &channel, json!({"type": 2, "data": data}))
     }
 
+    /// The slash commands member `who` sees.
+    fn commands(&mut self, who: usize) -> Result<Vec<Value>, Value> {
+        let list = self.call(who, "command.list", None, &json!({}))?;
+        Ok(list["commands"].as_array().cloned().unwrap_or_default())
+    }
+
     fn click(&mut self, arg: &Value) -> Result<Value, Value> {
         let message = arg["message_id"]
             .as_str()
@@ -130,7 +154,8 @@ impl Session<'_> {
             .ok_or_else(|| failed("click needs custom_id"))?;
         let values = arg.get("values").cloned().unwrap_or_else(|| json!([]));
         let data = json!({"message_id": message, "custom_id": custom_id, "values": values});
-        self.interact(self.who(arg), &channel, json!({"type": 3, "data": data}))
+        let who = self.who(arg)?;
+        self.interact(who, &channel, json!({"type": 3, "data": data}))
     }
 
     fn submit(&mut self, arg: &Value) -> Result<Value, Value> {
@@ -147,7 +172,8 @@ impl Session<'_> {
             .map(|(k, v)| json!({"custom_id": k, "value": v.as_str().map_or_else(|| v.to_string(), str::to_owned)}))
             .collect();
         let data = json!({"modal_id": modal, "custom_id": arg["custom_id"], "components": inputs});
-        self.interact(self.who(arg), &channel, json!({"type": 5, "data": data}))
+        let who = self.who(arg)?;
+        self.interact(who, &channel, json!({"type": 5, "data": data}))
     }
 
     /// `interaction.create` in `channel`, remembering where the interaction was made.

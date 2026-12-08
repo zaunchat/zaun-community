@@ -1,7 +1,7 @@
 //! `zaun-host dev`: a throwaway local community for bot developers (`zbot dev` drives it).
 //!
 //! The engine and the bot runtime run as in `run`, but the transport is in-process
-//! ([`port::DevPort`]): no SimpleX client starts, no relay or file server is contacted, and no
+//! (`dev::port::DevPort`): no SimpleX client starts, no relay or file server is contacted, and no
 //! real data directory is read or written (the state lives in a new temporary folder, or in a
 //! `--data` folder that is new, empty or marked by an earlier dev run). The community has
 //! `#general`, `#moderation` and a voice channel (signalling only), and two members, "you"

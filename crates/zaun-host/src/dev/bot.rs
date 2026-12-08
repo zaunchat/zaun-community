@@ -79,6 +79,7 @@ impl Session<'_> {
         let name = card["name"].as_str().unwrap_or("bot").to_owned();
         self.names.insert(member_id, name);
         let before = self.registrations;
+        self.load_mark = before;
         self.installed = Some(Installed {
             bot_id,
             bot,
@@ -116,6 +117,7 @@ impl Session<'_> {
             .package(&version, self.clock.now_ms())
             .map_err(|e| failed(e.to_string()))?;
         let before = self.registrations;
+        self.load_mark = before;
         let card = self.operator(OperatorBotOp::Update {
             bot: bot_id,
             package,

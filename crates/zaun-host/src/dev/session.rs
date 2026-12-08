@@ -55,6 +55,8 @@ pub struct Session<'a> {
     pub(super) installed: Option<Installed>,
     /// `command.updated` events of the installed bot so far (one per start, as it registers).
     pub(super) registrations: u64,
+    /// [`Session::registrations`] when the bot was last loaded.
+    pub(super) load_mark: u64,
     /// Loads so far (the `N` of each `-dev.N` version).
     pub(super) loads: u64,
     pub(super) clock: Arc<dyn Clock>,

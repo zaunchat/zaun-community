@@ -115,6 +115,7 @@ pub fn start<'a>(
         interaction_channels: HashMap::new(),
         installed: None,
         registrations: 0,
+        load_mark: 0,
         loads: 0,
         clock,
         out,

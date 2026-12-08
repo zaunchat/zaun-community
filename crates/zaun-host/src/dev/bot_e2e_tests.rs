@@ -180,27 +180,40 @@ fn a_reload_swaps_the_bot_and_keeps_its_storage() {
     }
     let dir = tempfile::tempdir().unwrap();
     let component = guest("echo");
-    let caps = json!({"storage_bytes": 4096});
+    // First without storage: `count` cannot keep anything.
     let bot = write(
         dir.path(),
         "echo.zbot",
-        &package_of(&component, "0.1.0", "1.0.0", &caps),
+        &package_of(&component, "0.1.0", "1.0.0", &json!({})),
     );
     let data = dir.path().join("state");
     let mut dev = Dev::start(bot.clone(), Some(data.clone()));
     let ready = dev.wait(|l| l.get("ready").is_some())["ready"].clone();
     assert_eq!(ready["bot"]["version"], "1.0.0-dev.1");
     let bot_id = ready["bot"]["bot_id"].clone();
-
     assert_eq!(dev.slash("count")["event"]["body"]["content"], "1");
-    assert_eq!(dev.slash("count")["event"]["body"]["content"], "2");
+    assert_eq!(dev.slash("count")["event"]["body"]["content"], "1");
 
-    // The same version rebuilt: still an update, of the same bot.
+    // A build asking for storage: granted without asking, and the same bot.
+    let caps = json!({"storage_bytes": 4096});
+    write(
+        dir.path(),
+        "echo.zbot",
+        &package_of(&component, "0.1.0", "1.0.0", &caps),
+    );
     let reloaded = dev.ask("reload", json!({"reload": bot.to_str().unwrap()}));
     assert_eq!(reloaded["ok"], true, "{reloaded}");
     assert_eq!(reloaded["result"]["version"], "1.0.0-dev.2");
     assert_eq!(reloaded["result"]["bot_id"], bot_id);
-    assert_eq!(reloaded["result"]["state"], "enabled");
+    assert_eq!(reloaded["result"]["state"], "enabled", "{reloaded}");
+    assert_eq!(reloaded["result"]["capabilities"]["storage_bytes"], 4096);
+    assert_eq!(dev.slash("count")["event"]["body"]["content"], "1");
+    assert_eq!(dev.slash("count")["event"]["body"]["content"], "2");
+
+    // The same build again: still an update of the same bot, and its storage stays.
+    let reloaded = dev.ask("reload", json!({"reload": bot.to_str().unwrap()}));
+    assert_eq!(reloaded["result"]["version"], "1.0.0-dev.3", "{reloaded}");
+    assert_eq!(reloaded["result"]["bot_id"], bot_id);
     assert_eq!(dev.slash("count")["event"]["body"]["content"], "3");
 
     // Another app is refused: reloading never replaces the bot under development.
@@ -210,6 +223,9 @@ fn a_reload_swaps_the_bot_and_keeps_its_storage() {
     let why = refused["error"]["message"].as_str().unwrap();
     assert!(why.contains("app_id changed"), "{why}");
     assert_eq!(dev.slash("count")["event"]["body"]["content"], "4");
+    // An unknown member is refused, not taken for "you".
+    let nobody = dev.ask("nobody", json!({"say": {"as": "mallory", "text": "hi"}}));
+    assert_eq!(nobody["ok"], false, "{nobody}");
     dev.stop();
     // `--data` is kept, marked as a dev folder.
     assert!(data.join(super::MARKER).is_file());
