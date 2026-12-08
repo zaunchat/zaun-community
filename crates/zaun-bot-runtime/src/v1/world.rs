@@ -1,12 +1,13 @@
 //! Which `zaun:bot` contract a component was built against.
 
 /// The contract versions this runtime runs, oldest first.
-pub const SUPPORTED_WORLDS: [&str; 5] = [
+pub const SUPPORTED_WORLDS: [&str; 6] = [
     "zaun:bot/bot@0.1.0",
     "zaun:bot/bot@0.2.0",
     "zaun:bot/bot@0.3.0",
     "zaun:bot/bot@0.4.0",
     "zaun:bot/bot@0.5.0",
+    "zaun:bot/bot@0.6.0",
 ];
 
 /// Which contract a component was built against.
@@ -17,12 +18,14 @@ pub(crate) enum World {
     V3,
     V4,
     V5,
+    V6,
 }
 
 impl World {
-    /// Built against the newest contract (0.5.0), whose event cases need no conversion.
+    /// Built against a contract whose event cases need no conversion: 0.5.0, or 0.6.0, which
+    /// added no event case.
     pub(crate) const fn is_newest(self) -> bool {
-        matches!(self, Self::V5)
+        matches!(self, Self::V5 | Self::V6)
     }
 
     /// The version of the `zaun:bot` interfaces `component` imports (an export's types come
@@ -43,6 +46,7 @@ impl World {
                 "0.3.0" => Self::V3,
                 "0.4.0" => Self::V4,
                 "0.5.0" => Self::V5,
+                "0.6.0" => Self::V6,
                 other => {
                     return Err(format!(
                         "built for zaun:bot@{other}; this host runs {}",

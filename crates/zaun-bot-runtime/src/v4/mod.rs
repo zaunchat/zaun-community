@@ -1,6 +1,7 @@
 //! Bots built against `zaun:bot@0.4.0` (wit/0.4.0/). 0.5.0 added `messages.bulk-delete`,
 //! `community.ban`, `unban`, `set-display-name` and the `audit` interface, and changed no
-//! function, so every 0.4.0 import is the 0.5.0 implementation under its `@0.4.0` name.
+//! function (nor did 0.6.0), so every 0.4.0 import is the current implementation under its
+//! `@0.4.0` name.
 //! Records differ: `message-updated` carries `message-event` (no `before`), and
 //! the cases 0.5.0 added do not exist ([`shapes`]; the runtime hands older bots those events
 //! as `other`, as before), and members have no custom status (in events, interactions and
@@ -17,7 +18,7 @@ pub(crate) fn add_to_linker(
     linker: &mut wasmtime::component::Linker<crate::state::State>,
 ) -> wasmtime::Result<()> {
     crate::v3::imports_at!(linker, "0.4.0");
-    Ok(())
+    old_members(linker, "zaun:bot/community@0.4.0")
 }
 
 /// Defines `get-member` and `list-members` in `community_name` (0.2.0 to 0.4.0), each

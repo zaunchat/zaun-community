@@ -1,10 +1,11 @@
 //! The 0.3.0 and 0.4.0 imports, defined under their `@0.3.0` or `@0.4.0` names and served by
-//! the 0.5.0 implementation. 0.5.0 changed no 0.3.0 type but `member` (custom status added),
-//! so every argument and result is the 0.5.0 Rust type as it is, except the members
-//! `get-member` and `list-members` return ([`crate::v4::old_members`]).
+//! the current implementation. Later versions changed no 0.3.0 type but `member` (custom status
+//! added in 0.5.0), so every argument and result is the current Rust type as it is, except the
+//! members `get-member` and `list-members` return ([`crate::v4::old_members`]).
 
-/// Adds every import of `$version` (`"0.3.0"` or `"0.4.0"`, which have the same imports) to
-/// `$linker`.
+/// Adds every import `$version` shares with 0.3.0 to `$linker`: all of 0.3.0's and 0.4.0's
+/// (which have the same imports) but `get-member` and `list-members`, whose members changed
+/// shape in 0.5.0; 0.5.0 adds those and its own new functions ([`crate::v5`]).
 macro_rules! imports_at {
     ($linker:expr, $version:literal) => {{
         use wasmtime::StoreContextMut;
@@ -107,7 +108,6 @@ macro_rules! imports_at {
             "list-open" => list_open();
             "close" => close(channel: String);
         });
-        crate::v4::old_members(linker, concat!("zaun:bot/community@", $version))?;
     }};
 }
 pub(crate) use imports_at;
@@ -117,5 +117,5 @@ pub(crate) fn add_to_linker(
     linker: &mut wasmtime::component::Linker<crate::state::State>,
 ) -> wasmtime::Result<()> {
     imports_at!(linker, "0.3.0");
-    Ok(())
+    crate::v4::old_members(linker, "zaun:bot/community@0.3.0")
 }

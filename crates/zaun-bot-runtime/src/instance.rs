@@ -69,12 +69,14 @@ pub(crate) fn linker(engine: &wasmtime::Engine) -> wasmtime::Result<Linker<State
     crate::v2::add_to_linker(&mut linker)?;
     crate::v3::add_to_linker(&mut linker)?;
     crate::v4::add_to_linker(&mut linker)?;
+    crate::v5::add_to_linker(&mut linker)?;
     Ok(linker)
 }
 
 /// A live instance's exports, by contract version.
 enum Exports {
-    V5(Bot),
+    /// 0.6.0, or 0.5.0 (the same exports and types).
+    Current(Bot),
     /// 0.4.0, or 0.3.0 (without `on-review`).
     V4(crate::v4::Exports),
     V2(crate::v2::Exports),
@@ -147,7 +149,7 @@ impl Instance {
             Ok(UpdateDeadline::Continue(ticks_for(left.min(wall_left))))
         });
         let bot = match parts.world {
-            World::V5 => Exports::V5(Bot::instantiate(
+            World::V6 | World::V5 => Exports::Current(Bot::instantiate(
                 &mut store,
                 &parts.component,
                 &parts.linker,
@@ -178,7 +180,7 @@ impl Instance {
         };
         let config = parts.config.clone();
         let registration = me.call(|bot, store| match bot {
-            Exports::V5(b) => b.call_init(store, &config),
+            Exports::Current(b) => b.call_init(store, &config),
             Exports::V4(b) => b.init(store, &config),
             Exports::V2(b) => b.init(store, &config),
             Exports::V1(b) => b.init(store, &config),
@@ -230,7 +232,7 @@ impl Instance {
 
     pub(crate) fn on_event(&mut self, e: &Event) -> wasmtime::Result<()> {
         self.call(|bot, store| match bot {
-            Exports::V5(b) => b.call_on_event(store, e),
+            Exports::Current(b) => b.call_on_event(store, e),
             Exports::V4(b) => b.on_event(store, e),
             Exports::V2(b) => b.on_event(store, e),
             Exports::V1(b) => b.on_event(store, e),
@@ -239,7 +241,7 @@ impl Instance {
 
     pub(crate) fn on_interaction(&mut self, i: &Interaction) -> wasmtime::Result<()> {
         self.call(|bot, store| match bot {
-            Exports::V5(b) => b.call_on_interaction(store, i),
+            Exports::Current(b) => b.call_on_interaction(store, i),
             Exports::V4(b) => b.on_interaction(store, i),
             Exports::V2(b) => b.on_interaction(store, i),
             Exports::V1(b) => b.on_interaction(store, i),
@@ -248,7 +250,7 @@ impl Instance {
 
     pub(crate) fn on_autocomplete(&mut self, i: &Interaction) -> wasmtime::Result<Vec<Choice>> {
         self.call(|bot, store| match bot {
-            Exports::V5(b) => b.call_on_autocomplete(store, i),
+            Exports::Current(b) => b.call_on_autocomplete(store, i),
             Exports::V4(b) => b.on_autocomplete(store, i),
             Exports::V2(b) => b.on_autocomplete(store, i),
             Exports::V1(b) => b.on_autocomplete(store, i),
@@ -257,7 +259,7 @@ impl Instance {
 
     pub(crate) fn on_timer(&mut self, id: u64, tag: &str) -> wasmtime::Result<()> {
         self.call(|bot, store| match bot {
-            Exports::V5(b) => b.call_on_timer(store, id, tag),
+            Exports::Current(b) => b.call_on_timer(store, id, tag),
             Exports::V4(b) => b.on_timer(store, id, tag),
             Exports::V2(b) => b.on_timer(store, id, tag),
             Exports::V1(b) => b.on_timer(store, id, tag),
@@ -266,7 +268,7 @@ impl Instance {
 
     pub(crate) fn on_voice_event(&mut self, e: &VoiceEvent) -> wasmtime::Result<()> {
         self.call(|bot, store| match bot {
-            Exports::V5(b) => b.call_on_voice_event(store, e),
+            Exports::Current(b) => b.call_on_voice_event(store, e),
             Exports::V4(b) => b.on_voice_event(store, e),
             Exports::V2(b) => b.on_voice_event(store, e),
             Exports::V1(b) => b.on_voice_event(store, e),
@@ -280,7 +282,7 @@ impl Instance {
         config: &[(String, String)],
     ) -> wasmtime::Result<bool> {
         self.call(|bot, store| match bot {
-            Exports::V5(b) => b.call_on_config_change(store, config).map(|()| true),
+            Exports::Current(b) => b.call_on_config_change(store, config).map(|()| true),
             Exports::V4(b) => b.on_config_change(store, config).map(|()| true),
             Exports::V2(b) => b.on_config_change(store, config).map(|()| true),
             Exports::V1(_) => Ok(false),
@@ -294,7 +296,7 @@ impl Instance {
         budget: Duration,
     ) -> wasmtime::Result<Option<Verdict>> {
         let reviews = match &self.bot {
-            Exports::V5(_) => true,
+            Exports::Current(_) => true,
             Exports::V4(b) => b.reviews(),
             Exports::V2(_) | Exports::V1(_) => false,
         };
@@ -302,7 +304,7 @@ impl Instance {
             return Ok(None);
         }
         self.call_within(budget, |bot, store| match bot {
-            Exports::V5(b) => b.call_on_review(store, item).map(Some),
+            Exports::Current(b) => b.call_on_review(store, item).map(Some),
             Exports::V4(b) => b.on_review(store, item),
             Exports::V2(_) | Exports::V1(_) => Ok(None),
         })

@@ -1,0 +1,426 @@
+package zaun:bot@0.6.0;
+
+/// Messages and reactions. Every call is an ordinary command on the bot's member, checked
+/// by the host's permission engine exactly as for any member.
+interface messages {
+    use types.{id, host-error, message, message-body, pinned-message, timestamp};
+
+    /// `message.send`. Returns the new message id.
+    send: func(channel-id: id, body: message-body, reply-to: option<id>) -> result<id, host-error>;
+    /// `message.edit` of one of the bot's messages.
+    edit: func(channel-id: id, message-id: id, body: message-body) -> result<_, host-error>;
+    /// `message.delete`.
+    delete: func(channel-id: id, message-id: id) -> result<_, host-error>;
+    /// `reaction.add`.
+    react: func(channel-id: id, message-id: id, emoji: string) -> result<_, host-error>;
+    /// `reaction.remove` of the bot's own reaction.
+    unreact: func(channel-id: id, message-id: id, emoji: string) -> result<_, host-error>;
+    /// `message.history`: up to `limit` (1-100) messages before `before`.
+    history: func(channel-id: id, before: option<u64>, limit: u32) -> result<list<message>, host-error>;
+    /// `message.bulk_delete`: up to 100 messages of `channel-id` at once (`MANAGE_MESSAGES`,
+    /// and above each author in the hierarchy; one `messages-bulk-deleted` event). Ids that
+    /// name no live message of the channel are skipped. Returns the ids deleted.
+    bulk-delete: func(channel-id: id, message-ids: list<id>) -> result<list<id>, host-error>;
+    /// `message.pin` (`VIEW_CHANNEL` + `PIN_MESSAGES` in the channel): pins a live message of
+    /// `channel-id` that the bot may read under the `message.history` rules (`NOT_FOUND`
+    /// otherwise). At most 250 pins per channel (`CONFLICT`, detail `limit_reached`); a system
+    /// message cannot be pinned (`CONFLICT`, detail `invalid_state`). Pinning a pinned message
+    /// changes nothing. The host posts the "pinned a message" notice for the bot.
+    pin: func(channel-id: id, message-id: id) -> result<_, host-error>;
+    /// `message.unpin`, as `pin`. Unpinning a message that is not pinned changes nothing.
+    unpin: func(channel-id: id, message-id: id) -> result<_, host-error>;
+    /// `channel.pins` (`VIEW_CHANNEL` + `READ_MESSAGE_HISTORY`): up to `limit` (1-50) pins of
+    /// `channel-id`, newest pin first, pinned before `before` (a `pinned-at`). The next page is
+    /// `before` the last one's `pinned-at`; an empty page is the end. Messages the bot may no
+    /// longer read are left out, and without `message_content` their content is empty as in
+    /// `history`.
+    pins: func(channel-id: id, before: option<timestamp>, limit: u32) -> result<list<pinned-message>, host-error>;
+    /// Uploads a file for the bot's next message (capability `attachments`). Returns the
+    /// attachment id to put in `message-body.attachments`.
+    upload: func(channel-id: id, name: string, mime: string, bytes: list<u8>) -> result<id, host-error>;
+    /// A direct message to member `member-id` (capability `dms`): opens the DM when needed,
+    /// then sends. Returns the DM's channel id and the message id.
+    dm: func(member-id: id, body: message-body) -> result<tuple<id, id>, host-error>;
+}
+
+/// Direct-message channels with members (capability `dms`, specification §8.15). The member
+/// decides: `FORBIDDEN` (`dms_closed`) when they turned DMs from bots off or closed this one.
+interface dms {
+    use types.{id, host-error, channel};
+
+    /// `dm.open`: the DM with `member-id`, created when there is none.
+    open: func(member-id: id) -> result<channel, host-error>;
+    /// `dm.close`: hides it from the bot's list.
+    close: func(channel-id: id) -> result<_, host-error>;
+    /// `dm.list`: the DMs the bot has open.
+    list-open: func() -> result<list<channel>, host-error>;
+}
+
+/// Answers to interactions (§8.14). Only the bot that received an interaction may answer it.
+interface interactions {
+    use types.{id, host-error, message-body, response};
+
+    /// The initial response, within 3 s (the runtime defers automatically at 2.5 s).
+    /// Returns the message id when the response created a channel message.
+    respond: func(interaction-id: id, response: response) -> result<option<id>, host-error>;
+    /// A follow-up message, within 15 minutes; at most 10.
+    followup: func(interaction-id: id, body: message-body) -> result<option<id>, host-error>;
+    /// Edits the original response (ends a deferred "thinking" state).
+    edit-original: func(interaction-id: id, body: message-body) -> result<_, host-error>;
+    /// Deletes the original response.
+    delete-original: func(interaction-id: id) -> result<_, host-error>;
+}
+
+/// The bot's application commands. `init`'s registration is applied at start; this replaces
+/// them at run time (`command.set`, bulk overwrite).
+interface commands {
+    use types.{host-error, application-command, registered-command};
+
+    set: func(commands: list<application-command>) -> result<list<registered-command>, host-error>;
+}
+
+/// Reads and moderation, all checked by the host against the bot's grants and permissions.
+interface community {
+    use types.{id, host-error, member, channel, role, timestamp};
+
+    /// Needs capability `members` for members the bot has not seen.
+    get-member: func(member-id: id) -> result<member, host-error>;
+    list-members: func(after: option<id>, limit: u32) -> result<list<member>, host-error>;
+    /// Channels and roles come from `sync.snapshot` (the channels the bot can see).
+    get-channel: func(channel-id: id) -> result<channel, host-error>;
+    list-channels: func() -> result<list<channel>, host-error>;
+    get-role: func(role-id: id) -> result<role, host-error>;
+    list-roles: func() -> result<list<role>, host-error>;
+    /// `member.roles.update`.
+    add-role: func(member-id: id, role-id: id) -> result<_, host-error>;
+    remove-role: func(member-id: id, role-id: id) -> result<_, host-error>;
+    /// `member.timeout`; `none` clears.
+    timeout: func(member-id: id, until: option<timestamp>, reason: option<string>) -> result<_, host-error>;
+    /// `member.update` of another member's display name (`MANAGE_NICKNAMES`, and above the
+    /// member in the hierarchy): 1-32 characters.
+    set-display-name: func(member-id: id, display-name: string) -> result<_, host-error>;
+    /// `member.kick`.
+    kick: func(member-id: id, reason: option<string>) -> result<_, host-error>;
+    /// `member.ban` (`BAN_MEMBERS`, and above the member in the hierarchy). The member's
+    /// messages from the last `delete-message-seconds` (at most 604 800, seven days) are
+    /// deleted too; `none` deletes none.
+    ban: func(member-id: id, reason: option<string>, delete-message-seconds: option<u32>) -> result<_, host-error>;
+    /// `member.unban` of the member's ban (`BAN_MEMBERS`, and above whoever banned them: a
+    /// bot cannot lift a ban made at its own position, its own bans included).
+    unban: func(member-id: id, reason: option<string>) -> result<_, host-error>;
+}
+
+/// The community's audit log (`audit.list`, specification §8.8). Needs the permission
+/// `VIEW_AUDIT_LOG`; entries about channels the bot cannot see are left out.
+interface audit {
+    use types.{id, host-error, audit-entry};
+
+    /// Up to `limit` (1-100) entries, newest first, older than `before`; only `action` (an
+    /// audit action such as `member.ban`) and only `actor` (a member id) when given.
+    %list: func(before: option<id>, limit: u32, action: option<string>, actor: option<id>) -> result<list<audit-entry>, host-error>;
+}
+
+/// Per-bot key-value storage, limited by the `storage_bytes` grant.
+interface storage {
+    use types.{host-error};
+
+    get: func(key: string) -> result<option<list<u8>>, host-error>;
+    /// `QUOTA_EXCEEDED` when the grant is used up.
+    set: func(key: string, value: list<u8>) -> result<_, host-error>;
+    delete: func(key: string) -> result<_, host-error>;
+    /// Keys starting with `prefix`, in order, after `after`, at most `limit` (≤ 1000).
+    list-keys: func(prefix: string, after: option<string>, limit: u32) -> result<list<string>, host-error>;
+}
+
+/// Outbound HTTPS to hosts in the bot's `network` grant. The request leaves from the host,
+/// so the remote server learns the host's address.
+///
+/// The `local_network` grant adds exact `host:port` addresses next to the host (a media
+/// server on the same machine, say), reached over `http://` or `https://`. Only those
+/// addresses skip the private-address refusal; the operator's ceiling decides whether any
+/// may be granted.
+interface http {
+    record request {
+        method: string,
+        url: string,
+        headers: list<tuple<string, string>>,
+        body: option<list<u8>>,
+        timeout-ms: option<u32>,
+    }
+
+    record response { status: u16, headers: list<tuple<string, string>>, body: list<u8> }
+
+    variant http-error {
+        /// The host (or `host:port`) is not in the bot's `network` or `local_network` grant,
+        /// or not in the operator's ceiling.
+        not-granted(string),
+        /// The name resolved to a loopback, private, link-local or reserved address, and the
+        /// address is not a `local_network` grant.
+        refused-address,
+        /// Malformed, or not `https://` (`http://` only for `local_network` addresses).
+        invalid-url,
+        timeout,
+        too-large,
+        transport(string),
+    }
+
+    fetch: func(req: request) -> result<response, http-error>;
+}
+
+/// Timers (capability `timers`). Each fires `on-timer` with its id and tag.
+interface timers {
+    use types.{host-error};
+
+    /// Fires once after `ms`.
+    after: func(ms: u64, tag: string) -> result<u64, host-error>;
+    /// Fires every `ms` (≥ 1000).
+    every: func(ms: u64, tag: string) -> result<u64, host-error>;
+    cancel: func(id: u64);
+}
+
+/// Voice channels (capability `voice`, ADR-0020). The host joins as the bot, end-to-end
+/// encrypted like any member, and plays audio for it in real time: the bot only says what to
+/// play. One stay per bot; `CONNECT` and `SPEAK` apply as for members. Nothing is transcoded,
+/// so audio is Opus: Ogg Opus files and streams (`.opus`, `.ogg` holding Opus), WebM Opus
+/// (`audio/webm`, YouTube's itag 251) on hosts that demux it, or Opus packets the bot makes.
+interface voice {
+    use types.{id, host-error};
+
+    /// Where a track's audio comes from.
+    variant source {
+        /// An `https://` Ogg Opus or WebM Opus file or stream (WebM where the host demuxes it;
+        /// elsewhere a `track-error`), fetched by the host under the bot's
+        /// `network` grant (the server learns the host's address) and played as it arrives.
+        /// `http://` and `https://` URLs to a `local_network` address are fetched the same
+        /// way, without leaving the host's machine or network.
+        url(string),
+        /// Ogg Opus bytes the bot already holds (≤ 16 MiB).
+        ogg(list<u8>),
+        /// Opus packets the bot pushes with `push`, until `end-stream`.
+        pushed,
+    }
+
+    /// Something to play.
+    record track {
+        source: source,
+        /// Shown in events and `state`.
+        title: option<string>,
+    }
+
+    enum player-status { idle, playing, paused, auto-paused }
+
+    /// What happens when a track ends: go on (`off`), play it again (`track`), or put it at
+    /// the end of the queue (`queue`).
+    enum loop-mode { off, track, queue }
+
+    record voice-state {
+        /// The voice channel the bot is in.
+        channel: option<id>,
+        status: player-status,
+        /// The current track's title.
+        current: option<string>,
+        /// The queued tracks' titles, in order (index 0 plays next).
+        queued: list<option<string>>,
+        /// What happens when a track ends.
+        loop-mode: loop-mode,
+        /// How far into the current track playback is, in ms (0 when idle). Paused time does
+        /// not count.
+        position-ms: u64,
+        /// The current track's length in ms, when known: `none` for live streams, pushed
+        /// audio, and files whose length the host cannot tell yet.
+        duration-ms: option<u64>,
+        /// The members in the bot's voice channel, the bot itself left out (empty when it is in
+        /// none). Empty means the bot is alone.
+        participants: list<id>,
+    }
+
+    /// What happened, for `on-voice-event`.
+    variant voice-event {
+        /// A track started (its title).
+        track-start(option<string>),
+        /// A track ended: played out, skipped, stopped or failed.
+        track-end(option<string>),
+        /// A track could not be read (the text names no URL).
+        track-error(string),
+        /// A member joined the bot's voice channel.
+        member-joined(id),
+        /// A member left it.
+        member-left(id),
+        /// The bot's stay ended (left, moved, disconnected, the host or relay went away).
+        ended(option<string>),
+        /// The last track played out with nothing queued (and no loop): the player is idle.
+        /// Not sent after `stop` or `leave`.
+        queue-ended,
+        /// The `audio` stream's buffer fell below its low-water mark: write more. The audio
+        /// still buffered, in ms. Sent again only after a write.
+        audio-low(u32),
+        /// The `audio` stream closed: drained after `close`, closed at once, or the stay ended.
+        audio-closed,
+    }
+
+    /// Joins voice channel `channel` (leaving another one first). Returns once media can
+    /// flow (at most about 10 s). `FORBIDDEN` without `voice`, `CONNECT` or `SPEAK`.
+    join: func(channel: id) -> result<_, host-error>;
+    /// Leaves; playback stops and the queue is cleared.
+    leave: func();
+    /// Plays `track` now, replacing the current one; the queue stays.
+    play: func(track: track) -> result<_, host-error>;
+    /// Adds `track` to the queue (≤ 100); returns the queue's length.
+    enqueue: func(track: track) -> result<u32, host-error>;
+    /// Ends the current track; the next one starts.
+    skip: func();
+    /// Ends the current track and clears the queue.
+    stop: func();
+    /// Removes the queued track at `index` (0 plays next); returns its title. `NOT_FOUND`
+    /// past the end.
+    remove: func(index: u32) -> result<option<string>, host-error>;
+    /// Moves the queued track at `from` to `to` (both 0-based); the tracks between shift.
+    /// `NOT_FOUND` past the end.
+    move: func(%from: u32, to: u32) -> result<_, host-error>;
+    /// Puts the queue in a random order (the current track keeps playing).
+    shuffle: func() -> result<_, host-error>;
+    /// Empties the queue; the current track keeps playing.
+    clear-queue: func() -> result<_, host-error>;
+    /// Sets what happens when a track ends (`off` when the bot joins).
+    set-loop: func(mode: loop-mode) -> result<_, host-error>;
+    /// Jumps to `ms` into the current track (past the end: the track ends). `UNSUPPORTED`
+    /// for live streams and pushed audio, and on hosts that cannot seek; `CONFLICT` when
+    /// nothing plays.
+    seek: func(ms: u64) -> result<_, host-error>;
+    /// Sets the playback volume, 0-200 % (100 when the bot joins; `BAD_REQUEST` above 200).
+    /// Changing it means decoding and re-encoding the Opus audio, so hosts without an Opus
+    /// encoder answer `UNSUPPORTED`: call it anyway and tell the member.
+    set-volume: func(percent: u16) -> result<_, host-error>;
+    pause: func();
+    resume: func();
+    /// Opus packets (2.5 to 120 ms each, ≤ 1000 bytes) for the current `pushed` track.
+    /// Returns the audio buffered, in ms; `BUSY` past 3 s, so push about as fast as it plays.
+    push: func(packets: list<list<u8>>) -> result<u32, host-error>;
+    /// The `pushed` track ends once its buffered packets have played.
+    end-stream: func();
+    /// Where the bot is and what it plays.
+    state: func() -> voice-state;
+}
+
+/// Low-level audio output (capability `voice`): the bot writes the audio itself, packet by
+/// packet or sample by sample, instead of naming tracks for the player. For synthesisers, text
+/// to speech, mixers, and bots that decode formats of their own. Output only: members' audio is
+/// never delivered to a bot.
+///
+/// One stream at a time, in the bot's voice channel. Opening it pauses the player (`voice`);
+/// closing it resumes the player. `voice-event.audio-low` asks for more, so a bot can write as
+/// it plays without timers.
+interface audio {
+    use types.{host-error};
+
+    /// PCM the host encodes to Opus.
+    record pcm-format {
+        /// 8000, 12000, 16000, 24000 or 48000 Hz (Opus's own rates; nothing is resampled).
+        sample-rate: u32,
+        /// 1 (mono) or 2 (stereo, interleaved left-right).
+        channels: u8,
+    }
+
+    /// How the bot's audio is encoded.
+    variant audio-format {
+        /// Opus packets (2.5-120 ms each, at most 1000 bytes), sent as they are.
+        opus,
+        /// Signed 16-bit PCM, encoded to Opus by the host: `UNSUPPORTED` on hosts without an
+        /// Opus encoder.
+        pcm(pcm-format),
+    }
+
+    record stream-options {
+        format: audio-format,
+        /// Send `audio-low` when less than this is buffered, in ms (20-2000; default 200).
+        low-water-ms: option<u32>,
+        /// Shown as the current title in `voice-state` while the stream plays.
+        title: option<string>,
+    }
+
+    /// Opens the stream in the bot's voice channel, pausing the player. `CONFLICT` when the
+    /// bot is in no voice channel or a stream is open; `UNSUPPORTED` for a format the host
+    /// cannot take; `BAD_REQUEST` for a rate, channel count or low-water mark out of range.
+    open: func(options: stream-options) -> result<_, host-error>;
+    /// Opus packets, for an `opus` stream. Returns the audio buffered, in ms; `BUSY` past 3 s.
+    write-opus: func(packets: list<list<u8>>) -> result<u32, host-error>;
+    /// Interleaved samples, for a `pcm` stream; any count (the host frames them). Returns the
+    /// audio buffered, in ms; `BUSY` past 3 s.
+    write-pcm: func(samples: list<s16>) -> result<u32, host-error>;
+    /// The audio written and not yet played, in ms (0 without a stream).
+    buffered-ms: func() -> u32;
+    /// Drops everything buffered at once, keeping the stream open (to interrupt speech).
+    clear: func() -> result<_, host-error>;
+    /// Closes the stream: once the buffer has played (`drain`), or at once. The player
+    /// resumes. Nothing happens without a stream.
+    close: func(drain: bool);
+}
+
+/// Bot output for the operator (`zaun-host bot logs`); rate-limited.
+interface log {
+    enum level { trace, debug, info, warn, error }
+
+    write: func(level: level, message: string);
+}
+
+/// The bot's own presence (specification §10.5) and custom status (§8.3), shown to every
+/// member next to its name: "Listening to lofi radio", "🎵 Type /play".
+interface presence {
+    use types.{host-error, timestamp, activity};
+
+    /// `invisible` looks offline to everyone.
+    enum status { online, idle, dnd, invisible }
+
+    /// Sets the bot's status and activity (`signal.presence`). The host shows changes at most
+    /// every 3 s: a later call within that time replaces an earlier one that has not gone out.
+    /// The bot is `online` without an activity when it starts.
+    set: func(status: status, activity: option<activity>);
+    /// Sets the custom status text and emoji (`member.status.set`), kept until `expires-at`
+    /// (or changed); `none` for both clears it.
+    set-status-text: func(text: option<string>, emoji: option<string>, expires-at: option<timestamp>) -> result<_, host-error>;
+}
+
+/// A Zaun bot. The host calls one export at a time.
+world bot {
+    import messages;
+    import interactions;
+    import commands;
+    import dms;
+    import community;
+    import storage;
+    import http;
+    import timers;
+    import voice;
+    import audio;
+    import log;
+    import presence;
+    import audit;
+
+    use types.{event, interaction, choice, registration, review-item, verdict};
+    use voice.{voice-event};
+
+    /// Called once per instance start with the bot's configuration: the keys its manifest
+    /// declares in `[config]`, each with the owner's value or else the declared default (keys
+    /// with neither are left out). Secret values are passed like any other.
+    export init: func(config: list<tuple<string, string>>) -> registration;
+    /// The owner changed the configuration while the bot runs: every value again, as for
+    /// `init`. The instance is not restarted and its commands stay registered.
+    export on-config-change: func(config: list<tuple<string, string>>);
+    /// A subscribed event (§9.2).
+    export on-event: func(event: event);
+    /// An application command, component click or modal submit.
+    export on-interaction: func(interaction: interaction);
+    /// Autocomplete: return up to 25 choices for the focused option.
+    export on-autocomplete: func(interaction: interaction) -> list<choice>;
+    /// A timer fired.
+    export on-timer: func(id: u64, tag: string);
+    /// Something happened in the bot's voice stay or player.
+    export on-voice-event: func(event: voice-event);
+    /// A member's post or edit, held until this bot (and every other review bot, in install
+    /// order) decides. Called only for a bot granted the `review` capability, for messages
+    /// in channels it can view; not for bots' messages or direct messages. Answer quickly:
+    /// the sender waits, and a bot that runs past the host's review timeout (3 s by
+    /// default) is skipped or blocks, as the community's `review_failure` says. Bots built
+    /// without this export (0.1.0-0.3.0) cannot hold `review`.
+    export on-review: func(item: review-item) -> verdict;
+}

@@ -1,10 +1,10 @@
-//! `zaun:bot/messages` → `message.*`, `reaction.*`, `attachment.upload`.
+//! `zaun:bot/messages` → `message.*`, `reaction.*`, `channel.pins`, `attachment.upload`.
 
 use crate::prelude::*;
 
 use super::message_id;
 use crate::bindings::zaun::bot::messages::Host;
-use crate::bindings::zaun::bot::types::{Message, MessageBody};
+use crate::bindings::zaun::bot::types::{Message, MessageBody, PinnedMessage};
 use crate::convert::inbound::message::message;
 use crate::convert::outbound::message::{body, edit_body};
 use crate::link::{host_error, parse_error};
@@ -91,6 +91,43 @@ impl Host for State {
             &answer,
             "message_ids",
         ))
+    }
+
+    fn pin(&mut self, channel_id: String, message_id: String) -> Result<(), HostError> {
+        let request = json!({ "message_id": message_id });
+        State::send(self, "message.pin", Some(&channel_id), &request).map(drop)
+    }
+
+    fn unpin(&mut self, channel_id: String, message_id: String) -> Result<(), HostError> {
+        let request = json!({ "message_id": message_id });
+        State::send(self, "message.unpin", Some(&channel_id), &request).map(drop)
+    }
+
+    fn pins(
+        &mut self,
+        channel_id: String,
+        before: Option<u64>,
+        limit: u32,
+    ) -> Result<Vec<PinnedMessage>, HostError> {
+        let request = Value::from(
+            Obj::new()
+                .set("limit", limit.clamp(1, 50))
+                .opt("before", before),
+        );
+        let answer = State::send(self, "channel.pins", Some(&channel_id), &request)?;
+        let list = answer
+            .get("pins")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        Ok(list
+            .iter()
+            .map(|p| PinnedMessage {
+                pinned_at: p.u64_of("pinned_at"),
+                pinned_by: p.str_of("pinned_by"),
+                message: message(p.get("message").unwrap_or(&Value::Null), &channel_id, 0, 0),
+            })
+            .collect())
     }
 
     fn upload(
