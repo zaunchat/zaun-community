@@ -51,6 +51,40 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        id: buildx
+
+      # The Dockerfile's cargo cache mounts (registry, git checkouts, target) live only in this
+      # runner's builder, so every build compiled every dependency again (about 6 of its
+      # 17–21 min). They are kept in the Actions cache and put back into the builder before
+      # the build: dependencies compile again only when Cargo.lock, the toolchain or the
+      # Dockerfile change. Saved from main only; pull requests and tags restore main's.
+      - name: Cargo cache (main saves it)
+        if: github.ref == 'refs/heads/main'
+        id: cargo-main
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: docker-cargo
+          key: docker-cargo-${{ matrix.slug }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'deploy/Dockerfile') }}
+          restore-keys: docker-cargo-${{ matrix.slug }}-
+      - name: Cargo cache (restored only)
+        if: github.ref != 'refs/heads/main'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: docker-cargo
+          key: docker-cargo-${{ matrix.slug }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'deploy/Dockerfile') }}
+          restore-keys: docker-cargo-${{ matrix.slug }}-
+      - name: Put the cargo cache into the builder
+        uses: reproducible-containers/buildkit-cache-dance@5422eac04292c961a382e0f584ea0f03ad9da723 # v3.4.0
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          cache-map: |
+            {
+              "docker-cargo/registry": "/usr/local/cargo/registry",
+              "docker-cargo/git": "/usr/local/cargo/git",
+              "docker-cargo/target": "/src/target"
+            }
+          # Taken back out only where it is saved: on main, when the key changed.
+          skip-extraction: ${{ github.ref != 'refs/heads/main' || steps.cargo-main.outputs.cache-hit == 'true' }}
 
       - name: Build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
