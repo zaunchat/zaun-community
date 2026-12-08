@@ -76,7 +76,7 @@ impl Engine {
         let ids: Vec<MemberId> = viewers.iter().map(|(m, _)| *m).collect();
         let floors = cache.floors(conn, c, ch, &ids)?;
 
-        // Rendered once; every recipient but a hosted bot shares it: one without
+        // Rendered once; every recipient but a bot shares it: one without
         // `message_content` gets it stripped, and an edit's text before it goes to bots only.
         let json: Arc<str> = render_event(&p.payload, Some(seq))?.into();
         let mentions = mentions_of(&p.payload);

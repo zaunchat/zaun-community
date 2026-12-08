@@ -3,7 +3,8 @@
 //! the bridge and the runtime. A helper bot's ban is refused until the operator grants
 //! `BAN_MEMBERS`; a moderator above it hears `member-banned` with the helper as the actor,
 //! lifts the ban, bans again and cannot lift its own ban (S4); it bulk-deletes the helper's
-//! messages, reads the audit log, and hears an edit with its text before and a voice join.
+//! messages, reads the audit log, the roles and the channels, renames the helper, and hears an
+//! edit with its text before and a voice join.
 //! Building the guests needs `wasm32-wasip2`, so this runs only with `ZAUN_BOT_GUEST_TESTS=1`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -25,7 +26,7 @@ fn basic() -> P {
 
 /// What the moderators ask for.
 fn moderator() -> P {
-    basic() | P::BAN_MEMBERS | P::MANAGE_MESSAGES | P::VIEW_AUDIT_LOG
+    basic() | P::BAN_MEMBERS | P::MANAGE_MESSAGES | P::VIEW_AUDIT_LOG | P::MANAGE_NICKNAMES
 }
 
 /// An unsigned 0.5.0 package of `component` as `app`, asking for `permissions`, every event,
@@ -187,6 +188,22 @@ fn moderation_bots_ban_unban_purge_and_hear_the_new_events() {
     assert!(
         audit.contains(&format!("member.ban:{c}")) && audit.contains(&format!("member.ban:{a}")),
         "{audit}"
+    );
+
+    // Roles and channels come from sync.snapshot; renaming a member below it works.
+    let roles = ask(&mut h, &mod_bot, &a, "roles", 0);
+    let roles: usize = roles.strip_prefix("roles ok ").unwrap().parse().unwrap();
+    assert!(roles >= 4, "@everyone and three managed roles: {roles}");
+    let channels = ask(&mut h, &mod_bot, &a, "channels", 0);
+    let channels: usize = channels
+        .strip_prefix("channels ok ")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(channels >= 1);
+    assert_eq!(
+        ask(&mut h, &mod_bot, &a, &format!("name {c}"), 0),
+        "name ok"
     );
 
     // An edit reaches it with the text before; a voice join with the member and channel.

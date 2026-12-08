@@ -83,7 +83,7 @@ pub(crate) fn for_bot(
 }
 
 /// `json` (a `message.updated` envelope) with `before`, the text before the edit (§8.13):
-/// for hosted bots only, which read the message whole. A payload that is not a JSON object
+/// for bots only (hosted or external), which read the message whole. A payload that is not a JSON object
 /// is returned unchanged.
 pub(crate) fn with_before(json: &str, before: &str) -> String {
     let Ok(mut env) = serde_json::from_str::<Value>(json) else {

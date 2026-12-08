@@ -150,7 +150,7 @@ pub struct SessionChanges {
     /// now; the engine hands it to the review bots after commit.
     pub(crate) hold: Option<Box<crate::service::review::state::Hold>>,
     /// Edits: each `message.updated` (community, channel, sequence) and the text before it,
-    /// which hosted bots that read the message whole get as `before` (§8.13). Kept in memory
+    /// which bots that read the message whole get as `before` (§8.13). Kept in memory
     /// until the event is distributed, never stored.
     pub(crate) edit_before: Vec<(CommunityId, ChannelId, u64, String)>,
 }
