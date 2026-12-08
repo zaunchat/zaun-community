@@ -89,6 +89,11 @@ pub fn request(ctx: &mut Ctx<'_>, body: &Request) -> Handled {
     };
     let mut member = MemberRecord::pending(member_id, hash, now);
     member.nickname = Some(body.profile.display_name.clone());
+    // AutoMod (§8.17): a name a blocking rule matches is replaced, never the join refused.
+    let automod = crate::service::automod::check::join(ctx, c, &body.profile.display_name)?;
+    if automod.as_ref().is_some_and(|a| a.renames()) {
+        member.nickname = Some(crate::service::automod::check::fallback_name(member_id));
+    }
     if !approval {
         member.joined_at = Some(now);
         member.state = if policy.probation_period_s > 0 {
@@ -109,6 +114,9 @@ pub fn request(ctx: &mut Ctx<'_>, body: &Request) -> Handled {
     connections::bind(ctx.tx, ctx.session.conn_id, c, member_id, now)?;
     ctx.changes.bind = Some((c, member_id));
     ctx.changes.consume_challenge = true;
+    if let Some(found) = automod {
+        found.act(ctx, c, member_id)?;
+    }
     if approval {
         let ttl = policy.pending_ttl_s.saturating_mul(1000);
         member_state::request(ctx.tx, c, member_id, None, now, now.saturating_add(ttl))?;

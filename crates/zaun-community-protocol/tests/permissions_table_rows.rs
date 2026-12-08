@@ -81,9 +81,10 @@ fn rows() -> Vec<(&'static str, Scope, P, Option<P>)> {
         let name: &'static str = Box::leak(format!("expression.{verb}").into_boxed_str());
         out.push((name, Co, P::MANAGE_EMOJIS, None));
     }
+    // AutoMod (§8.17): Discord's MANAGE_GUILD, this protocol's MANAGE_COMMUNITY.
     for verb in ["create", "update", "delete", "list"] {
-        let name: &'static str = Box::leak(format!("automod.rule.{verb}").into_boxed_str());
-        out.push((name, Co, P::MANAGE_SAFETY, None));
+        let name: &'static str = Box::leak(format!("automod.rules.{verb}").into_boxed_str());
+        out.push((name, Co, P::MANAGE_COMMUNITY, None));
     }
     out
 }

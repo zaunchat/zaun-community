@@ -1,7 +1,9 @@
 //! `message.edit` (specification §8.5), and the live-message lookup `message.delete` shares.
 
 use zaun_community_protocol::command::message::{Edit, Sequenced};
-use zaun_community_protocol::command::object::{assign_ids, check_message_components, flags};
+use zaun_community_protocol::command::object::{
+    AutomodSource, assign_ids, check_message_components, flags,
+};
 use zaun_community_protocol::event::MessageUpdated;
 use zaun_community_protocol::ids::MessageId;
 
@@ -9,6 +11,7 @@ use crate::prelude::*;
 use crate::repo::messages::MessageRecord;
 use crate::repo::{attachments, interactions, messages};
 use crate::review::ReviewKind;
+use crate::service::automod::check as automod;
 use crate::service::common::error::body_error;
 use crate::service::interactions::post::component_files;
 use crate::service::interactions::shared::bots_only;
@@ -35,7 +38,8 @@ pub(crate) fn live_message(
 /// message; removing them (`[]`) needs neither. The edited message must keep content, an
 /// attachment or an embed.
 ///
-/// A channel some review bot reads holds the edit for review first (§8.13 "Review").
+/// AutoMod checks the new version (§8.17), then a channel some review bot reads holds the
+/// edit for review (§8.13 "Review").
 ///
 /// # Errors
 /// `NOT_FOUND`, `FORBIDDEN`, `TIMED_OUT`, `BAD_REQUEST`, `PAYLOAD_TOO_LARGE`, `BLOCKED`,
@@ -89,6 +93,17 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
         return Err(ErrorBody::bad_request(Some("content")).into());
     }
     within_json_max(&body.content, embeds, components)?;
+    // AutoMod before any review bot (§8.17); a blocked edit leaves the message as it was.
+    let checked = automod::Message {
+        source: AutomodSource::Edit,
+        content: &body.content,
+        embeds,
+        mentions: body.mentions.as_ref(),
+        message_id: msg.message_id,
+    };
+    if let Some(blocked) = automod::message(ctx, &actor, &view, checked)? {
+        return crate::service::automod::refuse(ctx, blocked);
+    }
     let draft = || {
         let mentions_after = match &body.mentions {
             Some(m) => honoured_mentions(ctx, &actor, &chp, m.clone())?,

@@ -148,6 +148,26 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0026_sticker_tag_optional",
         sql: include_str!("../../migrations/0026_sticker_tag_optional.sql"),
     },
+    Migration {
+        version: 27,
+        name: "0027_placeholder",
+        sql: include_str!("../../migrations/0027_placeholder.sql"),
+    },
+    Migration {
+        version: 28,
+        name: "0028_placeholder",
+        sql: include_str!("../../migrations/0028_placeholder.sql"),
+    },
+    Migration {
+        version: 29,
+        name: "0029_placeholder",
+        sql: include_str!("../../migrations/0029_placeholder.sql"),
+    },
+    Migration {
+        version: 30,
+        name: "0030_automod",
+        sql: include_str!("../../migrations/0030_automod.sql"),
+    },
 ];
 
 /// The newest schema version this binary knows.
@@ -198,3 +218,7 @@ mod tests;
 #[cfg(test)]
 #[path = "migrate_0024_tests.rs"]
 mod migrate_0024_tests;
+
+#[cfg(test)]
+#[path = "migrate_0030_tests.rs"]
+mod migrate_0030_tests;

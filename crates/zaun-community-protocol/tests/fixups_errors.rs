@@ -44,9 +44,9 @@ fn unsupported_feature_accepts_static_and_dynamic_names() {
         serde_json::to_value(&dynamic).unwrap(),
         json!({"code": "UNSUPPORTED_FEATURE", "message": "feature not supported", "feature": "attachments"})
     );
-    let name = format!("{}.{}", "automod", "rule.create");
+    let name = format!("{}.{}", "verification", "request");
     let e = ErrorBody::unsupported_feature(name);
-    assert_eq!(e.extras.feature.as_deref(), Some("automod.rule.create"));
+    assert_eq!(e.extras.feature.as_deref(), Some("verification.request"));
 }
 
 fn command(kind: &str, body: &Value) -> Command {

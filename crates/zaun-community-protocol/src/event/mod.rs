@@ -10,13 +10,13 @@ mod parse;
 mod voice;
 
 pub use body::{
-    ActivityEntry, BotRemoved, ChannelActivity, ChannelCreated, ChannelDeleted, ChannelsReordered,
-    CommandsUpdated, DescriptorUpdated, DmClosed, EphemeralOp, ExpressionChanged,
-    ExpressionDeleted, FailReason, InteractionAutocomplete, InteractionFailed, InteractionMessage,
-    InteractionModal, MemberLeft, MemberRemoved, MemberRolesUpdated, MemberTimedOut,
-    MembershipUpdated, MessageCreated, MessageDeleted, MessageUpdated, MessagesBulkDeleted,
-    PresenceSignal, PresenceSignals, ReactionChanged, RemovalReason, RoleDeleted, RolesReordered,
-    TypingSignal, VisibilityReason,
+    ActivityEntry, AutomodAlert, AutomodRulesUpdated, BotRemoved, ChannelActivity, ChannelCreated,
+    ChannelDeleted, ChannelsReordered, CommandsUpdated, DescriptorUpdated, DmClosed, EphemeralOp,
+    ExpressionChanged, ExpressionDeleted, FailReason, InteractionAutocomplete, InteractionFailed,
+    InteractionMessage, InteractionModal, MemberLeft, MemberRemoved, MemberRolesUpdated,
+    MemberTimedOut, MembershipUpdated, MessageCreated, MessageDeleted, MessageUpdated,
+    MessagesBulkDeleted, PresenceSignal, PresenceSignals, ReactionChanged, RemovalReason,
+    RoleDeleted, RolesReordered, TypingSignal, VisibilityReason,
 };
 
 use crate::command::BodyError;
@@ -92,4 +92,8 @@ macros::events! {
     "expression.created" => ExpressionCreated(Box<ExpressionChanged>) [Member];
     "expression.updated" => ExpressionUpdated(Box<ExpressionChanged>) [Member];
     "expression.deleted" => ExpressionDeleted(ExpressionDeleted) [Member];
+    // AutoMod (§8.17): rule changes to the owner and MANAGE_COMMUNITY holders; an alert on
+    // the stream of the channel its rule names.
+    "automod.rules_updated" => AutomodRulesUpdated(Box<AutomodRulesUpdated>) [Member];
+    "automod.alert" => AutomodAlert(Box<AutomodAlert>) [Channel];
 }

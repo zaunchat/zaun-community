@@ -103,6 +103,11 @@ pub fn redeem(ctx: &mut Ctx<'_>, body: &Redeem) -> Handled {
     };
     let mut member = MemberRecord::pending(member_id, hash, now);
     member.nickname = Some(body.profile.display_name.clone());
+    // AutoMod (§8.17): a name a blocking rule matches is replaced, never the join refused.
+    let automod = crate::service::automod::check::join(ctx, c, &body.profile.display_name)?;
+    if automod.as_ref().is_some_and(|a| a.renames()) {
+        member.nickname = Some(crate::service::automod::check::fallback_name(member_id));
+    }
     member.invited_by_invite = Some(invite.invite_id);
     member.sponsor_member_id = invite.sponsored.then_some(invite.created_by);
     // Kept with the member, so they bind it at approval, in the resolver and the timers,
@@ -135,6 +140,9 @@ pub fn redeem(ctx: &mut Ctx<'_>, body: &Redeem) -> Handled {
     connections::bind(ctx.tx, ctx.session.conn_id, c, member_id, now)?;
     ctx.changes.bind = Some((c, member_id));
     ctx.changes.consume_challenge = true;
+    if let Some(found) = automod {
+        found.act(ctx, c, member_id)?;
+    }
     if approval {
         let expires = now.saturating_add(policy.pending_ttl_s.saturating_mul(1000));
         member_state::request(ctx.tx, c, member_id, Some(invite.invite_id), now, expires)?;

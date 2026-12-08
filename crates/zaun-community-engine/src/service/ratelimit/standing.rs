@@ -85,7 +85,11 @@ pub fn is_moderation(cmd: &C, standing: Standing) -> bool {
         | C::ReportReview(_)
         | C::ReportResolve(_)
         | C::MembershipApprove(_)
-        | C::MembershipReject(_) => true,
+        | C::MembershipReject(_)
+        | C::AutomodRulesList(_)
+        | C::AutomodRulesCreate(_)
+        | C::AutomodRulesUpdate(_)
+        | C::AutomodRulesDelete(_) => true,
         _ => false,
     }
 }

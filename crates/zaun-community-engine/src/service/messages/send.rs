@@ -2,7 +2,7 @@
 
 use zaun_community_protocol::command::message::{Send, Sent};
 use zaun_community_protocol::command::object::{
-    Component, Embed, check_pictures, flags, message_json_len_with,
+    AutomodSource, Component, Embed, check_pictures, flags, message_json_len_with,
 };
 use zaun_community_protocol::ids::{AttachmentId, MessageId};
 use zaun_community_protocol::limits::MESSAGE_JSON_MAX;
@@ -13,6 +13,7 @@ use crate::prelude::*;
 use crate::repo::attachments::{AttachmentRecord, State as AttachmentState};
 use crate::repo::{attachments, delivery, messages};
 use crate::review::ReviewKind;
+use crate::service::automod::check as automod;
 use crate::service::common::error::body_error;
 use crate::service::interactions::post::{Post, component_files, post};
 use crate::service::interactions::shared::bots_only;
@@ -37,8 +38,9 @@ pub(crate) fn has_link(text: &str) -> bool {
     text.contains("://") || text.to_ascii_lowercase().contains("www.")
 }
 
-/// `message.send`. Once every check passed, a channel some review bot reads is held for
-/// review instead of posted (§8.13 "Review": answered later, or `BLOCKED`).
+/// `message.send`. Once every check passed, AutoMod checks it (§8.17: `BLOCKED` when a rule
+/// blocks it), then a channel some review bot reads is held for review instead of posted
+/// (§8.13 "Review": answered later, or `BLOCKED`).
 ///
 /// # Errors
 /// `NOT_FOUND`, `FORBIDDEN`, `TIMED_OUT`, `SLOWMODE_ACTIVE`, `UNSUPPORTED_FEATURE`,
@@ -95,6 +97,17 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
         Some(pass) => pass.message_id,
         None => ctx.new_id(MessageId::random)?,
     };
+    // AutoMod before any review bot (§8.17): a block is answered now, its alerts kept.
+    let checked = automod::Message {
+        source: AutomodSource::Message,
+        content: &body.content,
+        embeds: &body.embeds,
+        mentions: body.mentions.as_ref(),
+        message_id: id,
+    };
+    if let Some(blocked) = automod::message(ctx, &actor, &view, checked)? {
+        return crate::service::automod::refuse(ctx, blocked);
+    }
     let draft = || {
         let d = Draft {
             kind: ReviewKind::Post,
