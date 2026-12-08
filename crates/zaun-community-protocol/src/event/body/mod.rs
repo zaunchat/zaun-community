@@ -18,7 +18,8 @@ pub use member::{
     PresenceSignal, PresenceSignals, RemovalReason, TypingSignal,
 };
 pub use message::{
-    MessageCreated, MessageDeleted, MessageUpdated, MessagesBulkDeleted, ReactionChanged,
+    MessageCreated, MessageDeleted, MessageUpdated, MessagesBulkDeleted, PinsUpdated,
+    ReactionChanged,
 };
 pub use structure::{
     ChannelCreated, ChannelDeleted, ChannelsReordered, DescriptorUpdated, RoleDeleted,

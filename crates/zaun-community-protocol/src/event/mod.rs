@@ -15,8 +15,8 @@ pub use body::{
     ExpressionDeleted, FailReason, InteractionAutocomplete, InteractionFailed, InteractionMessage,
     InteractionModal, MemberLeft, MemberRemoved, MemberRolesUpdated, MemberTimedOut,
     MembershipUpdated, MessageCreated, MessageDeleted, MessageUpdated, MessagesBulkDeleted,
-    PresenceSignal, PresenceSignals, ReactionChanged, RemovalReason, RoleDeleted, RolesReordered,
-    TypingSignal, VisibilityReason,
+    PinsUpdated, PresenceSignal, PresenceSignals, ReactionChanged, RemovalReason, RoleDeleted,
+    RolesReordered, TypingSignal, VisibilityReason,
 };
 
 use crate::command::BodyError;
@@ -37,6 +37,8 @@ macros::events! {
     "messages.bulk_deleted" => MessagesBulkDeleted(MessagesBulkDeleted) [Channel];
     "reaction.added" => ReactionAdded(ReactionChanged) [Channel];
     "reaction.removed" => ReactionRemoved(ReactionChanged) [Channel];
+    // Pins (§8.5): the channel stream, like the message events.
+    "channel.pins_updated" => PinsUpdated(PinsUpdated) [Channel];
     "community.updated" => CommunityUpdated(CommunityProfile) [Member];
     "community.descriptor_updated" => DescriptorUpdated(DescriptorUpdated) [Member];
     "channel.created" => ChannelCreated(Box<ChannelCreated>) [Member];

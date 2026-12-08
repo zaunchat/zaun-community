@@ -21,12 +21,14 @@ pub const WAITING_MASK: Permissions = Permissions::SEND_MESSAGES
     .union(Permissions::ADD_REACTIONS)
     .union(Permissions::CREATE_INVITE);
 
-/// What both participants of a `dm` channel may always do (specification §8.15).
+/// What both participants of a `dm` channel may always do (specification §8.15). Either may
+/// pin, as on Discord.
 pub const DM_GRANTS: Permissions = Permissions::VIEW_CHANNEL
     .union(Permissions::SEND_MESSAGES)
     .union(Permissions::READ_MESSAGE_HISTORY)
     .union(Permissions::ADD_REACTIONS)
-    .union(Permissions::USE_APPLICATION_COMMANDS);
+    .union(Permissions::USE_APPLICATION_COMMANDS)
+    .union(Permissions::PIN_MESSAGES);
 
 /// What a participant may do in a `dm` channel only when its roles grant it in the community.
 pub const DM_IF_GRANTED: Permissions = Permissions::EMBED_LINKS.union(Permissions::ATTACH_FILES);

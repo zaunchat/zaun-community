@@ -42,6 +42,10 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("reaction.added", reaction.clone()),
         ("reaction.removed", reaction),
         (
+            "channel.pins_updated",
+            json!({"message_id": A, "pinned": false}),
+        ),
+        (
             "community.updated",
             json!({"system_channel_id": null, "default_slowmode_s": 0}),
         ),

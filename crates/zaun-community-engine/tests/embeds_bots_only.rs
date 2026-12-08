@@ -1,7 +1,7 @@
-//! Embeds are for bots only, as components are (specification §8.5): a person's
-//! `message.send` or `message.edit` with embeds is `BAD_REQUEST{field:"embeds"}`, before any
-//! permission check, while a bot's goes through; removing embeds and links in content are
-//! unchanged.
+//! Embeds are for bots only, as components are (specification §8.5), but for one link
+//! preview (`link_previews.rs`): a person's `message.send` or `message.edit` with any other
+//! embed is `BAD_REQUEST{field:"embeds"}`, before any permission check, while a bot's goes
+//! through; removing embeds and links in content are unchanged.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod support;

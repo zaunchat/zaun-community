@@ -1,7 +1,9 @@
 //! `message.edit` (specification §8.5), and the live-message lookup `message.delete` shares.
 
 use zaun_community_protocol::command::message::{Edit, Sequenced};
-use zaun_community_protocol::command::object::{assign_ids, check_message_components, flags};
+use zaun_community_protocol::command::object::{
+    assign_ids, check_link_previews, check_message_components, flags,
+};
 use zaun_community_protocol::event::MessageUpdated;
 use zaun_community_protocol::ids::MessageId;
 
@@ -11,9 +13,10 @@ use crate::repo::{attachments, interactions, messages};
 use crate::review::ReviewKind;
 use crate::service::common::error::body_error;
 use crate::service::interactions::post::component_files;
-use crate::service::interactions::shared::bots_only;
 use crate::service::messages::mentions::{honoured_mentions, replace_on_edit};
-use crate::service::messages::send::{channel_of, embed_pictures, within_json_max};
+use crate::service::messages::send::{
+    channel_of, embed_pictures, embeds_of_sender, within_json_max,
+};
 use crate::service::review::item::{self, Draft};
 use crate::service::review::{flags as review_flags, hold};
 
@@ -44,7 +47,9 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
     let (view, msg) = live_message(ctx, body.message_id)?;
     let new_embeds = body.embeds.as_ref().is_some_and(|e| !e.is_empty());
     // Before the permission check, as in `message.send`.
-    bots_only(ctx, new_embeds, "embeds")?;
+    if let Some(embeds) = &body.embeds {
+        embeds_of_sender(ctx, embeds)?;
+    }
     let mut cond = Permissions::empty();
     if new_embeds {
         cond |= Permissions::SEND_MESSAGES | Permissions::EMBED_LINKS;
@@ -62,6 +67,10 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
     if msg.author != actor.id() {
         return Err(ErrorBody::forbidden(None, None).into());
     }
+    // A system message ("pinned a message") is the host's words, not its author's (§8.5).
+    if !msg.kind.is_default() {
+        return Err(ErrorBody::conflict(Reason::InvalidState).into());
+    }
     let c = ctx.community()?;
     let files = attachments::of_message(ctx.tx, c, msg.message_id)?;
     // Only new embeds are checked: stored ones passed when they were set.
@@ -77,6 +86,11 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
         component_files(new, &files)?;
     }
     let embeds = body.embeds.as_deref().unwrap_or(&msg.embeds);
+    // A link preview kept from before still previews a link of the new content (§8.5).
+    if body.embeds.is_none() {
+        check_link_previews(&body.content, embeds)
+            .map_err(|e| ServiceError::from(body_error(&e)))?;
+    }
     let components = new_components.as_deref().unwrap_or(&msg.components);
     let v2 = msg.wire_flags & flags::IS_COMPONENTS_V2 != 0;
     if v2 && (!body.content.is_empty() || !embeds.is_empty()) {

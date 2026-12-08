@@ -81,6 +81,9 @@ macros::commands! {
     "message.delete" => MessageDelete(message::Delete) -> message::Sequenced;
     "message.history" => MessageHistory(message::History) -> message::HistoryPage;
     "message.search" => MessageSearch(message::Search) -> message::SearchPage;
+    "message.pin" => MessagePin(message::Pin) -> Empty;
+    "message.unpin" => MessageUnpin(message::Unpin) -> Empty;
+    "channel.pins" => ChannelPins(message::Pins) -> message::PinsPage;
     "reaction.add" => ReactionAdd(message::ReactionAdd) -> Empty;
     "reaction.remove" => ReactionRemove(message::ReactionRemove) -> Empty;
     "attachment.upload" => AttachmentUpload(attachment::Upload) -> attachment::Uploading;

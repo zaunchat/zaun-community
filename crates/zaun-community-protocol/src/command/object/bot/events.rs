@@ -33,6 +33,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
             "channel.updated",
             "channel.deleted",
             "channel.reordered",
+            "channel.pins_updated",
         ],
     ),
     (
@@ -108,6 +109,7 @@ mod tests {
         let caps = Capabilities::default();
         let ev = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         assert!(wants(&ev(&["messages"]), &caps, "message.deleted"));
+        assert!(wants(&ev(&["channels"]), &caps, "channel.pins_updated"));
         assert!(wants(&ev(&["message.created"]), &caps, "message.created"));
         assert!(!wants(&ev(&["message.created"]), &caps, "message.updated"));
         assert!(!wants(&ev(&["*"]), &caps, "member.joined"));

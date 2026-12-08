@@ -50,6 +50,56 @@ pub struct Message {
     pub sticker_ids: Vec<crate::ids::ExpressionId>,
     /// Reaction counts.
     pub reactions: Vec<ReactionCount>,
+    /// A system message's kind; absent for an ordinary message.
+    #[serde(default, skip_serializing_if = "MessageKind::is_default")]
+    pub kind: MessageKind,
+    /// The message a system message is about (for `pin`, the pinned message); absent
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<MessageId>,
+    /// The message is pinned in its channel (§8.5 `message.pin`); absent when not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+}
+
+/// `kind` of a message (§8.5): an ordinary message, or one the host posts on a member's
+/// behalf to tell the channel what it did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageKind {
+    /// Written by its author (never on the wire: `kind` is then absent).
+    #[default]
+    Default,
+    /// "Pinned a message": its author pinned the message `reference` names. Empty
+    /// `content`; it cannot be edited or pinned.
+    Pin,
+}
+
+impl MessageKind {
+    /// Whether this is [`MessageKind::Default`], which is not written.
+    #[must_use]
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    pub const fn is_default(&self) -> bool {
+        matches!(self, Self::Default)
+    }
+
+    /// The stored form: `None` for an ordinary message.
+    #[must_use]
+    pub const fn as_stored(self) -> Option<&'static str> {
+        match self {
+            Self::Default => None,
+            Self::Pin => Some("pin"),
+        }
+    }
+
+    /// From the stored form; an unknown text reads as an ordinary message.
+    #[must_use]
+    pub fn from_stored(s: Option<&str>) -> Self {
+        match s {
+            Some("pin") => Self::Pin,
+            _ => Self::Default,
+        }
+    }
 }
 
 /// `mentions: {everyone, members, roles}` (§8.5).

@@ -227,5 +227,8 @@ pub fn message(
             .collect(),
         sticker_ids: crate::repo::expressions::stickers::of(conn, c, r.message_id)?,
         reactions,
+        kind: r.kind,
+        reference: r.reference,
+        pinned: crate::repo::pins::is_pinned(conn, c, r.message_id)?,
     })
 }

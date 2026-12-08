@@ -32,6 +32,7 @@ pub mod members;
 pub mod messages;
 pub(crate) mod moderation;
 pub mod overrides;
+pub mod pins;
 pub(crate) mod reactions;
 pub mod rejections;
 pub mod retention;

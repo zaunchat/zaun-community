@@ -2,7 +2,7 @@
 
 use zaun_community_protocol::command::message::{Send, Sent};
 use zaun_community_protocol::command::object::{
-    Component, Embed, check_pictures, flags, message_json_len_with,
+    Component, Embed, MessageKind, check_pictures, flags, message_json_len_with, person_may_send,
 };
 use zaun_community_protocol::ids::{AttachmentId, MessageId};
 use zaun_community_protocol::limits::MESSAGE_JSON_MAX;
@@ -49,9 +49,10 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
     if view.rec.kind == ChannelKind::Category {
         return Err(ErrorBody::bad_request(Some("channel_id")).into());
     }
-    // Embeds are for bots only, as components are (§8.5): refused before the permission
-    // check, so a person is never told it lacks `EMBED_LINKS`.
-    bots_only(ctx, !body.embeds.is_empty(), "embeds")?;
+    // A person sends at most one link preview; other embeds are for bots, as components are
+    // (§8.5): refused before the permission check, so a person is never told it lacks
+    // `EMBED_LINKS` for an embed it may not send at all.
+    embeds_of_sender(ctx, &body.embeds)?;
     let mut cond = if has_link(&body.content) {
         Permissions::EMBED_LINKS
     } else {
@@ -128,6 +129,8 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
             mentions,
             files,
             stickers: body.sticker_ids.clone(),
+            kind: MessageKind::Default,
+            reference: None,
         },
     )?;
     delivery::slowmode_touch(ctx.tx, actor.community, ch, actor.id(), ctx.now_ms)?;
@@ -137,6 +140,15 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
         sequence,
         timestamp: ctx.now_ms,
     })
+}
+
+/// What a sender may put in `embeds` (§8.5): a bot anything the body rules allow, a person
+/// nothing or one link preview (`type: "link"`).
+///
+/// # Errors
+/// `BAD_REQUEST{field: "embeds"}`.
+pub(crate) fn embeds_of_sender(ctx: &Ctx<'_>, embeds: &[Embed]) -> Result<(), ServiceError> {
+    bots_only(ctx, !person_may_send(embeds), "embeds")
 }
 
 /// The attachments `message.send` lists: each the sender's own upload to this channel,

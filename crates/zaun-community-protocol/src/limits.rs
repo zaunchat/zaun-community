@@ -55,6 +55,10 @@ pub const BULK_DELETE_MAX: usize = 1_000;
 pub const EMOJI_MAX_BYTES: usize = 64;
 /// Distinct reaction emoji per message.
 pub const REACTIONS_PER_MESSAGE: usize = 20;
+/// Pinned messages per channel (§8.5 `message.pin`): one more is `CONFLICT{limit_reached}`.
+pub const PINS_PER_CHANNEL: usize = 250;
+/// Page size: `channel.pins` (§8.5), and its default.
+pub const PINS_PAGE: usize = 50;
 /// Roles per community, including `@everyone`.
 pub const ROLES_PER_COMMUNITY: usize = 250;
 /// Roles per member.
@@ -192,6 +196,10 @@ pub const EMBED_FIELDS: usize = 25;
 pub const EMBED_FIELD_NAME: (usize, usize) = (1, 256);
 /// Embed field `value`, scalars.
 pub const EMBED_FIELD_VALUE: (usize, usize) = (1, 1_024);
+/// A link preview's (`type: "link"`) `description`, scalars (Discord's preview length).
+pub const LINK_DESCRIPTION: (usize, usize) = (1, 350);
+/// A link preview's `site_name`, scalars.
+pub const LINK_SITE_NAME: (usize, usize) = (1, 256);
 /// The text of all of a message's embeds together (titles, descriptions, field names and
 /// values, author names, footer texts), scalars.
 pub const EMBED_TEXT_TOTAL: usize = 6_000;

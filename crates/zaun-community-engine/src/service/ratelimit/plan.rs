@@ -88,6 +88,13 @@ pub fn charges(
             bill.add(me, K::Mentions, mention_count(b.mentions.as_ref()));
         }
         C::MessageDelete(_) => bill.messages(me, community, channel),
+        // A pin reaches every reader (`channel.pins_updated`, and its "pinned a message"),
+        // as a message does; unpinning likewise. Listing pins is a history read.
+        C::MessagePin(_) | C::MessageUnpin(_) => bill.messages(me, community, channel),
+        C::ChannelPins(_) => {
+            bill.add(me, K::History, 1);
+            bill.aggregate(community, K::History);
+        }
         C::ReactionAdd(_) | C::ReactionRemove(_) => {
             bill.add(me, K::Reactions, 1);
             bill.channel((community, channel), K::Reactions);

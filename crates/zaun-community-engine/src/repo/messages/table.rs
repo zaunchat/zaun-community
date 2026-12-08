@@ -2,7 +2,9 @@
 
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use zaun_community_protocol::command::object::{Component, Embed, InteractionMetadata, Mentions};
+use zaun_community_protocol::command::object::{
+    Component, Embed, InteractionMetadata, Mentions, MessageKind,
+};
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, MessageId};
 
 use crate::repo::sql;
@@ -44,10 +46,15 @@ pub struct MessageRecord {
     /// The mentions the host honoured. On insert `everyone` sets [`FLAG_MENTION_EVERYONE`];
     /// on read it comes from that bit.
     pub mentions: Mentions,
+    /// A system message's kind (§8.5); [`MessageKind::Default`] for an ordinary one.
+    pub kind: MessageKind,
+    /// The message a system message is about.
+    pub reference: Option<MessageId>,
 }
 
 pub(crate) const COLUMNS: &str = "message_id, channel_id, created_seq, author_member_id, content, reply_to, \
-    flags, policy_rev, created_at, edited_at, embeds, wire_flags, components, interaction_metadata, mentions";
+    flags, policy_rev, created_at, edited_at, embeds, wire_flags, components, interaction_metadata, mentions, \
+    kind, reference";
 
 /// The `embeds` column: a JSON array, NULL when there are none.
 pub(crate) fn embeds_column(embeds: &[Embed]) -> rusqlite::Result<Option<String>> {
@@ -75,7 +82,7 @@ pub(crate) fn embeds_of(row: &Row<'_>, idx: usize) -> rusqlite::Result<Vec<Embed
 pub fn insert(conn: &Connection, c: CommunityId, rec: &MessageRecord) -> rusqlite::Result<()> {
     conn.prepare_cached(&format!(
         "INSERT INTO messages (community_id, {COLUMNS}) VALUES \
-             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"
+             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)"
     ))?
     .execute(params![
         c.as_bytes(),
@@ -94,6 +101,8 @@ pub fn insert(conn: &Connection, c: CommunityId, rec: &MessageRecord) -> rusqlit
         crate::repo::messages::parts::components_column(&rec.components)?,
         crate::repo::messages::parts::metadata_column(rec.interaction_metadata.as_deref())?,
         crate::repo::messages::mentions::mentions_column(&rec.mentions)?,
+        rec.kind.as_stored(),
+        rec.reference.as_ref().map(MessageId::as_bytes),
     ])?;
     Ok(())
 }
@@ -182,5 +191,7 @@ pub(crate) fn decode(row: &Row<'_>) -> rusqlite::Result<MessageRecord> {
         components: crate::repo::messages::parts::components_of(row, 12)?,
         interaction_metadata: crate::repo::messages::parts::metadata_of(row, 13)?,
         mentions: crate::repo::messages::mentions::mentions_of(row, 14, flags)?,
+        kind: MessageKind::from_stored(row.get::<_, Option<String>>(15)?.as_deref()),
+        reference: sql::opt_id(row, 16)?,
     })
 }

@@ -53,8 +53,8 @@ pub use component::{
     component_attachments, find_interactive, modal_inputs,
 };
 pub use embed::{
-    Embed, EmbedAuthor, EmbedField, EmbedFooter, check_embeds, check_pictures, message_json_len,
-    message_json_len_with,
+    Embed, EmbedAuthor, EmbedField, EmbedFooter, EmbedType, EmbedVideo, VideoKind, check_embeds,
+    check_link_previews, check_pictures, message_json_len, message_json_len_with, person_may_send,
 };
 pub use expression::{Expression, ExpressionKind};
 pub use interaction::{
@@ -65,7 +65,9 @@ pub use invite::{AdmissionOverrides, InviteLink, InviteSummary, InviteUse};
 pub use lockdown::{Lockdown, LockdownPublic, LockdownView, Restriction};
 pub use media::MediaHints;
 pub use member::{Admission, AdmissionVia, Ban, Member};
-pub use message::{Attachment, Availability, Mentions, Message, ReactionCount, UploadFailure};
+pub use message::{
+    Attachment, Availability, Mentions, Message, MessageKind, ReactionCount, UploadFailure,
+};
 pub use presence::{Activity, ActivityType};
 pub use report::{
     Evidence, Outcome, Report, ReportCategory, ReportStatus, ReportTarget, Resolution,

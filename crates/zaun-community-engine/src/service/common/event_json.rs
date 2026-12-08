@@ -18,6 +18,7 @@ pub fn body(event: &Event) -> serde_json::Result<Value> {
         E::MessageDeleted(b) => v(b),
         E::MessagesBulkDeleted(b) => v(b),
         E::ReactionAdded(b) | E::ReactionRemoved(b) => v(b),
+        E::PinsUpdated(b) => v(b),
         E::CommunityUpdated(b) => v(b),
         E::DescriptorUpdated(b) => v(b),
         E::ChannelCreated(b) => v(b),

@@ -29,7 +29,7 @@ fn samples() -> Vec<(&'static str, Value)> {
     vec![
         (
             "message.created",
-            json!({"message_id": A, "author_id": A, "content": "hi"}),
+            json!({"message_id": A, "author_id": A, "content": "", "kind": "pin", "reference": A}),
         ),
         (
             "message.updated",
@@ -44,6 +44,10 @@ fn samples() -> Vec<(&'static str, Value)> {
         (
             "reaction.removed",
             json!({"message_id": A, "emoji": "👍", "member_id": A}),
+        ),
+        (
+            "channel.pins_updated",
+            json!({"message_id": A, "pinned": true, "pinned_at": 1, "pinned_by": A}),
         ),
         (
             "community.updated",
