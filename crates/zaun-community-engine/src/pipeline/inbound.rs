@@ -178,6 +178,8 @@ impl Engine {
             self.charge_commands(tref, &env.kind, now)
         };
         if let Err(e) = charge {
+            let binding = self.conns.get(tref).and_then(|c| c.binding);
+            self.note_bot_refusal(binding, &env.kind, &e, now);
             self.respond(tref, &ResponseEnvelope::error(Some(request_id), e), out);
             return;
         }

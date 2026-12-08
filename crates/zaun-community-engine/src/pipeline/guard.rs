@@ -13,6 +13,9 @@ pub(crate) struct Guard {
     pub signals: crate::service::signals::state::Signals,
     /// When the membership timers and sweeps run next.
     pub next_pass_ms: u64,
+    /// When each bot's refusal of each kind (`FORBIDDEN`, `RATE_LIMITED`) was last noted in
+    /// its log: one entry per window, so a looping bot cannot push its history out.
+    pub bot_refusals: std::collections::HashMap<(zaun_community_protocol::ids::BotId, bool), u64>,
 }
 
 impl Engine {

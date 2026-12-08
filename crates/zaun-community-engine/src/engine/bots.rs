@@ -14,6 +14,9 @@ use crate::repo::{bot_logs, bots, connections};
 use crate::service::bots as svc;
 use crate::transport::{Control, Effects, TransportRef};
 
+/// How often one bot's refusals of one kind are noted in its log at most.
+pub(crate) const REFUSAL_NOTE_MS: u64 = 10_000;
+
 /// A hosted bot as the host's registry update check sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostedBot {
@@ -117,7 +120,8 @@ impl Engine {
     }
 
     /// A bot's command was refused for want of a permission or a grant (`FORBIDDEN`), or hit
-    /// a rate limit: a host note in the bot's log. Anyone else's refusal is no bot's concern.
+    /// a rate limit: a host note in the bot's log, at most one of each per
+    /// [`REFUSAL_NOTE_MS`]. Anyone else's refusal is no bot's concern.
     pub(crate) fn note_bot_refusal(
         &mut self,
         binding: Option<(CommunityId, MemberId)>,
@@ -136,6 +140,16 @@ impl Engine {
         let Ok(Some(row)) = bots::of_member(self.db.conn(), c, m) else {
             return;
         };
+        let key = (row.bot_id, what == LogKind::RateLimited);
+        if self
+            .guard
+            .bot_refusals
+            .get(&key)
+            .is_some_and(|at| now.saturating_sub(*at) < REFUSAL_NOTE_MS)
+        {
+            return;
+        }
+        self.guard.bot_refusals.insert(key, now);
         let detail = serde_json::to_string(e).unwrap_or_default();
         let entry = bot_logs::NewEntry {
             at: now,

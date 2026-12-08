@@ -48,6 +48,9 @@ impl Engine {
             self.lockdown_expiry(now);
             self.membership_timers(now, out);
             self.guard.limiter.sweep(now);
+            self.guard
+                .bot_refusals
+                .retain(|_, at| now.saturating_sub(*at) < crate::engine::bots::REFUSAL_NOTE_MS);
             self.guard.signals.sweep(now);
             self.host.presences.borrow_mut().sweep(now);
             self.voice_sweep(now);

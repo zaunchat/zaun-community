@@ -249,3 +249,42 @@ fn uninstalling_the_bot_purges_its_log() {
         "logs never leave the host"
     );
 }
+
+/// How many host entries of `kind` the bot's log holds.
+fn host_count(w: &mut World, kind: &str) -> usize {
+    let page = ok(&read(w, json!({"limit": 200})));
+    page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["source"] == "host" && e["kind"] == kind)
+        .count()
+}
+
+#[test]
+fn refusals_and_rate_limits_are_noted_once_per_window() {
+    let mut w = World::new();
+    assert!(w.net.engine.set_rate_limit("member.commands", 3, 60_000));
+    let mut limited = 0;
+    for _ in 0..20 {
+        let resp = w.call(0, "bot.list", json!({}));
+        if resp["error"]["code"] == "RATE_LIMITED" {
+            limited += 1;
+        }
+    }
+    assert!(limited > 10, "{limited}");
+    assert!(w.net.engine.set_rate_limit("member.commands", 1_000, 1_000));
+    w.net.advance(60_000);
+    assert_eq!(host_count(&mut w, "rate_limited"), 1);
+    let note = host_entry(&mut w, "rate_limited").unwrap();
+    assert!(note["text"].as_str().unwrap().starts_with("bot.list: "));
+    // Forbidden commands, many times: one entry a window.
+    let person = w.fx.members[PERSON].member.unwrap();
+    for _ in 0..5 {
+        err(&w.call(0, "member.kick", json!({"member_id": person})));
+    }
+    assert_eq!(host_count(&mut w, "refused"), 1);
+    w.net.advance(10_000);
+    err(&w.call(0, "member.kick", json!({"member_id": person})));
+    assert_eq!(host_count(&mut w, "refused"), 2);
+}
