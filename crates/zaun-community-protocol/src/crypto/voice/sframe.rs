@@ -28,8 +28,15 @@ pub const SFRAME_OVERHEAD_MAX: usize = HEADER_MAX + TAG_LEN;
 /// Frames one base key may seal before the sender must rekey (2^32: far beyond a session's
 /// length at 50 frames a second, and well inside AES-GCM's limits for distinct nonces).
 pub const FRAMES_PER_KEY: u64 = 1 << 32;
-/// Counters a receiver accepts behind the highest one seen (out-of-order delivery).
+/// Counters a receiver accepts behind the highest one seen (out-of-order delivery) on a
+/// signalling route.
 pub const REPLAY_WINDOW: u64 = 128;
+/// Counters a receiver accepts behind the highest one seen for a sender's frames. A sender
+/// seals every frame, audio and video, for every peer under one counter, and a large video
+/// frame reaches the receiver's transform only once all its packets did (paced, perhaps
+/// retransmitted), while the audio sealed after it has already arrived: in a mesh of 8 at
+/// about 600 seals a second, 1 024 counters is over 1.5 s of reordering.
+pub const FRAME_REPLAY_WINDOW: u64 = 1024;
 
 const KID_LABEL: &[u8] = b"zaun/v1/voice-kid";
 
@@ -273,14 +280,55 @@ impl fmt::Debug for FrameSealer {
     }
 }
 
-/// Counters seen behind the highest one (RFC 9605 §9.3 leaves replay protection to us).
-#[derive(Debug, Clone, Copy, Default)]
-pub(super) struct ReplayWindow {
+/// Counters seen behind the highest one (RFC 9605 §9.3 leaves replay protection to us):
+/// `64 × WORDS` of them, as a ring of bits indexed by counter.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Window<const WORDS: usize> {
     highest: Option<u64>,
-    seen: u128,
+    seen: [u64; WORDS],
 }
 
-impl ReplayWindow {
+/// A signalling route's window: [`REPLAY_WINDOW`] counters.
+pub(super) type ReplayWindow = Window<2>;
+/// A sender's frames' window: [`FRAME_REPLAY_WINDOW`] counters.
+pub(super) type FrameWindow = Window<16>;
+
+impl<const WORDS: usize> Default for Window<WORDS> {
+    fn default() -> Self {
+        Self {
+            highest: None,
+            seen: [0; WORDS],
+        }
+    }
+}
+
+impl<const WORDS: usize> Window<WORDS> {
+    #[allow(clippy::cast_possible_truncation, reason = "WORDS is a small constant")]
+    const BITS: u64 = WORDS as u64 * 64;
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the index is below WORDS * 64"
+    )]
+    const fn slot(ctr: u64) -> (usize, u64) {
+        let bit = ctr % Self::BITS;
+        ((bit / 64) as usize, 1u64 << (bit % 64))
+    }
+
+    fn get(&self, ctr: u64) -> bool {
+        let (word, mask) = Self::slot(ctr);
+        self.seen[word] & mask != 0
+    }
+
+    fn set(&mut self, ctr: u64, on: bool) {
+        let (word, mask) = Self::slot(ctr);
+        if on {
+            self.seen[word] |= mask;
+        } else {
+            self.seen[word] &= !mask;
+        }
+    }
+
     pub(super) fn check(&self, ctr: u64) -> Result<(), VoiceError> {
         let Some(top) = self.highest else {
             return Ok(());
@@ -288,8 +336,7 @@ impl ReplayWindow {
         if ctr > top {
             return Ok(());
         }
-        let back = top - ctr;
-        if back >= REPLAY_WINDOW || self.seen & (1u128 << back) != 0 {
+        if top - ctr >= Self::BITS || self.get(ctr) {
             return Err(VoiceError::Replay);
         }
         Ok(())
@@ -297,19 +344,21 @@ impl ReplayWindow {
 
     pub(super) fn mark(&mut self, ctr: u64) {
         match self.highest {
-            Some(top) if ctr <= top => self.seen |= 1u128 << (top - ctr),
+            Some(top) if ctr <= top => self.set(ctr, true),
             Some(top) => {
-                let shift = ctr - top;
-                self.seen = if shift >= REPLAY_WINDOW {
-                    0
+                // The counters the window moves past are forgotten as it moves.
+                if ctr - top >= Self::BITS {
+                    self.seen = [0; WORDS];
                 } else {
-                    self.seen << shift
-                };
-                self.seen |= 1;
+                    for c in top + 1..ctr {
+                        self.set(c, false);
+                    }
+                }
+                self.set(ctr, true);
                 self.highest = Some(ctr);
             }
             None => {
-                self.seen = 1;
+                self.set(ctr, true);
                 self.highest = Some(ctr);
             }
         }
@@ -319,7 +368,7 @@ impl ReplayWindow {
 /// Opens one sender's frames for one KID, rejecting replays.
 pub struct FrameOpener {
     key: FrameKey,
-    window: ReplayWindow,
+    window: FrameWindow,
 }
 
 impl FrameOpener {
@@ -328,7 +377,7 @@ impl FrameOpener {
     pub fn new(base: &SenderKey, kid: u64) -> Self {
         Self {
             key: FrameKey::new(base.expose(), kid),
-            window: ReplayWindow::default(),
+            window: FrameWindow::default(),
         }
     }
 
@@ -337,7 +386,7 @@ impl FrameOpener {
     pub(super) fn from_raw(base: &[u8], kid: u64) -> Self {
         Self {
             key: FrameKey::new(base, kid),
-            window: ReplayWindow::default(),
+            window: FrameWindow::default(),
         }
     }
 

@@ -44,8 +44,8 @@ pub use sender::{
 };
 pub use session::VoiceSessionId;
 pub use sframe::{
-    FRAMES_PER_KEY, FrameOpener, FrameSealer, HEADER_MAX, Header, REPLAY_WINDOW,
-    SFRAME_CIPHER_SUITE, SFRAME_OVERHEAD_MAX, derive_key_salt, kid_for,
+    FRAME_REPLAY_WINDOW, FRAMES_PER_KEY, FrameOpener, FrameSealer, HEADER_MAX, Header,
+    REPLAY_WINDOW, SFRAME_CIPHER_SUITE, SFRAME_OVERHEAD_MAX, derive_key_salt, kid_for,
 };
 pub use signal::{
     OpenedSignal, SIGNAL_HEADER_LEN, SIGNAL_OVERHEAD, SIGNAL_PAYLOAD_MAX, SIGNAL_WIRE_MAX,

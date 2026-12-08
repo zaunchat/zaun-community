@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use super::sframe::session_tag;
+use super::sframe::{ReplayWindow, session_tag};
 use super::*;
 use crate::crypto::{SECRET_KEY_LEN, SecretKey};
 use crate::ids::{ChannelId, CommunityId, MemberId};
@@ -386,20 +386,48 @@ fn frames_round_trip_and_reject_tampering_metadata_and_replays() {
 }
 
 #[test]
-fn the_replay_window_drops_frames_older_than_128_counters() {
+fn the_frame_replay_window_drops_frames_older_than_1024_counters() {
     let key = SenderKey::generate().unwrap();
     let kid = kid_for(&session(1), 0);
     let mut sealer = FrameSealer::new(&key, kid);
     let mut opener = FrameOpener::new(&key, kid);
-    let frames: Vec<_> = (0..200).map(|_| sealer.seal(b"", b"x").unwrap()).collect();
-    opener.open(b"", &frames[150]).unwrap();
-    assert_eq!(opener.open(b"", &frames[22]), Err(VoiceError::Replay));
-    opener.open(b"", &frames[23]).unwrap();
-    opener.open(b"", &frames[149]).unwrap();
-    opener.open(b"", &frames[199]).unwrap();
-    assert_eq!(opener.open(b"", &frames[150]), Err(VoiceError::Replay));
-    assert_eq!(opener.open(b"", &frames[71]), Err(VoiceError::Replay));
-    opener.open(b"", &frames[72]).unwrap();
+    let frames: Vec<_> = (0..3000).map(|_| sealer.seal(b"", b"x").unwrap()).collect();
+    opener.open(b"", &frames[1500]).unwrap();
+    // A video frame that waited for its packets while 1 000 later seals went by still opens.
+    opener.open(b"", &frames[500]).unwrap();
+    assert_eq!(opener.open(b"", &frames[476]), Err(VoiceError::Replay));
+    opener.open(b"", &frames[477]).unwrap();
+    opener.open(b"", &frames[1499]).unwrap();
+    opener.open(b"", &frames[2999]).unwrap();
+    assert_eq!(opener.open(b"", &frames[1500]), Err(VoiceError::Replay));
+    assert_eq!(opener.open(b"", &frames[1975]), Err(VoiceError::Replay));
+    opener.open(b"", &frames[1976]).unwrap();
+    // Around the ring: what was seen a full turn ago is not taken for this counter.
+    opener.open(b"", &frames[2998]).unwrap();
+    assert_eq!(opener.open(b"", &frames[2998]), Err(VoiceError::Replay));
+}
+
+#[test]
+fn the_replay_window_forgets_what_it_moves_past_and_only_that() {
+    let mut w = ReplayWindow::default();
+    for c in [5, 7, 9] {
+        w.check(c).unwrap();
+        w.mark(c);
+    }
+    // 133 moves the window to 6..=133: 7 and 9 are still remembered, 5 is out of it.
+    w.mark(133);
+    assert_eq!(w.check(7), Err(VoiceError::Replay));
+    assert_eq!(w.check(5), Err(VoiceError::Replay));
+    w.check(8).unwrap();
+    // A counter in the slot 7 had (7 + 128) is new, though the slot held 7.
+    w.mark(134);
+    w.check(135).unwrap();
+    w.mark(135);
+    assert_eq!(w.check(135), Err(VoiceError::Replay));
+    assert_eq!(w.check(7), Err(VoiceError::Replay), "out of the window now");
+    w.mark(10_000);
+    w.check(9_990).unwrap();
+    assert_eq!(w.check(9_872), Err(VoiceError::Replay));
 }
 
 #[test]
