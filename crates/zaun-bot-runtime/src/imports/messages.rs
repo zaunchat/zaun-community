@@ -80,6 +80,19 @@ impl Host for State {
         Ok(list.iter().map(|m| message(m, &channel_id, 0, 0)).collect())
     }
 
+    fn bulk_delete(
+        &mut self,
+        channel_id: String,
+        message_ids: Vec<String>,
+    ) -> Result<Vec<String>, HostError> {
+        let request = json!({ "message_ids": message_ids });
+        let answer = State::send(self, "message.bulk_delete", Some(&channel_id), &request)?;
+        Ok(crate::convert::inbound::objects::ids(
+            &answer,
+            "message_ids",
+        ))
+    }
+
     fn upload(
         &mut self,
         channel_id: String,

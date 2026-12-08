@@ -43,7 +43,7 @@ pub fn seq_of(conn: &Connection, c: CommunityId, id: AuditId) -> rusqlite::Resul
     .optional()
 }
 
-/// Up to `limit` entries of `c` with `seq < below`, newest first, optionally of one action.
+/// Up to `limit` entries of `c` with `seq < below`, newest first, as `filter` keeps them.
 ///
 /// # Errors
 /// SQLite errors, or a stored value that does not decode.
@@ -51,17 +51,31 @@ pub fn below(
     conn: &Connection,
     c: CommunityId,
     below: i64,
-    action: Option<&str>,
+    filter: &Filter<'_>,
     limit: u32,
 ) -> rusqlite::Result<Vec<AuditRow>> {
     let mut stmt = conn.prepare(
         "SELECT seq, audit_id, actor_member_id, action, target_kind, target_id, channel_id, \
          reason, changes, created_at FROM audit_log \
          WHERE community_id = ?1 AND seq < ?2 AND (?3 IS NULL OR action = ?3) \
+         AND (?5 IS NULL OR actor_member_id = ?5) \
          ORDER BY seq DESC LIMIT ?4",
     )?;
-    stmt.query_map(params![c.as_bytes(), below, action, limit], decode)?
-        .collect()
+    let actor = filter.actor.map(|m| m.as_bytes().to_vec());
+    stmt.query_map(
+        params![c.as_bytes(), below, filter.action, limit, actor],
+        decode,
+    )?
+    .collect()
+}
+
+/// What `audit.list` keeps: one action, one actor.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Filter<'a> {
+    /// Only this action.
+    pub action: Option<&'a str>,
+    /// Only entries this member made.
+    pub actor: Option<MemberId>,
 }
 
 fn bad(idx: usize, ty: Type) -> rusqlite::Error {

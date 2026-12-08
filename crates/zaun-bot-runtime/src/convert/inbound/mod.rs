@@ -5,5 +5,6 @@ mod components;
 pub(crate) mod event;
 pub(crate) mod interaction;
 pub(crate) mod message;
+mod moderation;
 pub(crate) mod objects;
 pub(crate) mod review;

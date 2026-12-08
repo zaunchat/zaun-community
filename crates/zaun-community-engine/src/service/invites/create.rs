@@ -95,6 +95,16 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
     };
     invites::insert(ctx.tx, c, &rec, &role_ids)?;
     let link = link(ctx, c, &secret, expires_at)?;
+    // Never the link: it admits whoever holds it.
+    ctx.emit_member(
+        &Audience::Permission(Permissions::MANAGE_INVITES),
+        &Event::InviteCreated(zaun_community_protocol::event::InviteCreated {
+            invite_id,
+            channel_id: channel,
+            max_uses: rec.max_uses,
+            expires_at,
+        }),
+    )?;
     ctx.audit(
         "invite.create",
         ("invite", Some(invite_id.as_bytes().to_vec())),

@@ -135,6 +135,14 @@ pub fn redeem(ctx: &mut Ctx<'_>, body: &Redeem) -> Handled {
     connections::bind(ctx.tx, ctx.session.conn_id, c, member_id, now)?;
     ctx.changes.bind = Some((c, member_id));
     ctx.changes.consume_challenge = true;
+    // Once bound: the event's community and actor are the new member's.
+    ctx.emit_member(
+        &Audience::Permission(Permissions::MANAGE_INVITES),
+        &Event::InviteUsed(zaun_community_protocol::event::InviteUsed {
+            invite_id: invite.invite_id,
+            member_id,
+        }),
+    )?;
     if approval {
         let expires = now.saturating_add(policy.pending_ttl_s.saturating_mul(1000));
         member_state::request(ctx.tx, c, member_id, Some(invite.invite_id), now, expires)?;

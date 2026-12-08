@@ -28,6 +28,7 @@ pub const AUDIT_ACTIONS: &[&str] = &[
     "message.delete",
     "message.pin",
     "message.unpin",
+    "message.bulk_delete",
     "invite.create",
     "invite.revoke",
     "community.update",

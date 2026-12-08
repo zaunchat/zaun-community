@@ -5,7 +5,8 @@
 //!   interactions and posts held for review ([`BotInput`]); [`RuntimeReport`]s tell the host
 //!   what happened, review verdicts included.
 //! - A bot can call only the `zaun:bot` imports (`wit/`, vendored from the `zaun-bot`
-//!   repository; bots built against 0.1.0 to 0.4.0 all run, see `v1`, `v2` and `v3`) and minimal WASI 0.2 (clocks, random, stderr to the log). It has no files,
+//!   repository; bots built against 0.1.0 to 0.5.0 all run, see `v1` to `v4`) and minimal
+//!   WASI 0.2 (clocks, random, stderr to the log). It has no files,
 //!   environment, arguments or sockets.
 //! - Community actions go through [`HostLink`], the bot's in-process connection, so the
 //!   engine checks them like any member's commands. [`Grants`] add what permission bits
@@ -35,6 +36,7 @@ mod supervisor;
 mod v1;
 mod v2;
 mod v3;
+mod v4;
 pub mod voice;
 pub mod wx;
 

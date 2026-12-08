@@ -5,7 +5,7 @@ use serde_json::json;
 use zaun_community_protocol::command::member::{
     BanDone, BanMember, BanRefusal, BanRefused, Banned,
 };
-use zaun_community_protocol::event::MessagesBulkDeleted;
+use zaun_community_protocol::event::{MemberBanChanged, MessagesBulkDeleted};
 use zaun_community_protocol::ids::{BanId, MessageId};
 use zaun_community_protocol::model::MembershipState as S;
 use zaun_community_protocol::permissions::{ConflictReason, Refusal, Top, members as checks};
@@ -109,6 +109,7 @@ fn apply(
         bans::revoke_invites(ctx.tx, c, m, now)?;
     }
     end::end(ctx, target, true)?;
+    ban_changed(ctx, true, m, body.reason.clone())?;
     ctx.audit(
         "member.ban",
         ("member", Some(m.as_bytes().to_vec())),
@@ -119,6 +120,34 @@ fn apply(
     // A banned hosted bot is disabled and stopped (§8.13).
     crate::service::bots::member_removed(ctx, c, m)?;
     Ok(ban_id)
+}
+
+/// `member.banned` (or `member.unbanned`) of `m` to the holders of `BAN_MEMBERS` or
+/// `VIEW_AUDIT_LOG` (§9.2); the envelope's actor is the moderator.
+///
+/// # Errors
+/// SQLite or serialisation errors.
+pub(crate) fn ban_changed(
+    ctx: &mut Ctx<'_>,
+    banned: bool,
+    m: MemberId,
+    reason: Option<String>,
+) -> Result<(), ServiceError> {
+    let audience = crate::service::members::view::with_holders(
+        ctx,
+        None,
+        &[Permissions::BAN_MEMBERS, Permissions::VIEW_AUDIT_LOG],
+    )?;
+    let body = MemberBanChanged {
+        member_id: m,
+        reason,
+    };
+    let event = if banned {
+        Event::MemberBanned(body)
+    } else {
+        Event::MemberUnbanned(body)
+    };
+    ctx.emit_member(&Audience::Members(audience), &event)
 }
 
 /// Tombstones `found` (sorted by channel) and appends one `messages.bulk_deleted` per channel

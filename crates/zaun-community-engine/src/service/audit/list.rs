@@ -23,7 +23,7 @@ fn sees(ctx: &Ctx<'_>, ch: ChannelId) -> Result<bool, ServiceError> {
 }
 
 /// `audit.list`: `VIEW_AUDIT_LOG`; newest first, older than `before`, optionally one
-/// `action`; entries about channels the actor cannot see are omitted before paging, so
+/// `action` and one `actor_id`; entries about channels the actor cannot see are omitted before paging, so
 /// pages are full and `has_more` counts only visible entries. A page is cut sooner when its
 /// entries' JSON would pass `PAGE_BYTES` (the first always goes), with `has_more`.
 ///
@@ -40,13 +40,16 @@ pub fn list(ctx: &mut Ctx<'_>, body: &List) -> Handled {
         }
         None => i64::MAX,
     };
+    let filter = crate::repo::audit::read::Filter {
+        action: body.action.as_deref(),
+        actor: body.actor_id,
+    };
     let want = body.limit as usize + 1;
     let batch = body.limit + 1;
     let mut seen: HashMap<ChannelId, bool> = HashMap::new();
     let mut entries = Vec::with_capacity(want);
     while entries.len() < want {
-        let rows =
-            crate::repo::audit::read::below(ctx.tx, c, below, body.action.as_deref(), batch)?;
+        let rows = crate::repo::audit::read::below(ctx.tx, c, below, &filter, batch)?;
         let done = rows.len() < batch as usize;
         for row in rows {
             below = row.seq;

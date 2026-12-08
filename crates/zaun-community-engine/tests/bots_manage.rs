@@ -507,7 +507,8 @@ fn packages_for_a_world_the_host_cannot_run_are_refused() {
         ("zaun:bot/bot@0.2.0", true),
         ("zaun:bot/bot@0.3.0", true),
         ("zaun:bot/bot@0.4.0", true),
-        ("zaun:bot/bot@0.5.0", false),
+        ("zaun:bot/bot@0.5.0", true),
+        ("zaun:bot/bot@0.6.0", false),
         ("zaun:bot/bot@1.0.0", false),
     ];
     for (i, (world, ok_)) in worlds.into_iter().enumerate() {

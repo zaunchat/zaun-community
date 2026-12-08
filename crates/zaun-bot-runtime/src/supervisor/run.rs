@@ -198,7 +198,7 @@ impl Supervisor {
         let (Some(ready), Some(i)) = (&self.ready, self.instance.as_mut()) else {
             return true;
         };
-        let e = event(ready, &self.dms);
+        let e = event(ready, &self.dms, self.parts.world.is_newest());
         match i.on_event(&e) {
             Ok(()) => {
                 self.collect_timers();
@@ -274,7 +274,7 @@ impl Supervisor {
         match input {
             BotInput::Event(_) => {
                 self.track_dms(&v);
-                for e in events(&v, &self.dms) {
+                for e in events(&v, &self.dms, self.parts.world.is_newest()) {
                     self.with(|i| i.on_event(&e));
                 }
                 // Kept after it was handled, so a start inside `with` does not replay it too.

@@ -3,6 +3,7 @@
 mod activity;
 mod bot;
 mod expression;
+mod invite;
 mod member;
 mod message;
 mod structure;
@@ -13,9 +14,10 @@ pub use bot::{
     InteractionFailed, InteractionMessage, InteractionModal,
 };
 pub use expression::{ExpressionChanged, ExpressionDeleted};
+pub use invite::{InviteCreated, InviteUsed};
 pub use member::{
-    MemberLeft, MemberRemoved, MemberRolesUpdated, MemberTimedOut, MembershipUpdated,
-    PresenceSignal, PresenceSignals, RemovalReason, TypingSignal,
+    MemberBanChanged, MemberLeft, MemberRemoved, MemberRolesUpdated, MemberTimedOut,
+    MembershipUpdated, PresenceSignal, PresenceSignals, RemovalReason, TypingSignal,
 };
 pub use message::{
     MessageCreated, MessageDeleted, MessageUpdated, MessagesBulkDeleted, PinsUpdated,

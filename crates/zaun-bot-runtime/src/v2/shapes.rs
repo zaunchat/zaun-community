@@ -5,8 +5,9 @@
 use wasmtime::component::{ComponentType, Lower};
 
 use crate::bindings::zaun::bot::types::{
-    self as t, Attachment, CommandKind, Member, Message, ModalValue, ReceivedOption, Role,
+    self as t, Attachment, CommandKind, Message, ModalValue, ReceivedOption, Role,
 };
+use crate::v4::shapes::{Member, member, message_event, raw};
 
 /// `channel` without `retention`.
 #[derive(ComponentType, Lower, Debug, Clone)]
@@ -51,7 +52,7 @@ pub(crate) struct Resolved {
 
 fn resolved(r: t::Resolved) -> Resolved {
     Resolved {
-        members: r.members,
+        members: r.members.into_iter().map(member).collect(),
         roles: r.roles,
         channels: channels(r.channels),
         messages: r.messages,
@@ -160,7 +161,7 @@ pub(crate) fn interaction(i: t::Interaction) -> Interaction {
         interaction_id: i.interaction_id,
         bot_id: i.bot_id,
         channel_id: i.channel_id,
-        member: i.member,
+        member: member(i.member),
         app_permissions: i.app_permissions,
         locale: i.locale,
         message: i.message,
@@ -232,13 +233,13 @@ pub(crate) fn event(e: t::Event) -> Event {
     match e {
         E::Ready(x) => Event::Ready(x),
         E::MessageCreated(x) => Event::MessageCreated(x),
-        E::MessageUpdated(x) => Event::MessageUpdated(x),
+        E::MessageUpdated(x) => Event::MessageUpdated(message_event(x)),
         E::MessageDeleted(x) => Event::MessageDeleted(x),
         E::MessagesBulkDeleted(x) => Event::MessagesBulkDeleted(x),
         E::ReactionAdded(x) => Event::ReactionAdded(x),
         E::ReactionRemoved(x) => Event::ReactionRemoved(x),
-        E::MemberJoined(m) => Event::MemberJoined(m),
-        E::MemberUpdated(m) => Event::MemberUpdated(m),
+        E::MemberJoined(m) => Event::MemberJoined(member(m)),
+        E::MemberUpdated(m) => Event::MemberUpdated(member(m)),
         E::MemberLeft(x) => Event::MemberLeft(x),
         E::MemberRemoved(x) => Event::MemberRemoved(x),
         E::MemberRolesUpdated(x) => Event::MemberRolesUpdated(x),
@@ -256,5 +257,10 @@ pub(crate) fn event(e: t::Event) -> Event {
         E::DmCreated(x) => Event::DmCreated(channel(x)),
         E::DmClosed(x) => Event::DmClosed(x),
         E::Other(x) => Event::Other(x),
+        added @ (E::MemberBanned(_)
+        | E::MemberUnbanned(_)
+        | E::VoiceStateUpdated(_)
+        | E::InviteCreated(_)
+        | E::InviteUsed(_)) => Event::Other(raw(&added)),
     }
 }

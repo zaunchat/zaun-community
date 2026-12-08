@@ -108,6 +108,7 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         C::MessageSend(b) => messages::send::send(ctx, b),
         C::MessageEdit(b) => messages::edit::edit(ctx, b),
         C::MessageDelete(b) => messages::delete::delete(ctx, b),
+        C::MessageBulkDelete(b) => messages::bulk_delete::bulk_delete(ctx, b),
         C::MessageHistory(b) => messages::history::history(ctx, b),
         C::MessageSearch(b) => messages::search::search(ctx, b),
         C::MessagePin(b) => messages::pins::pin(ctx, b),

@@ -2,6 +2,7 @@
 //! (community-scoped) are channel-scoped: the channel is the envelope's `channel_id` (or, for
 //! `channel.pins`, the body's).
 
+mod bulk_delete;
 mod delete;
 mod edit;
 mod history;
@@ -13,6 +14,7 @@ mod search_page;
 pub mod search_terms;
 mod send;
 
+pub use bulk_delete::{BULK_DELETE_COMMAND_MAX, BulkDelete, BulkDeleted};
 pub use delete::Delete;
 pub use edit::{Edit, Sequenced};
 pub use history::{History, HistoryPage};

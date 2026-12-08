@@ -21,11 +21,37 @@ pub struct Pushes {
     /// No connection's digest is due before this; `None` when none has marks. A lower
     /// bound: a scan before a digest is really due finds nothing and sets it again.
     pub digest_at: Option<u64>,
+    /// The text before each edit whose `message.updated` is not distributed yet, for hosted
+    /// bots ([`crate::distrib::strip::with_before`]); in memory only, never stored.
+    pub befores: Befores,
+}
+
+/// Edits' previous texts by (community, channel, `channel_seq`), bounded.
+#[derive(Debug, Default)]
+pub struct Befores(std::collections::HashMap<(CommunityId, ChannelId, u64), String>);
+
+impl Befores {
+    /// The most kept; past it the map is cleared (bots then get no `before`, nothing else
+    /// changes).
+    const MAX: usize = 10_000;
+
+    /// Keeps `before` for the edit at `(c, ch, seq)`.
+    pub(crate) fn note(&mut self, c: CommunityId, ch: ChannelId, seq: u64, before: String) {
+        if self.0.len() >= Self::MAX {
+            self.0.clear();
+        }
+        self.0.insert((c, ch, seq), before);
+    }
+
+    /// Takes the text before the edit at `(c, ch, seq)`.
+    pub(crate) fn take(&mut self, c: CommunityId, ch: ChannelId, seq: u64) -> Option<String> {
+        self.0.remove(&(c, ch, seq))
+    }
 }
 
 use std::sync::Arc;
 
-use zaun_community_protocol::ids::{CommunityId, MemberId};
+use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 
 use crate::Engine;
 use crate::conn::{QUEUE_MAX, Queued};
@@ -135,7 +161,10 @@ impl Engine {
         self.note_missed(&pending, now);
         let mut cache = Cache::default();
         for p in &pending {
-            for (c, m, item, push) in self.recipients(p, now, &mut cache)? {
+            let before = p
+                .channel
+                .and_then(|(ch, seq)| self.pushes.befores.take(p.community, ch, seq));
+            for (c, m, item, push) in self.recipients(p, now, &mut cache, before.as_deref())? {
                 self.deliver(c, m, now, item, push);
             }
         }

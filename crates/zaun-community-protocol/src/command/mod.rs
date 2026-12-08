@@ -82,6 +82,7 @@ macros::commands! {
     "message.send" => MessageSend(message::Send) -> message::Sent;
     "message.edit" => MessageEdit(message::Edit) -> message::Sequenced;
     "message.delete" => MessageDelete(message::Delete) -> message::Sequenced;
+    "message.bulk_delete" => MessageBulkDelete(message::BulkDelete) -> message::BulkDeleted;
     "message.history" => MessageHistory(message::History) -> message::HistoryPage;
     "message.search" => MessageSearch(message::Search) -> message::SearchPage;
     "message.pin" => MessagePin(message::Pin) -> Empty;

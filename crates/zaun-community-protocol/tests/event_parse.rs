@@ -83,6 +83,10 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("member.left", json!({"member_id": A})),
         ("member.updated", member.clone()),
         ("member.removed", json!({"reason": {"t": "banned"}})),
+        ("member.banned", json!({"member_id": A, "reason": "spam"})),
+        ("member.unbanned", json!({"member_id": A})),
+        ("invite.created", json!({"invite_id": A, "max_uses": 3})),
+        ("invite.used", json!({"invite_id": A, "member_id": A})),
         ("membership.requested", member),
         (
             "membership.updated",

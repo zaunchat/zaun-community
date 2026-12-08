@@ -96,8 +96,6 @@ pub(crate) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> 
 /// `community` and `dms`: channels come back without `retention`.
 fn channels(linker: &mut Linker<State>) -> wasmtime::Result<()> {
     forward!(linker, "0.2.0", "community", community::Host {
-        "get-member" => get_member(id: String);
-        "list-members" => list_members(after: Option<String>, limit: u32);
         "get-role" => get_role(id: String);
         "list-roles" => list_roles();
         "add-role" => add_role(member: String, role: String);
@@ -106,6 +104,7 @@ fn channels(linker: &mut Linker<State>) -> wasmtime::Result<()> {
         "kick" => kick(member: String, reason: Option<String>);
     });
     old_channels(linker, "zaun:bot/community@0.2.0", "zaun:bot/dms@0.2.0")?;
+    crate::v4::old_members(linker, "zaun:bot/community@0.2.0")?;
     forward!(linker, "0.2.0", "dms", dms::Host {
         "close" => close(channel: String);
     });

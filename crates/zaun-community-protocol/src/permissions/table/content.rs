@@ -59,6 +59,14 @@ pub(super) const ROWS: &[(&str, R)] = &[
             ..ch(VIEW)
         },
     ),
+    // Others' messages or one's own alike; H1 against each author is the engine's.
+    (
+        "message.bulk_delete",
+        R {
+            not_timed_out: true,
+            ..ch(VIEW.union(P::MANAGE_MESSAGES))
+        },
+    ),
     ("message.history", ch(READ)),
     // The engine also requires that the member may read the message under the history
     // rules (§10.6); a timeout removes the bit (permissions §3.3 7a).

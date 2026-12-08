@@ -27,6 +27,8 @@ pub(crate) fn member(v: &Value) -> Member {
         joined_at: v.u64_of("joined_at"),
         bot_id: v.opt_str("bot_id"),
         voice_channel: v.opt_str("voice_channel_id"),
+        status_text: v.opt_str("status_text"),
+        status_emoji: v.opt_str("status_emoji"),
     }
 }
 

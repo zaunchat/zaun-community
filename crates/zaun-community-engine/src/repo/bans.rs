@@ -73,6 +73,24 @@ pub fn member_of(
     .optional()
 }
 
+/// Member `m`'s ban, if it has one.
+///
+/// # Errors
+/// SQLite errors.
+pub fn of_member(
+    conn: &Connection,
+    c: CommunityId,
+    m: MemberId,
+) -> rusqlite::Result<Option<BanId>> {
+    conn.query_row(
+        "SELECT ban_id FROM bans WHERE community_id = ?1 AND member_id = ?2 \
+         ORDER BY created_at DESC LIMIT 1",
+        params![c.as_bytes(), m.as_bytes()],
+        |row| id(row, 0, BanId::from_slice),
+    )
+    .optional()
+}
+
 /// Deletes ban `b` and moves its member from `banned` to `left` (governance.md §3: nothing is
 /// restored; it must pass admission again).
 // SPEC: `members.exit_reason` must be set while `left` and has no `unbanned` value; the

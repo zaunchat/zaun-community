@@ -24,6 +24,8 @@ pub const GROUPS: &[(&str, &[&str])] = &[
             "member.removed",
             "member.roles_updated",
             "member.timed_out",
+            "member.banned",
+            "member.unbanned",
         ],
     ),
     (
@@ -50,6 +52,8 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ("community", &["community.updated"]),
     ("commands", &["command.updated"]),
     ("dms", &["dm.created", "dm.closed"]),
+    ("voice", &["voice.joined", "voice.updated", "voice.left"]),
+    ("invites", &["invite.created", "invite.used"]),
 ];
 
 /// The group an event type belongs to, if any.
@@ -61,12 +65,13 @@ pub fn group_of(kind: &str) -> Option<&'static str> {
         .map(|(g, _)| *g)
 }
 
-/// Whether the capabilities allow events of `kind`: member events need `members`, presence
-/// needs `presence`, DM events need `dms`; everything else is visible to any member anyway.
+/// Whether the capabilities allow events of `kind`: member and invitation events need
+/// `members`, presence needs `presence`, DM events need `dms`; everything else is visible to
+/// any member anyway.
 #[must_use]
 pub fn allowed(caps: &Capabilities, kind: &str) -> bool {
     match group_of(kind) {
-        Some("members") => caps.members,
+        Some("members" | "invites") => caps.members,
         Some("presence") => caps.presence,
         Some("dms") => caps.dms,
         _ => true,
@@ -120,6 +125,20 @@ mod tests {
         assert!(wants(&ev(&["*"]), &members, "member.joined"));
         assert!(!wants(&ev(&["typing"]), &caps, "signal.presence"));
         assert!(known("typing") && known("signal.typing") && !known("nope"));
+        // Voice states need nothing beyond the subscription; bans and invitations `members`.
+        assert!(wants(&ev(&["voice"]), &caps, "voice.joined"));
+        assert!(wants(&ev(&["*"]), &caps, "voice.left"));
+        for kind in [
+            "member.banned",
+            "member.unbanned",
+            "invite.created",
+            "invite.used",
+        ] {
+            assert!(!wants(&ev(&["*"]), &caps, kind));
+            assert!(wants(&ev(&["*"]), &members, kind));
+        }
+        assert!(wants(&ev(&["invites"]), &members, "invite.used"));
+        assert!(known("invites") && known("voice") && known("member.banned"));
     }
 
     #[test]
