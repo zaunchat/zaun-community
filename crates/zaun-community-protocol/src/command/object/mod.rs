@@ -53,8 +53,8 @@ pub use component::{
     component_attachments, find_interactive, modal_inputs,
 };
 pub use embed::{
-    Embed, EmbedAuthor, EmbedField, EmbedFooter, check_embeds, check_pictures, message_json_len,
-    message_json_len_with,
+    Embed, EmbedAuthor, EmbedField, EmbedFooter, EmbedType, EmbedVideo, VideoKind, check_embeds,
+    check_link_previews, check_pictures, message_json_len, message_json_len_with, person_may_send,
 };
 pub use expression::{Expression, ExpressionKind};
 pub use interaction::{

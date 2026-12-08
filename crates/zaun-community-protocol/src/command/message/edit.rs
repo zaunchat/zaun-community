@@ -3,7 +3,9 @@
 use crate::prelude::*;
 
 use super::rules::content;
-use crate::command::object::{Component, Embed, Mentions, check_embeds, check_message_components};
+use crate::command::object::{
+    Component, Embed, Mentions, check_embeds, check_link_previews, check_message_components,
+};
 
 /// `message.edit` (§8.5). Author only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,7 +48,11 @@ impl Validate for Edit {
             check_message_components(components, true)?;
         }
         match &self.embeds {
-            Some(embeds) => check_embeds(embeds, None),
+            Some(embeds) => {
+                check_embeds(embeds, None)?;
+                check_link_previews(&self.content, embeds)
+            }
+            // The stored embeds are the host's to check against the new content.
             None => Ok(()),
         }
     }

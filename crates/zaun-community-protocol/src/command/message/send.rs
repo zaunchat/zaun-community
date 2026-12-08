@@ -4,8 +4,8 @@ use crate::prelude::*;
 
 use super::rules::content;
 use crate::command::object::{
-    Component, Embed, Mentions, check_embeds, check_message_components, component_attachments,
-    flags,
+    Component, Embed, Mentions, check_embeds, check_link_previews, check_message_components,
+    component_attachments, flags,
 };
 use crate::expression::STICKERS_PER_MESSAGE;
 use crate::ids::{AttachmentId, ExpressionId};
@@ -16,8 +16,9 @@ use crate::limits::ATTACHMENTS_PER_MESSAGE;
 pub struct Send {
     /// ≤ 4 000 scalars; at least 1 unless the message has an attachment or an embed.
     pub content: String,
-    /// Up to 10 rich embeds (`EMBED_LINKS`). Every picture an embed shows is one of
-    /// `attachments`.
+    /// Up to 10 embeds from a bot, at most one link preview from a person (`EMBED_LINKS`).
+    /// Every picture an embed shows is one of `attachments`; a link preview's `url` is a link
+    /// of `content`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub embeds: Vec<Embed>,
     /// A message in the same channel.
@@ -95,6 +96,7 @@ impl Validate for Send {
             ATTACHMENTS_PER_MESSAGE,
         )?;
         check::unique("attachments", &self.attachments)?;
-        check_embeds(&self.embeds, Some(&self.attachments))
+        check_embeds(&self.embeds, Some(&self.attachments))?;
+        check_link_previews(&self.content, &self.embeds)
     }
 }

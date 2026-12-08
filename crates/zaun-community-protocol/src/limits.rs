@@ -196,6 +196,10 @@ pub const EMBED_FIELDS: usize = 25;
 pub const EMBED_FIELD_NAME: (usize, usize) = (1, 256);
 /// Embed field `value`, scalars.
 pub const EMBED_FIELD_VALUE: (usize, usize) = (1, 1_024);
+/// A link preview's (`type: "link"`) `description`, scalars (Discord's preview length).
+pub const LINK_DESCRIPTION: (usize, usize) = (1, 350);
+/// A link preview's `site_name`, scalars.
+pub const LINK_SITE_NAME: (usize, usize) = (1, 256);
 /// The text of all of a message's embeds together (titles, descriptions, field names and
 /// values, author names, footer texts), scalars.
 pub const EMBED_TEXT_TOTAL: usize = 6_000;
