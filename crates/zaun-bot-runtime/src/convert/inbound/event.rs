@@ -9,12 +9,14 @@ use super::message::message;
 use super::objects::{channel, ids, member, role};
 use crate::bindings::zaun::bot::types::{
     CommunityProfile, Event, MemberRoles, MemberTimeout, MessageDeleted, MessageEvent,
-    MessagesDeleted, Presence, RawEvent, Reaction, Ready, Typing,
+    MessageUpdate, MessagesDeleted, Presence, RawEvent, Reaction, Ready, Typing,
 };
 
 /// The WIT events for an envelope: [`event`], except that a `signal.presence` list
-/// (§10.5) becomes one `presence-updated` per entry.
-pub(crate) fn events(v: &Value, dms: &HashSet<String>) -> Vec<Event> {
+/// (§10.5) becomes one `presence-updated` per entry. `newest`: the bot was built against
+/// 0.5.0, so the cases 0.5.0 added are used (older bots get those events as `other`, and no
+/// `before` on an edit).
+pub(crate) fn events(v: &Value, dms: &HashSet<String>, newest: bool) -> Vec<Event> {
     let list = v
         .get("body")
         .and_then(|b| b.get("presences"))
@@ -25,7 +27,7 @@ pub(crate) fn events(v: &Value, dms: &HashSet<String>) -> Vec<Event> {
             .iter()
             .map(|p| Event::PresenceUpdated(presence(p)))
             .collect(),
-        None => vec![event(v, dms)],
+        None => vec![event(v, dms, newest)],
     }
 }
 
@@ -41,8 +43,8 @@ fn presence(p: &Value) -> Presence {
 }
 
 /// The WIT event for an envelope; types without a typed case arrive as `other`. `dms` holds
-/// the bot's DM channel ids, for `is-dm`.
-pub(crate) fn event(v: &Value, dms: &HashSet<String>) -> Event {
+/// the bot's DM channel ids, for `is-dm`; `newest` as in [`events`].
+pub(crate) fn event(v: &Value, dms: &HashSet<String>, newest: bool) -> Event {
     let empty = Value::Null;
     let body = v.get("body").unwrap_or(&empty);
     let kind = v.str_of("type");
@@ -63,6 +65,9 @@ pub(crate) fn event(v: &Value, dms: &HashSet<String>) -> Event {
         is_dm: dms.contains(&channel_id),
     };
     let channel_body = || channel(body.get("channel").unwrap_or(body));
+    if newest && let Some(e) = super::moderation::event(v, &kind, body) {
+        return e;
+    }
     match kind.as_str() {
         "bot.ready" => Event::Ready(Ready {
             bot_id: body.str_of("bot_id"),
@@ -70,7 +75,14 @@ pub(crate) fn event(v: &Value, dms: &HashSet<String>) -> Event {
             community_id: body.str_of("community_id"),
         }),
         "message.created" => Event::MessageCreated(msg()),
-        "message.updated" => Event::MessageUpdated(msg()),
+        "message.updated" => {
+            let MessageEvent { message, is_dm } = msg();
+            Event::MessageUpdated(MessageUpdate {
+                message,
+                is_dm,
+                before: body.opt_str("before").filter(|_| newest),
+            })
+        }
         "message.deleted" => Event::MessageDeleted(MessageDeleted {
             channel_id: channel_id.clone(),
             message_id: body.str_of("message_id"),
@@ -144,35 +156,39 @@ mod tests {
             json!({"type": "message.created", "channel_id": ch, "sequence": 1, "timestamp": 2,
                 "body": {"message_id": "M", "author_id": "A", "content": "hi"}})
         };
-        assert!(matches!(event(&msg("D"), &dms), Event::MessageCreated(m) if m.is_dm));
-        assert!(matches!(event(&msg("C"), &dms), Event::MessageCreated(m) if !m.is_dm));
+        assert!(matches!(event(&msg("D"), &dms, true), Event::MessageCreated(m) if m.is_dm));
+        assert!(matches!(event(&msg("C"), &dms, true), Event::MessageCreated(m) if !m.is_dm));
         let ready = json!({"type": "bot.ready",
             "body": {"bot_id": "B", "member_id": "X", "community_id": "Y"}});
-        assert!(matches!(event(&ready, &dms), Event::Ready(r) if r.member_id == "X"));
+        assert!(matches!(event(&ready, &dms, true), Event::Ready(r) if r.member_id == "X"));
         let typing = json!({"type": "signal.typing",
             "body": {"channel_id": "C", "member_ids": ["A"]}});
-        assert!(matches!(event(&typing, &dms), Event::TypingStarted(t) if t.member_ids == ["A"]));
+        assert!(
+            matches!(event(&typing, &dms, true), Event::TypingStarted(t) if t.member_ids == ["A"])
+        );
         // The host's empty list (everyone stopped) is no typing start.
         let stopped = json!({"type": "signal.typing",
             "body": {"channel_id": "C", "typing_seq": 9}});
-        assert!(matches!(event(&stopped, &dms), Event::Other(r) if r.kind == "signal.typing"));
+        assert!(
+            matches!(event(&stopped, &dms, true), Event::Other(r) if r.kind == "signal.typing")
+        );
         let dm = json!({"type": "dm.created", "body": {"channel_id": "D", "name": "dm",
             "kind": {"t": "dm"}, "participants": ["A", "B"], "position": 0}});
         assert!(matches!(
-            event(&dm, &dms),
+            event(&dm, &dms, true),
             Event::DmCreated(c) if c.kind == "dm" && c.participants.len() == 2
         ));
         let presence = json!({"type": "signal.presence", "body": {"presences": [
             {"member_id": "A", "status": {"t": "online"}},
             {"member_id": "B", "status": {"t": "offline"}}]}});
-        let got = events(&presence, &dms);
+        let got = events(&presence, &dms, true);
         assert_eq!(got.len(), 2);
         assert!(
             matches!(&got[1], Event::PresenceUpdated(p) if p.member_id == "B" && p.status == "offline")
         );
-        assert_eq!(events(&msg("C"), &dms).len(), 1);
-        let unknown = json!({"type": "voice.joined", "body": {}});
-        assert!(matches!(event(&unknown, &dms), Event::Other(r) if r.kind == "voice.joined"));
+        assert_eq!(events(&msg("C"), &dms, true).len(), 1);
+        let unknown = json!({"type": "voice.keys", "body": {}});
+        assert!(matches!(event(&unknown, &dms, true), Event::Other(r) if r.kind == "voice.keys"));
     }
 
     #[test]
@@ -183,13 +199,13 @@ mod tests {
                 "kind": {"t": "text"}, "position": 1, "retention": retention}})
         };
         let limited = updated(json!({"max_age_s": 86_400, "max_count": null}));
-        let Event::ChannelUpdated(c) = event(&limited, &dms) else {
+        let Event::ChannelUpdated(c) = event(&limited, &dms, true) else {
             panic!("a channel event");
         };
         let r = c.retention.expect("a retention");
         assert_eq!((r.max_age_s, r.max_count), (Some(86_400), None));
         for none in [json!(null), json!({"max_age_s": null, "max_count": null})] {
-            let Event::ChannelUpdated(c) = event(&updated(none), &dms) else {
+            let Event::ChannelUpdated(c) = event(&updated(none), &dms, true) else {
                 panic!("a channel event");
             };
             assert!(c.retention.is_none());

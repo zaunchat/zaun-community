@@ -1,5 +1,6 @@
-//! End-to-end tests with a real guest component (`tests/guests/echo`). Building the guest
-//! needs the `wasm32-wasip2` target, so they run only with `ZAUN_BOT_GUEST_TESTS=1`.
+//! End-to-end tests with a real guest component (`tests/guests/echo`, and one per newer
+//! contract; `guest_v5` for 0.5.0). Building the guest needs the `wasm32-wasip2` target, so
+//! they run only with `ZAUN_BOT_GUEST_TESTS=1`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 #![allow(clippy::disallowed_methods, reason = "a test measures real time")]
 
@@ -12,6 +13,8 @@ use zaun_bot_runtime::{
     BotInput, Capabilities, Grants, HostLink, Limits, LoopMode, Runtime, RuntimeConfig,
     RuntimeReport, VoiceNotice, VoiceOp, VoiceReply, VoiceState, VoiceStatus,
 };
+
+mod guest_v5;
 
 /// Every command the bot sent: (type, body).
 type Sent = Arc<Mutex<Vec<(String, Value)>>>;

@@ -230,7 +230,7 @@ pub(crate) fn event(e: t::Event) -> Event {
     match e {
         E::Ready(x) => Event::Ready(x),
         E::MessageCreated(x) => Event::MessageCreated(x),
-        E::MessageUpdated(x) => Event::MessageUpdated(x),
+        E::MessageUpdated(x) => Event::MessageUpdated(crate::v4::shapes::message_event(x)),
         E::MessageDeleted(x) => Event::MessageDeleted(x),
         E::MessagesBulkDeleted(x) => Event::MessagesBulkDeleted(x),
         E::ReactionAdded(x) => Event::ReactionAdded(x),
@@ -254,6 +254,11 @@ pub(crate) fn event(e: t::Event) -> Event {
         E::DmCreated(x) => Event::DmCreated(channel(x)),
         E::DmClosed(x) => Event::DmClosed(x),
         E::Other(x) => Event::Other(x),
+        added @ (E::MemberBanned(_)
+        | E::MemberUnbanned(_)
+        | E::VoiceStateUpdated(_)
+        | E::InviteCreated(_)
+        | E::InviteUsed(_)) => Event::Other(crate::v4::shapes::raw(&added)),
     }
 }
 

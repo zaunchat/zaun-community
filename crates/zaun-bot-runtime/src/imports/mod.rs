@@ -3,6 +3,7 @@
 //! any member's; the runtime adds only the capability checks that are not permission bits.
 
 mod audio;
+mod audit;
 mod community;
 mod dms;
 mod interactions;
