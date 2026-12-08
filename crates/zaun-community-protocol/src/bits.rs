@@ -41,6 +41,7 @@ bitflags! {
         const BYPASS_SLOWMODE = 1 << 26;
         const USE_APPLICATION_COMMANDS = 1 << 27;
         const KEEP_FILES = 1 << 28;
+        const PIN_MESSAGES = 1 << 29;
         const CONNECT = 1 << 32;
         const SPEAK = 1 << 33;
         const STREAM = 1 << 34;
@@ -85,6 +86,7 @@ impl Permissions {
         .union(Self::BYPASS_SLOWMODE)
         .union(Self::USE_APPLICATION_COMMANDS)
         .union(Self::KEEP_FILES)
+        .union(Self::PIN_MESSAGES)
         .union(Self::VOICE);
 
     /// Bits only the owner and `ADMINISTRATOR` holders may grant or take away, in a role or an
@@ -140,7 +142,9 @@ mod tests {
         assert_eq!(Permissions::USE_APPLICATION_COMMANDS.bits(), 1 << 27);
         assert_eq!(Permissions::KEEP_FILES.bits(), 1 << 28);
         assert!(Permissions::CHANNEL_SCOPED.contains(Permissions::KEEP_FILES));
-        assert_eq!(Permissions::KNOWN.bits().count_ones(), 38);
+        assert_eq!(Permissions::PIN_MESSAGES.bits(), 1 << 29);
+        assert!(Permissions::CHANNEL_SCOPED.contains(Permissions::PIN_MESSAGES));
+        assert_eq!(Permissions::KNOWN.bits().count_ones(), 39);
         assert!(
             Permissions::CHANNEL_SCOPED
                 .intersection(Permissions::COMMUNITY_SCOPED)

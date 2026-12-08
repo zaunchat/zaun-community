@@ -2,7 +2,7 @@
 
 use zaun_community_protocol::command::message::{Send, Sent};
 use zaun_community_protocol::command::object::{
-    Component, Embed, check_pictures, flags, message_json_len_with,
+    Component, Embed, MessageKind, check_pictures, flags, message_json_len_with,
 };
 use zaun_community_protocol::ids::{AttachmentId, MessageId};
 use zaun_community_protocol::limits::MESSAGE_JSON_MAX;
@@ -128,6 +128,8 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
             mentions,
             files,
             stickers: body.sticker_ids.clone(),
+            kind: MessageKind::Default,
+            reference: None,
         },
     )?;
     delivery::slowmode_touch(ctx.tx, actor.community, ch, actor.id(), ctx.now_ms)?;

@@ -2,7 +2,9 @@
 
 use crate::prelude::*;
 
-use crate::command::object::{Attachment, Component, Embed, InteractionMetadata, Mentions};
+use crate::command::object::{
+    Attachment, Component, Embed, InteractionMetadata, Mentions, MessageKind,
+};
 
 /// `message.created` (§7.4, §9.2).
 ///
@@ -43,6 +45,12 @@ pub struct MessageCreated {
     /// Stickers (§8.16), in the author's order; absent when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sticker_ids: Vec<crate::ids::ExpressionId>,
+    /// A system message's kind (§8.5); absent for an ordinary message.
+    #[serde(default, skip_serializing_if = "MessageKind::is_default")]
+    pub kind: MessageKind,
+    /// The message a system message is about; absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<MessageId>,
 }
 
 /// `message.updated`: `{message_id, content, embeds?, components?, flags?, mentions?, edited_at}`.
@@ -93,4 +101,21 @@ pub struct ReactionChanged {
     pub emoji: String,
     /// Whose reaction.
     pub member_id: MemberId,
+}
+
+/// `channel.pins_updated` (§8.5): a message of the channel was pinned or unpinned. Not sent
+/// when a deleted or expired message loses its pin: `message.deleted` and
+/// `messages.bulk_deleted` say so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PinsUpdated {
+    /// The message.
+    pub message_id: MessageId,
+    /// Pinned now (`true`) or no longer (`false`).
+    pub pinned: bool,
+    /// When it was pinned, ms; only with `pinned: true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_at: Option<u64>,
+    /// Who pinned it; only with `pinned: true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_by: Option<MemberId>,
 }

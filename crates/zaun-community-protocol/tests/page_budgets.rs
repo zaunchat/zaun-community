@@ -11,11 +11,11 @@ mod signed;
 use serde_json::json;
 use serde_json::value::RawValue;
 use zaun_community_protocol::bits::Permissions;
-use zaun_community_protocol::command::message::HistoryPage;
+use zaun_community_protocol::command::message::{HistoryPage, PinnedMessage, PinsPage};
 use zaun_community_protocol::command::object::{
     Attachment, Availability, ChannelFloor, ChannelHead, Embed, Evidence, MediaHints, Mentions,
-    Message, Outcome, ReactionCount, Report, ReportCategory, ReportStatus, ReportTarget,
-    Resolution, Resync, Stream as SyncStream, UploadFailure, message_json_len,
+    Message, MessageKind, Outcome, ReactionCount, Report, ReportCategory, ReportStatus,
+    ReportTarget, Resolution, Resync, Stream as SyncStream, UploadFailure, message_json_len,
 };
 use zaun_community_protocol::command::object::{
     Channel, ChannelPosition, Override, OverrideTarget, Retention,
@@ -130,6 +130,10 @@ fn largest_message() -> Message {
             .map(|n| ExpressionId::from_bytes([u8::try_from(n).unwrap(); 16]))
             .collect(),
         reactions: (0..REACTIONS_PER_MESSAGE).map(largest_reaction).collect(),
+        // A message is never both a pin notice and full of embeds; each field at its largest.
+        kind: MessageKind::Pin,
+        reference: Some(id),
+        pinned: true,
     }
 }
 
@@ -154,6 +158,27 @@ fn the_largest_message_fits_a_page_and_a_full_page_fits_a_frame() {
     assert!(empty + PAGE_BYTES <= MAX_FRAME, "{empty}");
     assert!(response(vec![largest_message()]) <= MAX_FRAME);
     eprintln!("largest message {message} B, empty response {empty} B");
+}
+
+#[test]
+fn the_largest_pin_fits_a_page_and_a_full_pins_page_fits_a_frame() {
+    let pin = PinnedMessage {
+        pinned_at: JSON_SAFE_MAX,
+        pinned_by: MemberId::from_bytes([8; 16]),
+        message: largest_message(),
+    };
+    let one = serde_json::to_string(&pin).unwrap().len();
+    assert!(one < PAGE_BYTES, "{one} > {PAGE_BYTES}");
+    let page = |pins| {
+        let page = PinsPage {
+            pins,
+            has_more: true,
+        };
+        let env = ResponseEnvelope::ok_json(RequestId::from_bytes([9; 16]), &page).unwrap();
+        serde_json::to_string(&env).unwrap().len()
+    };
+    assert!(page(Vec::new()) + PAGE_BYTES <= MAX_FRAME);
+    assert!(page(vec![pin]) <= MAX_FRAME);
 }
 
 #[test]
@@ -216,6 +241,8 @@ fn largest_created() -> Box<RawValue> {
         sticker_ids: (0..STICKERS_PER_MESSAGE)
             .map(|n| ExpressionId::from_bytes([u8::try_from(n).unwrap(); 16]))
             .collect(),
+        kind: MessageKind::Pin,
+        reference: Some(id),
     };
     envelope("message.created", Stream::Channel, true, &body)
 }

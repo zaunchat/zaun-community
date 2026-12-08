@@ -46,6 +46,8 @@ pub const TABLES: &[(&str, Kind)] = &[
     ("invite_roles", Kind::Plain),
     ("bans", Kind::Plain),
     ("messages", Kind::Plain),
+    // Pins (§8.5) after their messages and members.
+    ("message_pins", Kind::Plain),
     ("attachments", Kind::Attachments),
     ("reactions", Kind::Plain),
     ("events", Kind::Events),

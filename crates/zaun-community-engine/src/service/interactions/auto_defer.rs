@@ -10,7 +10,7 @@
 //! between 2.5 s and 3.5 s and an external bot's interaction is deferred rather than failed.
 
 use rusqlite::Connection;
-use zaun_community_protocol::command::object::{Mentions, Message, flags};
+use zaun_community_protocol::command::object::{Mentions, Message, MessageKind, flags};
 use zaun_community_protocol::event::{EphemeralOp, InteractionMessage};
 use zaun_community_protocol::ids::MessageId;
 use zaun_community_protocol::limits::INTERACTION_ANSWER_MS;
@@ -87,5 +87,8 @@ fn loading(row: &InteractionRow, bot: MemberId, now: u64) -> Result<Message, Ser
         attachments: Vec::new(),
         sticker_ids: Vec::new(),
         reactions: Vec::new(),
+        kind: MessageKind::Default,
+        reference: None,
+        pinned: false,
     })
 }

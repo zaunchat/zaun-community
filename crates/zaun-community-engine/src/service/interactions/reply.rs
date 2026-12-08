@@ -2,7 +2,7 @@
 //! `interaction_metadata`), or ephemeral (to the invoker only, never stored) (§8.14).
 
 use zaun_community_protocol::command::object::{
-    InteractionMetadata, InteractionType, Message, MessageBody, assign_ids, flags,
+    InteractionMetadata, InteractionType, Message, MessageBody, MessageKind, assign_ids, flags,
 };
 use zaun_community_protocol::event::{EphemeralOp, InteractionMessage};
 use zaun_community_protocol::ids::MessageId;
@@ -91,6 +91,9 @@ pub(crate) fn send(
             attachments: Vec::new(),
             sticker_ids: Vec::new(),
             reactions: Vec::new(),
+            kind: MessageKind::Default,
+            reference: None,
+            pinned: false,
         };
         let id = message.message_id;
         let json = ephemeral(ctx, row, EphemeralOp::Created, Some(message))?;
@@ -119,6 +122,8 @@ pub(crate) fn send(
         mentions,
         files,
         stickers: Vec::new(),
+        kind: MessageKind::Default,
+        reference: None,
     };
     let (id, _) = post(ctx, bot, &view, p)?;
     Ok(Replied {

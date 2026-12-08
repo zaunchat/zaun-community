@@ -1,4 +1,4 @@
-//! Rows for channel, message, reaction, invitation, audit, sync and signal commands.
+//! Rows for channel, message, pin, reaction, invitation, audit, sync and signal commands.
 
 use crate::bits::Permissions as P;
 
@@ -60,6 +60,12 @@ pub(super) const ROWS: &[(&str, R)] = &[
         },
     ),
     ("message.history", ch(READ)),
+    // The engine also requires that the member may read the message under the history
+    // rules (§10.6); a timeout removes the bit (permissions §3.3 7a).
+    ("message.pin", ch(VIEW.union(P::PIN_MESSAGES))),
+    ("message.unpin", ch(VIEW.union(P::PIN_MESSAGES))),
+    // Each pinned message is shown only if `message.history` would show it.
+    ("channel.pins", ch(READ)),
     // Each channel searched needs READ in it; the handler leaves out the others (§8.5).
     ("message.search", MEMBER),
     (

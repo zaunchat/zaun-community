@@ -69,6 +69,14 @@ pub(crate) fn event(v: &Value, dms: &HashSet<String>) -> Event {
             member_id: body.str_of("member_id"),
             community_id: body.str_of("community_id"),
         }),
+        // A system message ("pinned a message", §8.5 `kind`) has no text a bot reads as a
+        // message: it arrives as `other`, until the WIT has a case for it.
+        "message.created" if body.get("kind").is_some_and(|k| !k.is_null()) => {
+            Event::Other(RawEvent {
+                kind: kind.clone(),
+                json: body.to_string(),
+            })
+        }
         "message.created" => Event::MessageCreated(msg()),
         "message.updated" => Event::MessageUpdated(msg()),
         "message.deleted" => Event::MessageDeleted(MessageDeleted {
@@ -171,6 +179,14 @@ mod tests {
             matches!(&got[1], Event::PresenceUpdated(p) if p.member_id == "B" && p.status == "offline")
         );
         assert_eq!(events(&msg("C"), &dms).len(), 1);
+        // A pin notice is no message to a bot (§8.5 `kind`), nor is the pin event typed.
+        let notice = json!({"type": "message.created", "channel_id": "C", "sequence": 2,
+            "body": {"message_id": "N", "author_id": "A", "content": "", "kind": "pin",
+                "reference": "M"}});
+        assert!(matches!(event(&notice, &dms), Event::Other(r) if r.kind == "message.created"));
+        let pins = json!({"type": "channel.pins_updated", "channel_id": "C",
+            "body": {"message_id": "M", "pinned": true}});
+        assert!(matches!(event(&pins, &dms), Event::Other(r) if r.kind == "channel.pins_updated"));
         let unknown = json!({"type": "voice.joined", "body": {}});
         assert!(matches!(event(&unknown, &dms), Event::Other(r) if r.kind == "voice.joined"));
     }

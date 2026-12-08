@@ -30,7 +30,7 @@ fn count(conn: &Connection, sql: &str) -> i64 {
 
 #[test]
 fn a_version_22_database_migrates_through_0023_0024_and_0025() {
-    assert_eq!(SCHEMA_VERSION, 26);
+    assert_eq!(SCHEMA_VERSION, 27);
     let (_dir, path) = common::temp_db();
     let c = common::community_id(1);
     let author = MemberId::random().unwrap();
@@ -91,7 +91,7 @@ fn a_version_22_database_migrates_through_0023_0024_and_0025() {
     }
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     let w = Writer::open(&path).unwrap();
-    assert_eq!(w.schema_version().unwrap(), 26);
+    assert_eq!(w.schema_version().unwrap(), 27);
     let conn = w.conn();
     // 0026: `expressions` no longer requires a sticker's tag, and keeps its index and trigger.
     let table: String = conn
@@ -137,11 +137,18 @@ fn a_version_22_database_migrates_through_0023_0024_and_0025() {
         params![c.as_bytes(), m.as_bytes()],
     )
     .unwrap();
+    // 0027: the message can be pinned.
+    conn.execute(
+        "INSERT INTO message_pins (community_id, channel_id, message_id, pinned_at, pinned_by) \
+         VALUES (?1, ?2, ?3, 2, ?4)",
+        params![c.as_bytes(), ch.as_bytes(), m.as_bytes(), author.as_bytes()],
+    )
+    .unwrap();
     // 0025: the message stored before is in the index.
     let hits = "SELECT count(*) FROM message_fts WHERE message_fts MATCH 'aardvark'";
     assert_eq!(count(conn, hits), 1);
     // Deleting the message fires every migration's trigger: the file goes to the trash, the
-    // stickers go, and its words leave the index.
+    // stickers and the pin go, and its words leave the index.
     conn.execute(
         "UPDATE messages SET content = NULL, deleted_at = 2 WHERE message_id = ?1",
         [m.as_bytes()],
@@ -150,6 +157,7 @@ fn a_version_22_database_migrates_through_0023_0024_and_0025() {
     assert_eq!(count(conn, "SELECT count(*) FROM attachments"), 0);
     assert_eq!(count(conn, "SELECT count(*) FROM attachment_trash"), 1);
     assert_eq!(count(conn, "SELECT count(*) FROM message_stickers"), 0);
+    assert_eq!(count(conn, "SELECT count(*) FROM message_pins"), 0);
     assert_eq!(count(conn, hits), 0);
     assert_eq!(count(conn, "SELECT count(*) FROM message_search"), 0);
 }

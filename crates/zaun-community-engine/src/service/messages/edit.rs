@@ -62,6 +62,10 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
     if msg.author != actor.id() {
         return Err(ErrorBody::forbidden(None, None).into());
     }
+    // A system message ("pinned a message") is the host's words, not its author's (§8.5).
+    if !msg.kind.is_default() {
+        return Err(ErrorBody::conflict(Reason::InvalidState).into());
+    }
     let c = ctx.community()?;
     let files = attachments::of_message(ctx.tx, c, msg.message_id)?;
     // Only new embeds are checked: stored ones passed when they were set.

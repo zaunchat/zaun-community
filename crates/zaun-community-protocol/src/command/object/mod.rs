@@ -65,7 +65,9 @@ pub use invite::{AdmissionOverrides, InviteLink, InviteSummary, InviteUse};
 pub use lockdown::{Lockdown, LockdownPublic, LockdownView, Restriction};
 pub use media::MediaHints;
 pub use member::{Admission, AdmissionVia, Ban, Member};
-pub use message::{Attachment, Availability, Mentions, Message, ReactionCount, UploadFailure};
+pub use message::{
+    Attachment, Availability, Mentions, Message, MessageKind, ReactionCount, UploadFailure,
+};
 pub use presence::{Activity, ActivityType};
 pub use report::{
     Evidence, Outcome, Report, ReportCategory, ReportStatus, ReportTarget, Resolution,

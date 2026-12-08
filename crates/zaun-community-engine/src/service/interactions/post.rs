@@ -2,7 +2,7 @@
 //! store and announce messages the same way (§8.5, §8.14).
 
 use zaun_community_protocol::command::object::{
-    Component, Embed, InteractionMetadata, Mentions, assign_ids, component_attachments,
+    Component, Embed, InteractionMetadata, Mentions, MessageKind, assign_ids, component_attachments,
 };
 use zaun_community_protocol::event::MessageCreated;
 use zaun_community_protocol::ids::MessageId;
@@ -30,6 +30,10 @@ pub(crate) struct Post {
     pub files: Vec<AttachmentRecord>,
     /// Stickers of the community (§8.16), checked.
     pub stickers: Vec<zaun_community_protocol::ids::ExpressionId>,
+    /// A system message's kind and the message it is about (§8.5); `Default` and `None`
+    /// for what a member or bot writes.
+    pub kind: MessageKind,
+    pub reference: Option<MessageId>,
 }
 
 /// Emits `message.created`, stores the message and attaches its files; returns its id and
@@ -62,6 +66,8 @@ pub(crate) fn post(
         mentions: p.mentions.clone(),
         attachments: p.files.iter().map(AttachmentRecord::object).collect(),
         sticker_ids: p.stickers.clone(),
+        kind: p.kind,
+        reference: p.reference,
     });
     let sequence = ctx.emit_channel(ch, &event)?;
     let rec = MessageRecord {
@@ -81,6 +87,8 @@ pub(crate) fn post(
         components: p.components,
         interaction_metadata: p.metadata,
         mentions: p.mentions,
+        kind: p.kind,
+        reference: p.reference,
     };
     messages::insert(ctx.tx, author.community, &rec)?;
     crate::repo::expressions::stickers::set(ctx.tx, author.community, message_id, &p.stickers)?;
