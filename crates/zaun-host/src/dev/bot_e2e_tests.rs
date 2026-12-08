@@ -180,7 +180,7 @@ fn a_reload_swaps_the_bot_and_keeps_its_storage() {
     }
     let dir = tempfile::tempdir().unwrap();
     let component = guest("echo");
-    // First without storage: `count` cannot keep anything.
+    // First without storage: `tally` cannot keep anything.
     let bot = write(
         dir.path(),
         "echo.zbot",
@@ -191,8 +191,8 @@ fn a_reload_swaps_the_bot_and_keeps_its_storage() {
     let ready = dev.wait(|l| l.get("ready").is_some())["ready"].clone();
     assert_eq!(ready["bot"]["version"], "1.0.0-dev.1");
     let bot_id = ready["bot"]["bot_id"].clone();
-    assert_eq!(dev.slash("count")["event"]["body"]["content"], "1");
-    assert_eq!(dev.slash("count")["event"]["body"]["content"], "1");
+    assert_eq!(dev.slash("tally")["event"]["body"]["content"], "1");
+    assert_eq!(dev.slash("tally")["event"]["body"]["content"], "1");
 
     // A build asking for storage: granted without asking, and the same bot.
     let caps = json!({"storage_bytes": 4096});
@@ -207,14 +207,14 @@ fn a_reload_swaps_the_bot_and_keeps_its_storage() {
     assert_eq!(reloaded["result"]["bot_id"], bot_id);
     assert_eq!(reloaded["result"]["state"], "enabled", "{reloaded}");
     assert_eq!(reloaded["result"]["capabilities"]["storage_bytes"], 4096);
-    assert_eq!(dev.slash("count")["event"]["body"]["content"], "1");
-    assert_eq!(dev.slash("count")["event"]["body"]["content"], "2");
+    assert_eq!(dev.slash("tally")["event"]["body"]["content"], "1");
+    assert_eq!(dev.slash("tally")["event"]["body"]["content"], "2");
 
     // The same build again: still an update of the same bot, and its storage stays.
     let reloaded = dev.ask("reload", json!({"reload": bot.to_str().unwrap()}));
     assert_eq!(reloaded["result"]["version"], "1.0.0-dev.3", "{reloaded}");
     assert_eq!(reloaded["result"]["bot_id"], bot_id);
-    assert_eq!(dev.slash("count")["event"]["body"]["content"], "3");
+    assert_eq!(dev.slash("tally")["event"]["body"]["content"], "3");
 
     // Another app is refused: reloading never replaces the bot under development.
     let other = write(dir.path(), "other.wasm", &component);
@@ -222,7 +222,7 @@ fn a_reload_swaps_the_bot_and_keeps_its_storage() {
     assert_eq!(refused["ok"], false, "{refused}");
     let why = refused["error"]["message"].as_str().unwrap();
     assert!(why.contains("app_id changed"), "{why}");
-    assert_eq!(dev.slash("count")["event"]["body"]["content"], "4");
+    assert_eq!(dev.slash("tally")["event"]["body"]["content"], "4");
     // An unknown member is refused, not taken for "you".
     let nobody = dev.ask("nobody", json!({"say": {"as": "mallory", "text": "hi"}}));
     assert_eq!(nobody["ok"], false, "{nobody}");

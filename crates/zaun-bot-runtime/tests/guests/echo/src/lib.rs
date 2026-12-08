@@ -1,7 +1,7 @@
 //! Test bot for the runtime's guest tests. `/ping` answers `pong`; other command names
 //! exercise the sandbox: `fs` (no files), `spin` (CPU deadline), `slow` (auto-defer),
 //! `oom` (memory limit), `store` (storage), `fetch` (network grant), `timer`; `secret`
-//! answers `slow`ly and ephemerally; `count` answers how often it ran, kept in storage. A click on a component `slow` answers late with a
+//! answers `slow`ly and ephemerally; `tally` answers how often it ran, kept in storage. A click on a component `slow` answers late with a
 //! message.
 
 wit_bindgen::generate!({ world: "bot", path: "../../../wit/0.1.0" });
@@ -52,7 +52,7 @@ fn command(name: &str) -> ApplicationCommand {
 impl Guest for Echo {
     fn init(_config: Vec<(String, String)>) -> Registration {
         Registration {
-            commands: vec![command("ping"), command("slow"), command("secret"), command("count")],
+            commands: vec![command("ping"), command("slow"), command("secret"), command("tally")],
         }
     }
 
@@ -98,11 +98,11 @@ impl Guest for Echo {
                 let v = core::hint::black_box(vec![1u8; core::hint::black_box(256 << 20)]);
                 format!("{}", v[v.len() - 1])
             }
-            "count" => {
-                let seen = storage::get("count").ok().flatten();
+            "tally" => {
+                let seen = storage::get("tally").ok().flatten();
                 let seen = seen.and_then(|v| String::from_utf8(v).ok());
                 let n = seen.and_then(|s| s.parse::<u64>().ok()).unwrap_or(0) + 1;
-                let _ = storage::set("count", n.to_string().as_bytes());
+                let _ = storage::set("tally", n.to_string().as_bytes());
                 n.to_string()
             }
             "store" => {
