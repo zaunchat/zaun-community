@@ -85,6 +85,7 @@ pub fn object(
         status_text,
         status_emoji,
         status_expires_at,
+        avatar: crate::repo::members::avatar::get(conn, c, r.member_id)?,
         voice_channel_id: None,
     })
 }

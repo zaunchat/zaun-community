@@ -1,7 +1,8 @@
 //! A database from before migration 0023 (schema version 22) upgrades straight to the newest
 //! schema, one migration after another: 0023's relay-only attachments keep its stored file,
 //! 0024's audit log keeps its rows and takes the `expression` target, and 0025 indexes its
-//! messages; the triggers of all three then work together on the same rows.
+//! messages; the triggers of all three then work together on the same rows, and 0028's
+//! avatars share the expression images' trash.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -30,7 +31,7 @@ fn count(conn: &Connection, sql: &str) -> i64 {
 
 #[test]
 fn a_version_22_database_migrates_through_0023_0024_and_0025() {
-    assert_eq!(SCHEMA_VERSION, 27);
+    assert_eq!(SCHEMA_VERSION, 29);
     let (_dir, path) = common::temp_db();
     let c = common::community_id(1);
     let author = MemberId::random().unwrap();
@@ -91,7 +92,7 @@ fn a_version_22_database_migrates_through_0023_0024_and_0025() {
     }
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     let w = Writer::open(&path).unwrap();
-    assert_eq!(w.schema_version().unwrap(), 27);
+    assert_eq!(w.schema_version().unwrap(), 29);
     let conn = w.conn();
     // 0026: `expressions` no longer requires a sticker's tag, and keeps its index and trigger.
     let table: String = conn
@@ -160,4 +161,30 @@ fn a_version_22_database_migrates_through_0023_0024_and_0025() {
     assert_eq!(count(conn, "SELECT count(*) FROM message_pins"), 0);
     assert_eq!(count(conn, hits), 0);
     assert_eq!(count(conn, "SELECT count(*) FROM message_search"), 0);
+    // 0028: an image an expression and an avatar share goes to the trash only after both.
+    let (shared, img) = ("x'".to_owned() + &"07".repeat(32) + "'", "'image/png'");
+    conn.execute(
+        &format!(
+            "INSERT INTO expressions (community_id, expression_id, kind, name, animated, \
+             media_type, sha3_256, size, width, height, created_at) \
+             VALUES (?1, zeroblob(16), 'emoji', 'face', 0, {img}, {shared}, 1, 8, 8, 1)"
+        ),
+        [c.as_bytes()],
+    )
+    .unwrap();
+    conn.execute(
+        &format!(
+            "INSERT INTO member_avatars (community_id, member_id, sha3_256, media_type, \
+             animated, size, width, height, updated_at) \
+             VALUES (?1, ?2, {shared}, {img}, 0, 1, 64, 64, 1)"
+        ),
+        params![c.as_bytes(), author.as_bytes()],
+    )
+    .unwrap();
+    let trash = "SELECT count(*) FROM expression_trash";
+    let before = count(conn, trash);
+    conn.execute("DELETE FROM expressions", []).unwrap();
+    assert_eq!(count(conn, trash), before, "the avatar still uses it");
+    conn.execute("DELETE FROM member_avatars", []).unwrap();
+    assert_eq!(count(conn, trash), before + 1);
 }

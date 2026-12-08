@@ -30,8 +30,16 @@ pub struct Uploaded {
 
 impl Validate for Upload {
     fn validate(&self) -> Result<(), BodyError> {
+        self.check(STICKER_BYTES_MAX)
+    }
+}
+
+impl Upload {
+    /// The checks of a piece of an image of at most `max` bytes (a sticker's here, an
+    /// avatar's for `member.avatar.upload`).
+    pub(crate) fn check(&self, max: u64) -> Result<(), BodyError> {
         super::hash("sha3_256", &self.sha3_256)?;
-        check::range("size", self.size, 1, STICKER_BYTES_MAX)?;
+        check::range("size", self.size, 1, max)?;
         if self.data.len() > UPLOAD_CHUNK_MAX {
             return Err(BodyError::too_large("data", UPLOAD_CHUNK_MAX));
         }

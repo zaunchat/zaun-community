@@ -1,4 +1,4 @@
-//! `expression.upload` (§8.16): stages the pieces of an image, keyed by its hash, one image
+//! `expression.upload` (§8.16), and the staging `member.avatar.upload` shares: stages the pieces of an image, keyed by its hash, one image
 //! per member. A piece the host already holds (a resend, an overlap) adds nothing, a piece
 //! at offset 0 starts the image again, and the last piece must give the declared hash.
 
@@ -6,7 +6,7 @@ use zaun_community_protocol::command::expression::{Upload, Uploaded};
 use zaun_community_protocol::crypto::Sha3Hasher;
 
 use crate::prelude::*;
-use crate::repo::expressions::uploads::{self, Staged};
+use crate::repo::expressions::uploads::{self, Staged, Staging};
 use crate::repo::expressions::{bytes_used, has_hash};
 use crate::service::expressions::limits;
 
@@ -19,13 +19,26 @@ use crate::service::expressions::limits;
 pub(crate) fn upload(ctx: &mut Ctx<'_>, body: &Upload) -> Handled {
     let limits = limits(ctx)?;
     ctx.require(None, false, Permissions::empty())?;
-    let actor = ctx.actor()?.clone();
-    let (c, m) = (actor.community, actor.id());
+    let c = ctx.actor()?.community;
     let known = has_hash(ctx.tx, c, &body.sha3_256)?.is_some();
     if !known && bytes_used(ctx.tx, c)?.saturating_add(body.size) > limits.max_bytes {
         return Err(ErrorBody::conflict(Reason::LimitReached).into());
     }
-    let mut staged = match uploads::get(ctx.tx, c, m)? {
+    ok(&Uploaded {
+        received: stage(ctx, Staging::Expression, body)?,
+    })
+}
+
+/// Adds `body`'s piece to the actor's staged image in `t` (`expression.upload`,
+/// `member.avatar.upload`); returns the bytes held.
+///
+/// # Errors
+/// `CONFLICT{invalid_state}` (a piece after a gap), `BAD_REQUEST{sha3_256}`, `NOT_BOUND`,
+/// SQLite errors.
+pub(crate) fn stage(ctx: &mut Ctx<'_>, t: Staging, body: &Upload) -> Result<u64, ServiceError> {
+    let actor = ctx.actor()?;
+    let (c, m) = (actor.community, actor.id());
+    let mut staged = match uploads::get(ctx.tx, t, c, m)? {
         Some(s) if s.sha3_256 == body.sha3_256 && s.size == body.size && body.offset > 0 => s,
         _ => Staged {
             sha3_256: body.sha3_256.clone(),
@@ -51,8 +64,6 @@ pub(crate) fn upload(ctx: &mut Ctx<'_>, body: &Upload) -> Handled {
             return Err(ErrorBody::bad_request(Some("sha3_256")).into());
         }
     }
-    uploads::put(ctx.tx, c, m, &staged, ctx.now_ms)?;
-    ok(&Uploaded {
-        received: staged.data.len() as u64,
-    })
+    uploads::put(ctx.tx, t, c, m, &staged, ctx.now_ms)?;
+    Ok(staged.data.len() as u64)
 }

@@ -36,6 +36,11 @@ pub(super) const ROWS: &[(&str, R)] = &[
             ..co(P::CHANGE_NICKNAME)
         },
     ),
+    // Avatars (§8.3): one's own goes with the nickname bit, so a timeout or a role without
+    // it stops both; a moderator's reset is the nickname moderator's.
+    ("member.avatar.upload", co(P::CHANGE_NICKNAME)),
+    ("member.avatar.set", co(P::CHANGE_NICKNAME)),
+    ("member.avatar.reset", co(P::MANAGE_NICKNAMES)),
     ("member.roles.update", co(P::MANAGE_ROLES)),
     ("member.kick", co(P::KICK_MEMBERS)),
     ("member.ban", co(P::BAN_MEMBERS)),

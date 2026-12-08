@@ -25,8 +25,8 @@ pub enum Kind {
     /// `bytes` (a bot package, up to 64 MiB) travels empty; the package's bytes follow the
     /// attachments' in package chunks.
     Packages,
-    /// Custom emoji and stickers (§8.16): each row carries its image (at most 512 KiB) in a
-    /// bundle-only `image` column, from and to the expression store.
+    /// Custom emoji and stickers (§8.16), and member avatars (§8.3): each row carries its
+    /// image (at most 1 MiB) in a bundle-only `image` column, from and to the expression store.
     Expressions,
 }
 
@@ -78,6 +78,8 @@ pub const TABLES: &[(&str, Kind)] = &[
     // Custom emoji and stickers (§8.16), with their images; the stickers messages show.
     ("expressions", Kind::Expressions),
     ("message_stickers", Kind::Plain),
+    // Member avatars (§8.3), each with its image as an expression row carries its own.
+    ("member_avatars", Kind::Expressions),
 ];
 
 /// Tables that never leave the host.
@@ -93,6 +95,7 @@ pub const HOST_LOCAL: &[&str] = &[
     // An upload in progress, and images waiting to be deleted (§8.16).
     "expression_uploads",
     "expression_trash",
+    "avatar_uploads",
     "attachment_sends",
     // Stays in voice channels end with the connection (and on every restart).
     "voice_participants",
@@ -129,7 +132,9 @@ fn exported(table: &str, column: &str) -> String {
             "CAST(zaun_unseal('attachment_sender', community_id, attachment_id, '', \
              relay_sender_sealed) AS TEXT)"
         }
-        ("expressions", super::expressions::IMAGE) => return "X'' AS image".to_owned(),
+        ("expressions" | "member_avatars", super::expressions::IMAGE) => {
+            return "X'' AS image".to_owned();
+        }
         ("bots", "member_secret") => {
             "zaun_unseal('member_secret', community_id, bot_id, '', member_secret_sealed)"
         }

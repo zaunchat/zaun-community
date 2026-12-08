@@ -121,6 +121,50 @@ fn migration_0011_gives_everyone_bot_commands_unless_an_owner_took_them_away() {
     assert_eq!(perms(3, true), 134_217_729, "already there");
 }
 
+#[test]
+fn migration_0029_gives_everyone_stream_unless_an_owner_took_it_away() {
+    let conn = conn();
+    conn.execute_batch(
+        "CREATE TABLE roles (community_id BLOB, role_id BLOB, permissions INTEGER);
+         CREATE TABLE audit_log (community_id BLOB, action TEXT, target_id BLOB, changes TEXT);
+         CREATE TABLE voice_participants (member_id BLOB) STRICT;
+         INSERT INTO voice_participants VALUES (x'01');
+         INSERT INTO roles VALUES (x'01', zeroblob(16), 1), (x'02', zeroblob(16), 1),
+             (x'03', zeroblob(16), 17179869185), (x'01', x'00000000000000000000000000000001', 1);
+         -- Community 2's owner took STREAM off @everyone.
+         INSERT INTO audit_log VALUES
+             (x'02', 'role.update', zeroblob(16), '{\"permissions\":[\"17179869185\",\"1\"]}');",
+    )
+    .unwrap();
+    let m = MIGRATIONS.iter().find(|m| m.version == 29).unwrap();
+    conn.execute_batch(m.sql).unwrap();
+    let perms = |c: u8, everyone: bool| -> i64 {
+        let role = if everyone {
+            [0u8; 16]
+        } else {
+            1u128.to_be_bytes()
+        };
+        conn.query_row(
+            "SELECT permissions FROM roles WHERE community_id = ?1 AND role_id = ?2",
+            rusqlite::params![[c], role],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(perms(1, true), 17_179_869_185, "added");
+    assert_eq!(perms(1, false), 1, "other roles untouched");
+    assert_eq!(perms(2, true), 1, "the owner's choice stays");
+    assert_eq!(perms(3, true), 17_179_869_185, "already there");
+    let flags: (i64, i64) = conn
+        .query_row(
+            "SELECT self_video, self_stream FROM voice_participants",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(flags, (0, 0), "a stay sends neither");
+}
+
 /// The tables migration 0015 reads and changes, with only the columns it touches.
 const BEFORE_0016: &str = "
     CREATE TABLE member_channel_floor (community_id BLOB, member_id BLOB, channel_id BLOB,

@@ -132,7 +132,7 @@ pub fn readmit(
 }
 
 /// Forgets what a member who left or was kicked brought with it: its nickname, how it was
-/// invited and by whom, its custom status, and its member key. `member_key_hash` stays, so a
+/// invited and by whom, its custom status, its avatar, and its member key. `member_key_hash` stays, so a
 /// ban still matches the key and the same key comes back to the same row ([`readmit`]).
 ///
 /// # Errors
@@ -147,7 +147,7 @@ pub fn forget(conn: &Connection, c: CommunityId, m: MemberId) -> rusqlite::Resul
     .execute(params![c.as_bytes(), m.as_bytes()])?;
     conn.prepare_cached("DELETE FROM member_status WHERE community_id = ?1 AND member_id = ?2")?
         .execute(params![c.as_bytes(), m.as_bytes()])?;
-    Ok(())
+    super::avatar::forget(conn, c, m)
 }
 
 /// Moves a member to `left` (`community.leave`) and drops what membership granted: role

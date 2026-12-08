@@ -1,15 +1,17 @@
-//! Image headers for custom emoji and stickers (specification §8.16): the format from its
+//! Image headers for custom emoji, stickers and avatars (specification §8.16, §8.3): the format from its
 //! magic bytes, the size from its header, whether it is animated, and whether it carries
 //! metadata. Nothing is decoded: only the container's chunks and blocks are walked, so the
 //! host can check an upload without an image library, and a client can strip metadata
 //! before it uploads.
 
 mod gif;
+mod jpeg;
 mod png;
 mod read;
 mod webp;
 
-/// The image formats an expression may have.
+/// The image formats the host reads: an expression's ([`EXPRESSION_FORMATS`]) and an
+/// avatar's (JPEG too, still only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Format {
     /// PNG, animated (APNG) when it has an `acTL` chunk.
@@ -18,7 +20,12 @@ pub enum Format {
     Gif,
     /// WebP (lossy, lossless or extended), animated with the VP8X animation flag.
     Webp,
+    /// JPEG, never animated. Avatars only.
+    Jpeg,
 }
+
+/// The formats a custom emoji or sticker may have.
+pub const EXPRESSION_FORMATS: &[Format] = &[Format::Png, Format::Gif, Format::Webp];
 
 impl Format {
     /// The media type this format is stored and served under.
@@ -28,6 +35,7 @@ impl Format {
             Self::Png => "image/png",
             Self::Gif => "image/gif",
             Self::Webp => "image/webp",
+            Self::Jpeg => "image/jpeg",
         }
     }
 
@@ -38,6 +46,7 @@ impl Format {
             "image/png" | "image/apng" => Some(Self::Png),
             "image/gif" => Some(Self::Gif),
             "image/webp" => Some(Self::Webp),
+            "image/jpeg" => Some(Self::Jpeg),
             _ => None,
         }
     }
@@ -51,6 +60,8 @@ impl Format {
             Some(Self::Gif)
         } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
             Some(Self::Webp)
+        } else if bytes.starts_with(jpeg::SIGNATURE) {
+            Some(Self::Jpeg)
         } else {
             None
         }
@@ -73,8 +84,9 @@ pub struct ImageInfo {
 /// Why an image is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ImageError {
-    /// Not PNG, GIF or WebP, or a media type that is none of them.
-    #[error("not a PNG, GIF or WebP image")]
+    /// Not a format the image may have (PNG, GIF or WebP for an expression), or a media type
+    /// that is none of them.
+    #[error("not an image of a format taken here")]
     Unsupported,
     /// The bytes are another format than the declared media type.
     #[error("the bytes are not the declared type")]
@@ -88,14 +100,28 @@ pub enum ImageError {
     Metadata,
 }
 
-/// Reads the header of `bytes`, which must be the format `mime` names, and walks its
-/// container to the end.
+/// Reads the header of `bytes`, which must be the expression format `mime` names
+/// ([`EXPRESSION_FORMATS`]), and walks its container to the end.
 ///
 /// # Errors
 /// [`ImageError`].
 pub fn inspect(bytes: &[u8], mime: &str) -> Result<ImageInfo, ImageError> {
-    let declared = Format::from_mime(mime).ok_or(ImageError::Unsupported)?;
-    let found = Format::sniff(bytes).ok_or(ImageError::Unsupported)?;
+    inspect_as(bytes, mime, EXPRESSION_FORMATS)
+}
+
+/// [`inspect`] for an image that may be any of `formats`: another declared type, or bytes
+/// of another format, are [`ImageError::Unsupported`].
+///
+/// # Errors
+/// [`ImageError`].
+pub fn inspect_as(bytes: &[u8], mime: &str, formats: &[Format]) -> Result<ImageInfo, ImageError> {
+    let known = |f: Format| formats.contains(&f).then_some(f);
+    let declared = Format::from_mime(mime)
+        .and_then(known)
+        .ok_or(ImageError::Unsupported)?;
+    let found = Format::sniff(bytes)
+        .and_then(known)
+        .ok_or(ImageError::Unsupported)?;
     if found != declared {
         return Err(ImageError::Mismatch);
     }
@@ -103,6 +129,7 @@ pub fn inspect(bytes: &[u8], mime: &str) -> Result<ImageInfo, ImageError> {
         Format::Png => png::inspect(bytes)?,
         Format::Gif => gif::inspect(bytes)?,
         Format::Webp => webp::inspect(bytes)?,
+        Format::Jpeg => jpeg::inspect(bytes)?,
     };
     if info.width == 0 || info.height == 0 {
         return Err(ImageError::Malformed("empty canvas"));
@@ -120,5 +147,6 @@ pub fn strip(bytes: &[u8]) -> Result<Vec<u8>, ImageError> {
         Format::Png => png::strip(bytes),
         Format::Gif => gif::strip(bytes),
         Format::Webp => webp::strip(bytes),
+        Format::Jpeg => jpeg::strip(bytes),
     }
 }

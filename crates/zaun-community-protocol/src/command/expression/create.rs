@@ -4,7 +4,7 @@
 use crate::prelude::*;
 
 use crate::command::object::ExpressionKind;
-use crate::expression::{Format, emoji_name_ok, sticker_name_ok};
+use crate::expression::{EXPRESSION_FORMATS, Format, emoji_name_ok, sticker_name_ok};
 
 /// `expression.create`. The response is the new expression.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,7 +29,7 @@ pub struct Create {
 impl Validate for Create {
     fn validate(&self) -> Result<(), BodyError> {
         super::hash("sha3_256", &self.sha3_256)?;
-        if Format::from_mime(&self.mime).is_none() {
+        if !Format::from_mime(&self.mime).is_some_and(|f| EXPRESSION_FORMATS.contains(&f)) {
             return Err(BodyError::bad(
                 "mime",
                 "not image/png, image/gif or image/webp",

@@ -29,6 +29,7 @@ const LOCAL_TABLES: &[&str] = &[
     // Deleting expressions fills `expression_trash` (a trigger); the purge removes the files.
     "expression_trash",
     "expression_uploads",
+    "avatar_uploads",
     "voice_participants",
     "interactions",
 ];

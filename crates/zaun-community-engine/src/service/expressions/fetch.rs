@@ -1,13 +1,14 @@
 //! `expression.fetch` (§8.16): images by hash, inline, at most `FETCH_BYTES` of them per
 //! answer: whole images in the order asked, then a first piece of the next; an image over
 //! `INLINE_MAX` is sent as a SimpleX file instead. Only images of this community's live
-//! expressions are served, so a hash says nothing about others.
+//! expressions and its members' avatars (§8.3) are served, so a hash says nothing about
+//! others.
 
 use zaun_community_protocol::command::expression::{Fetch, Fetched, FetchedPart};
 use zaun_community_protocol::expression::{FETCH_BYTES, INLINE_MAX};
 
 use crate::prelude::*;
-use crate::repo::expressions::has_hash;
+use crate::repo::expressions::image;
 
 /// `expression.fetch`: any member. Hashes past the budget are in neither list; the client
 /// asks again.
@@ -26,7 +27,7 @@ pub(crate) fn fetch(ctx: &mut Ctx<'_>, body: &Fetch) -> Handled {
     let mut left = FETCH_BYTES;
     for h in &body.hashes {
         let hash: [u8; 32] = h.as_slice().try_into().unwrap_or([0; 32]);
-        let Some((size, _)) = has_hash(ctx.tx, c, &hash)? else {
+        let Some((size, _)) = image(ctx.tx, c, &hash)? else {
             out.missing.push(h.clone());
             continue;
         };

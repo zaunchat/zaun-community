@@ -417,6 +417,8 @@ mod tests {
                 server_mute: true,
                 server_deaf: true,
                 can_speak: false,
+                self_video: true,
+                self_stream: true,
             })
             .collect();
         let field = |c: char| c.to_string().repeat(ICE_FIELD_MAX);

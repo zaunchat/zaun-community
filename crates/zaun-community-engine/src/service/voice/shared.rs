@@ -25,14 +25,26 @@ pub(crate) fn not_in_voice() -> ServiceError {
     ErrorBody::conflict(Reason::InvalidState).into()
 }
 
+/// What a member may do in a voice channel it may stay in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Media {
+    /// `SPEAK`.
+    pub(crate) speak: bool,
+    /// `STREAM`: camera video and screen share.
+    pub(crate) stream: bool,
+}
+
 /// Whether `a` may stay in voice channel `view`: it can view it and holds `CONNECT` (a timeout
-/// or a `restrict_voice` lockdown removes it). Also answers `SPEAK`.
-pub(crate) fn access(a: &Actor, view: &ChannelView, now: u64) -> Option<bool> {
+/// or a `restrict_voice` lockdown removes it). Also answers `SPEAK` and `STREAM`.
+pub(crate) fn access(a: &Actor, view: &ChannelView, now: u64) -> Option<Media> {
     if !a.state().is_admitted() || view.rec.kind != ChannelKind::Voice || !view.visible_to(a, now) {
         return None;
     }
     let p = a.resolver(now).channel(&view.input()).effective;
-    p.contains(P::CONNECT).then(|| p.contains(P::SPEAK))
+    p.contains(P::CONNECT).then(|| Media {
+        speak: p.contains(P::SPEAK),
+        stream: p.contains(P::STREAM),
+    })
 }
 
 /// What voice may do with `m`, when it is a bot: `None` for a member.
@@ -64,7 +76,7 @@ pub(crate) fn may_stay(
     a: &Actor,
     view: &ChannelView,
     now: u64,
-) -> Result<Option<bool>, ServiceError> {
+) -> Result<Option<Media>, ServiceError> {
     if bot_voice(tx, a.community, a.id(), None)?.is_some_and(|b| !b.granted) {
         return Ok(None);
     }
@@ -99,6 +111,8 @@ pub(crate) fn participant(
         server_mute,
         server_deaf,
         can_speak: rec.can_speak,
+        self_video: rec.self_video,
+        self_stream: rec.self_stream,
     })
 }
 

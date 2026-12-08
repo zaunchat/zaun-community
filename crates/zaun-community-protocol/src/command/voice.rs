@@ -71,7 +71,7 @@ pub struct Joined {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Leave {}
 
-/// `voice.update`: the member's own mute and deafen.
+/// `voice.update`: the member's own mute, deafen, camera and screen share.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Update {
     /// New self-mute.
@@ -80,6 +80,12 @@ pub struct Update {
     /// New self-deafen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub self_deaf: Option<bool>,
+    /// Camera video on or off; `true` needs `STREAM` in the channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub self_video: Option<bool>,
+    /// Screen share on or off; `true` needs `STREAM` in the channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub self_stream: Option<bool>,
 }
 
 /// `voice.signal`: WebRTC signalling for one other participant of the same channel.
@@ -158,7 +164,11 @@ impl Validate for Leave {
 
 impl Validate for Update {
     fn validate(&self) -> Result<(), BodyError> {
-        if self.self_mute.is_none() && self.self_deaf.is_none() {
+        if self.self_mute.is_none()
+            && self.self_deaf.is_none()
+            && self.self_video.is_none()
+            && self.self_stream.is_none()
+        {
             return Err(BodyError::bad("body", "nothing to update"));
         }
         Ok(())

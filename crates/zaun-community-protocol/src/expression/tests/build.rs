@@ -85,3 +85,32 @@ pub(super) fn vp8x(flags: u8, width: u32, height: u32) -> Vec<u8> {
     d.extend_from_slice(&(height - 1).to_le_bytes()[..3]);
     riff_chunk(b"VP8X", &d)
 }
+
+/// A JPEG segment: marker and payload, with its length.
+pub(super) fn segment(marker: u8, payload: &[u8]) -> Vec<u8> {
+    let mut out = vec![0xff, marker];
+    out.extend_from_slice(&((payload.len() + 2) as u16).to_be_bytes());
+    out.extend_from_slice(payload);
+    out
+}
+
+/// A one-component baseline JPEG of `width`×`height`, with `extra` segments after JFIF. Its
+/// scan holds a stuffed `FF 00` and a restart marker, which the walk must step over.
+pub(super) fn jpeg(width: u16, height: u16, extra: &[(u8, &[u8])]) -> Vec<u8> {
+    let mut out = vec![0xff, 0xd8];
+    out.extend(segment(0xe0, b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0"));
+    for (marker, payload) in extra {
+        out.extend(segment(*marker, payload));
+    }
+    out.extend(segment(0xdb, &[0; 65]));
+    let mut sof = vec![8];
+    sof.extend_from_slice(&height.to_be_bytes());
+    sof.extend_from_slice(&width.to_be_bytes());
+    sof.extend_from_slice(&[1, 1, 0x11, 0]);
+    out.extend(segment(0xc0, &sof));
+    out.extend(segment(0xc4, &[0; 17]));
+    out.extend(segment(0xda, &[1, 1, 0, 0, 63, 0]));
+    out.extend_from_slice(&[0x12, 0xff, 0x00, 0x34, 0xff, 0xd0, 0x56]);
+    out.extend_from_slice(&[0xff, 0xd9]);
+    out
+}

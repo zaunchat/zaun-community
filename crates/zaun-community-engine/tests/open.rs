@@ -11,9 +11,9 @@ use zaun_community_engine::repo::communities;
 fn migrations_apply_on_a_fresh_database() {
     let (_dir, w) = common::writer();
     assert_eq!(w.schema_version().unwrap(), i64::from(SCHEMA_VERSION));
-    assert_eq!(SCHEMA_VERSION, 27);
+    assert_eq!(SCHEMA_VERSION, 29);
     let tables = common::tables(&w);
-    assert_eq!(tables.len(), 59, "{tables:?}");
+    assert_eq!(tables.len(), 61, "{tables:?}");
     assert_eq!(tables.first().map(String::as_str), Some("host_meta"));
     // 0002 recreates `attachments` and adds its trash and download slots; 0003 adds the voice
     // participants and moderation tables, 0004 the delegation history; 0005 adds a column;
@@ -23,9 +23,9 @@ fn migrations_apply_on_a_fresh_database() {
     // 0019 rebuilds `audit_log`; 0020 and 0021 add columns and indexes; 0022 adds columns;
     // 0023 rebuilds `attachments`; 0024 adds the expression tables and rebuilds `audit_log`
     // again; 0025 adds the search map and the FTS5 index with its shadow tables; 0026 rebuilds
-    // `expressions`; 0027 adds the pins, which so come last.
+    // `expressions`; 0027 adds the pins; 0028 the avatars and their uploads, which come last.
     assert_eq!(
-        &tables[tables.len() - 26..tables.len() - 8],
+        &tables[tables.len() - 28..tables.len() - 10],
         [
             "attachment_trash",
             "attachment_sends",
@@ -48,7 +48,7 @@ fn migrations_apply_on_a_fresh_database() {
         ]
     );
     assert_eq!(
-        &tables[tables.len() - 8..],
+        &tables[tables.len() - 10..],
         [
             "message_search",
             "message_fts",
@@ -57,7 +57,9 @@ fn migrations_apply_on_a_fresh_database() {
             "message_fts_docsize",
             "message_fts_config",
             "expressions",
-            "message_pins"
+            "message_pins",
+            "member_avatars",
+            "avatar_uploads"
         ]
     );
 }

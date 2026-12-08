@@ -10,7 +10,7 @@ mod rev;
 #[cfg(test)]
 mod tests;
 
-pub use image::{Format, ImageError, ImageInfo, inspect, strip};
+pub use image::{EXPRESSION_FORMATS, Format, ImageError, ImageInfo, inspect, inspect_as, strip};
 pub use limits::*;
 pub use markup::{EmojiRef, Segment, find, segments, with_fallbacks};
 pub use name::{emoji_name_from, emoji_name_ok, sticker_name_ok};
