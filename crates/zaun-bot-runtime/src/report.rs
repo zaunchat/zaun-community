@@ -98,6 +98,28 @@ pub enum RuntimeReport {
         /// The answer.
         verdict: ReviewVerdict,
     },
+    /// The runtime's own note about a bot (timers dropped, an answer refused, input it could
+    /// not read): the host's words, never the guest's.
+    Note {
+        /// The bot.
+        bot_id: String,
+        /// What happened, without guest data.
+        line: String,
+    },
+    /// The bot asked for something its grants do not allow (a capability, a network host).
+    /// Sent at most once per 10 s; the call itself is refused either way.
+    Refused {
+        /// The bot.
+        bot_id: String,
+        /// What it asked for, without guest data beyond the host name.
+        what: String,
+    },
+    /// The bot spent its log budget (200 lines per 10 s); its lines are dropped until the
+    /// window ends. Sent once per window.
+    LogsDropped {
+        /// The bot.
+        bot_id: String,
+    },
     /// A log line (the `log` import, or the guest's stderr), rate-limited.
     Log {
         /// The bot.

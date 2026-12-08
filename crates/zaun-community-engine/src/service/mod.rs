@@ -175,10 +175,13 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         | C::BotRegister(_)
         | C::BotConfigure(_)
         | C::BotList(_)
-        | C::BotGet(_) => bots::route(ctx, command),
+        | C::BotGet(_)
+        | C::BotLogs(_) => bots::route(ctx, command),
         // application commands and interactions (§8.14): BOTS-Y
         C::CommandSet(_)
         | C::CommandList(_)
+        | C::CommandPermissionsGet(_)
+        | C::CommandPermissionsUpdate(_)
         | C::InteractionCreate(_)
         | C::InteractionRespond(_)
         | C::InteractionFollowup(_)

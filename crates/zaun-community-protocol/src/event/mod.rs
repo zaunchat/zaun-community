@@ -22,8 +22,8 @@ pub use body::{
 
 use crate::command::BodyError;
 use crate::command::object::{
-    Attachment, BotCard, Channel, CommunityProfile, Empty, Interaction, LockdownView, Member,
-    PolicyView, Report, Role, Stream,
+    Attachment, BotCard, Channel, CommandPermissions, CommunityProfile, Empty, Interaction,
+    LockdownView, Member, PolicyView, Report, Role, Stream,
 };
 pub use crate::limits::BULK_DELETE_MAX;
 pub use parse::Parsed;
@@ -84,6 +84,8 @@ macros::events! {
     "bot.updated" => BotUpdated(Box<BotCard>) [Member];
     "bot.removed" => BotRemoved(BotRemoved) [Member];
     "command.updated" => CommandUpdated(CommandsUpdated) [Member];
+    // To members holding MANAGE_COMMUNITY (§8.14 "Command permissions").
+    "command.permissions_updated" => CommandPermissionsUpdated(CommandPermissions) [Member];
     "interaction.created" => InteractionCreated(Box<Interaction>) [Live];
     "interaction.message" => InteractionMessage(InteractionMessage) [Live];
     "interaction.modal" => InteractionModal(InteractionModal) [Live];

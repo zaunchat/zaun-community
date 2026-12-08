@@ -187,12 +187,25 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("bot.list", json!({})),
         ("bot.get", json!({"bot_id": A})),
         (
+            "bot.logs",
+            json!({"bot_id": A, "before": "42", "limit": 100, "level": "warn"}),
+        ),
+        (
             "command.set",
             json!({"commands": [{"name": "ping", "description": "Ping the bot", "options": [
                 {"type": 3, "name": "text", "description": "What to echo", "required": true}
             ]}]}),
         ),
         ("command.list", json!({})),
+        ("command.permissions.get", json!({"bot_id": A})),
+        (
+            "command.permissions.update",
+            json!({"bot_id": A, "command_id": A, "overrides": [
+                {"kind": "role", "id": "AAAAAAAAAAAAAAAAAAAAAA", "allow": false},
+                {"kind": "member", "id": A, "allow": true},
+                {"kind": "channel", "id": A, "allow": true}
+            ]}),
+        ),
         (
             "interaction.create",
             json!({"type": 2, "data": {"command_id": A, "options": [{"name": "text", "type": 3, "value": "hi"}]}}),
@@ -368,8 +381,11 @@ fn reserialize(command: &Command) -> Value {
         BotConfigure,
         BotList,
         BotGet,
+        BotLogs,
         CommandSet,
         CommandList,
+        CommandPermissionsGet,
+        CommandPermissionsUpdate,
         InteractionCreate,
         InteractionRespond,
         InteractionFollowup,

@@ -8,9 +8,10 @@ use zaun_community_protocol::ids::CommandId;
 use zaun_community_protocol::permissions::Resolved as Perms;
 
 use crate::prelude::*;
-use crate::repo::{app_commands, interactions};
+use crate::repo::{app_commands, command_permissions, interactions};
 use crate::service::interactions::create::Prepared;
 use crate::service::interactions::entities::Lookup;
+use crate::service::interactions::permissions::Usage;
 
 /// What the invoker sent.
 pub(crate) struct Request<'b> {
@@ -38,13 +39,17 @@ pub(crate) fn command(
     let bot = interactions::bot(ctx.tx, c, bot_id)?
         .filter(interactions::BotRow::enabled)
         .ok_or_else(ErrorBody::not_found)?;
-    if let Some(bits) = def.default_member_permissions
-        && !invoker.is_owner
-        && (bits.is_empty() || !chp.effective.contains(bits & Permissions::KNOWN))
-    {
-        let missing = (bits & !chp.effective).bits();
-        return Err(ErrorBody::forbidden(Some(missing), None).into());
-    }
+    let usage = Usage {
+        invoker,
+        here: chp,
+        community: &invoker.resolver(ctx.now_ms).community(),
+        channel: Some(view.rec.channel_id),
+    };
+    let own = command_permissions::get(ctx.tx, c, bot_id, Some(req.command_id))?;
+    let bot_wide = command_permissions::get(ctx.tx, c, bot_id, None)?;
+    usage
+        .check(&def, &own, &bot_wide)
+        .map_err(super::permissions::Refused::error)?;
     if req.autocomplete && def.kind != CommandType::ChatInput {
         return Err(bad("type"));
     }

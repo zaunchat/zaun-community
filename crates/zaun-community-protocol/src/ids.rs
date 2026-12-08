@@ -218,6 +218,18 @@ random_id!(
     Incarnation, 16
 );
 
+impl ChannelId {
+    /// "Every channel" in a command permission override (specification §8.14): the reserved
+    /// all-zero id, which no channel has (random ids are never all-zero).
+    pub const ALL: Self = Self([0u8; 16]);
+
+    /// Whether this is [`ChannelId::ALL`].
+    #[must_use]
+    pub fn is_all(&self) -> bool {
+        *self == Self::ALL
+    }
+}
+
 impl RoleId {
     /// The `@everyone` role of every community (specification §2, permissions §2.1).
     pub const EVERYONE: Self = Self([0u8; 16]);

@@ -2,20 +2,26 @@
 //! hosted bots' local connections, crash reports and the operator's `zaun-host bot` commands.
 
 use serde_json::Value;
-use zaun_community_protocol::ids::BotId;
+use zaun_community_protocol::command::bot::{LogKind, LogLevel};
+use zaun_community_protocol::envelope::ErrorBody;
+use zaun_community_protocol::error_code::ErrorCode;
+use zaun_community_protocol::ids::{BotId, CommunityId, MemberId};
 
 use crate::Engine;
 use crate::bot_policy::{BOT_REF_PREFIX, BotEffect, BotLoad, PackageFiles};
 use crate::conn::ConnState;
-use crate::repo::{bots, connections};
+use crate::repo::{bot_logs, bots, connections};
 use crate::service::bots as svc;
 use crate::transport::{Control, Effects, TransportRef};
+
+/// How often one bot's refusals of one kind are noted in its log at most.
+pub(crate) const REFUSAL_NOTE_MS: u64 = 10_000;
 
 /// A hosted bot as the host's registry update check sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostedBot {
     /// Its community.
-    pub community: zaun_community_protocol::ids::CommunityId,
+    pub community: CommunityId,
     /// Its card, as the operator sees it.
     pub card: zaun_community_protocol::command::object::BotCard,
     /// The running manifest's `update_url`.
@@ -93,6 +99,70 @@ impl Engine {
             Ok(Value::Null)
         })
         .1
+    }
+
+    /// Log entries the bot runtime reported (its `log.write` lines and its notes: traps,
+    /// restarts, dropped lines, slow handlers), for `bot.logs`. Entries of bots that no longer
+    /// exist are dropped; each bot keeps its newest 1 000 of the last 24 hours.
+    pub fn bot_logs(&mut self, lines: &[(BotId, bot_logs::NewEntry)]) {
+        let now = self.clock.now_ms();
+        let saved = self.db.transaction(|tx| -> rusqlite::Result<()> {
+            for (bot, entry) in lines {
+                if let Some((c, _)) = bots::find(tx, *bot)? {
+                    bot_logs::insert(tx, c, *bot, entry, now)?;
+                }
+            }
+            Ok(())
+        });
+        if let Err(e) = saved {
+            self.note(format!("bot logs: {e}"));
+        }
+    }
+
+    /// A bot's command was refused for want of a permission or a grant (`FORBIDDEN`), or hit
+    /// a rate limit: a host note in the bot's log, at most one of each per
+    /// [`REFUSAL_NOTE_MS`]. Anyone else's refusal is no bot's concern.
+    pub(crate) fn note_bot_refusal(
+        &mut self,
+        binding: Option<(CommunityId, MemberId)>,
+        kind: &str,
+        e: &ErrorBody,
+        now: u64,
+    ) {
+        let what = match e.code {
+            ErrorCode::Forbidden => LogKind::Refused,
+            ErrorCode::RateLimited => LogKind::RateLimited,
+            _ => return,
+        };
+        let Some((c, m)) = binding else {
+            return;
+        };
+        let Ok(Some(row)) = bots::of_member(self.db.conn(), c, m) else {
+            return;
+        };
+        let key = (row.bot_id, what == LogKind::RateLimited);
+        if self
+            .guard
+            .bot_refusals
+            .get(&key)
+            .is_some_and(|at| now.saturating_sub(*at) < REFUSAL_NOTE_MS)
+        {
+            return;
+        }
+        self.guard.bot_refusals.insert(key, now);
+        let detail = serde_json::to_string(e).unwrap_or_default();
+        let entry = bot_logs::NewEntry {
+            at: now,
+            level: LogLevel::Warn,
+            kind: Some(what),
+            text: format!("{kind}: {detail}"),
+        };
+        let saved = self
+            .db
+            .transaction(|tx| bot_logs::insert(tx, c, row.bot_id, &entry, now));
+        if let Err(e) = saved {
+            self.note(format!("bot logs: {e}"));
+        }
     }
 
     /// A hosted bot's local connection opened: bind it to the bot's member, or close it when

@@ -6,7 +6,7 @@ use crate::prelude::*;
 use crate::bindings::zaun::bot::voice::{
     self as wit, LoopMode as WitLoop, PlayerStatus as Status, Source, Track, VoiceEvent,
 };
-use crate::link::{host_error, not_granted, parse_error};
+use crate::link::{host_error, parse_error};
 use crate::voice::{
     LoopMode, VoiceNotice, VoiceOp, VoiceReply, VoiceSource, VoiceState, VoiceStatus, VoiceTrack,
 };
@@ -34,7 +34,7 @@ fn track(t: Track) -> Result<VoiceTrack, HostError> {
 impl State {
     pub(crate) fn voice(&self, op: VoiceOp) -> Result<VoiceReply, HostError> {
         if !self.grants.capabilities.voice {
-            return Err(not_granted("voice"));
+            return Err(self.refuse("voice"));
         }
         let start = crate::clock::now();
         let r = self.link.voice(op).map_err(|e| parse_error(&e));

@@ -67,6 +67,12 @@ pub const ROLES_PER_MEMBER: usize = 250;
 pub const CHANNELS_PER_COMMUNITY: usize = 500;
 /// Overrides per channel.
 pub const OVERRIDES_PER_CHANNEL: usize = 100;
+/// Permission overrides per command, and bot-wide per bot (§8.14).
+pub const COMMAND_OVERRIDES_MAX: usize = 100;
+/// `bot.logs` page size, and its maximum (§8.13).
+pub const BOT_LOGS_PAGE: usize = 50;
+/// `bot.logs` `limit` at most.
+pub const BOT_LOGS_PAGE_MAX: usize = 200;
 /// Member mentions per message.
 pub const MENTION_MEMBERS: usize = 50;
 /// Role mentions per message.

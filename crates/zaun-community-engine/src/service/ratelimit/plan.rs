@@ -105,8 +105,12 @@ pub fn charges(
             bill.aggregate(community, K::Attachments);
         }
         // Each change reaches every member's stream: a manager's churn is paced like uploads.
-        // Pieces of an image cost only `commands`; images are read like sync pages.
-        C::ExpressionCreate(_) | C::ExpressionUpdate(_) | C::ExpressionDelete(_) => {
+        // Pieces of an image cost only `commands`; images are read like sync pages. A command
+        // permissions change sends the bot's command list to every member again.
+        C::ExpressionCreate(_)
+        | C::ExpressionUpdate(_)
+        | C::ExpressionDelete(_)
+        | C::CommandPermissionsUpdate(_) => {
             bill.add(me, K::Attachments, 1);
             bill.aggregate(community, K::Attachments);
         }

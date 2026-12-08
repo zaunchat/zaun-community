@@ -33,6 +33,7 @@ const LOCAL_TABLES: &[&str] = &[
     "voice_participants",
     "interactions",
     "automod_revisions",
+    "bot_logs",
 ];
 
 /// `rate_counters` scopes keyed by a community id.

@@ -214,6 +214,12 @@ fn samples() -> Vec<(&'static str, Value)> {
                 "source": "message", "source_channel_id": A, "matched": "freebies",
                 "actions": ["block", "alert"]}),
         ),
+        (
+            "command.permissions_updated",
+            json!({"bot_id": A, "command_id": null, "overrides": [
+                {"kind": "channel", "id": "AAAAAAAAAAAAAAAAAAAAAA", "allow": false}
+            ]}),
+        ),
     ]
 }
 

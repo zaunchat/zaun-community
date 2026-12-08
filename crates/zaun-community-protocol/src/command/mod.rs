@@ -141,8 +141,11 @@ macros::commands! {
     "bot.configure" => BotConfigure(bot::Configure) -> bot::Configured;
     "bot.list" => BotList(bot::List) -> bot::Bots;
     "bot.get" => BotGet(bot::Target) -> BotCard;
+    "bot.logs" => BotLogs(bot::Logs) -> bot::LogPage;
     "command.set" => CommandSet(app::Set) -> app::Commands;
     "command.list" => CommandList(app::List) -> app::Commands;
+    "command.permissions.get" => CommandPermissionsGet(app::PermissionsGet) -> app::PermissionsList;
+    "command.permissions.update" => CommandPermissionsUpdate(app::PermissionsUpdate) -> object::CommandPermissions;
     "interaction.create" => InteractionCreate(interaction::Create) -> interaction::Created;
     "interaction.respond" => InteractionRespond(interaction::Respond) -> interaction::Replied;
     "interaction.followup" => InteractionFollowup(interaction::Followup) -> interaction::Replied;

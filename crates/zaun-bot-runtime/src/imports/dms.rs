@@ -5,13 +5,12 @@ use crate::prelude::*;
 use crate::bindings::zaun::bot::dms::Host;
 use crate::bindings::zaun::bot::types::Channel;
 use crate::convert::inbound::objects::channel;
-use crate::link::not_granted;
 
 impl State {
     /// `dm.open`, for the `messages.dm` and `dms.open` imports.
     pub(crate) fn open_dm(&self, member_id: &str) -> Result<Value, HostError> {
         if !self.grants.capabilities.dms {
-            return Err(not_granted("dms"));
+            return Err(self.refuse("dms"));
         }
         self.send("dm.open", None, &json!({ "member_id": member_id }))
     }

@@ -65,6 +65,8 @@ pub const AUDIT_ACTIONS: &[&str] = &[
     "automod.rule_update",
     "automod.rule_delete",
     "automod.triggered",
+    "command.permissions_update",
+    "bot.logs",
 ];
 
 /// An audit entry (§8.8).

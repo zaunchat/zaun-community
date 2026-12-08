@@ -10,14 +10,15 @@
 //! between 2.5 s and 3.5 s and an external bot's interaction is deferred rather than failed.
 
 use rusqlite::Connection;
+use zaun_community_protocol::command::bot::{LogKind, LogLevel};
 use zaun_community_protocol::command::object::{Mentions, Message, MessageKind, flags};
 use zaun_community_protocol::event::{EphemeralOp, InteractionMessage};
 use zaun_community_protocol::ids::MessageId;
 use zaun_community_protocol::limits::INTERACTION_ANSWER_MS;
 
 use crate::prelude::*;
-use crate::repo::interactions;
 use crate::repo::interactions::InteractionRow;
+use crate::repo::{bot_logs, interactions};
 use crate::service::LiveEvent;
 use crate::service::common::event_json::envelope;
 use crate::service::interactions::reply::metadata;
@@ -63,6 +64,16 @@ pub(crate) fn auto_defer(tx: &Connection, now: u64) -> Result<Vec<LiveEvent>, Se
             });
         }
         interactions::save(tx, c, &row)?;
+        let note = bot_logs::NewEntry {
+            at: now,
+            level: LogLevel::Warn,
+            kind: Some(LogKind::Slow),
+            text: format!(
+                "interaction {} not answered within {AUTO_DEFER_MS} ms: deferred for the bot",
+                row.id.to_b64()
+            ),
+        };
+        bot_logs::insert(tx, c, row.bot_id, &note, now)?;
     }
     Ok(out)
 }

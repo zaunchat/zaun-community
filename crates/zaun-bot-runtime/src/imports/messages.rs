@@ -7,7 +7,7 @@ use crate::bindings::zaun::bot::messages::Host;
 use crate::bindings::zaun::bot::types::{Message, MessageBody};
 use crate::convert::inbound::message::message;
 use crate::convert::outbound::message::{body, edit_body};
-use crate::link::{host_error, not_granted, parse_error};
+use crate::link::{host_error, parse_error};
 
 impl Host for State {
     fn send(
@@ -101,7 +101,7 @@ impl Host for State {
         bytes: Vec<u8>,
     ) -> Result<String, HostError> {
         if !self.grants.capabilities.attachments {
-            return Err(not_granted("attachments"));
+            return Err(self.refuse("attachments"));
         }
         let start = crate::clock::now();
         let r = self

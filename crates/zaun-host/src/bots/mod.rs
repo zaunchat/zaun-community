@@ -26,5 +26,5 @@ pub use control::EngineBotControl;
 pub use link::Request;
 pub use logs::BotLogs;
 pub use packages::AttachmentPackages;
-pub use start::{Bots, BotsSetup};
+pub use start::{Bots, BotsSetup, log_sender};
 pub use update_checks::{UpdateChecks, until_next};

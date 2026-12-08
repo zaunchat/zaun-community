@@ -127,6 +127,10 @@ fn log_silence(notice: Option<super::silence::Notice>, log: Logger) {
 fn run_job<C: Core>(core: &mut C, job: AdminJob) -> Effects {
     match job {
         AdminJob::Crashed(bot) => core.bot_crashed(bot),
+        AdminJob::BotLogs(lines) => {
+            core.bot_logs(&lines);
+            Effects::default()
+        }
         // The bot runtime is listening: start every hosted bot (ADR-0019).
         AdminJob::LoadHosted => Effects {
             send: Vec::new(),

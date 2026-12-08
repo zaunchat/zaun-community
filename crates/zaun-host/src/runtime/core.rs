@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 use zaun_community_engine::bot_policy::BotLoad;
+use zaun_community_engine::repo::bot_logs::NewEntry;
 use zaun_community_engine::transport::{Effects, Inbound};
 use zaun_community_engine::{Engine, HostedBot, OperatorBotOp};
 use zaun_community_protocol::envelope::ErrorBody;
@@ -32,6 +33,8 @@ pub trait Core {
     fn hosted_cards(&self) -> Vec<HostedBot> {
         Vec::new()
     }
+    /// Hosted bots' log entries, for `bot.logs`.
+    fn bot_logs(&mut self, _lines: &[(BotId, NewEntry)]) {}
     /// An operator command on a community's bots.
     fn operator_bot(
         &mut self,
@@ -72,6 +75,10 @@ impl Core for Engine {
 
     fn hosted_cards(&self) -> Vec<HostedBot> {
         Engine::hosted_cards(self)
+    }
+
+    fn bot_logs(&mut self, lines: &[(BotId, NewEntry)]) {
+        Engine::bot_logs(self, lines);
     }
 
     fn operator_bot(

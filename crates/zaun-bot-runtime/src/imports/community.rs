@@ -9,7 +9,7 @@ use crate::prelude::*;
 use crate::bindings::zaun::bot::community::Host;
 use crate::bindings::zaun::bot::types::{Channel, Member, Role};
 use crate::convert::inbound::objects::{channel, member, role};
-use crate::link::{host_error, not_granted};
+use crate::link::host_error;
 
 /// Most snapshot pages one call reads (100 items each).
 const SNAPSHOT_PAGES: usize = 50;
@@ -40,7 +40,7 @@ impl State {
         if self.grants.capabilities.members {
             Ok(())
         } else {
-            Err(not_granted("members"))
+            Err(self.refuse("members"))
         }
     }
 }
