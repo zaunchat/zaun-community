@@ -68,6 +68,8 @@ pub fn join(ctx: &mut Ctx<'_>, body: &Join) -> Handled {
         self_deaf,
         can_speak: resolved.effective.contains(P::SPEAK),
         joined_at: now,
+        self_video: false,
+        self_stream: false,
     };
     voice::insert(ctx.tx, c, &rec)?;
     // The other participants get the key package; the channel's other viewers do not.

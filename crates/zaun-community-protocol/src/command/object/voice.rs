@@ -68,6 +68,13 @@ pub struct VoiceParticipant {
     /// Whether the member holds `SPEAK` in the channel. Clients do not play the audio of a
     /// participant who may not speak or is server-muted.
     pub can_speak: bool,
+    /// The member sends camera video (`voice.update`, needs `STREAM`). Absent: `false`.
+    #[serde(default)]
+    pub self_video: bool,
+    /// The member shares a screen or a window (`voice.update`, needs `STREAM`). Absent:
+    /// `false`.
+    #[serde(default)]
+    pub self_stream: bool,
 }
 
 /// One ICE server, in the shape of WebRTC's `RTCIceServer`.

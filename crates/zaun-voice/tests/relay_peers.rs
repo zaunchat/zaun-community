@@ -218,6 +218,8 @@ impl VoiceLink for Link {
             server_mute: false,
             server_deaf: false,
             can_speak: true,
+            self_video: false,
+            self_stream: false,
         };
         let others: Vec<VoiceParticipant> = {
             let mut stays = self.host.stays.lock().unwrap();

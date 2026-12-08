@@ -189,6 +189,7 @@ impl VoiceSession {
         let body = Update {
             self_mute: mute,
             self_deaf: deaf,
+            ..Update::default()
         };
         // Undeafened before the host hears it: peers rekey for this stay once it announces
         // the change, and keys that came while the stay was still deafened would be dropped.

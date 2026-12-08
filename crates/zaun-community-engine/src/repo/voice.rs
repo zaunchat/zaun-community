@@ -24,12 +24,16 @@ pub struct ParticipantRecord {
     pub self_deaf: bool,
     /// The `can_speak` last announced.
     pub can_speak: bool,
+    /// Camera video on (needs `STREAM`).
+    pub self_video: bool,
+    /// Screen share on (needs `STREAM`).
+    pub self_stream: bool,
     /// When the stay began.
     pub joined_at: u64,
 }
 
 const COLUMNS: &str = "member_id, channel_id, conn_id, voice_session, key_package, self_mute, \
-    self_deaf, can_speak, joined_at";
+    self_deaf, can_speak, joined_at, self_video, self_stream";
 
 fn decode(row: &Row<'_>) -> rusqlite::Result<ParticipantRecord> {
     Ok(ParticipantRecord {
@@ -42,6 +46,8 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<ParticipantRecord> {
         self_deaf: row.get(6)?,
         can_speak: row.get(7)?,
         joined_at: sql::uint(row, 8)?,
+        self_video: row.get(9)?,
+        self_stream: row.get(10)?,
     })
 }
 
@@ -60,7 +66,7 @@ pub fn clear(conn: &Connection) -> rusqlite::Result<()> {
 /// SQLite errors.
 pub fn insert(conn: &Connection, c: CommunityId, p: &ParticipantRecord) -> rusqlite::Result<()> {
     conn.execute(
-        &format!("INSERT OR REPLACE INTO voice_participants (community_id, {COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"),
+        &format!("INSERT OR REPLACE INTO voice_participants (community_id, {COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"),
         params![
             c.as_bytes(),
             p.member.as_bytes(),
@@ -72,6 +78,8 @@ pub fn insert(conn: &Connection, c: CommunityId, p: &ParticipantRecord) -> rusql
             p.self_deaf,
             p.can_speak,
             sql::int(p.joined_at)?,
+            p.self_video,
+            p.self_stream,
         ],
     )?;
     Ok(())
@@ -160,6 +168,25 @@ pub fn set_self(
         "UPDATE voice_participants SET self_mute = ?3, self_deaf = ?4 \
          WHERE community_id = ?1 AND member_id = ?2",
         params![c.as_bytes(), m.as_bytes(), mute, deaf],
+    )?;
+    Ok(())
+}
+
+/// Sets the camera video and screen share of `m`'s stay.
+///
+/// # Errors
+/// SQLite errors.
+pub fn set_media(
+    conn: &Connection,
+    c: CommunityId,
+    m: MemberId,
+    video: bool,
+    stream: bool,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE voice_participants SET self_video = ?3, self_stream = ?4 \
+         WHERE community_id = ?1 AND member_id = ?2",
+        params![c.as_bytes(), m.as_bytes(), video, stream],
     )?;
     Ok(())
 }
