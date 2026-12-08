@@ -1,0 +1,2 @@
+-- Placeholder for feat/pins's migration 0027, so 0028 has a contiguous predecessor on this
+-- branch. Changes nothing. Drop this file and its MIGRATIONS entry when rebasing onto pins.
