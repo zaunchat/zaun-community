@@ -134,3 +134,19 @@ pub fn has_hash(
     .query_row(params![c.as_bytes(), sha3], |r| Ok((int(r, 0)?, r.get(1)?)))
     .optional()
 }
+
+/// The size and media type of image `sha3` when an expression or a member avatar of the
+/// community uses it: the images `expression.fetch` serves and the sweep keeps.
+///
+/// # Errors
+/// SQLite errors.
+pub fn image(
+    conn: &Connection,
+    c: CommunityId,
+    sha3: &[u8],
+) -> rusqlite::Result<Option<(u64, String)>> {
+    match has_hash(conn, c, sha3)? {
+        Some(found) => Ok(Some(found)),
+        None => crate::repo::members::avatar::image(conn, c, sha3),
+    }
+}

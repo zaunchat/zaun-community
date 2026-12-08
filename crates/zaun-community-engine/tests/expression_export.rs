@@ -1,5 +1,5 @@
-//! Custom emoji and sticker images move with their community (specification §8.16,
-//! ADR-0013): an export carries each image in its row, and an import checks and stores it.
+//! Custom emoji, sticker and avatar images move with their community (specification §8.16,
+//! §8.3, ADR-0013): an export carries each image in its row, and an import checks and stores it.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod admin_common;
@@ -9,7 +9,7 @@ mod support;
 use std::io::{self, Read};
 
 use admin_common::{Root, raw};
-use expression_kit::{emoji, host, png, sticker};
+use expression_kit::{avatar_upload, emoji, gif, hash, host, png, sticker};
 use serde_json::json;
 use support::{community, ok};
 use zaun_community_engine::export::{
@@ -94,6 +94,19 @@ fn an_export_carries_each_image_and_the_import_stores_it() {
     let (mut old, old_store) = host();
     let mut f = community(&mut old, "Moving", 0);
     let c = f.genesis.community_id;
+    // An animated avatar of nearly 1 MiB (§8.3) moves with its member, image and all.
+    let face = gif(256, 4, 260_000);
+    assert!(face.len() > 1_040_000 && face.len() <= 1 << 20);
+    ok(&avatar_upload(&mut old, &mut f.owner, &face));
+    ok(&f.owner.call(
+        &mut old,
+        "member.avatar.set",
+        None,
+        json!({"image": {"mime": "image/gif", "sha3_256": hash(&face), "width": 256,
+            "height": 256, "animated": true}}),
+    ));
+    // 24 commands in a row: let the `commands` budget refill.
+    old.advance(10_000);
     // `big` is over the inline limit: it moves like any other image.
     let (small, big) = (
         png(8, 8, 1),
@@ -150,4 +163,6 @@ fn an_export_carries_each_image_and_the_import_stores_it() {
     assert!(!new_store.has(c, &content_hash(&lost)));
     assert_eq!(count(&new, "expressions"), 2);
     assert_eq!(count(&new, "message_stickers"), 1);
+    assert!(new_store.has(c, &content_hash(&face)));
+    assert_eq!(count(&new, "member_avatars"), 1);
 }

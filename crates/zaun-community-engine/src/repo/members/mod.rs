@@ -1,6 +1,7 @@
 //! The `members` table. Rows outlive membership (`left`, `banned`).
 
 pub(crate) mod admin;
+pub mod avatar;
 pub(crate) mod pages;
 pub(crate) mod record;
 pub mod roles;

@@ -44,10 +44,33 @@ pub struct Member {
     /// When the host clears the custom status, ms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status_expires_at: Option<u64>,
+    /// The member's avatar in this community (`member.avatar.set`), without its bytes:
+    /// fetched by `hash` with `expression.fetch`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<Avatar>,
     /// Only in what the host sends a bot: the voice channel the member is connected to, when
     /// the bot can see that channel (so `/play` can join the caller).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_channel_id: Option<ChannelId>,
+}
+
+/// A member's avatar (§8.3): which image, and what its header says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Avatar {
+    /// The image's SHA3-256, base64url: what `expression.fetch` takes, and what a client
+    /// caches it under.
+    #[serde(with = "crate::b64::bytes")]
+    pub hash: Vec<u8>,
+    /// `image/webp`, `image/png` or `image/jpeg`; animated: `image/webp` or `image/gif`.
+    pub mime: String,
+    /// More than one frame.
+    pub animated: bool,
+    /// Width, pixels (equal to `height`).
+    pub width: u32,
+    /// Height, pixels.
+    pub height: u32,
+    /// The image's byte length: over `INLINE_MAX` it comes as a file (§8.16).
+    pub size: u64,
 }
 
 /// How a member was admitted (§8.3).

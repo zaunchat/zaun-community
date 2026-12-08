@@ -9,6 +9,7 @@ use zaun_community_protocol::expression::{Refusal, STICKER_BYTES_MAX, check_imag
 use zaun_community_protocol::ids::ExpressionId;
 
 use crate::prelude::*;
+use crate::repo::expressions::uploads::Staging;
 use crate::repo::expressions::{self, uploads};
 use crate::service::expressions::catalogue::announce;
 use crate::service::expressions::{limits, store_error};
@@ -25,7 +26,7 @@ fn image(ctx: &Ctx<'_>, body: &Create) -> Result<(Vec<u8>, bool), ServiceError> 
             return Ok((bytes, false));
         }
     }
-    match uploads::get(ctx.tx, c, m)? {
+    match uploads::get(ctx.tx, Staging::Expression, c, m)? {
         Some(s) if s.sha3_256 == body.sha3_256 && s.data.len() as u64 == s.size => {
             Ok((s.data, true))
         }
@@ -78,7 +79,7 @@ pub(crate) fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
         // Written before the commit: a crash between leaves a file the sweep removes.
         let store = &ctx.host.expression_store.0;
         store.put(c, &hash, &bytes).map_err(|e| store_error(&e))?;
-        uploads::delete(ctx.tx, c, actor.id())?;
+        uploads::delete(ctx.tx, Staging::Expression, c, actor.id())?;
     }
     let e = Expression {
         expression_id: ctx.new_id(ExpressionId::random)?,

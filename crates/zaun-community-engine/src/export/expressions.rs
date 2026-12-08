@@ -1,12 +1,12 @@
-//! Custom emoji and sticker images in a bundle (§8.16, ADR-0013). An `expressions` row
-//! carries its image in a bundle-only `image` column: read from the exporter's store, and on
+//! Custom emoji, sticker and avatar images in a bundle (§8.16, §8.3, ADR-0013). An
+//! `expressions` or `member_avatars` row carries its image in a bundle-only `image` column: read from the exporter's store, and on
 //! import checked against the row's SHA3-256 and written to the importer's store (not in a
 //! preview). An image an import wrote and then rolled back is named by no expression, so
 //! the next start's orphan sweep removes it.
 
 use rusqlite::types::Value;
+use zaun_community_protocol::avatar::ANIMATED_BYTES_MAX;
 use zaun_community_protocol::crypto::Sha3Hasher;
-use zaun_community_protocol::expression::STICKER_BYTES_MAX;
 use zaun_community_protocol::ids::CommunityId;
 
 use crate::export::{ExportError, ImportError};
@@ -40,7 +40,8 @@ pub(super) fn export_image(
         .iter()
         .position(|col| col == IMAGE)
         .ok_or_else(bad)?;
-    let max = usize::try_from(STICKER_BYTES_MAX).unwrap_or(usize::MAX);
+    // The largest image the store keeps: an animated avatar's (a sticker's is smaller).
+    let max = usize::try_from(ANIMATED_BYTES_MAX).unwrap_or(usize::MAX);
     match store.read(c, &hash, 0, max)? {
         Some(bytes) => {
             row[at] = Value::Blob(bytes);

@@ -20,6 +20,7 @@ pub const AUDIT_ACTIONS: &[&str] = &[
     "role.reorder",
     "member.roles_update",
     "member.update",
+    "member.avatar.reset",
     "member.kick",
     "member.ban",
     "member.unban",

@@ -212,6 +212,15 @@ fn samples() -> Vec<(&'static str, Value)> {
         ),
         ("presence.list", json!({})),
         (
+            "member.avatar.upload",
+            json!({"sha3_256": id32, "size": 3, "offset": 0, "data": "AQID"}),
+        ),
+        (
+            "member.avatar.set",
+            json!({"image": {"mime": "image/png", "sha3_256": id32, "width": 64, "height": 64, "animated": false}}),
+        ),
+        ("member.avatar.reset", json!({"member_id": A})),
+        (
             "expression.upload",
             json!({"sha3_256": id32, "size": 3, "offset": 0, "data": "AQID"}),
         ),
@@ -349,6 +358,9 @@ fn reserialize(command: &Command) -> Value {
         MemberSettingsGet,
         MemberSettingsUpdate,
         MemberStatusSet,
+        MemberAvatarUpload,
+        MemberAvatarSet,
+        MemberAvatarReset,
         PresenceList,
         ExpressionUpload,
         ExpressionCreate,

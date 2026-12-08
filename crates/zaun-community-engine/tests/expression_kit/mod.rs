@@ -108,3 +108,45 @@ pub fn sticker(net: &mut Net, who: &mut Client, name: &str, bytes: &[u8]) -> Val
 pub fn id_of(resp: &Value) -> ExpressionId {
     serde_json::from_value(ok(resp)["expression_id"].clone()).unwrap()
 }
+
+/// Uploads `bytes` as the member's avatar image, in pieces; returns the last response.
+pub fn avatar_upload(net: &mut Net, who: &mut Client, bytes: &[u8]) -> Value {
+    let mut last = Value::Null;
+    for (i, piece) in bytes.chunks(UPLOAD_CHUNK_MAX).enumerate() {
+        last = who.call(
+            net,
+            "member.avatar.upload",
+            None,
+            json!({"sha3_256": hash(bytes), "size": bytes.len(),
+                "offset": i * UPLOAD_CHUNK_MAX, "data": b64::encode(piece)}),
+        );
+    }
+    last
+}
+
+/// A GIF89a of `frames` frames of `side`², each carrying `fill` bytes of image data.
+pub fn gif(side: u16, frames: usize, fill: usize) -> Vec<u8> {
+    let mut out = b"GIF89a".to_vec();
+    out.extend_from_slice(&side.to_le_bytes());
+    out.extend_from_slice(&side.to_le_bytes());
+    out.extend_from_slice(&[0x80, 0, 0]);
+    out.extend_from_slice(&[0; 6]);
+    for f in 0..frames {
+        out.extend_from_slice(&[0x21, 0xf9, 4, 0, 10, 0, 0, 0]);
+        out.push(0x2c);
+        out.extend_from_slice(&[0, 0, 0, 0]);
+        out.extend_from_slice(&side.to_le_bytes());
+        out.extend_from_slice(&side.to_le_bytes());
+        out.extend_from_slice(&[0, 2]);
+        let mut left = fill.max(1);
+        while left > 0 {
+            let n = left.min(255);
+            out.push(u8::try_from(n).unwrap());
+            out.extend(std::iter::repeat_n(u8::try_from(f % 251).unwrap(), n));
+            left -= n;
+        }
+        out.push(0);
+    }
+    out.push(0x3b);
+    out
+}

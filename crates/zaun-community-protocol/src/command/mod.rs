@@ -72,6 +72,9 @@ macros::commands! {
     "member.bans" => MemberBans(member::Bans) -> member::BanPage;
     "member.timeout" => MemberTimeout(member::Timeout) -> Member;
     "member.status.set" => MemberStatusSet(presence::StatusSet) -> Member;
+    "member.avatar.upload" => MemberAvatarUpload(member::AvatarUpload) -> expression::Uploaded;
+    "member.avatar.set" => MemberAvatarSet(member::AvatarSet) -> Member;
+    "member.avatar.reset" => MemberAvatarReset(member::AvatarReset) -> Member;
     "role.create" => RoleCreate(role::Create) -> Role;
     "role.update" => RoleUpdate(role::Update) -> Role;
     "role.delete" => RoleDelete(role::Delete) -> Empty;

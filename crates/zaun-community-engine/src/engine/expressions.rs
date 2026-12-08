@@ -1,7 +1,7 @@
-//! The images of custom emoji and stickers on disk (§8.16): staged uploads past their window
-//! are dropped, trashed images are deleted once no expression uses them, and, when the host
-//! sets its store, images no expression names (a crash between writing one and committing
-//! its expression) are removed.
+//! The images of custom emoji, stickers and member avatars on disk (§8.16, §8.3): staged
+//! uploads past their window are dropped, trashed images are deleted once no expression or
+//! avatar uses them, and, when the host sets its store, images none names (a crash between
+//! writing one and committing its row) are removed.
 
 use std::collections::HashSet;
 
@@ -64,11 +64,13 @@ impl Engine {
     fn expression_orphans(&mut self) -> Result<(), String> {
         let conn = self.db.conn();
         for c in trash::communities(conn).map_err(|e| e.to_string())? {
-            let named: HashSet<Vec<u8>> = crate::repo::expressions::list(conn, c)
+            let mut named: HashSet<Vec<u8>> = crate::repo::expressions::list(conn, c)
                 .map_err(|e| e.to_string())?
                 .into_iter()
                 .map(|e| e.sha3_256)
                 .collect();
+            // Member avatars share the store (§8.3).
+            named.extend(crate::repo::members::avatar::hashes(conn, c).map_err(|e| e.to_string())?);
             let store = &self.host.expression_store.0;
             for hash in store.list(c).map_err(|e| e.to_string())? {
                 if !named.contains(hash.as_slice()) {

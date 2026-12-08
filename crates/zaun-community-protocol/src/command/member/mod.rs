@@ -2,6 +2,7 @@
 //! [`Member`](super::object::Member) or `{}`. Paged lists answer with `next?`, the `after`
 //! of the next page, absent on the last page (§8.3).
 
+mod avatar;
 mod ban;
 mod bans;
 mod get;
@@ -12,6 +13,7 @@ mod timeout;
 mod unban;
 mod update;
 
+pub use avatar::{AvatarImage, AvatarReset, AvatarSet, AvatarUpload};
 pub use ban::{BAN_TARGETS_MAX, BanDone, BanMember, BanRefusal, BanRefused, Banned};
 pub use bans::{BanPage, Bans};
 pub use get::Get;

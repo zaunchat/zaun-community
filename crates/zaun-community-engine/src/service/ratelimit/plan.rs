@@ -146,9 +146,15 @@ pub fn charges(
             bill.add(me, K::Interactions, 1);
             bill.aggregate(community, K::Interactions);
         }
-        // Every online member is told (`member.updated`, live). Renaming someone else costs
-        // `moderation` instead (above).
-        C::MemberStatusSet(_) | C::MemberUpdate(_) => {
+        // Every online member is told (`member.updated`, live). Renaming someone else, or
+        // resetting their avatar, costs `moderation` instead (above).
+        C::MemberStatusSet(_) | C::MemberUpdate(_) | C::MemberAvatarSet(_) => {
+            bill.add(me, K::Profile, 1);
+            bill.aggregate(community, K::Profile);
+        }
+        // An avatar's pieces cost only `commands`, as an expression's do; starting a new image
+        // (offset 0) costs a `profile` token too, so a member cannot churn staged images.
+        C::MemberAvatarUpload(b) if b.0.offset == 0 => {
             bill.add(me, K::Profile, 1);
             bill.aggregate(community, K::Profile);
         }

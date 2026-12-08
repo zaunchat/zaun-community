@@ -1,12 +1,31 @@
-//! `expression_uploads`: the image a member is uploading, one per member (§8.16). Eviction:
-//! a new image replaces the old one, `expression.create` takes it, and [`expire`] drops it an
-//! hour after its last piece.
+//! `expression_uploads` and `avatar_uploads`: the image a member is uploading, one per member
+//! and [`Staging`] (§8.16, §8.3). Eviction: a new image replaces the old one,
+//! `expression.create` (or `member.avatar.set`) takes it, and [`expire`] drops it an hour
+//! after its last piece.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use zaun_community_protocol::ids::{CommunityId, MemberId};
 
 /// How long a staged image waits for its next piece or its `expression.create`, ms.
 pub const UPLOAD_WINDOW_MS: u64 = 60 * 60_000;
+
+/// Which staging table: an expression's image or an avatar's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Staging {
+    /// `expression.upload` (`expression_uploads`).
+    Expression,
+    /// `member.avatar.upload` (`avatar_uploads`).
+    Avatar,
+}
+
+impl Staging {
+    const fn table(self) -> &'static str {
+        match self {
+            Self::Expression => "expression_uploads",
+            Self::Avatar => "avatar_uploads",
+        }
+    }
+}
 
 /// A member's staged image.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,10 +46,16 @@ fn sql_int(v: u64) -> rusqlite::Result<i64> {
 ///
 /// # Errors
 /// SQLite errors.
-pub fn get(conn: &Connection, c: CommunityId, m: MemberId) -> rusqlite::Result<Option<Staged>> {
-    conn.prepare_cached(
-        "SELECT sha3_256, size, data FROM expression_uploads WHERE community_id = ?1 AND member_id = ?2",
-    )?
+pub fn get(
+    conn: &Connection,
+    t: Staging,
+    c: CommunityId,
+    m: MemberId,
+) -> rusqlite::Result<Option<Staged>> {
+    conn.prepare_cached(&format!(
+        "SELECT sha3_256, size, data FROM {} WHERE community_id = ?1 AND member_id = ?2",
+        t.table()
+    ))?
     .query_row(params![c.as_bytes(), m.as_bytes()], |r| {
         Ok(Staged {
             sha3_256: r.get(0)?,
@@ -47,14 +72,18 @@ pub fn get(conn: &Connection, c: CommunityId, m: MemberId) -> rusqlite::Result<O
 /// SQLite errors.
 pub fn put(
     conn: &Connection,
+    t: Staging,
     c: CommunityId,
     m: MemberId,
     s: &Staged,
     now: u64,
 ) -> rusqlite::Result<()> {
     conn.execute(
-        "INSERT OR REPLACE INTO expression_uploads \
-         (community_id, member_id, sha3_256, size, data, deadline_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        &format!(
+            "INSERT OR REPLACE INTO {} \
+             (community_id, member_id, sha3_256, size, data, deadline_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            t.table()
+        ),
         params![
             c.as_bytes(),
             m.as_bytes(),
@@ -71,21 +100,28 @@ pub fn put(
 ///
 /// # Errors
 /// SQLite errors.
-pub fn delete(conn: &Connection, c: CommunityId, m: MemberId) -> rusqlite::Result<()> {
+pub fn delete(conn: &Connection, t: Staging, c: CommunityId, m: MemberId) -> rusqlite::Result<()> {
     conn.execute(
-        "DELETE FROM expression_uploads WHERE community_id = ?1 AND member_id = ?2",
+        &format!(
+            "DELETE FROM {} WHERE community_id = ?1 AND member_id = ?2",
+            t.table()
+        ),
         params![c.as_bytes(), m.as_bytes()],
     )?;
     Ok(())
 }
 
-/// Drops every staged image past its deadline; returns how many.
+/// Drops every staged image (of both tables) past its deadline; returns how many.
 ///
 /// # Errors
 /// SQLite errors.
 pub fn expire(conn: &Connection, now: u64) -> rusqlite::Result<usize> {
-    conn.execute(
-        "DELETE FROM expression_uploads WHERE deadline_at <= ?1",
-        [sql_int(now)?],
-    )
+    let mut n = 0;
+    for t in [Staging::Expression, Staging::Avatar] {
+        n += conn.execute(
+            &format!("DELETE FROM {} WHERE deadline_at <= ?1", t.table()),
+            [sql_int(now)?],
+        )?;
+    }
+    Ok(n)
 }

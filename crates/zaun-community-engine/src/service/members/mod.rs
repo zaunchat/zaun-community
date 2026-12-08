@@ -1,9 +1,10 @@
 //! Member commands (specification §8.3): `member.list`, `member.get`, `member.update`,
 //! `member.roles.update`, `member.kick`, `member.ban`, `member.unban`, `member.bans`,
-//! `member.timeout`. Routed by [`route`]. Checks: `permissions::members`.
+//! `member.timeout`, `member.avatar.upload`, `.set` and `.reset`. Routed by [`route`]. Checks: `permissions::members`.
 //!
 //! The group's helpers ([`view`], [`visibility`]) are shared with the role group.
 
+pub(crate) mod avatar;
 pub(crate) mod ban;
 pub(crate) mod bans;
 pub(crate) mod end;
@@ -44,6 +45,9 @@ pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
         Command::MemberUnban(b) => unban::unban(ctx, b),
         Command::MemberBans(b) => bans::list(ctx, b),
         Command::MemberTimeout(b) => timeout::timeout(ctx, b),
+        Command::MemberAvatarUpload(b) => avatar::upload(ctx, b),
+        Command::MemberAvatarSet(b) => avatar::set(ctx, b),
+        Command::MemberAvatarReset(b) => avatar::reset(ctx, b),
         _ => not_yet(),
     }
 }

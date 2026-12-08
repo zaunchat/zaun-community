@@ -23,12 +23,12 @@ pub fn take(conn: &Connection, limit: usize) -> rusqlite::Result<Vec<(CommunityI
     .collect()
 }
 
-/// Whether some expression of `c` uses the image.
+/// Whether some expression or member avatar of `c` uses the image.
 ///
 /// # Errors
 /// SQLite errors.
 pub fn in_use(conn: &Connection, c: CommunityId, sha3: &[u8; 32]) -> rusqlite::Result<bool> {
-    Ok(super::table::has_hash(conn, c, sha3)?.is_some())
+    Ok(super::table::image(conn, c, sha3)?.is_some())
 }
 
 /// Drops a trash row.

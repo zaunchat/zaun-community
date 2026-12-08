@@ -96,7 +96,10 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         | C::MemberBan(_)
         | C::MemberUnban(_)
         | C::MemberBans(_)
-        | C::MemberTimeout(_) => members::route(ctx, command),
+        | C::MemberTimeout(_)
+        | C::MemberAvatarUpload(_)
+        | C::MemberAvatarSet(_)
+        | C::MemberAvatarReset(_) => members::route(ctx, command),
         // role
         C::RoleCreate(_) | C::RoleUpdate(_) | C::RoleDelete(_) | C::RoleReorder(_) => {
             roles::route(ctx, command)

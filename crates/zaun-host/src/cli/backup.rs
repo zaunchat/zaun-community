@@ -34,7 +34,7 @@ pub(super) fn backup(config: &FileConfig, dir: &Path) -> Result<(), HostError> {
         true => copy::tree(&files, &dir.join("simplex").join(FOLDER))?,
         false => 0,
     };
-    // Custom emoji and sticker images (§8.16), named by community and hash.
+    // Custom emoji, sticker and avatar images (§8.16, §8.3), named by community and hash.
     let images = layout.simplex_dir().join(EXPRESSIONS);
     let expressions = match images.is_dir() {
         true => copy::tree(&images, &dir.join("simplex").join(EXPRESSIONS))?,
@@ -51,7 +51,7 @@ pub(super) fn backup(config: &FileConfig, dir: &Path) -> Result<(), HostError> {
     say!("backup of {} in {}", layout.dir().display(), dir.display());
     say!("  host.db{}", if store { ", simplex/chat.db" } else { "" });
     say!("  {attachments} attachment files, {bots} bot stores");
-    say!("  {expressions} custom emoji and sticker images");
+    say!("  {expressions} custom emoji, sticker and avatar images");
     say!("  key files: {}", keys.join(", "));
     say!("  it holds every secret of this host: keep it on encrypted storage");
     Ok(())
