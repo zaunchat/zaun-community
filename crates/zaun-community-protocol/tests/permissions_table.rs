@@ -34,7 +34,7 @@ fn first_cell(line: &str) -> &str {
     body[..end].trim()
 }
 
-/// Expands `` `automod.rule.create\|update` `` into both full names.
+/// Expands `` `automod.rules.create\|update` `` into both full names.
 fn names(cell: &str) -> Vec<String> {
     let mut out = Vec::new();
     for span in cell.split('`').skip(1).step_by(2) {
@@ -89,7 +89,7 @@ fn parser_finds_the_whole_command_list() {
     assert!(s8.len() >= 60, "only {} commands parsed: {s8:?}", s8.len());
     for name in [
         "session.hello",
-        "automod.rule.list",
+        "automod.rules.list",
         "verification.complete",
         "audit.list",
     ] {

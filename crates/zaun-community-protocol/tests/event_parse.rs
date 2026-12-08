@@ -200,6 +200,20 @@ fn samples() -> Vec<(&'static str, Value)> {
             "expression.deleted",
             json!({"expression_id": A, "kind": {"t": "emoji"}, "rev": "r3"}),
         ),
+        (
+            "automod.rules_updated",
+            json!({"rule_id": A, "rule": {"rule_id": A, "name": "spam", "enabled": true,
+                "trigger": {"t": "keyword", "keywords": ["free*"], "regex": [], "allow": []},
+                "actions": [{"t": "block", "message": "no"}, {"t": "timeout", "duration_s": 60}],
+                "exempt_roles": [], "exempt_channels": [], "creator_id": A,
+                "created_at": 1, "updated_at": 2}}),
+        ),
+        (
+            "automod.alert",
+            json!({"rule_id": A, "rule_name": "spam", "trigger": "keyword", "member_id": A,
+                "source": "message", "source_channel_id": A, "matched": "freebies",
+                "actions": ["block", "alert"]}),
+        ),
     ]
 }
 

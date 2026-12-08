@@ -199,10 +199,14 @@ mod tests {
         let notice = json!({"type": "message.created", "channel_id": "C", "sequence": 2,
             "body": {"message_id": "N", "author_id": "A", "content": "", "kind": "pin",
                 "reference": "M"}});
-        assert!(matches!(event(&notice, &dms, true), Event::Other(r) if r.kind == "message.created"));
+        assert!(
+            matches!(event(&notice, &dms, true), Event::Other(r) if r.kind == "message.created")
+        );
         let pins = json!({"type": "channel.pins_updated", "channel_id": "C",
             "body": {"message_id": "M", "pinned": true}});
-        assert!(matches!(event(&pins, &dms, true), Event::Other(r) if r.kind == "channel.pins_updated"));
+        assert!(
+            matches!(event(&pins, &dms, true), Event::Other(r) if r.kind == "channel.pins_updated")
+        );
         let unknown = json!({"type": "voice.keys", "body": {}});
         assert!(matches!(event(&unknown, &dms, true), Event::Other(r) if r.kind == "voice.keys"));
     }

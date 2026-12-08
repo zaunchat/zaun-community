@@ -3,14 +3,7 @@
 use super::Command;
 
 /// The reserved governance commands of §8.11: answered with `UNSUPPORTED_FEATURE`.
-pub const RESERVED_COMMANDS: &[&str] = &[
-    "automod.rule.create",
-    "automod.rule.update",
-    "automod.rule.delete",
-    "automod.rule.list",
-    "verification.request",
-    "verification.complete",
-];
+pub const RESERVED_COMMANDS: &[&str] = &["verification.request", "verification.complete"];
 
 /// Reserved `type` namespaces of §13 (prefixes including the dot): answered with
 /// `UNSUPPORTED_COMMAND`; v1 clients ignore events in them.
@@ -25,7 +18,6 @@ pub const RESERVED_NAMESPACES: &[&str] = &[
     "webhook.",
     "event.",
     "signal.",
-    "automod.",
     "verification.",
     "directory.",
     "migration.",

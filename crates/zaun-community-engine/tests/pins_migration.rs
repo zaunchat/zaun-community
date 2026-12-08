@@ -97,7 +97,10 @@ fn manage_messages_holders_get_pin_messages_and_nobody_else_does() {
     }
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     let w = Writer::open(&path).unwrap();
-    assert_eq!(w.schema_version().unwrap(), i64::from(zaun_community_engine::db::SCHEMA_VERSION));
+    assert_eq!(
+        w.schema_version().unwrap(),
+        i64::from(zaun_community_engine::db::SCHEMA_VERSION)
+    );
     let conn = w.conn();
     let role_bits = |id: [u8; 16]| {
         perms(

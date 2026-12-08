@@ -8,6 +8,7 @@
 
 pub(crate) mod attachments;
 pub(crate) mod audit;
+pub(crate) mod automod;
 pub(crate) mod bots;
 pub(crate) mod channels;
 pub(crate) mod common;
@@ -195,5 +196,10 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         | C::ExpressionUpdate(_)
         | C::ExpressionDelete(_)
         | C::ExpressionFetch(_) => expressions::route(ctx, command),
+        // AutoMod (§8.17)
+        C::AutomodRulesList(_)
+        | C::AutomodRulesCreate(_)
+        | C::AutomodRulesUpdate(_)
+        | C::AutomodRulesDelete(_) => automod::route(ctx, command),
     }
 }

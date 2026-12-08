@@ -10,10 +10,6 @@ const fn co(p: P) -> R {
 
 const MEMBER: R = R::access(Access::Member);
 const BOUND: R = R::access(Access::Bound);
-const RESERVED_SAFETY: R = R {
-    reserved: true,
-    ..co(P::MANAGE_SAFETY)
-};
 
 /// Specification §8.1, §8.3, §8.4, §8.9–8.11.
 pub(super) const ROWS: &[(&str, R)] = &[
@@ -88,10 +84,6 @@ pub(super) const ROWS: &[(&str, R)] = &[
     ),
     ("report.review", co(P::MANAGE_REPORTS)),
     ("report.resolve", co(P::MANAGE_REPORTS)),
-    ("automod.rule.create", RESERVED_SAFETY),
-    ("automod.rule.update", RESERVED_SAFETY),
-    ("automod.rule.delete", RESERVED_SAFETY),
-    ("automod.rule.list", RESERVED_SAFETY),
     (
         "verification.request",
         R {
@@ -113,4 +105,9 @@ pub(super) const ROWS: &[(&str, R)] = &[
     ("expression.update", co(P::MANAGE_EMOJIS)),
     ("expression.delete", co(P::MANAGE_EMOJIS)),
     ("expression.fetch", MEMBER),
+    // AutoMod (§8.17): Discord's MANAGE_GUILD, this protocol's MANAGE_COMMUNITY.
+    ("automod.rules.list", co(P::MANAGE_COMMUNITY)),
+    ("automod.rules.create", co(P::MANAGE_COMMUNITY)),
+    ("automod.rules.update", co(P::MANAGE_COMMUNITY)),
+    ("automod.rules.delete", co(P::MANAGE_COMMUNITY)),
 ];

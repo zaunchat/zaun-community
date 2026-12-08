@@ -115,6 +115,7 @@ impl Engine {
             sources: crate::bot_source::SourceSlot::default(),
             presences: std::cell::RefCell::default(),
             reviews: std::cell::RefCell::default(),
+            automod: std::cell::RefCell::default(),
             expressions: config.expressions.map(|mut e| {
                 e.max_emojis = e
                     .max_emojis

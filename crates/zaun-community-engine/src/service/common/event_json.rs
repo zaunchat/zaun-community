@@ -63,6 +63,8 @@ pub fn body(event: &Event) -> serde_json::Result<Value> {
         E::ChannelActivity(b) => v(b),
         E::ExpressionCreated(b) | E::ExpressionUpdated(b) => v(b),
         E::ExpressionDeleted(b) => v(b),
+        E::AutomodRulesUpdated(b) => v(b),
+        E::AutomodAlert(b) => v(b),
     }
 }
 

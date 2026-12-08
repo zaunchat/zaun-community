@@ -21,6 +21,7 @@ mod scope;
 pub mod app;
 pub mod attachment;
 pub mod audit;
+pub mod automod;
 pub mod bot;
 pub mod channel;
 pub mod community;
@@ -46,7 +47,7 @@ pub use body::{Body, BodyVisitor, Validate};
 pub use error::BodyError;
 pub use reserved::{RESERVED_COMMANDS, RESERVED_NAMESPACES, TypeClass, classify, max_envelope};
 
-use object::{BotCard, Channel, Empty, Expression, Lockdown, Member, Report, Role};
+use object::{AutomodRule, BotCard, Channel, Empty, Expression, Lockdown, Member, Report, Role};
 
 macros::commands! {
     "session.hello" => SessionHello(session::Hello) -> session::Welcome;
@@ -157,4 +158,8 @@ macros::commands! {
     "expression.update" => ExpressionUpdate(expression::Update) -> Expression;
     "expression.delete" => ExpressionDelete(expression::Delete) -> Empty;
     "expression.fetch" => ExpressionFetch(expression::Fetch) -> expression::Fetched;
+    "automod.rules.list" => AutomodRulesList(automod::List) -> automod::Rules;
+    "automod.rules.create" => AutomodRulesCreate(automod::Create) -> AutomodRule;
+    "automod.rules.update" => AutomodRulesUpdate(automod::Update) -> AutomodRule;
+    "automod.rules.delete" => AutomodRulesDelete(automod::Delete) -> Empty;
 }

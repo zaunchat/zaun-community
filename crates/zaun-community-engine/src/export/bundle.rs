@@ -258,8 +258,9 @@ impl Engine {
         let result = self
             .db
             .transaction(|tx| load(tx, host, &manifest, source, files, &checks, now));
-        if result.is_err() {
-            files.discard();
+        match &result {
+            Ok(summary) => self.host.automod.borrow_mut().forget(summary.community_id),
+            Err(_) => files.discard(),
         }
         // Rows arrive with bot secrets opened and are sealed in the same transaction, but
         // the page cache may have spilled them into the WAL first (a bot package is up to

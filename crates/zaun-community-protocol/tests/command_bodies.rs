@@ -243,6 +243,16 @@ fn samples() -> Vec<(&'static str, Value)> {
         ),
         ("expression.delete", json!({"expression_id": A})),
         ("expression.fetch", json!({"hashes": [id32]})),
+        ("automod.rules.list", json!({})),
+        (
+            "automod.rules.create",
+            json!({"name": "spam", "trigger": {"t": "keyword", "keywords": ["free*"]}, "actions": [{"t": "block"}]}),
+        ),
+        (
+            "automod.rules.update",
+            json!({"rule_id": A, "enabled": false}),
+        ),
+        ("automod.rules.delete", json!({"rule_id": A})),
     ]
 }
 
@@ -379,7 +389,11 @@ fn reserialize(command: &Command) -> Value {
         ExpressionCreate,
         ExpressionUpdate,
         ExpressionDelete,
-        ExpressionFetch
+        ExpressionFetch,
+        AutomodRulesList,
+        AutomodRulesCreate,
+        AutomodRulesUpdate,
+        AutomodRulesDelete
     )
 }
 

@@ -145,6 +145,22 @@ pub(crate) fn run(
     let mut ctx = Ctx::new(tx, inp.now, inp.host, inp.info, inp.session, actor);
     ctx.review = review;
     let body = dispatch(&command, &mut ctx)?;
+    if let Some(refusal) = ctx.changes.refusal.take() {
+        // A refusal whose writes stay (AutoMod's `BLOCKED`, §8.17): answered and recorded
+        // here, in the transaction that keeps them; nothing was created, so no quota counts.
+        let (changes, live) = ctx.into_live();
+        let json = serde_json::to_string(&ResponseEnvelope::error(Some(inp.request_id), refusal))?;
+        if inp.mutating
+            && let Some((c, m)) = inp.session.binding.or(changes.bind)
+        {
+            record(tx, inp, (c, m), &json)?;
+        }
+        return Ok(Step::Done {
+            json,
+            changes: Box::new(changes),
+            live,
+        });
+    }
     if ctx.changes.hold.is_some() {
         return Ok(Step::Held(Box::new(ctx.into_live().0)));
     }

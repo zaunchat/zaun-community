@@ -12,6 +12,7 @@ pub mod admission;
 pub mod app_commands;
 pub mod attachments;
 pub mod audit;
+pub mod automod;
 pub(crate) mod bans;
 mod batch;
 pub mod bots;

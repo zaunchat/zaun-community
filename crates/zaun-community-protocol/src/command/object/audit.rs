@@ -61,6 +61,10 @@ pub const AUDIT_ACTIONS: &[&str] = &[
     "expression.create",
     "expression.update",
     "expression.delete",
+    "automod.rule_create",
+    "automod.rule_update",
+    "automod.rule_delete",
+    "automod.triggered",
 ];
 
 /// An audit entry (§8.8).

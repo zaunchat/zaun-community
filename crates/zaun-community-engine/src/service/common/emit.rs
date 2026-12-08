@@ -36,6 +36,21 @@ impl Ctx<'_> {
     /// # Errors
     /// SQLite or serialisation errors (`INTERNAL`).
     pub fn emit_channel(&mut self, ch: ChannelId, event: &Event) -> Result<u64, ServiceError> {
+        let actor = self.event_actor();
+        self.emit_channel_by(ch, event, actor)
+    }
+
+    /// [`Ctx::emit_channel`] with the envelope's `actor_id` given: `None` for what the host
+    /// itself posts (an AutoMod alert, §8.17).
+    ///
+    /// # Errors
+    /// SQLite or serialisation errors (`INTERNAL`).
+    pub fn emit_channel_by(
+        &mut self,
+        ch: ChannelId,
+        event: &Event,
+        actor: Option<MemberId>,
+    ) -> Result<u64, ServiceError> {
         let c = self.event_community()?;
         let subject = match event {
             Event::MessageCreated(b) => Some(b.message_id),
@@ -49,14 +64,7 @@ impl Ctx<'_> {
             message_events::redact(self.tx, c, m)?;
         }
         let seq = counters::next_channel(self.tx, c, ch)?;
-        let json = envelope(
-            event,
-            c,
-            Some(ch),
-            "channel",
-            self.now_ms,
-            self.event_actor(),
-        )?;
+        let json = envelope(event, c, Some(ch), "channel", self.now_ms, actor)?;
         events::insert_about(
             self.tx,
             c,

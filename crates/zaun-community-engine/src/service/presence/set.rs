@@ -2,22 +2,30 @@
 //! [`crate::service::presence::list`], the expiry of custom statuses in
 //! [`crate::service::presence::timers`].
 
+use zaun_community_protocol::command::object::AutomodSource;
 use zaun_community_protocol::command::presence::StatusSet;
 
 use crate::prelude::*;
 use crate::repo::members;
 use crate::repo::members::status as member_status;
+use crate::service::automod::check as automod;
 use crate::service::members::view;
 use crate::service::members::view::Viewer;
 
 /// `member.status.set`: replaces (or clears) the actor's own custom status; everyone else
-/// gets `member.updated` (live).
+/// gets `member.updated` (live). The text goes through AutoMod (§8.17, `BLOCKED`).
 ///
 /// # Errors
-/// `FORBIDDEN`, `NOT_BOUND`, `INTERNAL`.
+/// `FORBIDDEN`, `NOT_BOUND`, `BLOCKED`, `INTERNAL`.
 pub fn set(ctx: &mut Ctx<'_>, body: &StatusSet) -> Handled {
     let actor = ctx.actor()?.clone();
     ctx.require(None, false, Permissions::empty())?;
+    // AutoMod checks the text (§8.17); a blocked status leaves the old one.
+    if let Some(text) = &body.text
+        && let Some(blocked) = automod::profile(ctx, &actor, AutomodSource::Status, text)?
+    {
+        return crate::service::automod::refuse(ctx, blocked);
+    }
     let (c, m) = (actor.community, actor.id());
     let status = member_status::Status {
         text: body.text.clone(),

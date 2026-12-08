@@ -163,6 +163,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0029_voice_video",
         sql: include_str!("../../migrations/0029_voice_video.sql"),
     },
+    Migration {
+        version: 30,
+        name: "0030_automod",
+        sql: include_str!("../../migrations/0030_automod.sql"),
+    },
 ];
 
 /// The newest schema version this binary knows.
@@ -213,3 +218,7 @@ mod tests;
 #[cfg(test)]
 #[path = "migrate_0024_tests.rs"]
 mod migrate_0024_tests;
+
+#[cfg(test)]
+#[path = "migrate_0030_tests.rs"]
+mod migrate_0030_tests;

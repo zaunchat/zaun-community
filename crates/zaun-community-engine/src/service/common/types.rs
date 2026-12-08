@@ -48,6 +48,8 @@ pub struct HostInfo {
     pub presences: std::cell::RefCell<crate::service::presence::state::Presences>,
     /// Posts and edits held for review bots (§8.13 "Review"), in memory only.
     pub reviews: std::cell::RefCell<crate::service::review::state::HeldReviews>,
+    /// AutoMod's compiled rules per community (§8.17), in memory only.
+    pub automod: std::cell::RefCell<crate::automod::AutomodCache>,
     /// Custom emoji and stickers (§8.16); `None` when turned off.
     pub expressions: Option<crate::expression_store::ExpressionLimits>,
     /// Where their images are kept.
@@ -153,6 +155,10 @@ pub struct SessionChanges {
     /// which bots that read the message whole get as `before` (§8.13). Kept in memory
     /// until the event is distributed, never stored.
     pub(crate) edit_before: Vec<(CommunityId, ChannelId, u64, String)>,
+    /// The command is refused with this error, but what the handler wrote stays: AutoMod's
+    /// `BLOCKED` (§8.17) keeps its alerts, timeouts and audit entries. The refusal is
+    /// recorded for resends in the same transaction.
+    pub(crate) refusal: Option<ErrorBody>,
 }
 
 /// A live event to push after commit (never stored).

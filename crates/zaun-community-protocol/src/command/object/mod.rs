@@ -10,6 +10,7 @@
 mod admission;
 mod app_command;
 mod audit;
+mod automod;
 mod bot;
 mod channel;
 mod community;
@@ -37,6 +38,10 @@ pub use app_command::{
     check_answer_choice, check_commands,
 };
 pub use audit::{AUDIT_ACTIONS, AuditChange, AuditEntry, AuditTarget};
+pub use automod::{
+    AutomodAction, AutomodRule, AutomodSource, AutomodTrigger, AutomodTriggerKind, check_actions,
+    check_exempt_channels, check_exempt_roles, check_name, domain_ok,
+};
 pub use bot::events as bot_events;
 pub use bot::{
     BotCard, BotKind, BotSource, BotState, Capabilities, ConfigKey, Grants, Manifest,

@@ -32,6 +32,7 @@ const LOCAL_TABLES: &[&str] = &[
     "avatar_uploads",
     "voice_participants",
     "interactions",
+    "automod_revisions",
 ];
 
 /// `rate_counters` scopes keyed by a community id.
@@ -81,6 +82,8 @@ impl Engine {
         let mut summary = self.db.transaction(|tx| purge(tx, c))?;
         // Nothing of a held post or edit is in the database; it goes with its community.
         self.host.reviews.borrow_mut().forget_community(c);
+        // Its compiled AutoMod rules too: a later import of the same community starts over.
+        self.host.automod.borrow_mut().forget(c);
         summary.compacted = match self.db.compact() {
             Ok(()) => true,
             Err(DbError::CheckpointBusy) => false,

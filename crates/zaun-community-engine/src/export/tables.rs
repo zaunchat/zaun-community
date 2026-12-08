@@ -80,6 +80,8 @@ pub const TABLES: &[(&str, Kind)] = &[
     ("message_stickers", Kind::Plain),
     // Member avatars (§8.3), each with its image as an expression row carries its own.
     ("member_avatars", Kind::Expressions),
+    // AutoMod rules (§8.17); their revision counter is host-local.
+    ("automod_rules", Kind::Plain),
 ];
 
 /// Tables that never leave the host.
@@ -109,6 +111,8 @@ pub const HOST_LOCAL: &[&str] = &[
     "message_fts_data",
     "message_fts_docsize",
     "message_fts_idx",
+    // AutoMod's rule revisions key the host's compiled rules (§8.17); an import starts at 0.
+    "automod_revisions",
 ];
 
 /// Sealed columns (migration 0015, [`crate::db::secrets`]) as `(table, plaintext column,

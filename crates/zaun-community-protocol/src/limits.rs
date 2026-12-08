@@ -359,6 +359,40 @@ pub const DM_OPENS_PER_MINUTE: usize = 10;
 /// Messages a bot may write into a DM per hour while the member has never written in it.
 pub const DM_UNANSWERED_PER_HOUR: usize = 5;
 
+/// AutoMod rules per community (§8.17).
+pub const AUTOMOD_RULES_MAX: usize = 10;
+/// An AutoMod rule's `name`, scalars.
+pub const AUTOMOD_RULE_NAME: (usize, usize) = (1, 100);
+/// Keywords in one trigger (Discord's 1 000), each 1–60 scalars.
+pub const AUTOMOD_KEYWORDS_MAX: usize = 1_000;
+/// One keyword or allow-list entry, scalars (its `*` wildcards included).
+pub const AUTOMOD_KEYWORD: (usize, usize) = (1, 60);
+/// Allow-list entries in one trigger.
+pub const AUTOMOD_ALLOW_MAX: usize = 100;
+/// Regular expressions in one trigger.
+pub const AUTOMOD_REGEX_MAX: usize = 10;
+/// One regular expression, scalars.
+pub const AUTOMOD_REGEX: (usize, usize) = (1, 260);
+/// Domains in a `links` trigger's `domains` or `allow`.
+pub const AUTOMOD_DOMAINS_MAX: usize = 100;
+/// One domain name, bytes (DNS).
+pub const AUTOMOD_DOMAIN: (usize, usize) = (1, 253);
+/// A `mention_spam` trigger's `max_mentions`: more unique mentions than this in one message
+/// trigger it.
+pub const AUTOMOD_MENTIONS: (u32, u32) = (1, 50);
+/// A `block` action's custom `message`, scalars.
+pub const AUTOMOD_BLOCK_MESSAGE_MAX: usize = 150;
+/// A `timeout` action's `duration_s`: up to 28 days, as `member.timeout`.
+pub const AUTOMOD_TIMEOUT_S: (u64, u64) = (1, 2_419_200);
+/// Exempt roles of one rule.
+pub const AUTOMOD_EXEMPT_ROLES_MAX: usize = 20;
+/// Exempt channels (or categories) of one rule.
+pub const AUTOMOD_EXEMPT_CHANNELS_MAX: usize = 50;
+/// One rule's JSON, bytes: the 10 rules of `automod.rules.list` fit one frame.
+pub const AUTOMOD_RULE_JSON_MAX: usize = 12_000;
+/// The matched text an alert and an audit entry keep, scalars; never the whole message.
+pub const AUTOMOD_MATCHED_MAX: usize = 100;
+
 /// Whether `text` has between `min` and `max` Unicode scalar values and at most 4× `max` bytes.
 #[must_use]
 pub fn text_within(text: &str, (min, max): (usize, usize)) -> bool {
