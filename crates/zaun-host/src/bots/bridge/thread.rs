@@ -40,6 +40,8 @@ pub(in crate::bots) struct Bridge {
     pub(super) reviews: super::review::Pending,
     /// Log entries not yet handed to the engine (`reports.rs`).
     pub(super) log_lines: Vec<crate::bots::start::LogLine>,
+    /// When they last went to the engine.
+    pub(super) logs_flushed_ms: u64,
 }
 
 impl Bridge {
@@ -64,6 +66,7 @@ impl Bridge {
             gap_warned: watch::Every::default(),
             reviews: super::review::Pending::default(),
             log_lines: Vec::new(),
+            logs_flushed_ms: 0,
         }
     }
 

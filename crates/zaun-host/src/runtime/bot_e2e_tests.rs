@@ -132,6 +132,7 @@ impl Host {
             log,
         )
         .unwrap();
+        let logs_tx = pipeline.admin().unwrap();
         let setup = BotsSetup {
             link: pipeline.local_link().unwrap(),
             runtime: zaun_bot_runtime::RuntimeConfig {
@@ -145,7 +146,16 @@ impl Host {
             voice_direct: false,
             review_timeout_ms: 3_000,
             crashed: Box::new(|_| {}),
-            log_entries: Box::new(|_| Ok(())),
+            // As `host/bots.rs` wires it: entries reach the engine for `bot.logs`.
+            log_entries: Box::new(
+                move |lines| match logs_tx.try_send(AdminJob::BotLogs(lines)) {
+                    Ok(()) => Ok(()),
+                    Err(e) => match e.into_inner() {
+                        AdminJob::BotLogs(lines) => Err(lines),
+                        _ => Ok(()),
+                    },
+                },
+            ),
         };
         let bots = Bots::start(setup, log).unwrap();
         let admin = pipeline.admin().unwrap();
@@ -506,4 +516,56 @@ fn starting_a_large_bot_does_not_stall_another() {
         assert!(at.elapsed() < Duration::from_secs(3), "{:?}", at.elapsed());
     }
     h.stop();
+}
+
+#[test]
+fn a_hosted_bots_lines_and_the_hosts_notes_reach_bot_logs() {
+    if !enabled() {
+        return;
+    }
+    let component = guest("echo");
+    let mut h = Host::start(false);
+    // The echo guest logs each message it sees.
+    let manifest = serde_json::to_vec(&json!({"app_id": "org.zaun.echo", "version": "1.0.0",
+        "name": "Echo", "permissions": "65537", "capabilities": {}, "events": ["messages"]}))
+    .unwrap();
+    let header = BotPackage {
+        app_id: "org.zaun.echo".into(),
+        version: "1.0.0".into(),
+        publisher_key: Some(SecretKey::generate().unwrap().public_key()),
+        world: "zaun:bot/bot@0.1.0".into(),
+        manifest_sha3: content_hash(&manifest),
+        component_sha3: content_hash(&component),
+        created_at: 1,
+    };
+    let card = h.operator(OperatorBotOp::Install {
+        package: write_unsigned_package(&header, &manifest, &component).unwrap(),
+        source: None,
+        grants: None,
+        role_position: None,
+    });
+    let bot_id = card["bot_id"].clone();
+    h.command_id("ping");
+    let general = h.general.clone();
+    h.owner
+        .call("message.send", Some(&general), json!({"content": "hello"}));
+    let mut entries = Vec::new();
+    for _ in 0..POLLS {
+        let page = h
+            .owner
+            .call("bot.logs", None, json!({"bot_id": bot_id, "limit": 200}));
+        entries = page["entries"].as_array().unwrap().clone();
+        let line = entries
+            .iter()
+            .any(|e| e["source"] == "bot" && e["text"].as_str().unwrap().starts_with("saw "));
+        let started = entries
+            .iter()
+            .any(|e| e["source"] == "host" && e["kind"] == "restart");
+        if line && started {
+            h.stop();
+            return;
+        }
+        std::thread::sleep(STEP);
+    }
+    panic!("bot.logs never held the bot's line and its start: {entries:?}");
 }

@@ -12,6 +12,10 @@ use crate::bots::start::LogLine;
 
 /// Log entries the bridge holds while the engine's queue is full; the oldest go first.
 const LOG_BACKLOG: usize = 4_096;
+/// Entries that go to the engine at once, in one transaction, without waiting for the timer.
+const LOG_BATCH: usize = 64;
+/// How long entries wait for a batch at most (the bridge's idle timer flushes them sooner).
+const LOG_FLUSH_MS: u64 = 250;
 
 /// The `bot.logs` entry a report makes (specification §8.13): the bot's own lines, and the
 /// host's notes on traps, starts, stops, dropped lines and slow handlers.
@@ -54,6 +58,12 @@ fn log_line(report: &RuntimeReport, now: u64) -> Option<LogLine> {
             LogLevel::Warn,
             Some(LogKind::RateLimited),
             "more than 200 log lines in 10 s: the rest of the window is dropped".to_owned(),
+        ),
+        RuntimeReport::Refused { bot_id, what } => (
+            bot_id,
+            LogLevel::Warn,
+            Some(LogKind::Refused),
+            format!("refused: {what}"),
         ),
         RuntimeReport::Note { bot_id, line } => {
             (bot_id, LogLevel::Warn, Some(LogKind::Note), line.clone())
@@ -106,7 +116,11 @@ impl Bridge {
                 self.log_lines.remove(0);
             }
             self.log_lines.push(line);
-            self.flush_logs();
+            if self.log_lines.len() >= LOG_BATCH
+                || now.saturating_sub(self.logs_flushed_ms) >= LOG_FLUSH_MS
+            {
+                self.flush_logs();
+            }
         }
         match &report {
             RuntimeReport::Log {
@@ -154,6 +168,7 @@ impl Bridge {
         if self.log_lines.is_empty() {
             return;
         }
+        self.logs_flushed_ms = self.setup.clock.now_ms();
         let lines = std::mem::take(&mut self.log_lines);
         if let Err(back) = (self.setup.log_entries)(lines) {
             self.log_lines = back;
@@ -210,6 +225,13 @@ mod tests {
                 interaction_id: "i".into()
             }),
             Some(LogKind::Slow)
+        );
+        assert_eq!(
+            kind(RuntimeReport::Refused {
+                bot_id: id.clone(),
+                what: "network host example.org is not granted".into()
+            }),
+            Some(LogKind::Refused)
         );
         assert_eq!(
             kind(RuntimeReport::LogsDropped { bot_id: id.clone() }),
