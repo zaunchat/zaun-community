@@ -47,6 +47,16 @@ USAGE:
   zaun-host compact [--config F | --data-dir D]
       VACUUM host.db and truncate its WAL, so deleted rows leave no copy in free pages.
       Stop `run` first.
+  zaun-host dev --bot FILE [--config KEY=VALUE]... [--data D]
+      DEVELOPMENT ONLY: a throwaway local community with no SimpleX networking (no relay,
+      no file server) for the bot in FILE (a .zbot package or a .wasm component), installed
+      with everything it asks for granted. #general, #moderation, a voice channel
+      (signalling only), and two members: \"you\" (the owner) and \"tester\". Speaks JSON lines
+      on stdin and stdout (requests say, command, click, submit, reload, config, commands,
+      quit; out ready, event, log, crash, file, reply); `zbot dev` is its front end.
+      `reload` swaps in a new build as an update of the same bot, keeping its storage.
+      State lives in a new temporary folder, or in D, which must be new, empty or an earlier
+      dev run's (marked .zaun-dev): it is emptied first and never a real host's.
   zaun-host bot search  [--registry NAME] [QUERY]
   zaun-host bot install --community ID [--registry NAME] [--prerelease] [--grant-all | --grant CAP,...] [--yes] APP_ID[@VERSION]
   zaun-host bot install --community ID [--sha3 HEX] [--grant-all | --grant CAP,...] [--yes] FILE|https-URL

@@ -17,6 +17,9 @@ pub fn parse(args: &[String]) -> Result<Command, ArgError> {
     if command == "bot" {
         return bot::parse(rest);
     }
+    if command == "dev" {
+        return dev(rest);
+    }
     let mut opts = Options::default();
     let mut it = rest.iter();
     while let Some(flag) = it.next() {
@@ -90,4 +93,33 @@ fn set_once(slot: &mut Option<PathBuf>, value: PathBuf, flag: &str) -> Result<()
         return err(format!("{flag} given twice"));
     }
     Ok(())
+}
+
+/// `dev --bot FILE [--config KEY=VALUE]... [--data D]`.
+fn dev(args: &[String]) -> Result<Command, ArgError> {
+    let (mut bot, mut data, mut config) = (None, None, Vec::new());
+    let mut it = args.iter();
+    while let Some(flag) = it.next() {
+        let mut value = || match it.next() {
+            Some(v) if !v.starts_with("--") => Ok(v.clone()),
+            _ => err(format!("{flag} needs a value")),
+        };
+        match flag.as_str() {
+            "--bot" => set_once(&mut bot, value()?.into(), flag)?,
+            "--data" => set_once(&mut data, value()?.into(), flag)?,
+            "--config" => {
+                let v = value()?;
+                let Some((k, v)) = v.split_once('=') else {
+                    return err(format!("--config {v:?}: expected KEY=VALUE"));
+                };
+                config.push((k.to_owned(), v.to_owned()));
+            }
+            "-h" | "--help" => return Ok(Command::Help),
+            other => return err(format!("unknown option {other:?} for dev")),
+        }
+    }
+    let Some(bot) = bot else {
+        return err("dev needs --bot FILE (a .zbot package or a .wasm component)");
+    };
+    Ok(Command::Dev(crate::dev::DevOptions { bot, config, data }))
 }

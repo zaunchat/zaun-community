@@ -5,7 +5,8 @@ use std::process::ExitCode;
 
 use super::args::{self, Command, ConfigSource, DEFAULT_CONFIG, USAGE};
 use super::{
-    address, backup, bot, compact, doctor, export, id, import, init, purge, restore, run, status,
+    address, backup, bot, compact, dev, doctor, export, id, import, init, purge, restore, run,
+    status,
 };
 use crate::prelude::*;
 
@@ -118,6 +119,7 @@ pub fn main_with(args: &[String]) -> ExitCode {
             let request = bot::with_value_files(request, &value_files)?;
             bot::bot(&c, request, yes, follow)
         }),
+        Command::Dev(opts) => dev::dev(&opts),
         Command::Registry { source, op, yes } => {
             load(&source).and_then(|(_, c)| bot::registry(&c, &op, yes))
         }

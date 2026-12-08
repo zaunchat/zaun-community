@@ -257,3 +257,23 @@ fn purge_needs_a_community_and_compact_takes_only_the_config() {
     );
     assert!(p(&["compact", "--yes"]).is_err());
 }
+
+#[test]
+fn dev_takes_a_bot_settings_and_a_data_folder() {
+    let c = p(&[
+        "dev", "--bot", "b.zbot", "--config", "a=1", "--config", "b=x=y", "--data", "/tmp/d",
+    ])
+    .unwrap();
+    assert_eq!(
+        c,
+        Command::Dev(crate::dev::DevOptions {
+            bot: PathBuf::from("b.zbot"),
+            config: vec![("a".into(), "1".into()), ("b".into(), "x=y".into())],
+            data: Some(PathBuf::from("/tmp/d")),
+        })
+    );
+    assert!(p(&["dev"]).is_err(), "--bot is required");
+    assert!(p(&["dev", "--bot", "a", "--bot", "b"]).is_err());
+    assert!(p(&["dev", "--bot", "a", "--config", "novalue"]).is_err());
+    assert!(p(&["dev", "--bot", "a", "--smp", "x"]).is_err());
+}
