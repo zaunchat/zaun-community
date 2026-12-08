@@ -410,10 +410,10 @@ fn a_shared_image_stays_while_an_avatar_or_an_expression_uses_it_and_across_rest
     ok(&set(&mut net, a, &pic, "image/png", 64));
     // The second needs no upload: the community keeps the image.
     ok(&set_only(&mut net, b, &pic, "image/png", 64));
-    let e = id_of(&emoji(&mut net, &mut f.owner, "face", &pic));
-    // Setting the store again (as a restart does) keeps what avatars name.
+    // Setting the store again (as a restart does) keeps what only avatars name.
     net.engine.set_expression_store(Box::new(store.clone()));
     assert!(store.has(c, &h));
+    let e = id_of(&emoji(&mut net, &mut f.owner, "face", &pic));
     ok(&remove(&mut net, a));
     ok(&f.owner.call(
         &mut net,

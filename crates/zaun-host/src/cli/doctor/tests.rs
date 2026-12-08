@@ -499,7 +499,8 @@ fn a_real_host_on_the_in_memory_server_passes_while_running_and_after() {
     // `backup` copies both live databases while the host serves (F9).
     let file = crate::config::FileConfig::load(&f.config).unwrap();
     let saved = f.layout.dir().parent().unwrap().join("backup");
-    // A custom emoji image (§8.16) goes with the backup and comes back with the restore.
+    // A custom emoji image (§8.16) and a 1 MiB animated avatar (§8.3), which share the folder,
+    // go with the backup and come back with the restore.
     let images = f
         .layout
         .simplex_dir()
@@ -507,8 +508,11 @@ fn a_real_host_on_the_in_memory_server_passes_while_running_and_after() {
         .join("c");
     std::fs::create_dir_all(&images).unwrap();
     std::fs::write(images.join("h"), b"an emoji").unwrap();
+    let avatar = vec![7u8; 1 << 20];
+    std::fs::write(images.join("a"), &avatar).unwrap();
     crate::cli::backup::backup(&file, &saved).unwrap();
     std::fs::remove_file(images.join("h")).unwrap();
+    std::fs::remove_file(images.join("a")).unwrap();
     for copy in ["host.db", "simplex/chat.db", "host.key", "secret.key"] {
         let mode = std::fs::metadata(saved.join(copy))
             .unwrap()
@@ -540,6 +544,7 @@ fn a_real_host_on_the_in_memory_server_passes_while_running_and_after() {
     crate::cli::restore::restore(&file, &saved).unwrap();
     assert_eq!(f.run().count(Level::Fail), 0);
     assert_eq!(std::fs::read(images.join("h")).unwrap(), b"an emoji");
+    assert_eq!(std::fs::read(images.join("a")).unwrap(), avatar);
 }
 
 #[test]
