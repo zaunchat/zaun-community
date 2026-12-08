@@ -265,10 +265,35 @@ fn the_cache_is_keyed_on_the_revision() {
     assert_eq!(cache.compiles(), 1);
 }
 
+/// The worst a manager can write against the allow list: many overlapping keywords, every
+/// match excused, on one long word. Each word's verdict is decided once and a rule examines
+/// a bounded number of matches, so it stays cheap.
+#[test]
+#[allow(clippy::disallowed_methods, reason = "a test measures real time")]
+fn excused_overlapping_matches_stay_cheap() {
+    let keys: Vec<String> = (1..=60).map(|n| format!("*{}*", "a".repeat(n))).collect();
+    let krefs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let mut repeated = krefs.clone();
+    repeated.extend(std::iter::repeat_n("*a*", 900));
+    let compiled = Compiled::of(vec![rule(keywords(&repeated, &["a+"], &["*aab*", "*a*"]))]);
+    let text = "a".repeat(4_000);
+    let subject = Subject {
+        scope: Scope::Message,
+        text: &text,
+        mentions: 0,
+    };
+    let start = Instant::now();
+    assert!(scan(&compiled, &subject, |_| true).is_empty());
+    let took = start.elapsed();
+    eprintln!("automod: 960 overlapping excused keywords on 4 000 scalars: {took:?}");
+    assert!(took.as_millis() < 500, "{took:?}");
+}
+
 /// Ten rules of ten regexes each (and ten keyword-heavy rules) against a 4 000-scalar
 /// message: well under a millisecond per message in a release build. The ceiling here is
 /// generous for an unoptimised build on a busy machine.
 #[test]
+#[allow(clippy::disallowed_methods, reason = "a test measures real time")]
 fn ten_rules_of_ten_regexes_are_cheap() {
     let patterns: Vec<String> = (0..10)
         .map(|i| format!(r"(?:spam|scam){i}\s+\w+\d{{2,4}}|f[r4]ee\s*n[i1]tro{i}|\b\w+@\w+\.ru\b"))

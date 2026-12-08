@@ -51,7 +51,7 @@ pub(crate) fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
         created_at: ctx.now_ms,
         updated_at: ctx.now_ms,
     };
-    keep(ctx, &rule)?;
+    keep(ctx, &rule, Given::ALL)?;
     ctx.audit(
         "automod.rule_create",
         ("automod_rule", Some(rule.rule_id.as_bytes().to_vec())),
@@ -100,7 +100,12 @@ pub(crate) fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
         rule.exempt_channels.clone_from(v);
     }
     rule.updated_at = ctx.now_ms;
-    keep(ctx, &rule)?;
+    let given = Given {
+        roles: !body.exempt_roles.is_keep(),
+        channels: !body.exempt_channels.is_keep(),
+        actions: !body.actions.is_keep(),
+    };
+    keep(ctx, &rule, given)?;
     let mut changes = serde_json::Map::new();
     let mut note = |field: &str, before: Value, after: Value| {
         if before != after {
@@ -160,20 +165,52 @@ const fn set<T>(patch: &Patch<T>) -> Option<&T> {
     }
 }
 
+/// The fields a command gives, whose ids are checked against the community: an update
+/// that leaves them alone is not refused over a role or channel deleted since.
+#[derive(Debug, Clone, Copy)]
+struct Given {
+    roles: bool,
+    channels: bool,
+    actions: bool,
+}
+
+impl Given {
+    const ALL: Self = Self {
+        roles: true,
+        channels: true,
+        actions: true,
+    };
+}
+
 /// Checks what needs the community's state, compiles `rule` and keeps it; tells managers.
-fn keep(ctx: &mut Ctx<'_>, rule: &AutomodRule) -> Result<(), ServiceError> {
+fn keep(ctx: &mut Ctx<'_>, rule: &AutomodRule, given: Given) -> Result<(), ServiceError> {
     let c = ctx.community()?;
-    for r in &rule.exempt_roles {
+    let roles = if given.roles {
+        &rule.exempt_roles[..]
+    } else {
+        &[]
+    };
+    let channels = if given.channels {
+        &rule.exempt_channels[..]
+    } else {
+        &[]
+    };
+    let actions = if given.actions {
+        &rule.actions[..]
+    } else {
+        &[]
+    };
+    for r in roles {
         if roles::get(ctx.tx, c, *r)?.is_none() {
             return Err(ErrorBody::bad_request(Some("exempt_roles")).into());
         }
     }
-    for ch in &rule.exempt_channels {
+    for ch in channels {
         if !ChannelView::load(ctx.tx, c, *ch)?.is_some_and(|v| v.dm.is_none()) {
             return Err(ErrorBody::bad_request(Some("exempt_channels")).into());
         }
     }
-    for action in &rule.actions {
+    for action in actions {
         if let AutomodAction::Alert { channel_id } = action
             && !alert_channel_ok(ctx, c, *channel_id)?
         {

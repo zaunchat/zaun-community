@@ -115,7 +115,9 @@ fn a_retry_is_replayed_once_and_a_reused_id_conflicts() {
 fn unimplemented_commands_answer_not_implemented() {
     let mut net = Net::new();
     let mut f = community(&mut net, "Stubs", 0);
-    let resp = f.owner.call(&mut net, "automod.rule.list", None, json!({}));
+    let resp = f
+        .owner
+        .call(&mut net, "verification.request", None, json!({}));
     // Reserved named commands (§8.11) are known but not part of v1.
     assert_eq!(code(&resp), "UNSUPPORTED_FEATURE");
     assert!(resp["error"]["feature"].is_string());

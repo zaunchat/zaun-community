@@ -1,8 +1,12 @@
 //! Matching a message, name or status against compiled rules (specification §8.17
 //! "Matching"). Every step is linear in the text: one pass of the keyword automaton, one
 //! search per regex (the `regex` crate never backtracks), one pass for links. The text is at
-//! most a message's (4 000 scalars of content plus embed text) or a status's.
+//! most a message's (4 000 scalars of content plus embed text) or a status's. Word bounds are
+//! computed once per text, each word's allow-list verdict once per rule, and a rule examines
+//! at most [`CANDIDATES_MAX`] matches (overlapping keywords, excused or cut by a boundary)
+//! before it gives up on that text.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use zaun_community_protocol::limits::AUTOMOD_MATCHED_MAX;
@@ -44,7 +48,7 @@ pub(crate) fn scan(
     subject: &Subject<'_>,
     applies: impl Fn(&CompiledRule) -> bool,
 ) -> Vec<Hit> {
-    let mut folded: Option<Folded> = None;
+    let mut folded: Option<Prepared> = None;
     let mut hits = Vec::new();
     for (i, rule) in compiled.rules.iter().enumerate() {
         let in_scope = match (&rule.matcher, subject.scope) {
@@ -62,8 +66,8 @@ pub(crate) fn scan(
         }
         let matched = match &rule.matcher {
             Matcher::Words(words) => {
-                let f = folded.get_or_insert_with(|| Folded::of(subject.text));
-                word_hit(words, f).map(|r| excerpt(subject.text, f.original_range(r)))
+                let p = folded.get_or_insert_with(|| Prepared::of(subject.text));
+                word_hit(words, p).map(|r| excerpt(subject.text, p.folded.original_range(r)))
             }
             Matcher::Mentions(max) => {
                 (subject.mentions > *max as usize).then(|| format!("{} mentions", subject.mentions))
@@ -96,46 +100,92 @@ fn char_after(text: &str, at: usize) -> Option<char> {
     text[at..].chars().next()
 }
 
-/// `range` widened to the whole words it touches.
-fn word_span(text: &str, range: Range<usize>) -> Range<usize> {
-    let mut start = range.start;
-    while let Some(c) = char_before(text, start).filter(|c| is_word(*c)) {
-        start -= c.len_utf8();
-    }
-    let mut end = range.end;
-    while let Some(c) = char_after(text, end).filter(|c| is_word(*c)) {
-        end += c.len_utf8();
-    }
-    start..end
+/// Candidate matches one rule examines in one text at most.
+pub(crate) const CANDIDATES_MAX: usize = 65_536;
+
+/// A folded text and, at each of its byte offsets on a character boundary, where the run of
+/// word characters ending there starts (`left`) and where the one starting there ends
+/// (`right`).
+struct Prepared {
+    folded: Folded,
+    left: Vec<usize>,
+    right: Vec<usize>,
 }
 
-/// Whether the words around `range` are on the allow list.
-fn allowed(allow: &[Wild], text: &str, range: Range<usize>) -> bool {
+impl Prepared {
+    fn of(original: &str) -> Self {
+        let folded = Folded::of(original);
+        let text = folded.text.as_str();
+        let n = text.len();
+        let mut left: Vec<usize> = (0..=n).collect();
+        for (at, c) in text.char_indices() {
+            let end = at + c.len_utf8();
+            if is_word(c) {
+                left[end] = left[at];
+            }
+        }
+        let mut right: Vec<usize> = (0..=n).collect();
+        for (at, c) in text.char_indices().rev() {
+            if is_word(c) {
+                right[at] = right[at + c.len_utf8()];
+            }
+        }
+        Self {
+            folded,
+            left,
+            right,
+        }
+    }
+
+    /// `range` widened to the whole words it touches.
+    fn word_span(&self, range: &Range<usize>) -> Range<usize> {
+        self.left[range.start]..self.right[range.end]
+    }
+}
+
+/// Whether the words around `range` are on the allow list; each span decided once.
+fn allowed(
+    allow: &[Wild],
+    p: &Prepared,
+    range: &Range<usize>,
+    seen: &mut HashMap<(usize, usize), bool>,
+) -> bool {
     if allow.is_empty() {
         return false;
     }
-    let span = &text[word_span(text, range)];
-    allow.iter().any(|a| a.covers(span))
+    let span = p.word_span(range);
+    *seen.entry((span.start, span.end)).or_insert_with(|| {
+        let words = &p.folded.text[span];
+        allow.iter().any(|a| a.covers(words))
+    })
 }
 
 /// The first match of `words` in the folded text that the allow list does not excuse, as
-/// the whole words it is part of.
-fn word_hit(words: &Words, folded: &Folded) -> Option<Range<usize>> {
-    let text = folded.text.as_str();
+/// the whole words it is part of (a keyword) or as matched (a regex).
+fn word_hit(words: &Words, p: &Prepared) -> Option<Range<usize>> {
+    let text = p.folded.text.as_str();
+    let mut seen = HashMap::new();
+    let mut budget = CANDIDATES_MAX;
     if let Some(ac) = &words.automaton {
         for m in ac.find_overlapping_iter(text) {
-            let key = &words.keys[m.pattern().as_usize()];
             let r = m.range();
-            let starts = key.any_before || !char_before(text, r.start).is_some_and(is_word);
-            let ends = key.any_after || !char_after(text, r.end).is_some_and(is_word);
-            if starts && ends && !allowed(&words.allow, text, r.clone()) {
-                return Some(word_span(text, r));
+            let open_before = !char_before(text, r.start).is_some_and(is_word);
+            let open_after = !char_after(text, r.end).is_some_and(is_word);
+            for &(any_before, any_after) in &words.wildcards[m.pattern().as_usize()] {
+                budget = budget.checked_sub(1)?;
+                if (any_before || open_before)
+                    && (any_after || open_after)
+                    && !allowed(&words.allow, p, &r, &mut seen)
+                {
+                    return Some(p.word_span(&r));
+                }
             }
         }
     }
     for re in &words.regex {
         for m in re.find_iter(text) {
-            if !m.is_empty() && !allowed(&words.allow, text, m.range()) {
+            budget = budget.checked_sub(1)?;
+            if !m.is_empty() && !allowed(&words.allow, p, &m.range(), &mut seen) {
                 return Some(m.range());
             }
         }

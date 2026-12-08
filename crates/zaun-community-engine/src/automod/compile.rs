@@ -59,9 +59,11 @@ impl Wild {
 }
 
 /// Keywords, regexes and an allow list (the `keyword` and `member_profile` triggers).
+/// Keywords with the same folded text are one automaton pattern; `wildcards[i]` lists the
+/// `(any_before, any_after)` of pattern `i`'s keywords, without repeats.
 #[derive(Debug, Clone)]
 pub(crate) struct Words {
-    pub keys: Vec<Wild>,
+    pub wildcards: Vec<Vec<(bool, bool)>>,
     pub automaton: Option<AhoCorasick>,
     pub regex: Vec<Regex>,
     pub allow: Vec<Wild>,
@@ -150,12 +152,25 @@ fn wilds(field: &'static str, entries: &[String]) -> Result<Vec<Wild>, CompileEr
 fn words(keywords: &[String], regex: &[String], allow: &[String]) -> Result<Words, CompileError> {
     let keys = wilds("trigger.keywords", keywords)?;
     let allow = wilds("trigger.allow", allow)?;
-    let automaton = if keys.is_empty() {
+    let mut cores: Vec<String> = Vec::new();
+    let mut wildcards: Vec<Vec<(bool, bool)>> = Vec::new();
+    for k in keys {
+        let flags = (k.any_before, k.any_after);
+        match cores.iter().position(|c| *c == k.core) {
+            Some(i) if wildcards[i].contains(&flags) => {}
+            Some(i) => wildcards[i].push(flags),
+            None => {
+                cores.push(k.core);
+                wildcards.push(vec![flags]);
+            }
+        }
+    }
+    let automaton = if cores.is_empty() {
         None
     } else {
         let built = AhoCorasick::builder()
             .match_kind(MatchKind::Standard)
-            .build(keys.iter().map(|k| k.core.as_str()));
+            .build(&cores);
         Some(built.map_err(|e| CompileError {
             field: "trigger.keywords",
             detail: e.to_string(),
@@ -166,7 +181,7 @@ fn words(keywords: &[String], regex: &[String], allow: &[String]) -> Result<Word
         .map(|p| one_regex(p))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Words {
-        keys,
+        wildcards,
         automaton,
         regex,
         allow,

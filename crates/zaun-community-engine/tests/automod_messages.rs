@@ -130,8 +130,9 @@ fn lookalike_letters_and_invisible_characters_do_not_evade() {
 #[test]
 fn the_owner_administrators_managers_bots_and_exempt_roles_and_channels_are_not_checked() {
     let mut net = Net::new();
-    let mut f = community(&mut net, "Exempt", 4);
+    let mut f = community(&mut net, "Exempt", 5);
     let c = f.genesis.community_id;
+    support::mark_external_bot(&net, c, f.members[4].member.unwrap());
     let cat = channel(
         &mut net,
         &mut f.owner,
@@ -161,6 +162,8 @@ fn the_owner_administrators_managers_bots_and_exempt_roles_and_channels_are_not_
     ok(&post(&mut net, &mut f.members[0], ch, "darn"));
     ok(&post(&mut net, &mut f.members[1], ch, "darn"));
     ok(&post(&mut net, &mut f.members[2], ch, "darn"));
+    // A bot member.
+    ok(&post(&mut net, &mut f.members[4], ch, "darn"));
     // A channel of an exempt category is exempt; another channel is not.
     ok(&post(&mut net, &mut f.members[3], child, "darn"));
     assert_eq!(

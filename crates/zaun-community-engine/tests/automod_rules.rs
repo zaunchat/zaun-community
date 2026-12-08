@@ -266,3 +266,20 @@ fn an_alert_channel_must_be_a_channel_of_the_community() {
         .unwrap();
     assert_eq!(stored, 1);
 }
+
+#[test]
+fn an_update_checks_only_the_ids_it_gives() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Stale", 0);
+    let log = mod_channel(&mut net, &mut f.owner);
+    let made = keyword_rule(&mut net, &mut f.owner, &["spam"], "no", Some(log));
+    ok(&f
+        .owner
+        .call(&mut net, "channel.delete", Some(log), json!({})));
+    // The alert channel is gone: turning the rule off still works.
+    let off = json!({"rule_id": made["rule_id"], "enabled": false});
+    ok(&f.owner.call(&mut net, "automod.rules.update", None, off));
+    let again = json!({"rule_id": made["rule_id"], "actions": made["actions"]});
+    let resp = f.owner.call(&mut net, "automod.rules.update", None, again);
+    assert_eq!(resp["error"]["field"], "actions.channel_id");
+}
