@@ -99,6 +99,11 @@ pub(super) struct Host {
 
 impl Host {
     pub(super) fn start(attachments: bool) -> Self {
+        Self::start_with(attachments, false)
+    }
+
+    /// [`Host::start`], with voice channels when `voice`.
+    pub(super) fn start_with(attachments: bool, voice: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let host_key = SecretKey::generate().unwrap();
         let host_pk = host_key.public_key();
@@ -116,6 +121,7 @@ impl Host {
                 ..BotPolicy::default()
             }),
             attachments: attachments.then(AttachmentLimits::default),
+            voice: voice.then(zaun_community_engine::VoiceConfig::default),
             ..EngineConfig::default()
         };
         let db = dir.path().join("host.db");
@@ -229,6 +235,11 @@ impl Host {
         answer.recv_timeout(WAIT).unwrap().unwrap()
     }
 
+    /// The bot's log lines so far.
+    pub(super) fn logs_of(&self, bot: &str) -> Vec<String> {
+        self.bots.as_ref().unwrap().logs().after(bot, None).0
+    }
+
     /// The id of the bot command `name`, once registered.
     fn command_id(&mut self, name: &str) -> Value {
         let updated = self.owner.event(|e| {
@@ -257,7 +268,7 @@ impl Host {
     }
 
     /// Waits for the bot's log line `line`; how many there are.
-    fn log_lines(&self, bot: &str, line: &str, at_least: usize) -> usize {
+    pub(super) fn log_lines(&self, bot: &str, line: &str, at_least: usize) -> usize {
         let logs = self.bots.as_ref().unwrap().logs();
         for _ in 0..POLLS {
             let (lines, _) = logs.after(bot, None);
