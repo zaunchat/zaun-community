@@ -8,7 +8,7 @@ mod support;
 
 use admin_common::{audit_actions, seed_role};
 use serde_json::{Value, json};
-use support::{Client, Net, code, community, ok};
+use support::{Client, Net, code, community, invite, ok};
 use zaun_community_protocol::bits::Permissions as P;
 use zaun_community_protocol::ids::{ChannelId, MessageId, RoleId};
 
@@ -409,4 +409,57 @@ fn a_channel_holds_at_most_250_pins() {
     assert_eq!(page["pins"].as_array().unwrap().len(), 50);
     assert_eq!(page["has_more"], true);
     assert_eq!(page["pins"][0]["message"]["content"], "m250");
+}
+
+#[test]
+fn pins_follow_the_history_rules_of_the_reader() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Hidden", 0);
+    let (ch, c) = (f.general, f.genesis.community_id);
+    ok(&f.owner.call(
+        &mut net,
+        "channel.update",
+        Some(ch),
+        json!({ "history": { "t": "since_joined" } }),
+    ));
+    let link = invite(&mut net, &mut f.owner);
+    let old = send(&mut net, &mut f.owner, ch, "before you came");
+    ok(&pin(&mut net, &mut f.owner, ch, old));
+    net.clock.advance(1_000);
+    let mut late = net.connect("late");
+    ok(&late.redeem(&mut net, c, &link, "late"));
+    seed_role(&net, c, late.member, P::PIN_MESSAGES, 1);
+    let new = send(&mut net, &mut f.owner, ch, "after");
+    ok(&pin(&mut net, &mut f.owner, ch, new));
+    // The pin of a message its history hides is not listed, nor can it be unpinned.
+    let page = ok(&pins(&mut net, &mut late, ch, json!({})));
+    assert_eq!(pinned_texts(&page), ["after"]);
+    assert_eq!(page["has_more"], false);
+    assert_eq!(code(&unpin(&mut net, &mut late, ch, old)), "NOT_FOUND");
+    assert_eq!(code(&pin(&mut net, &mut late, ch, old)), "NOT_FOUND");
+    ok(&unpin(&mut net, &mut late, ch, new));
+    // The owner still sees the old one.
+    let page = ok(&pins(&mut net, &mut f.owner, ch, json!({})));
+    assert_eq!(pinned_texts(&page), ["before you came"]);
+}
+
+#[test]
+fn a_timed_out_pinner_is_told_so() {
+    let mut net = Net::new();
+    let mut f = community(&mut net, "Timeout", 1);
+    let (ch, c) = (f.general, f.genesis.community_id);
+    let m = send(&mut net, &mut f.owner, ch, "hello");
+    let member = f.members[0].member;
+    seed_role(&net, c, member, P::PIN_MESSAGES, 1);
+    let until = net.clock_now() + 3_600_000;
+    ok(&f.owner.call(
+        &mut net,
+        "member.timeout",
+        None,
+        json!({ "member_id": member, "until": until }),
+    ));
+    let refused = pin(&mut net, &mut f.members[0], ch, m);
+    assert_eq!(code(&refused), "TIMED_OUT", "{refused}");
+    // Reading pins needs only what a timeout keeps.
+    ok(&pins(&mut net, &mut f.members[0], ch, json!({})));
 }
