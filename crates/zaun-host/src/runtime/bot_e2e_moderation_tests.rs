@@ -20,7 +20,7 @@ use super::bot_e2e_tests::{Host, enabled, guest, package_of};
 use super::test_owner::{POLLS, STEP};
 
 /// View, send and read history.
-fn basic() -> P {
+pub(super) fn basic() -> P {
     P::VIEW_CHANNEL | P::SEND_MESSAGES | P::READ_MESSAGE_HISTORY
 }
 
@@ -50,7 +50,7 @@ fn package(component: &[u8], app: &str, permissions: P) -> Vec<u8> {
 
 /// Installs `bytes` with its managed role at `position`, granted `permissions` when given;
 /// its card.
-fn install(h: &Host, bytes: Vec<u8>, position: u32, permissions: Option<P>) -> Value {
+pub(super) fn install(h: &Host, bytes: Vec<u8>, position: u32, permissions: Option<P>) -> Value {
     h.operator(OperatorBotOp::Install {
         package: bytes,
         source: None,
@@ -62,12 +62,12 @@ fn install(h: &Host, bytes: Vec<u8>, position: u32, permissions: Option<P>) -> V
     })
 }
 
-fn id(card: &Value, key: &str) -> String {
+pub(super) fn id(card: &Value, key: &str) -> String {
     card[key].as_str().unwrap().to_owned()
 }
 
 /// Waits for a log line of `bot` starting with `prefix` (after `seen` such lines); it.
-fn line(h: &Host, bot: &str, prefix: &str, seen: usize) -> String {
+pub(super) fn line(h: &Host, bot: &str, prefix: &str, seen: usize) -> String {
     for _ in 0..POLLS {
         let lines: Vec<String> = h
             .logs_of(bot)
@@ -89,7 +89,7 @@ fn line(h: &Host, bot: &str, prefix: &str, seen: usize) -> String {
 }
 
 /// The owner says `text` in #general; the message id.
-fn say(h: &mut Host, text: &str) -> Value {
+pub(super) fn say(h: &mut Host, text: &str) -> Value {
     let general = h.general.clone();
     h.owner.call(
         "message.send",
@@ -100,7 +100,7 @@ fn say(h: &mut Host, text: &str) -> Value {
 }
 
 /// Asks `bot` (member `member`) to run `command`; its outcome, the `seen`-th of its kind.
-fn ask(h: &mut Host, bot: &str, member: &str, command: &str, seen: usize) -> String {
+pub(super) fn ask(h: &mut Host, bot: &str, member: &str, command: &str, seen: usize) -> String {
     say(h, &format!("{member} {command}"));
     let name = command.split_whitespace().next().unwrap();
     line(h, bot, &format!("{name} "), seen)
