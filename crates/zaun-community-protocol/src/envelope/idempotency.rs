@@ -32,6 +32,7 @@ pub fn is_mutating(kind: &str) -> bool {
             | "community.rotations"
             | "attachment.download"
             | "expression.fetch"
+            | "bot.logs"
             | "voice.join"
             | "voice.signal"
             | "voice.keys"

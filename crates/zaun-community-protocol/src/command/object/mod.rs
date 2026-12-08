@@ -33,8 +33,9 @@ pub use admission::{
     AdmissionPolicy, InviteCreation, JoinRate, PolicyLevel, PolicySummary, PolicyView,
 };
 pub use app_command::{
-    ApplicationCommand, Choice, ChoiceValue, CommandOption, CommandType, OptionType,
-    check_answer_choice, check_commands,
+    ApplicationCommand, Choice, ChoiceValue, CommandOption, CommandOverride, CommandPermissions,
+    CommandTarget, CommandType, OptionType, applicable, check_answer_choice, check_commands,
+    check_overrides, overrides_allow,
 };
 pub use audit::{AUDIT_ACTIONS, AuditChange, AuditEntry, AuditTarget};
 pub use bot::events as bot_events;

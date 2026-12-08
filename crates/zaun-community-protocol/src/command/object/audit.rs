@@ -57,6 +57,8 @@ pub const AUDIT_ACTIONS: &[&str] = &[
     "expression.create",
     "expression.update",
     "expression.delete",
+    "command.permissions_update",
+    "bot.logs",
 ];
 
 /// An audit entry (§8.8).

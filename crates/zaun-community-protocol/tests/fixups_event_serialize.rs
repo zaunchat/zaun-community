@@ -191,6 +191,12 @@ fn samples() -> Vec<(&'static str, Value)> {
             "expression.deleted",
             json!({"expression_id": A, "kind": {"t": "sticker"}, "rev": "r3"}),
         ),
+        (
+            "command.permissions_updated",
+            json!({"bot_id": A, "command_id": null, "overrides": [
+                {"kind": "channel", "id": "AAAAAAAAAAAAAAAAAAAAAA", "allow": false}
+            ]}),
+        ),
     ]
 }
 

@@ -1,9 +1,11 @@
-//! `command.set` and `command.list` (specification §8.14).
+//! `command.set`, `command.list` and the command permissions, `command.permissions.get` and
+//! `command.permissions.update` (specification §8.14).
 
 use serde::{Deserialize, Serialize};
 
-use super::object::{ApplicationCommand, check_commands};
+use super::object::{ApplicationCommand, CommandPermissions, check_commands, check_overrides};
 use super::{BodyError, Validate};
+use crate::ids::BotId;
 
 /// `command.set`: a bot replaces its whole command list.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -42,5 +44,38 @@ impl Validate for Set {
 impl Validate for List {
     fn validate(&self) -> Result<(), BodyError> {
         Ok(())
+    }
+}
+
+/// `command.permissions.get`: every override list of one bot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionsGet {
+    /// The bot.
+    pub bot_id: BotId,
+}
+
+/// `command.permissions.update`: replaces one command's overrides, or (`command_id: null`)
+/// the bot-wide defaults. The response is the stored list.
+pub type PermissionsUpdate = CommandPermissions;
+
+/// Response of `command.permissions.get`: the bot-wide defaults (`command_id: null`) first
+/// when set, then each command that has overrides; lists without overrides are left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionsList {
+    /// The bot.
+    pub bot_id: BotId,
+    /// Its override lists.
+    pub permissions: Vec<CommandPermissions>,
+}
+
+impl Validate for PermissionsGet {
+    fn validate(&self) -> Result<(), BodyError> {
+        Ok(())
+    }
+}
+
+impl Validate for CommandPermissions {
+    fn validate(&self) -> Result<(), BodyError> {
+        check_overrides(&self.overrides)
     }
 }

@@ -71,6 +71,9 @@ fn rows() -> Vec<(&'static str, Scope, P, Option<P>)> {
             V | P::USE_APPLICATION_COMMANDS,
             None,
         ),
+        // Discord: MANAGE_GUILD; MANAGE_ROLES besides for role overrides (conditional).
+        ("command.permissions.get", Co, P::MANAGE_COMMUNITY, None),
+        ("command.permissions.update", Co, P::MANAGE_COMMUNITY, None),
     ];
     for verb in ["create", "update", "delete", "reorder"] {
         let name: &'static str = Box::leak(format!("role.{verb}").into_boxed_str());
@@ -140,6 +143,7 @@ fn flags_and_conditional_bits() {
     assert_eq!(cond("sync.events"), VR);
     assert_eq!(cond("admission.policy.get"), P::MANAGE_SAFETY);
     assert_eq!(cond("moderation.lockdown.get"), P::MANAGE_SAFETY);
+    assert_eq!(cond("command.permissions.update"), P::MANAGE_ROLES);
     assert_eq!(
         cond("voice.moderate"),
         P::MUTE_MEMBERS | P::DEAFEN_MEMBERS | P::MOVE_MEMBERS
