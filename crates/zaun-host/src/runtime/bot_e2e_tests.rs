@@ -29,7 +29,7 @@ use crate::files::Files;
 use crate::log::{Level, Logger};
 use crate::transport::TransportEvent;
 
-pub(super) fn guest(name: &str) -> Vec<u8> {
+pub(crate) fn guest(name: &str) -> Vec<u8> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../zaun-bot-runtime");
     let target = dir.join("../../target/guests");
     let status =
@@ -52,7 +52,7 @@ pub(super) fn guest(name: &str) -> Vec<u8> {
 }
 
 /// An unsigned package of `component` (built for zaun:bot `world`), version `version`.
-pub(super) fn package_of(
+pub(crate) fn package_of(
     component: &[u8],
     world: &str,
     version: &str,
@@ -78,7 +78,7 @@ fn package(component: &[u8]) -> Vec<u8> {
     package_of(component, "0.1.0", "1.0.0", &json!({}))
 }
 
-pub(super) fn enabled() -> bool {
+pub(crate) fn enabled() -> bool {
     if std::env::var("ZAUN_BOT_GUEST_TESTS").ok().as_deref() == Some("1") {
         return true;
     }

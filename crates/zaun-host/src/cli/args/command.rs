@@ -145,6 +145,9 @@ pub enum Command {
         /// `--yes`: reset without the confirmation prompt.
         yes: bool,
     },
+    /// `dev --bot FILE [--config KEY=VALUE]... [--data D]`: a throwaway local community
+    /// for developing a bot, driven by JSON lines on standard input and output.
+    Dev(crate::dev::DevOptions),
     /// `help`, `-h`, `--help`.
     Help,
     /// `version`, `-V`, `--version`.

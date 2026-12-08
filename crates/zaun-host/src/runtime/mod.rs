@@ -6,7 +6,7 @@ mod attach;
 #[cfg(test)]
 mod bot_e2e_review_tests;
 #[cfg(test)]
-mod bot_e2e_tests;
+pub(crate) mod bot_e2e_tests;
 mod core;
 mod engine_loop;
 #[cfg(test)]

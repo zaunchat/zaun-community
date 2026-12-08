@@ -70,6 +70,9 @@ pub enum HostError {
     /// `host.db` could not be compacted.
     #[error("host.db: {0}")]
     Db(#[from] DbError),
+    /// `zaun-host dev` could not start or go on (its folder, the bot file, the session).
+    #[error("dev: {0}")]
+    Dev(String),
     /// The running host refused a `zaun-host bot` request.
     #[error("bot control: {0}")]
     Control(String),

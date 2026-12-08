@@ -27,6 +27,7 @@ pub mod bundle;
 pub mod cli;
 pub mod config;
 pub mod control;
+pub mod dev;
 mod error;
 pub mod files;
 mod host;

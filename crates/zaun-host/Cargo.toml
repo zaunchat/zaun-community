@@ -31,6 +31,8 @@ rusqlite.workspace = true
 zaun-registry.workspace = true
 # The URL type of zaun-registry's `Fetch` trait, for the proxy wrapper.
 url.workspace = true
+# `zaun-host dev`'s throwaway state folder.
+tempfile.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true
@@ -38,7 +40,6 @@ rustix.workspace = true
 [dev-dependencies]
 # The in-memory SMP server and a real client on it, for network-free end-to-end tests.
 simplex-client = { workspace = true, features = ["testing"] }
-tempfile.workspace = true
 
 [lints]
 workspace = true

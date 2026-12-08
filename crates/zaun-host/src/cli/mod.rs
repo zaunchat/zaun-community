@@ -1,5 +1,5 @@
 //! The `zaun-host` command line: `init`, `run`, `address`, `id`, `status`, `doctor`,
-//! `backup`, `restore`, `export`, `import`, `purge`, `compact`, `bot`, `help`.
+//! `backup`, `restore`, `export`, `import`, `purge`, `compact`, `bot`, `dev`, `help`.
 //!
 //! Output never contains keys, passphrases or message content. `address` prints the SimpleX
 //! address on purpose (it is how owners and members connect); logs never do.
@@ -15,6 +15,7 @@ mod bot;
 mod bot_args_tests;
 mod compact;
 mod copy;
+mod dev;
 mod dispatch;
 mod doctor;
 mod export;
