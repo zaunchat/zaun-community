@@ -1,0 +1,3 @@
+-- Placeholder for another branch's migration 0027, so 0030 (AutoMod) has a contiguous
+-- predecessor on this branch. Changes nothing. Drop this file and its MIGRATIONS entry when
+-- rebasing onto the branch that holds the real 0027.
