@@ -59,19 +59,24 @@ pub(super) fn package_of(
     capabilities: &Value,
 ) -> Vec<u8> {
     // VIEW_CHANNEL | SEND_MESSAGES
-    let manifest = serde_json::to_vec(&json!({"app_id": "org.zaun.echo", "version": version,
-        "name": "Echo", "permissions": "65537", "capabilities": capabilities}))
-    .unwrap();
+    let manifest = json!({"app_id": "org.zaun.echo", "version": version,
+        "name": "Echo", "permissions": "65537", "capabilities": capabilities});
+    package_with(component, world, &manifest)
+}
+
+/// An unsigned package of `component` (built for zaun:bot `world`) with `manifest`.
+pub(super) fn package_with(component: &[u8], world: &str, manifest: &Value) -> Vec<u8> {
+    let bytes = serde_json::to_vec(manifest).unwrap();
     let header = BotPackage {
-        app_id: "org.zaun.echo".into(),
-        version: version.into(),
+        app_id: manifest["app_id"].as_str().unwrap().into(),
+        version: manifest["version"].as_str().unwrap().into(),
         publisher_key: Some(SecretKey::generate().unwrap().public_key()),
         world: format!("zaun:bot/bot@{world}"),
-        manifest_sha3: content_hash(&manifest),
+        manifest_sha3: content_hash(&bytes),
         component_sha3: content_hash(component),
         created_at: 1,
     };
-    write_unsigned_package(&header, &manifest, component).unwrap()
+    write_unsigned_package(&header, &bytes, component).unwrap()
 }
 
 fn package(component: &[u8]) -> Vec<u8> {
@@ -92,7 +97,7 @@ pub(super) struct Host {
     bots: Option<Bots>,
     admin: Sender<AdminJob>,
     pub(super) owner: Owner,
-    community: CommunityId,
+    pub(super) community: CommunityId,
     pub(super) general: String,
     _dir: tempfile::TempDir,
 }
@@ -257,7 +262,7 @@ impl Host {
     }
 
     /// Waits for the bot's log line `line`; how many there are.
-    fn log_lines(&self, bot: &str, line: &str, at_least: usize) -> usize {
+    pub(super) fn log_lines(&self, bot: &str, line: &str, at_least: usize) -> usize {
         let logs = self.bots.as_ref().unwrap().logs();
         for _ in 0..POLLS {
             let (lines, _) = logs.after(bot, None);

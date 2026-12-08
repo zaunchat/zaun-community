@@ -2,8 +2,8 @@
 //! `pong` and the caller's voice channel; `/config` the values it has; `/voice` the player's
 //! new fields; `/queue` and `/audio` the codes of the 0.2.0 calls; `/edit` edits `m1` to text
 //! alone, a component click updates its message to text alone, `/upload` posts a file it
-//! uploads, `/quoted` names an attachment id no host accepts, and `/trap` traps. `ready` is
-//! logged.
+//! uploads, `/quoted` names an attachment id no host accepts, and `/trap` traps. `ready`,
+//! `member-joined` and `member-updated` (with the display name) are logged.
 
 wit_bindgen::generate!({ world: "bot", path: "../../../wit/0.2.0" });
 
@@ -91,9 +91,13 @@ impl Guest for Echo {
     }
 
     fn on_event(event: Event) {
-        if let Event::Ready(r) = event {
-            log::write(log::Level::Info, &format!("ready {}", r.member_id));
-        }
+        let line = match event {
+            Event::Ready(r) => format!("ready {}", r.member_id),
+            Event::MemberJoined(m) => format!("joined {} {}", m.member_id, m.display_name),
+            Event::MemberUpdated(m) => format!("updated {} {}", m.member_id, m.display_name),
+            _ => return,
+        };
+        log::write(log::Level::Info, &line);
     }
 
     fn on_interaction(i: Interaction) {
