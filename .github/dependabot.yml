@@ -1,5 +1,8 @@
-# Keeps the Cargo dependencies and the SHA-pinned actions current. The cooldown lets a new
-# release age a week before it is proposed.
+# Keeps the Cargo dependencies and the SHA-pinned actions current: one pull request a week per
+# ecosystem, each run through CI once. The cooldown lets a new release age a week before it is
+# proposed. zaun-registry and simplex-client are git dependencies moved by hand in a set order
+# (zaun-registry pins this repository's protocol crate; simplex-client is a zaun-client fork
+# revision), so Dependabot leaves them alone.
 version: 2
 updates:
   - package-ecosystem: cargo
@@ -8,9 +11,18 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      - dependency-name: zaun-registry
+      - dependency-name: simplex-client
+    groups:
+      cargo:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

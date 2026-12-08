@@ -34,7 +34,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
  && install -D -m 0755 target/release/zaun-host /out/zaun-host
 
 # The bare binary, for `docker build --target binary --output type=local,dest=out`
-# (release.yml packages it).
+# (a release takes the binary from the image instead: .github/workflows/docker.yml).
 FROM scratch AS binary
 COPY --from=build /out/zaun-host /zaun-host
 

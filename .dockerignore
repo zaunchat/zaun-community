@@ -1,0 +1,8 @@
+# The image is built from the workspace (crates/, Cargo.toml, Cargo.lock) and deploy/. Leaving the
+# rest out keeps the build context small, and keeping .git out lets two checkouts of the same tree
+# (a push to main and its tag) share BuildKit's cached layers.
+.git
+.github
+target
+docs
+scripts

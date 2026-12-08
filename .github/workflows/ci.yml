@@ -14,6 +14,8 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Rust caches are saved from main only: a pull request restores main's and saves nothing, so
+# Dependabot's branches can't push main's caches out of the repository's 10 GB.
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
@@ -37,39 +39,34 @@ jobs:
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+  # x86_64 also runs the hosted-bot tests against real WebAssembly guests (ADR-0019): the
+  # runtime's sandbox tests and the host's end-to-end test (owner, engine, bridge, runtime, guest
+  # answering /ping). They are the same test binaries, switched on at run time.
   test:
     name: Test (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { arch: x86_64, runner: ubuntu-24.04 }
-          - { arch: aarch64, runner: ubuntu-24.04-arm }
+          - { arch: x86_64, runner: ubuntu-24.04, guests: "1" }
+          - { arch: aarch64, runner: ubuntu-24.04-arm, guests: "0" }
     runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo test --workspace --locked
-
-  # Hosted bots (ADR-0019) against real WebAssembly guests: the runtime's sandbox tests and
-  # the host's end-to-end test (owner, engine, bridge, runtime, guest answering /ping).
-  bots:
-    name: Hosted bots (wasm guests)
-    runs-on: ubuntu-24.04
     env:
-      ZAUN_BOT_GUEST_TESTS: "1"
+      ZAUN_BOT_GUEST_TESTS: ${{ matrix.guests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - if: matrix.guests == '1'
+        run: rustup target add wasm32-wasip2
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: rustup target add wasm32-wasip2
-      - run: cargo test -p zaun-bot-runtime --locked
-      - run: cargo test -p zaun-host --lib --locked bot_e2e
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test --workspace --locked
 
   # The live tests on a real relay: the official smp-server and xftp-server binaries, run on
   # the runner's loopback only. Nothing here talks to a public SimpleX server.
@@ -86,6 +83,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Fetch the official relay binaries
         run: scripts/local-smp/download.sh "$SIMPLEXMQ_VERSION" x86_64 "$RUNNER_TEMP/simplex-bin"
       - name: Start a loopback smp-server and xftp-server
@@ -126,6 +125,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo doc --workspace --no-deps --locked
 
   shell:

@@ -1,6 +1,12 @@
 # The zaun-host container image (deploy/Dockerfile, Alpine + static musl), built natively
 # for amd64 and arm64 and published to ghcr.io/zaunchat/zaun-host from main and from tags.
-# Pull requests build and smoke-test it without publishing.
+# A `v*` tag is also the release: the static binaries are taken from the image just built and
+# smoke-tested (one build per architecture, not a second one for the binaries), packaged with
+# their SHA-256 sums, and published as a GitHub release.
+#
+# Pull requests build and smoke-test it without publishing, when they change what the image is
+# made from beyond the Rust code CI already tests: deploy/, the dependencies (Cargo.lock: a new
+# crate may not build for musl) or this workflow.
 name: Docker image
 
 on:
@@ -10,18 +16,18 @@ on:
   pull_request:
     paths:
       - deploy/**
-      - crates/**
-      - Cargo.toml
       - Cargo.lock
+      - .dockerignore
       - .github/workflows/docker.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer push replaces a running build; a tag's run (a release) is never cancelled.
 concurrency:
   group: docker-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/zaun-host
@@ -34,8 +40,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { platform: linux/amd64, runner: ubuntu-24.04, slug: amd64 }
-          - { platform: linux/arm64, runner: ubuntu-24.04-arm, slug: arm64 }
+          - { platform: linux/amd64, runner: ubuntu-24.04, slug: amd64, arch: x86_64 }
+          - { platform: linux/arm64, runner: ubuntu-24.04-arm, slug: arm64, arch: aarch64 }
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read # check out the source
@@ -55,7 +61,8 @@ jobs:
           load: true
           tags: zaun-host:smoke
           cache-from: type=gha,scope=${{ matrix.slug }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.slug }}
+          # Written from main only: other refs read main's layers and add none of their own.
+          cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope={0}', matrix.slug) || '' }}
 
       # Offline only: the container gets no network, so nothing reaches a SimpleX server.
       - name: Smoke test
@@ -67,6 +74,33 @@ jobs:
           docker run --rm --network none -v zaun-smoke:/var/lib/zaun-host zaun-host:smoke status
           docker run --rm --network none -v zaun-smoke:/var/lib/zaun-host zaun-host:smoke doctor
           docker run --rm --network none --entrypoint id zaun-host:smoke | grep -q 'uid=10001'
+
+      # The release's binary is the image's: the same build, smoke-tested above.
+      - name: Package the binary
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p out
+          id=$(docker create zaun-host:smoke)
+          docker cp "$id:/usr/local/bin/zaun-host" out/zaun-host
+          docker rm "$id"
+          name="zaun-host-${GITHUB_REF_NAME//\//-}-${ARCH}-linux-musl"
+          file out/zaun-host
+          ./out/zaun-host version
+          mkdir -p "dist/$name"
+          cp out/zaun-host LICENSE README.md deploy/zaun-host.example.toml deploy/zaun-host.service "dist/$name/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        with:
+          name: zaun-host-${{ matrix.arch }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
 
       - name: Log in to GHCR
         if: env.PUBLISH == 'true'
@@ -150,3 +184,28 @@ jobs:
         env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: docker buildx imagetools inspect "$IMAGE:$VERSION"
+
+  release:
+    name: GitHub release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # create the release and upload its assets
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          pattern: zaun-host-*
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=""
+          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes $prerelease \
+            --title "zaun-host $GITHUB_REF_NAME"
