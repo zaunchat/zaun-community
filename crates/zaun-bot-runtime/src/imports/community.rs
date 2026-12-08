@@ -9,7 +9,7 @@ use crate::prelude::*;
 use crate::bindings::zaun::bot::community::Host;
 use crate::bindings::zaun::bot::types::{Channel, Member, Role};
 use crate::convert::inbound::objects::member;
-use crate::link::{host_error, not_granted};
+use crate::link::host_error;
 
 fn unsupported<T>() -> Result<T, HostError> {
     Err(host_error(
@@ -23,7 +23,7 @@ impl State {
         if self.grants.capabilities.members {
             Ok(())
         } else {
-            Err(not_granted("members"))
+            Err(self.refuse("members"))
         }
     }
 }

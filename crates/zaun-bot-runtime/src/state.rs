@@ -20,12 +20,17 @@ const LINE_MAX: usize = 2_048;
 /// Log lines per window, and the window.
 const LOG_BUDGET: (u32, Duration) = (200, Duration::from_secs(10));
 
+/// How often a refused grant is reported at most.
+const REFUSAL_EVERY: Duration = Duration::from_secs(10);
+
 /// Rate-limited log output to the host.
 #[derive(Debug)]
 pub(crate) struct LogSink {
     pub(crate) bot_id: String,
     pub(crate) reports: Sender<RuntimeReport>,
     window: Option<(Instant, u32)>,
+    /// When a refusal was last reported.
+    refused_at: std::cell::Cell<Option<Instant>>,
 }
 
 impl LogSink {
@@ -34,7 +39,25 @@ impl LogSink {
             bot_id,
             reports,
             window: None,
+            refused_at: std::cell::Cell::new(None),
         }
+    }
+
+    /// Reports a refused grant, at most once per [`REFUSAL_EVERY`].
+    pub(crate) fn refused(&self, what: &str) {
+        let now = crate::clock::now();
+        if self
+            .refused_at
+            .get()
+            .is_some_and(|at| now.duration_since(at) < REFUSAL_EVERY)
+        {
+            return;
+        }
+        self.refused_at.set(Some(now));
+        let _ = self.reports.try_send(RuntimeReport::Refused {
+            bot_id: self.bot_id.clone(),
+            what: what.to_owned(),
+        });
     }
 
     /// Sends a line unless the budget for this window is spent.
@@ -176,6 +199,15 @@ impl WasiView for State {
     }
 }
 
+impl State {
+    /// `NOT_GRANTED` for `capability`, noted in the bot's log (`bot.logs`).
+    pub(crate) fn refuse(&self, capability: &str) -> HostError {
+        self.log
+            .refused(&format!("capability {capability} is not granted"));
+        crate::link::not_granted(capability)
+    }
+}
+
 #[cfg(test)]
 mod log_tests {
     use super::*;
@@ -198,5 +230,21 @@ mod log_tests {
             .count();
         assert_eq!(lines, LOG_BUDGET.0 as usize);
         assert_eq!(dropped, 1);
+    }
+
+    #[test]
+    fn refusals_are_reported_once_per_window() {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let sink = LogSink::new("b".into(), tx);
+        sink.refused("capability timers is not granted");
+        sink.refused("capability timers is not granted");
+        let got: Vec<_> = rx.try_iter().collect();
+        assert_eq!(
+            got,
+            [RuntimeReport::Refused {
+                bot_id: "b".into(),
+                what: "capability timers is not granted".into()
+            }]
+        );
     }
 }

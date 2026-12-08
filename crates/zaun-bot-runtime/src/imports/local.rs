@@ -27,6 +27,9 @@ fn kv_error(e: KvError) -> HostError {
 
 impl State {
     fn kv(&mut self) -> Result<&mut crate::kv::Kv, HostError> {
+        if self.kv.is_none() {
+            return Err(self.refuse("storage"));
+        }
         self.kv.as_mut().ok_or_else(|| not_granted("storage"))
     }
 }
@@ -75,7 +78,11 @@ impl http::Host for State {
                 headers: r.headers,
                 body: r.body,
             }),
-            Err(E::NotGranted(h)) => Err(HttpError::NotGranted(h)),
+            Err(E::NotGranted(h)) => {
+                self.log
+                    .refused(&format!("network host {h} is not granted"));
+                Err(HttpError::NotGranted(h))
+            }
             Err(E::RefusedAddress) => Err(HttpError::RefusedAddress),
             Err(E::InvalidUrl) => Err(HttpError::InvalidUrl),
             Err(E::Timeout) => Err(HttpError::Timeout),
@@ -88,7 +95,7 @@ impl http::Host for State {
 impl State {
     fn timer(&mut self, ms: u64, every: bool, tag: String) -> Result<u64, HostError> {
         if !self.grants.capabilities.timers {
-            return Err(not_granted("timers"));
+            return Err(self.refuse("timers"));
         }
         if every && ms < 1_000 {
             return Err(host_error("BAD_REQUEST", Some("every")));
