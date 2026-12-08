@@ -59,6 +59,14 @@ pub(super) const ROWS: &[(&str, R)] = &[
             ..ch(VIEW)
         },
     ),
+    // Others' messages or one's own alike; H1 against each author is the engine's.
+    (
+        "message.bulk_delete",
+        R {
+            not_timed_out: true,
+            ..ch(VIEW.union(P::MANAGE_MESSAGES))
+        },
+    ),
     ("message.history", ch(READ)),
     // Each channel searched needs READ in it; the handler leaves out the others (§8.5).
     ("message.search", MEMBER),

@@ -79,6 +79,36 @@ pub(crate) fn for_bot(
     bot: MemberId,
     json: &str,
 ) -> rusqlite::Result<String> {
+    for_bot_with(conn, c, bot, json, None)
+}
+
+/// `json` (a `message.updated` envelope) with `before`, the text before the edit (§8.13):
+/// for hosted bots only, which read the message whole. A payload that is not a JSON object
+/// is returned unchanged.
+pub(crate) fn with_before(json: &str, before: &str) -> String {
+    let Ok(mut env) = serde_json::from_str::<Value>(json) else {
+        return json.to_owned();
+    };
+    match env.get_mut("body").and_then(Value::as_object_mut) {
+        Some(body) => {
+            body.insert("before".into(), Value::String(before.to_owned()));
+            serde_json::to_string(&env).unwrap_or_else(|_| json.to_owned())
+        }
+        None => json.to_owned(),
+    }
+}
+
+/// [`for_bot`], with `before` added when the bot may read the message whole.
+///
+/// # Errors
+/// SQLite errors; a payload that is not JSON is returned unchanged.
+pub(crate) fn for_bot_with(
+    conn: &Connection,
+    c: CommunityId,
+    bot: MemberId,
+    json: &str,
+    before: Option<&str>,
+) -> rusqlite::Result<String> {
     let Ok(mut env) = serde_json::from_str::<Value>(json) else {
         return Ok(json.to_owned());
     };
@@ -96,7 +126,7 @@ pub(crate) fn for_bot(
         || (kind == "message.updated" && wrote_or_mentioned(conn, c, &body["message_id"], bot)?)
         || in_dm(conn, c, &env["channel_id"])?;
     if keep {
-        return Ok(json.to_owned());
+        return Ok(before.map_or_else(|| json.to_owned(), |b| with_before(json, b)));
     }
     if let Some(body) = env.get_mut("body").and_then(Value::as_object_mut) {
         body.insert("content".into(), Value::String(String::new()));

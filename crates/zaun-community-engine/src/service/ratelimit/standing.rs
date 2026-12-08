@@ -65,13 +65,14 @@ impl Standing {
 }
 
 /// Whether `cmd` costs `moderation` (§12): kick, ban, unban, timeout, role assignment,
-/// lockdown, reports, approval and rejection, deleting another member's message and renaming
-/// another member (which every online member is told about, so it is never free).
+/// lockdown, reports, approval and rejection, a bulk deletion, deleting another member's
+/// message and renaming another member (which every online member is told about, so it is never free).
 #[must_use]
 pub fn is_moderation(cmd: &C, standing: Standing) -> bool {
     match cmd {
         C::MessageDelete(_) | C::MemberUpdate(_) => standing.on_other,
         C::MemberKick(_)
+        | C::MessageBulkDelete(_)
         | C::MemberBan(_)
         | C::MemberUnban(_)
         | C::MemberTimeout(_)

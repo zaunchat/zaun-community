@@ -13,6 +13,7 @@ const CHANNEL_SCOPED: &[&str] = &[
     "message.send",
     "message.edit",
     "message.delete",
+    "message.bulk_delete",
     "message.history",
     "reaction.add",
     "reaction.remove",

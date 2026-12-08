@@ -126,6 +126,11 @@ pub(crate) fn edit_channel(
         mentions,
         edited_at: ctx.now_ms,
     });
-    ctx.emit_channel(view.id(), &event)?;
+    let sequence = ctx.emit_channel(view.id(), &event)?;
+    if let Some(before) = msg.content.clone() {
+        ctx.changes
+            .edit_before
+            .push((c, view.id(), sequence, before));
+    }
     Ok(())
 }

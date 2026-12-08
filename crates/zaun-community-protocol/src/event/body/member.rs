@@ -26,6 +26,17 @@ pub struct MemberTimedOut {
     pub until: Option<u64>,
 }
 
+/// `member.banned` and `member.unbanned`: `{member_id, reason?}`, to holders of
+/// `BAN_MEMBERS` or `VIEW_AUDIT_LOG` (the envelope's `actor_id` is who banned or unbanned).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberBanChanged {
+    /// The member.
+    pub member_id: MemberId,
+    /// The moderator's reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
 /// `member.left`: `{member_id}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemberLeft {

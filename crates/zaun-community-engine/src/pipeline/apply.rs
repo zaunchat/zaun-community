@@ -117,6 +117,9 @@ impl Engine {
         let ack = reply.changes.ack.take();
         let quiet = ack.is_some() || reply.silent;
         let hold = reply.changes.hold.take().zip(reply.held.take());
+        for (c, ch, seq, before) in std::mem::take(&mut reply.changes.edit_before) {
+            self.pushes.befores.note(c, ch, seq, before);
+        }
         if let Some(old) = reply.changes.replaced.take() {
             self.drop_replaced(old, now, out);
         }

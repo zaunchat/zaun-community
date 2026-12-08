@@ -132,6 +132,11 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
         edited_at: ctx.now_ms,
     });
     let sequence = ctx.emit_channel(view.id(), &event)?;
+    if let Some(before) = msg.content {
+        ctx.changes
+            .edit_before
+            .push((c, view.id(), sequence, before));
+    }
     review_flags::file(ctx, &actor, msg.message_id)?;
     ok(&Sequenced { sequence })
 }

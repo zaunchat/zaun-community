@@ -25,6 +25,7 @@ pub const AUDIT_ACTIONS: &[&str] = &[
     "member.unban",
     "member.timeout",
     "message.delete",
+    "message.bulk_delete",
     "invite.create",
     "invite.revoke",
     "community.update",

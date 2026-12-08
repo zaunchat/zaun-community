@@ -29,6 +29,7 @@ impl Engine {
         p: &Pending,
         now: u64,
         cache: &mut Cache,
+        before: Option<&str>,
     ) -> Result<Vec<Delivery>, ServiceError> {
         let conn = self.db.conn();
         let c = p.community;
@@ -75,7 +76,8 @@ impl Engine {
         let ids: Vec<MemberId> = viewers.iter().map(|(m, _)| *m).collect();
         let floors = cache.floors(conn, c, ch, &ids)?;
 
-        // Rendered once; every recipient but a bot without `message_content` shares it.
+        // Rendered once; every recipient but a hosted bot shares it: one without
+        // `message_content` gets it stripped, and an edit's text before it goes to bots only.
         let json: Arc<str> = render_event(&p.payload, Some(seq))?.into();
         let mentions = mentions_of(&p.payload);
         for ((m, perms), floor) in viewers.into_iter().zip(floors) {
@@ -94,10 +96,10 @@ impl Engine {
                     Entry::Vacant(e) => *e.insert(strip::needs_stripping(conn, c, m)?),
                 },
             };
-            let json = if strip {
-                strip::for_bot(conn, c, m, &json)?.into()
-            } else {
-                Arc::clone(&json)
+            let json = match (strip, before.filter(|_| actor.member.bot_id.is_some())) {
+                (true, before) => strip::for_bot_with(conn, c, m, &json, before)?.into(),
+                (false, Some(before)) => strip::with_before(&json, before).into(),
+                (false, None) => Arc::clone(&json),
             };
             let push = push_for(actor, view, &perms, mentions.as_ref());
             let item = Queued {

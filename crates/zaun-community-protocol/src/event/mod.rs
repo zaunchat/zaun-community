@@ -13,10 +13,10 @@ pub use body::{
     ActivityEntry, BotRemoved, ChannelActivity, ChannelCreated, ChannelDeleted, ChannelsReordered,
     CommandsUpdated, DescriptorUpdated, DmClosed, EphemeralOp, ExpressionChanged,
     ExpressionDeleted, FailReason, InteractionAutocomplete, InteractionFailed, InteractionMessage,
-    InteractionModal, MemberLeft, MemberRemoved, MemberRolesUpdated, MemberTimedOut,
-    MembershipUpdated, MessageCreated, MessageDeleted, MessageUpdated, MessagesBulkDeleted,
-    PresenceSignal, PresenceSignals, ReactionChanged, RemovalReason, RoleDeleted, RolesReordered,
-    TypingSignal, VisibilityReason,
+    InteractionModal, InviteCreated, InviteUsed, MemberBanChanged, MemberLeft, MemberRemoved,
+    MemberRolesUpdated, MemberTimedOut, MembershipUpdated, MessageCreated, MessageDeleted,
+    MessageUpdated, MessagesBulkDeleted, PresenceSignal, PresenceSignals, ReactionChanged,
+    RemovalReason, RoleDeleted, RolesReordered, TypingSignal, VisibilityReason,
 };
 
 use crate::command::BodyError;
@@ -54,6 +54,12 @@ macros::events! {
     "member.left" => MemberLeft(MemberLeft) [Live];
     "member.updated" => MemberUpdated(Member) [Live];
     "member.removed" => MemberRemoved(MemberRemoved) [Live];
+    // Moderation (§8.3): holders of BAN_MEMBERS or VIEW_AUDIT_LOG.
+    "member.banned" => MemberBanned(MemberBanChanged) [Member];
+    "member.unbanned" => MemberUnbanned(MemberBanChanged) [Member];
+    // Invitations (§8.6): holders of MANAGE_INVITES.
+    "invite.created" => InviteCreated(InviteCreated) [Member];
+    "invite.used" => InviteUsed(InviteUsed) [Member];
     "membership.requested" => MembershipRequested(Member) [Member];
     "membership.updated" => MembershipUpdated(MembershipUpdated) [Member];
     "admission.policy.updated" => AdmissionPolicyUpdated(PolicyView) [Member];

@@ -17,6 +17,9 @@ pub struct List {
     /// Only this action; one of [`AUDIT_ACTIONS`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,
+    /// Only entries this member made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_id: Option<MemberId>,
 }
 
 /// `audit.list` response.
