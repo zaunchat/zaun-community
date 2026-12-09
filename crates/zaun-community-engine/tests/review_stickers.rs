@@ -2,10 +2,9 @@
 //! in order, and an allowed post is published with them.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod bot_kit;
-mod expression_kit;
-mod review_kit;
-mod support;
+use crate::expression_kit;
+use crate::review_kit;
+use crate::support;
 
 use expression_kit::{id_of, png, sticker};
 use review_kit::{one_review, send, setup, verdict};

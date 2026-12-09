@@ -2,8 +2,8 @@
 //! and the expiry of a re-admitted key whose old row is still referenced.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod membership_kit;
-mod support;
+use crate::membership_kit;
+use crate::support;
 
 use membership_kit::{count, open_community, request};
 use serde_json::json;

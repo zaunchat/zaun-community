@@ -1,8 +1,7 @@
 //! Property tests for resolution (permissions §8.2, properties 1–9, 11–15).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "permissions_world.rs"]
-mod world;
+use crate::permissions_world as world;
 
 use proptest::prelude::*;
 use world::*;

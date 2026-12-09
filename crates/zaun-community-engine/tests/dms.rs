@@ -2,8 +2,8 @@
 //! them, the owner and administrators included; members control them; bots cannot spam.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod bot_kit;
-mod support;
+use crate::bot_kit;
+use crate::support;
 
 use bot_kit::{connect_bot, dev_policy, install, manifest, net, package};
 use serde_json::{Value, json};

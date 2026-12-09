@@ -2,8 +2,8 @@
 //! `anonymous` only how many others (capped at 3) and never an id, `off` drops typing.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod membership_kit;
-mod support;
+use crate::membership_kit;
+use crate::support;
 
 use membership_kit::signal;
 use serde_json::{Value, json};

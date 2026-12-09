@@ -2,8 +2,8 @@
 //! the check at `interaction.create`, filtered `command.list`, export and audit.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod ix_support;
-mod support;
+use crate::ix_support;
+use crate::support;
 
 use ix_support::{World, err};
 use serde_json::{Value, json};

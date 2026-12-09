@@ -2,5 +2,5 @@
 # run WebAssembly guests, and the voice relay's) start first, so the run isn't left waiting on
 # one of them at the end.
 [[profile.default.overrides]]
-filter = "test(/bot_e2e/) | binary(guest) | binary(review_guest) | binary(relay_peers)"
+filter = "test(/bot_e2e/) | (package(zaun-bot-runtime) & test(/^(guest|review_guest)::/)) | binary(relay_peers)"
 priority = 50

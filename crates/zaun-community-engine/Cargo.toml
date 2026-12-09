@@ -1,4 +1,6 @@
 [package]
+# One test binary for every file under tests/ (tests/main.rs).
+autotests = false
 name = "zaun-community-engine"
 description = "Zaun community authority: storage, sessions, dispatch, governance, outbox and distribution, shared by the embedded and standalone hosts. No dependency on simplex-client."
 version.workspace = true
@@ -27,6 +29,10 @@ getrandom.workspace = true
 regex.workspace = true
 aho-corasick.workspace = true
 unicode-normalization.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/main.rs"
 
 [dev-dependencies]
 tempfile.workspace = true

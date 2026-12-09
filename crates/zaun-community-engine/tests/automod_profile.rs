@@ -3,10 +3,10 @@
 //! matching display name with a neutral one instead of refusing the join.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod automod_kit;
-mod membership_kit;
-mod support;
+use crate::admin_common;
+use crate::automod_kit;
+use crate::membership_kit;
+use crate::support;
 
 use admin_common::seed_role;
 use automod_kit::{alerts, mod_channel, reason, rule, triggered};

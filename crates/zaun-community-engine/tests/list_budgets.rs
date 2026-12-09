@@ -5,8 +5,8 @@
 //! control characters, which JSON writes as six bytes each.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod membership_kit;
-mod support;
+use crate::membership_kit;
+use crate::support;
 
 use membership_kit::{open_community, request};
 use serde_json::{Value, json};

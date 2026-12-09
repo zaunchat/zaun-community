@@ -4,8 +4,8 @@
 //! channel's head, and catches up exactly with `sync.events` when it views the channel.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod membership_kit;
-mod support;
+use crate::membership_kit;
+use crate::support;
 
 use membership_kit::signal;
 use serde_json::{Value, json};

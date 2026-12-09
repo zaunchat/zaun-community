@@ -1,7 +1,7 @@
 //! Invitations, edits and deletions, snapshots and leaving.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::json;
 use support::{Net, code, community, ok, secret_of};

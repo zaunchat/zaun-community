@@ -1,8 +1,7 @@
 //! The membership state gate (§3.0, specification §6.4) and `Requirement::check`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "permissions_fixture.rs"]
-mod fixture;
+use crate::permissions_fixture as fixture;
 
 use fixture::*;
 use zaun_community_protocol::bits::Permissions as P;

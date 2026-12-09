@@ -2,9 +2,8 @@
 //! events, to anyone, members who join later included; nothing of it is stored.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod bot_kit;
-mod review_kit;
-mod support;
+use crate::review_kit;
+use crate::support;
 
 use review_kit::{history, one_review, post, send, setup, verdict};
 use serde_json::{Value, json};

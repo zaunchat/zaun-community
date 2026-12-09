@@ -2,7 +2,7 @@
 //!
 //! ```sh
 //! export ZAUN_LIVE_SMP=$(scripts/local-smp/smp-server.sh start)   # smp://…@127.0.0.1:PORT
-//! cargo test -p zaun-host --test live_local -- --ignored
+//! cargo test -p zaun-host --test it live_local:: -- --ignored
 //! scripts/local-smp/smp-server.sh stop
 //! ```
 //!
@@ -11,7 +11,7 @@
 //! on `simplex-client`'s in-memory server on every `cargo test`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

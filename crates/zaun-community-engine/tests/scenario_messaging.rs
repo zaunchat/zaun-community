@@ -1,7 +1,7 @@
 //! Scenario 1: create, admit, post, push; announcement permissions.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::json;
 use support::{Net, code, community, ok};

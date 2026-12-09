@@ -1,8 +1,7 @@
 //! Root rotation and descriptor revisions (§4.1, §4.6, §8.1 `community.descriptor.publish`).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "client_host.rs"]
-mod fixture;
+use crate::client_host as fixture;
 
 use fixture::*;
 use zaun_community_protocol::client::owner;

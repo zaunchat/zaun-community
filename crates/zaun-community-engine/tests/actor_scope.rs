@@ -2,7 +2,7 @@
 //! a drain that mixes two communities (specification §10.4, permissions §3).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use rusqlite::{Connection, params};
 use serde_json::json;

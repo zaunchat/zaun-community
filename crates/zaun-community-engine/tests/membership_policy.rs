@@ -1,8 +1,7 @@
 //! `admission.policy.get` and `admission.policy.update` (specification §8.9).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod membership_kit;
-mod support;
+use crate::support;
 
 use serde_json::json;
 use support::{Net, code, community, ok};

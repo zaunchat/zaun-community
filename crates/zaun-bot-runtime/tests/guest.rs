@@ -14,7 +14,9 @@ use zaun_bot_runtime::{
     RuntimeReport, VoiceNotice, VoiceOp, VoiceReply, VoiceState, VoiceStatus,
 };
 
+#[path = "guest_v5/mod.rs"]
 mod guest_v5;
+#[path = "guest_v6/mod.rs"]
 mod guest_v6;
 
 /// Every command the bot sent: (type, body).

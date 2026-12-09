@@ -1,9 +1,7 @@
 //! `audit.list`: permission, order, paging and the action filter (specification §8.8).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "audit_db.rs"]
-mod db;
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{Client, Net, code, community, ok};

@@ -2,9 +2,9 @@
 //! carries them; their revision counter stays with the host.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod automod_kit;
-mod support;
+use crate::admin_common;
+use crate::automod_kit;
+use crate::support;
 
 use std::io::{self, Read};
 

@@ -2,7 +2,7 @@
 //! owner, and acting on another member needs a strictly higher top position.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use proptest::prelude::*;
 use serde_json::{Value, json};

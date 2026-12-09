@@ -4,8 +4,8 @@
 //! host-wide `commands` bucket (§10.5).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod membership_kit;
-mod support;
+use crate::membership_kit;
+use crate::support;
 
 use membership_kit::count;
 use serde_json::json;

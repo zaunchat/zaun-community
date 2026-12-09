@@ -2,11 +2,10 @@
 //! seeds, deterministic signatures, canonical bytes pinned in `tests/data/signed-golden.json`.
 //!
 //! Regenerate (only after an intended format change) with
-//! `ZAUN_WRITE_GOLDEN=1 cargo test --test signed_golden`.
+//! `ZAUN_WRITE_GOLDEN=1 cargo test -p zaun-community-protocol --test it signed_golden::`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "signed_fixtures.rs"]
-mod fixtures;
+use crate::signed_fixtures as fixtures;
 
 use fixtures::*;
 use zaun_community_protocol::crypto::{self, Context, ContextStatus};

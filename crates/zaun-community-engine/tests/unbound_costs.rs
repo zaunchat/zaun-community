@@ -4,7 +4,7 @@
 //! text costs a `commands` token before any work.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{Net, code};

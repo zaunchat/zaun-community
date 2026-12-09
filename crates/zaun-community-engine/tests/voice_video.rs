@@ -3,8 +3,8 @@
 //! `STREAM` in the channel, and turned off by the host when `STREAM` goes.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod support;
+use crate::admin_common;
+use crate::support;
 
 use admin_common::raw;
 use serde_json::{Value, json};

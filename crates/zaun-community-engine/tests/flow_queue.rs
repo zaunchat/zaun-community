@@ -4,7 +4,7 @@
 //! told with `sync.resume_hint` the next time it speaks, so nothing is lost silently.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{Client, Net, community, ok};

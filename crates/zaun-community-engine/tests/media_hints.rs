@@ -3,8 +3,8 @@
 //! members receive, for relay-only and kept uploads alike.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod relay_common;
-mod support;
+use crate::relay_common;
+use crate::support;
 
 use relay_common::{SERVER, config, description, post};
 use serde_json::{Value, json};

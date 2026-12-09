@@ -3,9 +3,9 @@
 //! `message_content` finds only the messages it may read whole.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod bot_kit;
-mod search_kit;
-mod support;
+use crate::bot_kit;
+use crate::search_kit;
+use crate::support;
 
 use bot_kit::{Files, connect_bot, dev_policy, install, manifest, net, package};
 use search_kit::{call, find, post};

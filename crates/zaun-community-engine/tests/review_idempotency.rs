@@ -4,9 +4,8 @@
 //! then runs afresh.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod bot_kit;
-mod review_kit;
-mod support;
+use crate::review_kit;
+use crate::support;
 
 use review_kit::{history, one_review, post, reviews, send, setup, verdict};
 use serde_json::json;

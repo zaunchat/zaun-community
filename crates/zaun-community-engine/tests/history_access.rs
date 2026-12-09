@@ -3,7 +3,7 @@
 //! head every session, and every path that reads a message applies the same rule.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{Client, Net, code, community, invite, ok};

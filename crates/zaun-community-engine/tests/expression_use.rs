@@ -2,9 +2,9 @@
 //! as reactions, both under the channel's permissions, and what stays after a deletion.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod expression_kit;
-mod support;
+use crate::admin_common;
+use crate::expression_kit;
+use crate::support;
 
 use admin_common::raw;
 use expression_kit::{emoji, host, id_of, png, sticker};

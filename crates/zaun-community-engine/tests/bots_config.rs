@@ -2,8 +2,8 @@
 //! the owner, delivered to the bot, never shown as values to members or the audit log.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod bot_kit;
-mod support;
+use crate::bot_kit;
+use crate::support;
 
 use bot_kit::{bot_id, dev_policy, install, net, package, upload};
 use serde_json::{Value, json};

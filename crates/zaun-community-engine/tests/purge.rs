@@ -2,8 +2,8 @@
 //! the others stay, and no copy is left in `host.db` or its WAL.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod bot_kit;
-mod support;
+use crate::bot_kit;
+use crate::support;
 
 use bot_kit::{bot_id, dev_policy, install, manifest, net, package};
 use rusqlite::Connection;

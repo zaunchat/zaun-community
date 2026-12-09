@@ -2,8 +2,7 @@
 //! every path that hands it out (permissions §4.1 H5).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "permissions_fixture.rs"]
-mod fixture;
+use crate::permissions_fixture as fixture;
 
 use fixture::*;
 use zaun_community_protocol::bits::Permissions as P;

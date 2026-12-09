@@ -2,8 +2,8 @@
 //! §4.6): who may read, enable, replace and lift a lockdown.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod lockdown_util;
-mod support;
+use crate::lockdown_util;
+use crate::support;
 
 use lockdown_util::{grant, time_out};
 use serde_json::{Value, json};

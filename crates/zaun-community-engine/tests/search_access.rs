@@ -4,8 +4,8 @@
 //! Hidden messages count nowhere: not in the hits, not in the total.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod search_kit;
-mod support;
+use crate::search_kit;
+use crate::support;
 
 use search_kit::{call, channel_denying, find, post, set_history};
 use serde_json::json;

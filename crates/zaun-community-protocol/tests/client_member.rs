@@ -1,8 +1,7 @@
 //! Member registrations (§4.4), invitation links (§8.6) and the join flow.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "client_host.rs"]
-mod fixture;
+use crate::client_host as fixture;
 
 use fixture::*;
 use zaun_community_protocol::client::member::{

@@ -2,7 +2,7 @@
 //! (`sqlite_master`, `pragma_table_list`, `pragma_table_info`, `pragma_foreign_key_list`).
 #![allow(clippy::unwrap_used)]
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 

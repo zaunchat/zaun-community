@@ -1,8 +1,7 @@
 //! Per-field rules of signed objects, enforced on both encode and decode (specification §4).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "signed_fixtures.rs"]
-mod fixtures;
+use crate::signed_fixtures as fixtures;
 
 use fixtures::*;
 use zaun_community_protocol::encoding::{DecodeError, EncodeError};

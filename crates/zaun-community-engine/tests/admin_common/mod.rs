@@ -1,6 +1,6 @@
 //! Helpers of the administration tests (`admin_*.rs`): the owner's root key for signing
-//! descriptor revisions, channels, seeded roles and event queries. Each test declares
-//! `mod support;` and `mod admin_common;`.
+//! descriptor revisions, channels, seeded roles and event queries. Each test has
+//! `use crate::support;` and `use crate::admin_common;`.
 #![allow(
     dead_code,
     missing_debug_implementations,

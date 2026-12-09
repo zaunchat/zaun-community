@@ -1,8 +1,7 @@
 //! Waiting period and denial attribution (specification §6.4, permissions §3.3, §6).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "permissions_fixture.rs"]
-mod fixture;
+use crate::permissions_fixture as fixture;
 
 use fixture::*;
 use zaun_community_protocol::bits::Permissions as P;

@@ -1,8 +1,7 @@
 //! Rotation-chain verification (specification §4.6).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "signed_fixtures.rs"]
-mod fixtures;
+use crate::signed_fixtures as fixtures;
 
 use fixtures::*;
 use zaun_community_protocol::crypto;

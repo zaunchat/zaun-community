@@ -3,8 +3,8 @@
 //! still takes none.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod expression_kit;
-mod support;
+use crate::expression_kit;
+use crate::support;
 
 use expression_kit::{create, hash, host, id_of, png, upload};
 use serde_json::json;

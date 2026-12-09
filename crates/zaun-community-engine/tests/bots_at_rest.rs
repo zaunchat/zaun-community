@@ -5,9 +5,9 @@
 //! package chunks.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod bot_kit;
-mod support;
+use crate::admin_common;
+use crate::bot_kit;
+use crate::support;
 
 use std::collections::HashMap;
 use std::io::{self, Read};

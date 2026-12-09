@@ -2,8 +2,8 @@
 //! assembled by hash, inline fetches, and the bytes going once nothing uses them.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod expression_kit;
-mod support;
+use crate::expression_kit;
+use crate::support;
 
 use expression_kit::{create, emoji, hash, host, id_of, png, png_with, sticker, upload};
 use serde_json::json;

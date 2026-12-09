@@ -5,8 +5,7 @@
 //! before the budget is exceeded, so no response is ever too large to send.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "signed_fixtures.rs"]
-mod signed;
+use crate::signed_fixtures as signed;
 
 use serde_json::json;
 use serde_json::value::RawValue;

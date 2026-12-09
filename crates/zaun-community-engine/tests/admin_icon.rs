@@ -1,8 +1,8 @@
 //! The community icon: `community.descriptor.publish` with icon bytes, `community.icon.get`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod support;
+use crate::admin_common;
+use crate::support;
 
 use admin_common::*;
 use serde_json::json;

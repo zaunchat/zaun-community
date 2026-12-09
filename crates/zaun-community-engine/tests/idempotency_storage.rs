@@ -3,8 +3,8 @@
 //! the same working link.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod common;
-mod support;
+use crate::common;
+use crate::support;
 
 use serde_json::json;
 use support::{Net, community, ok, secret_of};

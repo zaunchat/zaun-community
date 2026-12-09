@@ -1,4 +1,4 @@
-//! Shared builders for the `permissions_*` tests (included with `#[path]`).
+//! Shared builders for the `permissions_*` tests (`use crate::permissions_fixture`).
 #![allow(dead_code, unreachable_pub)]
 
 use zaun_community_protocol::bits::Permissions as P;

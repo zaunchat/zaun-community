@@ -2,7 +2,7 @@
 //! (no hello) for more than 30 days is replaced; a fresher one still refuses the reauth.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{Client, Net, code, community, ok};

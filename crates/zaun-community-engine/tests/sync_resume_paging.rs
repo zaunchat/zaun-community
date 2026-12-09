@@ -3,7 +3,7 @@
 //! while they fit, and every stream cut short says so.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{Net, community, ok};

@@ -1,6 +1,6 @@
 //! Shared fixture for the `client_*` tests: fixed keys, the genesis community, sessions and
 //! event envelopes. The fake host is in `client_host.rs`, which re-exports this file; tests
-//! include that one with `#[path = "client_host.rs"] mod fixture;`.
+//! use that one with `use crate::client_host as fixture;`.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
 use serde_json::{Value, json};

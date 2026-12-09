@@ -2,7 +2,7 @@
 //! it stored stays stored (kept), nothing lands in the trash, and the triggers still work.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod common;
+use crate::common;
 
 use rusqlite::{Connection, params};
 use zaun_community_engine::db::{MIGRATIONS, SCHEMA_VERSION, Writer};

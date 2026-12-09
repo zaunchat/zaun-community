@@ -2,8 +2,8 @@
 //! allowance have passed, this host no longer operates the community.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod support;
+use crate::admin_common;
+use crate::support;
 
 use admin_common::*;
 use serde_json::{Value, json};

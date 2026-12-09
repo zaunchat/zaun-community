@@ -7,8 +7,8 @@
 //! first letters), and first prove the index holds that tail while the message lives.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod search_kit;
-mod support;
+use crate::search_kit;
+use crate::support;
 
 use rusqlite::Connection;
 use search_kit::{find, on_disk, post};

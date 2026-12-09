@@ -4,7 +4,7 @@
 //! entries, slowmode state and expired bans.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};

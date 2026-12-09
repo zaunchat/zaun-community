@@ -120,8 +120,10 @@ jobs:
   # different on ARM, a pull request's x86_64 run covers the rest, and main's run still gates
   # every release (release.yml needs CI to pass). macOS is skipped for now.
   #
-  # cargo-nextest runs the test binaries side by side (cargo test runs them one after another:
-  # about 3 minutes, mostly two binaries of 45 s each); it doesn't run doctests, so they follow.
+  # cargo-nextest runs the tests side by side, each in its own process (cargo test runs the
+  # binaries one after another); it doesn't run doctests, so they follow. Each crate's
+  # integration tests are one binary (tests/main.rs), so the crate graph is linked once per
+  # crate, not once per test file.
   test:
     name: Test (${{ matrix.arch }})
     needs: changes
@@ -185,7 +187,9 @@ jobs:
             # The xftp-server's storage (its default port), where live_files counts chunk files.
             echo "ZAUN_LIVE_XFTP_FILES=$LOCAL_SIMPLEX_DIR/xftp-15443/files"
           } >> "$GITHUB_ENV"
-      - run: cargo test -p zaun-host --locked --test live_local --test live_e2e --test live_voice --test live_files -- --ignored --test-threads 1
+      # The host's tests are one binary (tests/main.rs); these are its live modules, ignored
+      # elsewhere. live_relay needs public relays and stays out.
+      - run: 'cargo test -p zaun-host --locked --test it -- --ignored --test-threads 1 live_local:: live_e2e:: live_voice:: live_files::'
       - name: Stop the relays
         if: always()
         run: |

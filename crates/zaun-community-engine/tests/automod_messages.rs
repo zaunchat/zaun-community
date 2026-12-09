@@ -2,9 +2,9 @@
 //! exemptions, idempotency, and compiled rules that follow every change.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod automod_kit;
-mod support;
+use crate::admin_common;
+use crate::automod_kit;
+use crate::support;
 
 use admin_common::{channel, seed_role};
 use automod_kit::{alerts, history, keyword_rule, mod_channel, post, reason, rule, triggered};

@@ -4,7 +4,7 @@
 //! community and host aggregates of `history` and `sync`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{Client, Net, code, community, ok};

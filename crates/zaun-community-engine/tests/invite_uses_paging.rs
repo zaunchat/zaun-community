@@ -1,9 +1,8 @@
 //! `invite.uses` and the `next` cursors of `invite.list` / `invite.uses` (specification §8.6).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "audit_db.rs"]
-mod db;
-mod support;
+use crate::audit_db as db;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{Client, Net, code, community, ok};

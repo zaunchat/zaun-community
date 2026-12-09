@@ -4,7 +4,7 @@
 //! empty-content rule and removal with the message.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use rusqlite::Connection;
 use serde_json::{Value, json};

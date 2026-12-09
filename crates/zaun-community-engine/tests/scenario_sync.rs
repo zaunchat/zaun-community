@@ -1,7 +1,7 @@
 //! Scenarios 4 and 5: catching up after being away; hidden channels never leak.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::json;
 use support::{Net, code, community, ok};

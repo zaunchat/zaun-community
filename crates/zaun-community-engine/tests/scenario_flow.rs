@@ -1,7 +1,7 @@
 //! Scenario 7: fragmentation, the in-flight window, and stalls.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::json;
 use support::{Net, community, ok};

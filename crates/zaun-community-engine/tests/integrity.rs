@@ -1,7 +1,7 @@
 //! Foreign keys, transactions, permission storage and community purge.
 #![allow(clippy::unwrap_used)]
 
-mod common;
+use crate::common;
 
 use proptest::prelude::*;
 use zaun_community_engine::repo::{communities, member_roles, members, roles};

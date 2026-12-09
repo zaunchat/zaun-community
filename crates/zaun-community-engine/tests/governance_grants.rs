@@ -2,8 +2,8 @@
 //! granter must hold, in each channel, every bit the role's override there allows or denies.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod support;
+use crate::admin_common;
+use crate::support;
 
 use admin_common::{channel, role as over};
 use serde_json::{Value, json};

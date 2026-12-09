@@ -3,9 +3,9 @@
 //! `review_failure` applies); DMs are not reviewed.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod bot_kit;
-mod review_kit;
-mod support;
+use crate::bot_kit;
+use crate::review_kit;
+use crate::support;
 
 use bot_kit::{connect_bot, install, manifest, package};
 use review_kit::{READS, failure, post, reviews, setup};

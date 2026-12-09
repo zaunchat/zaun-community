@@ -3,11 +3,9 @@
 //! however its review ends.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod automod_kit;
-mod bot_kit;
-mod review_kit;
-mod support;
+use crate::automod_kit;
+use crate::review_kit;
+use crate::support;
 
 use automod_kit::{alerts, keyword_rule, mod_channel, reason, rule, triggered};
 use review_kit::{bot, history, one_review, post, reviews, setup, verdict};

@@ -2,7 +2,7 @@
 //! that ran gets its stored response even if the member was suspended since.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::json;
 use support::{Net, code, community, ok};

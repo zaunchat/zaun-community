@@ -3,8 +3,8 @@
 //! and lost permissions, moderation with the hierarchy, and a restart ending every stay.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod lockdown_util;
-mod support;
+use crate::lockdown_util;
+use crate::support;
 
 use lockdown_util::grant;
 use serde_json::{Value, json};

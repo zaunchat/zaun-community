@@ -5,8 +5,8 @@
 //! every bit, so it is exempt too); nothing is limited outside a lockdown.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod lockdown_util;
-mod support;
+use crate::lockdown_util;
+use crate::support;
 
 use lockdown_util::{db, grant};
 use rusqlite::params;

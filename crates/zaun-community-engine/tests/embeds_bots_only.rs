@@ -4,7 +4,7 @@
 //! through; removing embeds and links in content are unchanged.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{Client, Net, code, community, mark_external_bot, ok};

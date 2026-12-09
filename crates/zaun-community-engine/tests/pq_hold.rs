@@ -3,7 +3,7 @@
 //! post-quantum is back, and the connection closes if it is not back in time.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::json;
 use support::{Net, community, ok};

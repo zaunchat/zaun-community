@@ -1,8 +1,7 @@
 //! Override validation and override edits (permissions §1.2, §2.2, §2.4, §4.4).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "permissions_fixture.rs"]
-mod fixture;
+use crate::permissions_fixture as fixture;
 
 use fixture::*;
 use zaun_community_protocol::bits::Permissions as P;

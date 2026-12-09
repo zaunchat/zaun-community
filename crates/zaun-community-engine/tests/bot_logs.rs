@@ -2,8 +2,8 @@
 //! own notes, who may read it, paging, and its end with the bot.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod ix_support;
-mod support;
+use crate::ix_support;
+use crate::support;
 
 use ix_support::{World, err};
 use serde_json::{Value, json};

@@ -3,9 +3,9 @@
 //! messages or profile aggregates, and probation members share a quarter of each.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod lockdown_util;
-mod membership_kit;
-mod support;
+use crate::lockdown_util;
+use crate::membership_kit;
+use crate::support;
 
 use lockdown_util::grant;
 use membership_kit::{open_community, request};

@@ -1,8 +1,7 @@
 //! Steps 1–6 of permissions.md §3 and the conflict rules of §3.2.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "permissions_fixture.rs"]
-mod fixture;
+use crate::permissions_fixture as fixture;
 
 use fixture::*;
 use zaun_community_protocol::bits::Permissions as P;

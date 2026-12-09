@@ -3,8 +3,8 @@
 //! taking DMs. Only the owner's decision changes what runs.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod bot_kit;
-mod support;
+use crate::bot_kit;
+use crate::support;
 
 use bot_kit::{connect_bot, install, manifest, net, package, upload};
 use serde_json::json;

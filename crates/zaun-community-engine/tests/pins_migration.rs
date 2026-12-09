@@ -2,7 +2,7 @@
 //! roles (a bot's managed role aside), override allows and denies, and newcomer masks.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod common;
+use crate::common;
 
 use std::os::unix::fs::PermissionsExt;
 

@@ -3,8 +3,8 @@
 //! bot can see that channel.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod ix_support;
-mod support;
+use crate::ix_support;
+use crate::support;
 
 use ix_support::World;
 use serde_json::{Value, json};

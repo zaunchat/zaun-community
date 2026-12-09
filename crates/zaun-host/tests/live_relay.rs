@@ -8,11 +8,11 @@
 //! export ZAUN_LIVE_SMP=$(scripts/local-smp/smp-server.sh start)    # smp://…@127.0.0.1:PORT
 //! export ZAUN_LIVE_XFTP=$(scripts/local-smp/xftp-server.sh start)  # xftp://…@127.0.0.1:PORT
 //! export ZAUN_LIVE_XFTP_FILES=$LOCAL_SIMPLEX_DIR/xftp-$XFTP_PORT/files
-//! cargo test -p zaun-host --test live_relay -- --ignored --nocapture
+//! cargo test -p zaun-host --test it live_relay:: -- --ignored --nocapture
 //! ```
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod e2e;
+use crate::e2e;
 
 use std::path::Path;
 use std::time::Duration;

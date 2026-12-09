@@ -1,8 +1,8 @@
 //! Root rotation and `community.rotations`, bound and unbound (specification §4.6, §8.1).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod support;
+use crate::admin_common;
+use crate::support;
 
 use admin_common::*;
 use support::*;

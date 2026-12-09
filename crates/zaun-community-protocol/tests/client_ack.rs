@@ -1,8 +1,7 @@
 //! The ack cadence (§10.5), the retry of a refused ack (§10.5), and request chunking (§10.3).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "client_host.rs"]
-mod fixture;
+use crate::client_host as fixture;
 
 use fixture::*;
 use serde_json::json;

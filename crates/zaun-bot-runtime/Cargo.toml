@@ -1,4 +1,6 @@
 [package]
+# One test binary for every file under tests/ (tests/main.rs).
+autotests = false
 name = "zaun-bot-runtime"
 description = "Hosted Zaun bots (ADR-0019): sandboxed WebAssembly components run inside the host, with grants, limits, storage and an HTTPS allow-list."
 version.workspace = true
@@ -16,6 +18,10 @@ crossbeam-channel.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/main.rs"
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -5,7 +5,7 @@
 //! ```sh
 //! export SMP_SERVER_BIN=…/smp-server SMP_PORT=15237 SMP_DIR=$HOME/.cache/zaun-local-smp
 //! export ZAUN_LIVE_SMP=$(scripts/local-smp/smp-server.sh start)   # smp://…@127.0.0.1:PORT
-//! cargo test -p zaun-host --test live_e2e -- --ignored --nocapture
+//! cargo test -p zaun-host --test it live_e2e:: -- --ignored --nocapture
 //! scripts/local-smp/smp-server.sh stop
 //! ```
 //!
@@ -19,7 +19,7 @@
 //! contact connection runs the post-quantum (KEM) double ratchet (ADR-0017).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod e2e;
+use crate::e2e;
 
 use e2e::flow::{create, hello, invite, redeem, session};
 use e2e::host_proc::HostProc;

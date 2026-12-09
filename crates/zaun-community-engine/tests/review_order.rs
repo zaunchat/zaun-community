@@ -3,9 +3,9 @@
 //! order is its publish order, and a held or refused post takes no sequence.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod bot_kit;
-mod review_kit;
-mod support;
+use crate::bot_kit;
+use crate::review_kit;
+use crate::support;
 
 use review_kit::{bot, history, one_review, post, reviews, setup, verdict};
 use serde_json::json;

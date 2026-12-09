@@ -2,7 +2,7 @@
 //! and overrides (§4.2), with visibility changes (specification §9.3).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{Client, Net, code, community, ok};

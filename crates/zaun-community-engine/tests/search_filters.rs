@@ -2,8 +2,8 @@
 //! time bounds and the author type, each alone and with words.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod search_kit;
-mod support;
+use crate::search_kit;
+use crate::support;
 
 use search_kit::{channel, post, search, texts};
 use serde_json::{Value, json};

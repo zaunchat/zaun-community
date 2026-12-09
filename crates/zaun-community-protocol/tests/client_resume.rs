@@ -1,8 +1,7 @@
 //! Gap repair through `sync.resume` (§10, §10.3, §10.6).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "client_host.rs"]
-mod fixture;
+use crate::client_host as fixture;
 
 use fixture::*;
 use serde_json::{Value, json};

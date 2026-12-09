@@ -1,8 +1,8 @@
 //! `report.*` workflow (specification §8.10): create, review, resolve and list paging.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod lockdown_util;
-mod support;
+use crate::lockdown_util;
+use crate::support;
 
 use lockdown_util::{audit_actions, grant};
 use serde_json::{Value, json};

@@ -3,9 +3,9 @@
 //! their old member ids by member key (`migration.reauth`).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod relay_common;
-mod support;
+use crate::admin_common;
+use crate::relay_common;
+use crate::support;
 
 use std::collections::HashMap;
 use std::io::{self, Read};

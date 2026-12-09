@@ -4,8 +4,8 @@
 //! message is one SimpleX message, a fragment filling it).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod expression_kit;
-mod support;
+use crate::expression_kit;
+use crate::support;
 
 use expression_kit::{hash, host, png_with, sticker};
 use serde_json::{Value, json};

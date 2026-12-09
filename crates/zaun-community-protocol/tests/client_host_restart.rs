@@ -2,8 +2,7 @@
 //! sent unasked, makes the session say hello again and catch up (§6.2, §6.3, §10.5).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "client_host.rs"]
-mod fixture;
+use crate::client_host as fixture;
 
 use fixture::*;
 use zaun_community_protocol::client::{ACK_LINGER_MS, ClientEvent, REHELLO_SPREAD_MS, Session};

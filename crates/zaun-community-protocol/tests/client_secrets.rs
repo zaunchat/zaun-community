@@ -2,8 +2,7 @@
 //! links, pending `invite.redeem` bodies, and `invite.create` responses.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "client_host.rs"]
-mod fixture;
+use crate::client_host as fixture;
 
 use fixture::*;
 use zaun_community_protocol::client::member::{self, InvitePayload};

@@ -2,9 +2,9 @@
 //! §8.3, ADR-0013): an export carries each image in its row, and an import checks and stores it.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod expression_kit;
-mod support;
+use crate::admin_common;
+use crate::expression_kit;
+use crate::support;
 
 use std::io::{self, Read};
 

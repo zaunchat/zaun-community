@@ -2,7 +2,7 @@
 //! repository API and in the database's composite foreign keys.
 #![allow(clippy::unwrap_used)]
 
-mod common;
+use crate::common;
 
 use zaun_community_engine::repo::{member_roles, members, roles};
 use zaun_community_protocol::bits::Permissions;

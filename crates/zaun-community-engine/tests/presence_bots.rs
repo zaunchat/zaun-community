@@ -2,9 +2,9 @@
 //! is open, offline when it closes, and it may set its own status, activity and custom status.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod bot_kit;
-mod membership_kit;
-mod support;
+use crate::bot_kit;
+use crate::membership_kit;
+use crate::support;
 
 use bot_kit::{connect_bot, dev_policy, install, manifest, net, package};
 use membership_kit::signal;

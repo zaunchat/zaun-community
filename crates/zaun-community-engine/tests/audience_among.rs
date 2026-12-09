@@ -2,7 +2,7 @@
 //! gives exactly the members that resolving it whole keeps of those candidates (§9.2).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use rusqlite::{Connection, params};
 use support::{Client, Net, T0, community};

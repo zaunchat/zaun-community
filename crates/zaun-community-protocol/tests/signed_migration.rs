@@ -1,8 +1,7 @@
 //! Migration objects: `MemberReauth` and `ExportManifest` (ADR-0013, migration.md).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "signed_fixtures.rs"]
-mod fixtures;
+use crate::signed_fixtures as fixtures;
 
 use fixtures::*;
 use zaun_community_protocol::crypto;

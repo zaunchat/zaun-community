@@ -2,8 +2,7 @@
 //! restart, with the same `request_id` and bytes (§7.3).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "client_host.rs"]
-mod fixture;
+use crate::client_host as fixture;
 
 use fixture::*;
 use zaun_community_protocol::client::{ClientError, ClientEvent, Prepared};

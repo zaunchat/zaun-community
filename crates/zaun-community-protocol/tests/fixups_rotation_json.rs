@@ -2,8 +2,7 @@
 //! form; only the signed type checks the signature encodings when it parses.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "signed_fixtures.rs"]
-mod fixtures;
+use crate::signed_fixtures as fixtures;
 
 use fixtures::*;
 use serde_json::json;

@@ -7,11 +7,11 @@
 //!
 //! ```sh
 //! export ZAUN_LIVE_SMP=$(scripts/local-smp/smp-server.sh start)   # smp://…@127.0.0.1:PORT
-//! cargo test -p zaun-host --test live_voice -- --ignored --nocapture
+//! cargo test -p zaun-host --test it live_voice:: -- --ignored --nocapture
 //! ```
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod e2e;
+use crate::e2e;
 
 use e2e::flow::{answer, create, hello, invite, redeem, send, session};
 use e2e::host_proc::HostProc;

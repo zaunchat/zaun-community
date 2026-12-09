@@ -2,8 +2,7 @@
 //! parsers and answers with framed envelopes. Re-exports `client_fixture.rs`.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "client_fixture.rs"]
-mod base;
+use crate::client_fixture as base;
 
 pub use base::*;
 use serde::Serialize;

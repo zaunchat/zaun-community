@@ -3,9 +3,9 @@
 //! hold is refused at save; a trigger keeps its kind.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod automod_kit;
-mod support;
+use crate::admin_common;
+use crate::automod_kit;
+use crate::support;
 
 use admin_common::{audit_actions, channel, raw, seed_role};
 use automod_kit::{keyword_rule, mod_channel};

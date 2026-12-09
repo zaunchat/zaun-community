@@ -1,9 +1,8 @@
 //! `reaction.add` and `reaction.remove` (specification §8.5, permissions §4.5).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "audit_db.rs"]
-mod db;
-mod support;
+use crate::audit_db as db;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{Client, Net, code, community, ok};

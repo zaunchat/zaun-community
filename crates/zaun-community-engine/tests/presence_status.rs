@@ -3,8 +3,8 @@
 //! status kept by the host, shown in member objects and cleared when it expires.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod membership_kit;
-mod support;
+use crate::membership_kit;
+use crate::support;
 
 use membership_kit::signal;
 use serde_json::json;

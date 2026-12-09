@@ -1,9 +1,8 @@
 //! Audit `changes` never hold message content or secrets (specification §8.6, §8.8).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "audit_db.rs"]
-mod db;
-mod support;
+use crate::audit_db as db;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{Client, Net, community, ok};

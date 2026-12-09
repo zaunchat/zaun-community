@@ -1,8 +1,7 @@
 //! `BotPackage` and the `.zbot` container (specification §4.9).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "signed_fixtures.rs"]
-mod fixtures;
+use crate::signed_fixtures as fixtures;
 
 use std::cmp::Ordering;
 

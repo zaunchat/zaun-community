@@ -2,8 +2,8 @@
 //! confirms the one the hello names, and later responses leave it out while it is current.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod support;
+use crate::admin_common;
+use crate::support;
 
 use admin_common::*;
 use serde_json::{Value, json};

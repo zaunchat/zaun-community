@@ -1,7 +1,7 @@
 //! Scenarios 2 and 3: slowmode, and idempotent retries.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::json;
 use support::{Net, code, community, ok};

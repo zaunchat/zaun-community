@@ -3,8 +3,8 @@
 //! importing host enforces them; bot logs stay behind.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod support;
+use crate::admin_common;
+use crate::support;
 
 use std::io::{self, Read};
 

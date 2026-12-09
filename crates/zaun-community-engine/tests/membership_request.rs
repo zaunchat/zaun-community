@@ -2,8 +2,8 @@
 //! `ADMISSION_CLOSED` code, lockdowns and the resulting state.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod membership_kit;
-mod support;
+use crate::membership_kit;
+use crate::support;
 
 use membership_kit::{open_community, request};
 use serde_json::json;

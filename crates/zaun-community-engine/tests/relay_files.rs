@@ -3,8 +3,8 @@
 //! file servers on every delete path.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod relay_common;
-mod support;
+use crate::relay_common;
+use crate::support;
 
 use relay_common::{SERVER, column, config, deleted, description, post, upload, uploaded};
 use rusqlite::types::Value as Sql;

@@ -3,8 +3,8 @@
 //! on every install and update, over the protocol and from the operator.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod bot_kit;
-mod support;
+use crate::bot_kit;
+use crate::support;
 
 use std::sync::{Arc, Mutex};
 

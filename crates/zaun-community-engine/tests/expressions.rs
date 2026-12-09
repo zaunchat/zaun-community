@@ -2,9 +2,9 @@
 //! and its events, the revision, counts and the byte quota, and the audit log.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod expression_kit;
-mod support;
+use crate::admin_common;
+use crate::expression_kit;
+use crate::support;
 
 use admin_common::{audit_actions, seed_role};
 use expression_kit::{emoji, host, host_with, id_of, png, sticker, upload};

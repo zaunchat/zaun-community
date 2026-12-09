@@ -2,8 +2,8 @@
 //! bot granted it is loaded with the member secret matching its registered member key.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod bot_kit;
-mod support;
+use crate::bot_kit;
+use crate::support;
 
 use bot_kit::{Files, bot_id, connect_bot, dev_policy, install, manifest, package, upload};
 use serde_json::json;

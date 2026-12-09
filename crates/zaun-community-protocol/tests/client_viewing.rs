@@ -4,8 +4,7 @@
 //! reported without a resume.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "client_host.rs"]
-mod fixture;
+use crate::client_host as fixture;
 
 use fixture::*;
 use serde_json::{Value, json};

@@ -4,7 +4,7 @@
 //! edit may remove it.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{Client, Fixture, Net, code, community, ok};

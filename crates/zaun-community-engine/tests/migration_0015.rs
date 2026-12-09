@@ -3,7 +3,7 @@
 //! stored `invite.create` links go, and the new indexes exist.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod common;
+use crate::common;
 
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};

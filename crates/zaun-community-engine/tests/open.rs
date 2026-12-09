@@ -1,7 +1,7 @@
 //! Opening `host.db`: migrations, settings, idempotent re-open, version refusal, file mode.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod common;
+use crate::common;
 
 use rusqlite::Connection;
 use zaun_community_engine::db::{DbError, MIGRATIONS, SCHEMA_VERSION, Writer};

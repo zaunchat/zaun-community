@@ -1,4 +1,6 @@
 [package]
+# One test binary for every file under tests/ (tests/main.rs).
+autotests = false
 name = "zaun-host"
 description = "Zaun community host daemon and embeddable host: the Zaun engine over SimpleX (simplex-client)."
 version.workspace = true
@@ -36,6 +38,10 @@ tempfile.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/main.rs"
 
 [dev-dependencies]
 # The in-memory SMP server and a real client on it, for network-free end-to-end tests.

@@ -3,8 +3,8 @@
 //! `actor_id: null` and a NULL `actor_member_id`; the same action by a moderator names them.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod membership_kit;
-mod support;
+use crate::membership_kit;
+use crate::support;
 
 use membership_kit::{count, open_community, request, state_of};
 use serde_json::{Value, json};

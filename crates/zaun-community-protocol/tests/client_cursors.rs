@@ -1,8 +1,7 @@
 //! Cursor ordering, dedup, batches and dropped events (§1.1, §9.4, §10, §10.5).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "client_host.rs"]
-mod fixture;
+use crate::client_host as fixture;
 
 use fixture::*;
 use serde_json::json;

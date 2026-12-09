@@ -1,5 +1,5 @@
-//! Direct database edits shared by the reaction, audit and invite-use tests (`#[path]`
-//! module; as its own test target it has no tests). Role, member and timeout commands are
+//! Direct database edits shared by the reaction, audit and invite-use tests (`use
+//! crate::audit_db as db;`). Role, member and timeout commands are
 //! not used here, so permissions are set in SQL between commands.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 

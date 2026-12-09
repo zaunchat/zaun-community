@@ -2,8 +2,8 @@
 //! approvers' view of a request (specification §8.6, §8.9; permissions §2.1, §4.7).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod support;
+use crate::admin_common;
+use crate::support;
 
 use admin_common::*;
 use serde_json::{Value, json};

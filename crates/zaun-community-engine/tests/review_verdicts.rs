@@ -3,9 +3,8 @@
 //! audits it, flag publishes and reports it with the bot as reporter.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod bot_kit;
-mod review_kit;
-mod support;
+use crate::review_kit;
+use crate::support;
 
 use review_kit::{bot, history, one_review, post, reviews, setup, verdict};
 use serde_json::json;

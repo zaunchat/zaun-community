@@ -3,8 +3,8 @@
 //! budget and the `search` rate limit.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod search_kit;
-mod support;
+use crate::search_kit;
+use crate::support;
 
 use search_kit::{call, find, post, search, set_history, texts};
 use serde_json::{Value, json};

@@ -5,7 +5,7 @@
 //! limits allow (`MESSAGE_JSON_MAX`), from a bot member, as embeds are for bots only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{Client, Fixture, Net, code, community, mark_external_bot, ok};

@@ -3,9 +3,9 @@
 //! `message_content` gets them stripped, as always.)
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod bot_kit;
-mod membership_kit;
-mod support;
+use crate::bot_kit;
+use crate::membership_kit;
+use crate::support;
 
 use bot_kit::{connect_bot, dev_policy, install, manifest, net, package};
 use membership_kit::signal;

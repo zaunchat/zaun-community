@@ -1,5 +1,5 @@
-//! Shared fixtures for the `signed_*` tests: fixed test keys and objects. Included by the
-//! other test files with `#[path = "signed_fixtures.rs"] mod fixtures;`.
+//! Shared fixtures for the `signed_*` tests: fixed test keys and objects. Used by the
+//! other test files with `use crate::signed_fixtures as fixtures;`.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
 use zaun_community_protocol::crypto::{self, SECRET_KEY_LEN, SecretKey};

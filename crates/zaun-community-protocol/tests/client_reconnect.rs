@@ -1,8 +1,7 @@
 //! Reconnects: commands wait for the welcome, then resend with the same text (§6.2, §6.3).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "client_host.rs"]
-mod fixture;
+use crate::client_host as fixture;
 
 use fixture::*;
 use zaun_community_protocol::client::{ClientError, Session};

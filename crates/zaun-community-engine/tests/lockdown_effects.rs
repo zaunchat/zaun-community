@@ -3,8 +3,8 @@
 //! stored restrictions, events and expiry.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod lockdown_util;
-mod support;
+use crate::lockdown_util;
+use crate::support;
 
 use lockdown_util::{audit_actions, grant, set_newcomers};
 use serde_json::{Value, json};

@@ -3,8 +3,8 @@
 //! message and the audit log.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod support;
+use crate::admin_common;
+use crate::support;
 
 use admin_common::{audit_actions, seed_role};
 use serde_json::{Value, json};

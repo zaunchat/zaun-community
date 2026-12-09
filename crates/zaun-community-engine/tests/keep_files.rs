@@ -3,8 +3,8 @@
 //! grant it; a host that keeps no files refuses both; kept files outlive the relay lifetime.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod relay_common;
-mod support;
+use crate::relay_common;
+use crate::support;
 
 use relay_common::{column, config, post, uploaded};
 use rusqlite::types::Value as Sql;

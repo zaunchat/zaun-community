@@ -4,9 +4,9 @@
 //! in the expression store only while an avatar or an expression uses them.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod admin_common;
-mod expression_kit;
-mod support;
+use crate::admin_common;
+use crate::expression_kit;
+use crate::support;
 
 use admin_common::raw;
 use expression_kit::{avatar_upload as upload, emoji, gif, hash, host, id_of, png, png_with};

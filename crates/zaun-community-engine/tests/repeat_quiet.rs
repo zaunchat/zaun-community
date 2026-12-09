@@ -3,7 +3,7 @@
 //! after a transient error, and a resend after a new hello are answered.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::{Value, json};
 use support::{Client, Net, code, community, ok};

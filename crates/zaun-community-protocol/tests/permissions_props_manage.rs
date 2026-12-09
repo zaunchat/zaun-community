@@ -2,8 +2,7 @@
 //! Every accepted command is re-checked against H1–H4 computed independently here.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "permissions_world.rs"]
-mod world;
+use crate::permissions_world as world;
 
 use proptest::prelude::*;
 use world::*;

@@ -3,7 +3,7 @@
 //! returns the mentions the host honoured, as `message.created` carried them.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};

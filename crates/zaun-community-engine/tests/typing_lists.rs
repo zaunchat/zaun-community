@@ -3,8 +3,8 @@
 //! higher `typing_seq`, and under backpressure the newest list is the one that gets through.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod membership_kit;
-mod support;
+use crate::membership_kit;
+use crate::support;
 
 use membership_kit::signal;
 use serde_json::{Value, json};

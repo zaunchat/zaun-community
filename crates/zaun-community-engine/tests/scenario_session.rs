@@ -1,7 +1,7 @@
 //! Scenarios 8, 9 and 10: unbound deadlines, tenant isolation and session errors.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod support;
+use crate::support;
 
 use serde_json::json;
 use support::{Net, code, community, genesis, ok, registration};

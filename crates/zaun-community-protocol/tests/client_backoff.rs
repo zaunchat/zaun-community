@@ -2,8 +2,7 @@
 //! is down, a few at a time after an outage, and `INTERNAL` taken as final once it repeats.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-#[path = "client_host.rs"]
-mod fixture;
+use crate::client_host as fixture;
 
 use std::collections::BTreeSet;
 

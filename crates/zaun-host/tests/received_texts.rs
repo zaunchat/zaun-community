@@ -3,7 +3,7 @@
 //! either. On `simplex-client`'s in-memory SMP server, with no network.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::time::Duration;
