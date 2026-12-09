@@ -5,7 +5,7 @@ use zaun_community_protocol::command::object::Manifest;
 use zaun_community_protocol::crypto::content_hash;
 use zaun_community_protocol::ids::{AttachmentId, PublisherId};
 use zaun_community_protocol::signed::{
-    PackageError, REVIEW_WORLDS, SUPPORTED_WORLDS, parse_package, verify_package,
+    PackageError, SUPPORTED_WORLDS, host_runs, parse_package, reviews, verify_package,
 };
 
 use crate::bot_source::PackageFacts;
@@ -47,14 +47,16 @@ pub(crate) fn verify(bytes: Vec<u8>, allow_unsigned: bool) -> Result<Package, Se
         _ => ErrorBody::bad_request(Some("package")),
     })?;
     // A world this host cannot run would install and never load.
-    if !SUPPORTED_WORLDS.contains(&verified.header.world.as_str()) {
-        return Err(ErrorBody::bad_request(Some("world")).into());
+    if !host_runs(&verified.header.world) {
+        let mut e = ErrorBody::bad_request(Some("world"));
+        e.message = world_refusal(&verified.header.world);
+        return Err(e.into());
     }
     let manifest: Manifest = serde_json::from_slice(&verified.manifest)
         .map_err(|_| ErrorBody::bad_request(Some("manifest")))?;
     manifest.validate().map_err(|e| body_error(&e))?;
     // Only a bot built for a world with `on-review` can review (§8.13 "Review").
-    if manifest.capabilities.review && !REVIEW_WORLDS.contains(&verified.header.world.as_str()) {
+    if manifest.capabilities.review && !reviews(&verified.header.world) {
         return Err(ErrorBody::bad_request(Some("manifest.capabilities.review")).into());
     }
     let sha3 = content_hash(&bytes);
@@ -75,6 +77,23 @@ pub(crate) fn verify(bytes: Vec<u8>, allow_unsigned: bool) -> Result<Package, Se
         publisher: verified.publisher,
         bytes,
     })
+}
+
+/// The worlds `bot.list` reports: [`SUPPORTED_WORLDS`] when this host runs bots (`on`).
+pub(crate) fn worlds(on: bool) -> Vec<String> {
+    if !on {
+        return Vec::new();
+    }
+    SUPPORTED_WORLDS.iter().map(|w| (*w).to_owned()).collect()
+}
+
+/// The message of a `world` refusal: what the package needs and what this host runs, so a
+/// client can say a newer zaun-host is needed (ADR-0021).
+pub(crate) fn world_refusal(world: &str) -> String {
+    let first = SUPPORTED_WORLDS.first().copied().unwrap_or_default();
+    let last = SUPPORTED_WORLDS.last().copied().unwrap_or_default();
+    let last = last.strip_prefix("zaun:bot/bot@").unwrap_or(last);
+    format!("built for {world}; this host runs {first} to {last}")
 }
 
 /// Reads package attachment `a` of the owner (stored, on no message), verifies it and

@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 use zaun_community_protocol::command::bot::{LogKind, LogLevel};
+use zaun_community_protocol::command::object::BotState;
 use zaun_community_protocol::envelope::ErrorBody;
 use zaun_community_protocol::error_code::ErrorCode;
 use zaun_community_protocol::ids::{BotId, CommunityId, MemberId};
@@ -13,6 +14,9 @@ use crate::conn::ConnState;
 use crate::repo::{bot_logs, bots, connections};
 use crate::service::bots as svc;
 use crate::transport::{Control, Effects, TransportRef};
+
+/// The `host_meta` key holding the host version that last started bots (ADR-0021 §5).
+pub const HOST_VERSION_KEY: &str = "bots.host_version";
 
 /// How often one bot's refusals of one kind are noted in its log at most.
 pub(crate) const REFUSAL_NOTE_MS: u64 = 10_000;
@@ -67,6 +71,68 @@ impl Engine {
             self.note(note);
         }
         loads
+    }
+
+    /// Starts again every `crashed` hosted bot when this host's version differs from the one
+    /// that last started bots (`host_meta` key `bots.host_version`; ADR-0021 §5), so a bot
+    /// broken by one upgrade comes back with the upgrade that fixes it. Call it before
+    /// [`Self::hosted_bots`], which loads them; the effects are their announcements (their
+    /// loads, if any, are [`Self::hosted_bots`]'s to make).
+    pub fn revive_bots(&mut self) -> Effects {
+        self.revive_bots_at(env!("CARGO_PKG_VERSION"))
+    }
+
+    /// [`Self::revive_bots`] for host version `version`.
+    pub fn revive_bots_at(&mut self, version: &str) -> Effects {
+        let mut out = Effects::default();
+        if self.host.bots.is_none() {
+            return out;
+        }
+        let seen: Option<Vec<u8>> = self
+            .db
+            .conn()
+            .query_row(
+                "SELECT v FROM host_meta WHERE k = ?1",
+                [HOST_VERSION_KEY],
+                |r| r.get(0),
+            )
+            .ok();
+        if seen.as_deref() == Some(version.as_bytes()) {
+            return out;
+        }
+        let crashed: Vec<(CommunityId, BotId)> = bots::all_hosted(self.db.conn())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, row)| row.state == BotState::Crashed)
+            .map(|(c, row)| (c, row.bot_id))
+            .collect();
+        for (c, bot) in crashed {
+            let (answer, fx) = self.run_operator(c, |ctx, c| {
+                let row = svc::found(ctx, c, bot)?;
+                svc::revive(ctx, c, row, version)?;
+                Ok(Value::Null)
+            });
+            if let Err(e) = answer {
+                self.note(format!("bot {} not revived: {e:?}", bot.to_b64()));
+            }
+            out.send.extend(fx.send);
+            out.control.extend(
+                fx.control
+                    .into_iter()
+                    .filter(|c| !matches!(c, Control::Bot(BotEffect::Load(_)))),
+            );
+        }
+        let stored = self.db.transaction(|tx| {
+            tx.execute(
+                "INSERT INTO host_meta (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = ?2",
+                rusqlite::params![HOST_VERSION_KEY, version.as_bytes()],
+            )
+            .map(|_| ())
+        });
+        if let Err(e) = stored {
+            self.note(format!("bots: host version not stored: {e}"));
+        }
+        out
     }
 
     /// Every hosted bot of every community, for the host's registry update checks. Empty

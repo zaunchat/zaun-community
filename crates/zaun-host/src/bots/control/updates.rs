@@ -96,6 +96,7 @@ impl EngineBotControl {
             [
                 ("registry".to_owned(), json!(got.registry)),
                 ("advisories".to_owned(), json!(got.advisories)),
+                ("notes".to_owned(), json!(got.notes)),
             ]
             .into_iter()
             .collect(),

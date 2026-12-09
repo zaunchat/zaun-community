@@ -13,5 +13,6 @@ pub use container::{
 };
 pub use header::{APP_ID_MAX, BotPackage, PACKAGE_FORMAT, VERSION_MAX, WORLD_MAX};
 pub use rules::{
-    REVIEW_WORLDS, SUPPORTED_WORLDS, compare_versions, valid_app_id, valid_version, valid_world,
+    REVIEW_WORLDS, SUPPORTED_WORLDS, compare_versions, host_runs, reviews, runs_on, valid_app_id,
+    valid_version, valid_world, world_line,
 };

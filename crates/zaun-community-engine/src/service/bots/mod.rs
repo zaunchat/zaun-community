@@ -23,10 +23,10 @@ pub(crate) use card::{card_for, load_effect, manifest};
 pub(crate) use configure::apply_config;
 pub(crate) use grant::apply_grant;
 pub(crate) use install::install_package;
-pub(crate) use package::{Package, verify as verify_package};
+pub(crate) use package::{Package, verify as verify_package, worlds};
 pub(crate) use remove::remove_row;
 pub(crate) use shared::{found, policy, unmanaged};
-pub(crate) use state::{crashed, member_removed, switch};
+pub(crate) use state::{crashed, member_removed, revive, switch};
 pub(crate) use update::apply_update;
 
 use zaun_community_protocol::command::Command;

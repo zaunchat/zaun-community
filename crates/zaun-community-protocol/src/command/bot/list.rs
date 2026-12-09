@@ -19,4 +19,9 @@ impl Validate for List {
 pub struct Bots {
     /// Every installed bot.
     pub bots: Vec<BotCard>,
+    /// The `zaun:bot` worlds this host installs and runs (`SUPPORTED_WORLDS`), so a client
+    /// can pick a registry release the host runs before downloading it. Empty when the host
+    /// runs no bots; absent from hosts before zaun-host 0.8.2.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub worlds: Vec<String>,
 }

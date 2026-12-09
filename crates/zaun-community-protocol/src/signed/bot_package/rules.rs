@@ -54,6 +54,8 @@ pub fn valid_version(version: &str) -> bool {
 
 /// The `zaun:bot` worlds a host built from this crate runs; a package for any other is
 /// refused at install and update (it could never load). Kept equal to the bot runtime's list.
+/// The 0.x worlds are frozen: no new 0.x world is made (ADR-0021). From 1.0 the list names
+/// the newest 1.x world only; see [`runs_on`].
 pub const SUPPORTED_WORLDS: &[&str] = &[
     "zaun:bot/bot@0.1.0",
     "zaun:bot/bot@0.2.0",
@@ -70,6 +72,46 @@ pub const REVIEW_WORLDS: &[&str] = &[
     "zaun:bot/bot@0.5.0",
     "zaun:bot/bot@0.6.0",
 ];
+
+/// `(major, minor)` of a `zaun:bot/bot@<semver>` world; `None` for anything else.
+#[must_use]
+pub fn world_line(world: &str) -> Option<(u64, u64)> {
+    let ([major, minor, _], _) = split(world.strip_prefix("zaun:bot/bot@")?)?;
+    Some((major, minor))
+}
+
+/// Whether a host whose worlds are `host` runs a package whose header names `world`
+/// (ADR-0021). The 0.x worlds are frozen and named one by one. From 1.0 a world grows
+/// additively within its major version: a 1.x header names the oldest 1.x world that has
+/// everything the component imports, and a host that lists `zaun:bot/bot@1.N.0` runs every
+/// `1.m` with `m ≤ N` (wasmtime links a `1.m` import to the host's `1.N` definition; the
+/// runtime's link check confirms it at load).
+#[must_use]
+pub fn runs_on(host: &[&str], world: &str) -> bool {
+    if host.contains(&world) {
+        return true;
+    }
+    match world_line(world) {
+        Some((major, minor)) if major >= 1 => host
+            .iter()
+            .filter_map(|w| world_line(w))
+            .any(|(m, n)| m == major && n >= minor),
+        _ => false,
+    }
+}
+
+/// [`runs_on`] this host's [`SUPPORTED_WORLDS`].
+#[must_use]
+pub fn host_runs(world: &str) -> bool {
+    runs_on(SUPPORTED_WORLDS, world)
+}
+
+/// Whether a bot built for `world` exports `on-review` (§8.13 "Review"): the
+/// [`REVIEW_WORLDS`], and every world from 1.0 on.
+#[must_use]
+pub fn reviews(world: &str) -> bool {
+    REVIEW_WORLDS.contains(&world) || world_line(world).is_some_and(|(major, _)| major >= 1)
+}
 
 /// `zaun:bot/bot@<semver>`, ≤ 64 bytes.
 #[must_use]
@@ -116,5 +158,32 @@ fn pre_cmp(a: &str, b: &str) -> Ordering {
         if order != Ordering::Equal {
             return order;
         }
+    }
+}
+
+#[cfg(test)]
+mod world_tests {
+    use super::*;
+
+    #[test]
+    fn zero_x_worlds_are_named_one_by_one_and_one_x_by_line() {
+        let host = [
+            "zaun:bot/bot@0.5.0",
+            "zaun:bot/bot@0.6.0",
+            "zaun:bot/bot@1.4.0",
+        ];
+        assert!(runs_on(&host, "zaun:bot/bot@0.6.0"));
+        assert!(!runs_on(&host, "zaun:bot/bot@0.7.0"));
+        assert!(!runs_on(&host, "zaun:bot/bot@0.4.0"));
+        // A 1.x header names the oldest 1.x world with everything the bot uses.
+        assert!(runs_on(&host, "zaun:bot/bot@1.0.0"));
+        assert!(runs_on(&host, "zaun:bot/bot@1.4.0"));
+        assert!(!runs_on(&host, "zaun:bot/bot@1.5.0"));
+        assert!(!runs_on(&host, "zaun:bot/bot@2.0.0"));
+        assert!(!runs_on(&host, "zaun:bot/other@1.0.0"));
+        assert_eq!(world_line("zaun:bot/bot@1.4.0"), Some((1, 4)));
+        assert_eq!(world_line("zaun:bot/bot@x"), None);
+        assert!(reviews("zaun:bot/bot@1.0.0") && reviews("zaun:bot/bot@0.4.0"));
+        assert!(!reviews("zaun:bot/bot@0.3.0"));
     }
 }

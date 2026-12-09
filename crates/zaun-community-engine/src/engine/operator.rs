@@ -124,6 +124,7 @@ impl Engine {
                 }
                 OperatorBotOp::List => to_json(&Bots {
                     bots: bots::list(ctx.tx, c)?.iter().map(owner).collect(),
+                    worlds: svc::worlds(true),
                 })?,
                 OperatorBotOp::Info(bot) => to_json(&owner(&svc::found(ctx, c, bot)?))?,
             })

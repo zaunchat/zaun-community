@@ -88,6 +88,9 @@ impl EngineBotControl {
                 extra.insert("version".into(), json!(got.release.version.to_string()));
                 extra.insert("mark".into(), json!(got.source.kind));
                 extra.insert("advisories".into(), json!(got.advisories));
+                if !got.notes.is_empty() {
+                    extra.insert("notes".into(), json!(got.notes));
+                }
                 if let Some(y) = &got.release.yanked {
                     extra.insert("yanked".into(), json!(y.to_string()));
                 }

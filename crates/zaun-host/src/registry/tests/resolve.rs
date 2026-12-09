@@ -363,3 +363,63 @@ fn a_key_change_is_never_an_update() {
             .contains("needs a new install")
     );
 }
+
+#[test]
+fn a_release_for_a_newer_host_gives_way_to_one_this_host_runs() {
+    let root = tmp("resolve-newer-world");
+    let reg = Reg::new(&root, "acme");
+    let p3 = package_for(
+        APP,
+        "2.0.0",
+        &reg.publisher,
+        json!({}),
+        "zaun:bot/bot@0.7.0",
+    );
+    let p2 = package(APP, "1.1.0", &reg.publisher, json!({}));
+    let p1 = package(APP, "1.0.0", &reg.publisher, json!({}));
+    let bot = Bot {
+        app_id: APP.into(),
+        releases: vec![
+            (release(APP, &p3), p3),
+            (release(APP, &p2), p2.clone()),
+            (release(APP, &p1), p1),
+        ],
+    };
+    reg.publish(std::slice::from_ref(&bot), NOW, NOW, &json!({}));
+    let c = client(
+        &[&reg],
+        BuiltinKeys::default(),
+        &root.join("seen.json"),
+        NOW,
+    );
+    // The newest release this host runs installs, and the operator is told why.
+    let got = resolve::install(&c, &want(None), None).unwrap();
+    assert_eq!(got.release.version.as_str(), "1.1.0");
+    assert_eq!(got.package, p2);
+    assert_eq!(
+        got.notes,
+        [
+            "org.acme.ping 2.0.0 is built for zaun:bot/bot@0.7.0; this host runs \
+             zaun:bot/bot@0.1.0 to 0.6.0: it needs a newer zaun-host; using 1.1.0"
+        ]
+    );
+    // Named, it is refused before anything is downloaded.
+    let e = resolve::install(&c, &want(Some("2.0.0")), None).unwrap_err();
+    assert!(e.contains("it needs a newer zaun-host"), "{e}");
+    // An update goes as far as this host runs, and no further.
+    let source = Some(c.registries.source(&c.registries.list()[0]));
+    let old = hosted(
+        APP,
+        "1.0.0",
+        &reg.publisher,
+        json!({}),
+        source.clone(),
+        None,
+    );
+    let up = resolve::update(&c, &old).unwrap();
+    assert_eq!(up.release.version.as_str(), "1.1.0");
+    assert_eq!(up.notes.len(), 1);
+    let current = hosted(APP, "1.1.0", &reg.publisher, json!({}), source, None);
+    let e = resolve::update(&c, &current).unwrap_err();
+    assert!(e.contains("no other release of it runs here"), "{e}");
+}

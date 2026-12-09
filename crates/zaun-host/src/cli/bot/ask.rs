@@ -105,6 +105,15 @@ fn describe(inspected: &Value) {
     if let Some(sha3) = text("sha3_hex") {
         say!("SHA3-256 {sha3}");
     }
+    for n in inspected
+        .get("notes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        say!("Note: {n}");
+    }
     for a in inspected
         .get("advisories")
         .and_then(Value::as_array)

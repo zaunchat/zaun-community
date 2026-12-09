@@ -176,12 +176,32 @@ fn one(
         }
     }
     let pre = card.version.contains('-');
-    let Some(rel) = release::bot(c, &card.app_id).and_then(|b| release::newest(b, pre)) else {
+    let Some(newest) = release::bot(c, &card.app_id).and_then(|b| release::newest(b, pre)) else {
         return;
     };
-    if compare_versions(rel.version.as_str(), &card.version) != Some(Ordering::Greater) {
+    if compare_versions(newest.version.as_str(), &card.version) != Some(Ordering::Greater) {
         return;
     }
+    // A newer release built for a world this host does not run is no update here; an older
+    // one it runs may be (ADR-0021).
+    let older;
+    let rel = if release::runs(newest) {
+        newest
+    } else {
+        out.notes.push(release::too_new(&card.app_id, newest));
+        let releases = match client.history(r, c, &card.app_id) {
+            Ok(h) => h.releases,
+            Err(e) => {
+                out.notes.push(e);
+                return;
+            }
+        };
+        older = release::newest_runnable(c, &releases, pre, Some(&card.version)).cloned();
+        match &older {
+            Some(o) => o,
+            None => return,
+        }
+    };
     let grants = Grants {
         permissions: card.permissions,
         capabilities: card.capabilities.clone(),

@@ -500,6 +500,55 @@ fn the_operator_installs_within_the_ceiling() {
 }
 
 #[test]
+fn a_host_upgrade_starts_crashed_bots_again() {
+    let (mut net, _files) = net(dev_policy());
+    let f = community(&mut net, "revive", 0);
+    let c = f.owner.community.unwrap();
+    // The first start of a host records its version.
+    assert!(net.engine.revive_bots_at("1.0.0").send.is_empty());
+    let pkg = package(
+        "org.example.rv",
+        "1.0.0",
+        None,
+        &manifest("org.example.rv", "1.0.0", SEND, json!({})),
+    );
+    let install = OperatorBotOp::Install {
+        package: pkg,
+        source: None,
+        grants: None,
+        role_position: None,
+    };
+    let id = bot_id(&net.engine.operator_bot(c, install).0.unwrap());
+    let state = |net: &mut support::Net| {
+        net.engine
+            .operator_bot(c, OperatorBotOp::Info(id))
+            .0
+            .unwrap()["state"]
+            .clone()
+    };
+    let starts = |net: &mut support::Net| net.engine.hosted_bots().iter().any(|l| l.bot_id == id);
+    net.engine.bot_crashed(id);
+    assert_eq!(state(&mut net), "crashed");
+    // A restart of the same version leaves it stopped.
+    net.engine.revive_bots_at("1.0.0");
+    assert_eq!(state(&mut net), "crashed");
+    assert!(!starts(&mut net));
+    // Another version starts it again; `hosted_bots` makes the load, not the revival.
+    let fx = net.engine.revive_bots_at("1.1.0");
+    assert!(
+        !fx.control
+            .iter()
+            .any(|x| matches!(x, Control::Bot(BotEffect::Load(_))))
+    );
+    assert_eq!(state(&mut net), "enabled");
+    assert!(starts(&mut net));
+    // Once per version: a bot that crashes again stays crashed.
+    net.engine.bot_crashed(id);
+    net.engine.revive_bots_at("1.1.0");
+    assert_eq!(state(&mut net), "crashed");
+}
+
+#[test]
 fn packages_for_a_world_the_host_cannot_run_are_refused() {
     let (mut net, files) = net(dev_policy());
     let mut f = community(&mut net, "worlds", 0);
@@ -527,9 +576,23 @@ fn packages_for_a_world_the_host_cannot_run_are_refused() {
         } else {
             assert_eq!(code(&answer), "BAD_REQUEST", "{world}");
             assert_eq!(answer["error"]["field"], "world", "{answer}");
+            // The message says what the package needs and what this host runs (ADR-0021).
+            let text = answer["error"]["message"].as_str().unwrap_or_default();
+            let runs = "this host runs zaun:bot/bot@0.1.0 to 0.6.0";
+            assert_eq!(text, format!("built for {world}; {runs}"), "{answer}");
         }
     }
     bot_kit::WORLD.with(|w| *w.borrow_mut() = "zaun:bot/bot@0.1.0".to_owned());
+    // `bot.list` says which worlds the host runs, so a client picks a release before it
+    // downloads one.
+    let listed = ok(&f.owner.call(&mut net, "bot.list", None, json!({})));
+    let worlds: Vec<&str> = listed["worlds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(worlds, zaun_community_protocol::signed::SUPPORTED_WORLDS);
 }
 
 #[test]

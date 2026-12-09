@@ -2,9 +2,11 @@
 //! (`integration.md` section 4, steps 4 to 6 and 8).
 
 use zaun_community_protocol::crypto::content_hash;
-use zaun_community_protocol::signed::{SUPPORTED_WORLDS, parse_package, verify_package};
+use zaun_community_protocol::signed::{
+    SUPPORTED_WORLDS, compare_versions, host_runs, parse_package, verify_package,
+};
 use zaun_registry::signing::VerifiedCatalog;
-use zaun_registry::spec::{AppId, CatalogBot, CatalogRelease, KeyId, Sha3Hex, Version};
+use zaun_registry::spec::{AppId, CatalogBot, CatalogRelease, Channel, KeyId, Sha3Hex, Version};
 
 /// The advisories of `catalog` that cover `version` of `app_id` and are not withdrawn, as
 /// `ID (severity): summary` lines.
@@ -50,6 +52,46 @@ pub fn newest(bot: &CatalogBot, prerelease: bool) -> Option<&CatalogRelease> {
     pre.or(bot.latest.stable.as_ref())
 }
 
+/// Whether this host runs the world `r` is built for.
+#[must_use]
+pub fn runs(r: &CatalogRelease) -> bool {
+    host_runs(r.world.as_str())
+}
+
+/// Why `r` cannot run here: the world it needs and the worlds this host runs (ADR-0021).
+#[must_use]
+pub fn too_new(app_id: &str, r: &CatalogRelease) -> String {
+    let first = SUPPORTED_WORLDS.first().copied().unwrap_or_default();
+    let last = SUPPORTED_WORLDS.last().copied().unwrap_or_default();
+    let last = last.strip_prefix("zaun:bot/bot@").unwrap_or(last);
+    format!(
+        "{app_id} {} is built for {}; this host runs {first} to {last}: it needs a newer zaun-host",
+        r.version, r.world
+    )
+}
+
+/// The newest of `releases` this host may install without asking (ADR-0021): built for a
+/// world it runs, not yanked, not signed by a revoked key, stable unless `prerelease`, and
+/// higher than `above` when given. For when the newest release needs a newer host.
+#[must_use]
+pub fn newest_runnable<'r>(
+    catalog: &VerifiedCatalog,
+    releases: &'r [CatalogRelease],
+    prerelease: bool,
+    above: Option<&str>,
+) -> Option<&'r CatalogRelease> {
+    releases
+        .iter()
+        .filter(|r| runs(r) && r.yanked.is_none() && !revoked(catalog, &r.key))
+        .filter(|r| prerelease || r.channel == Channel::Stable)
+        .filter(|r| {
+            above.is_none_or(|v| {
+                compare_versions(r.version.as_str(), v) == Some(std::cmp::Ordering::Greater)
+            })
+        })
+        .max_by(|a, b| a.version.precedence(&b.version))
+}
+
 /// Refuses a release the host must not run: a revoked key, a world this host does not run,
 /// manifest members it does not know, or a yank that was not named and confirmed.
 ///
@@ -67,12 +109,8 @@ pub fn refuse(
             "{at} is signed by a key the registry revoked; it cannot be installed"
         ));
     }
-    if !SUPPORTED_WORLDS.contains(&r.world.as_str()) {
-        return Err(format!(
-            "{at} is built for {}; this host runs {}",
-            r.world,
-            SUPPORTED_WORLDS.join(" and ")
-        ));
+    if !runs(r) {
+        return Err(too_new(app_id, r));
     }
     let unknown = r.manifest.unknown_members();
     if !unknown.is_empty() {

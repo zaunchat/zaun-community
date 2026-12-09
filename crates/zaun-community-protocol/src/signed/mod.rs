@@ -27,8 +27,8 @@ mod validity;
 pub use bot_package::{
     APP_ID_MAX, BotPackage, PACKAGE_FORMAT, PACKAGE_MAGIC, PACKAGE_VERSION, PackageError,
     ParsedPackage, REVIEW_WORLDS, SUPPORTED_WORLDS, VERSION_MAX, VerifiedPackage, WORLD_MAX,
-    compare_versions, parse_package, valid_app_id, valid_version, valid_world, verify_package,
-    write_package, write_unsigned_package,
+    compare_versions, host_runs, parse_package, reviews, runs_on, valid_app_id, valid_version,
+    valid_world, verify_package, world_line, write_package, write_unsigned_package,
 };
 pub use delegation::{HostDelegation, Scopes};
 pub use descriptor::{

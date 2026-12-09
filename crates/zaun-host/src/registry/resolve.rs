@@ -40,6 +40,8 @@ pub struct Resolved {
     pub package: Vec<u8>,
     /// Advisories that cover the release.
     pub advisories: Vec<String>,
+    /// What the operator should know: a newer release this host cannot run was passed over.
+    pub notes: Vec<String>,
 }
 
 /// The one registry that lists `want.app_id` (or the one named), with its verified catalog.
@@ -122,16 +124,64 @@ pub fn install(
 ) -> Result<Resolved, String> {
     let (r, catalog) = registry_for(client, want)?;
     catalog.installable().map_err(|d| say(&d))?;
+    let mut notes = Vec::new();
     let rel = match &want.version {
         Some(v) => named(client, r, &catalog, &want.app_id, v)?,
-        None => release::bot(&catalog, &want.app_id)
-            .and_then(|b| release::newest(b, want.prerelease))
-            .cloned()
-            .ok_or_else(|| format!("{} has no release to install", want.app_id))?,
+        None => {
+            let newest = release::bot(&catalog, &want.app_id)
+                .and_then(|b| release::newest(b, want.prerelease))
+                .cloned()
+                .ok_or_else(|| format!("{} has no release to install", want.app_id))?;
+            let (rel, note) = runnable(
+                client,
+                r,
+                &catalog,
+                &want.app_id,
+                newest,
+                want.prerelease,
+                None,
+            )?;
+            notes.extend(note);
+            rel
+        }
     };
     let confirmed = want.yank_confirmed && want.version.is_some();
     release::refuse(&catalog, &want.app_id, &rel, confirmed)?;
-    finish(client, r, &catalog, &want.app_id, rel, cached)
+    let mut got = finish(client, r, &catalog, &want.app_id, rel, cached)?;
+    got.notes = notes;
+    Ok(got)
+}
+
+/// `newest` when this host runs its world; else the newest release from the verified
+/// history that it runs (higher than `above`), with a note naming what was passed over
+/// (ADR-0021). Refused, before any download, when there is none.
+fn runnable(
+    client: &RegistryClient,
+    r: &Registry,
+    catalog: &VerifiedCatalog,
+    app_id: &str,
+    newest: CatalogRelease,
+    prerelease: bool,
+    above: Option<&str>,
+) -> Result<(CatalogRelease, Option<String>), String> {
+    if release::runs(&newest) {
+        return Ok((newest, None));
+    }
+    let history = client.history(r, catalog, app_id)?;
+    match release::newest_runnable(catalog, &history.releases, prerelease, above) {
+        Some(older) => {
+            let note = format!(
+                "{}; using {}",
+                release::too_new(app_id, &newest),
+                older.version
+            );
+            Ok((older.clone(), Some(note)))
+        }
+        None => Err(format!(
+            "{}, and no other release of it runs here",
+            release::too_new(app_id, &newest)
+        )),
+    }
 }
 
 /// Downloads and checks `rel`, then builds the answer.
@@ -161,6 +211,7 @@ fn finish(
         registry: r.name.clone(),
         source: client.registries.source(r),
         advisories: release::advisories(catalog, &app, &rel.version),
+        notes: Vec::new(),
         release: rel,
         package,
     })
@@ -209,13 +260,15 @@ pub fn update(client: &RegistryClient, bot: &HostedBot) -> Result<Resolved, Stri
     let catalog = client.catalog(r)?;
     catalog.installable().map_err(|d| say(&d))?;
     let pre = bot.card.version.contains('-');
-    let rel = release::bot(&catalog, app_id)
+    let newest = release::bot(&catalog, app_id)
         .and_then(|b| release::newest(b, pre))
         .cloned()
         .ok_or_else(|| format!("registry \"{}\" does not list {app_id}", r.name))?;
-    if compare_versions(rel.version.as_str(), &bot.card.version) != Some(Ordering::Greater) {
+    if compare_versions(newest.version.as_str(), &bot.card.version) != Some(Ordering::Greater) {
         return Err(format!("{app_id} {} is up to date", bot.card.version));
     }
+    let installed = Some(bot.card.version.as_str());
+    let (rel, note) = runnable(client, r, &catalog, app_id, newest, pre, installed)?;
     if rel.key_changed {
         return Err(format!(
             "{app_id} {} is signed by a new key; it needs a new install, not an update",
@@ -229,5 +282,7 @@ pub fn update(client: &RegistryClient, bot: &HostedBot) -> Result<Resolved, Stri
         ));
     }
     release::refuse(&catalog, app_id, &rel, false)?;
-    finish(client, r, &catalog, app_id, rel, None)
+    let mut got = finish(client, r, &catalog, app_id, rel, None)?;
+    got.notes.extend(note);
+    Ok(got)
 }

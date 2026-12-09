@@ -25,6 +25,11 @@ pub trait Core {
     fn hosted_bots(&mut self) -> Vec<BotLoad> {
         Vec::new()
     }
+    /// After a host upgrade, crashed hosted bots run again (ADR-0021); before
+    /// [`Self::hosted_bots`], which loads them.
+    fn revive_bots(&mut self) -> Effects {
+        Effects::default()
+    }
     /// A hosted bot crashed too often.
     fn bot_crashed(&mut self, _bot: BotId) -> Effects {
         Effects::default()
@@ -67,6 +72,10 @@ impl Core for Engine {
 
     fn hosted_bots(&mut self) -> Vec<BotLoad> {
         Engine::hosted_bots(self)
+    }
+
+    fn revive_bots(&mut self) -> Effects {
+        Engine::revive_bots(self)
     }
 
     fn bot_crashed(&mut self, bot: BotId) -> Effects {

@@ -17,5 +17,6 @@ pub(crate) fn list(ctx: &mut Ctx<'_>) -> Handled {
     let policy = ctx.host.bots.as_ref();
     ok(&Bots {
         bots: rows.iter().map(|r| card_for(r, policy, owner)).collect(),
+        worlds: super::package::worlds(policy.is_some()),
     })
 }

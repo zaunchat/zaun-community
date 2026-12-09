@@ -9,7 +9,7 @@ use rusqlite::Connection;
 use zaun_community_protocol::command::object::{BotKind, BotState};
 use zaun_community_protocol::crypto::content_hash;
 use zaun_community_protocol::ids::CommunityId;
-use zaun_community_protocol::signed::{SUPPORTED_WORLDS, parse_package, verify_package};
+use zaun_community_protocol::signed::{host_runs, parse_package, verify_package};
 
 use crate::bot_policy::{BotPolicy, InstallPolicy};
 use crate::repo::bots::{self, BotRow};
@@ -42,7 +42,7 @@ fn admits(
     Ok(allowed
         && v.header.app_id == row.app_id
         && v.publisher == row.publisher
-        && SUPPORTED_WORLDS.contains(&v.header.world.as_str()))
+        && host_runs(&v.header.world))
 }
 
 /// Clears every bot source of community `c` and checks its hosted packages again. `policy`

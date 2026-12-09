@@ -107,6 +107,41 @@ pub(crate) fn crashed(
     Ok(())
 }
 
+/// The host was upgraded (to `version`) since `row` crashed: it runs again, announced, with a
+/// note in its log (ADR-0021 §5). A load failure under the old host becomes `crashed`, and the
+/// upgrade that fixes it would otherwise leave it stopped. The caller loads it.
+///
+/// # Errors
+/// SQLite and serialisation errors.
+pub(crate) fn revive(
+    ctx: &mut Ctx<'_>,
+    c: CommunityId,
+    mut row: BotRow,
+    version: &str,
+) -> Result<(), ServiceError> {
+    if row.state != BotState::Crashed || row.kind != BotKind::Hosted {
+        return Ok(());
+    }
+    row.state = if row.pending_sha3.is_some() {
+        BotState::PendingApproval
+    } else {
+        BotState::Enabled
+    };
+    bots::save(ctx.tx, c, &row)?;
+    announce(ctx, &row)?;
+    announce_commands(ctx, c, &row, true)?;
+    let text = format!("started again: the host was upgraded to {version}");
+    crate::service::bots::logs::note(ctx, c, row.bot_id, LogKind::Enabled, LogLevel::Info, &text)?;
+    ctx.audit(
+        "bot.enable",
+        ("member", Some(row.member_id.as_bytes().to_vec())),
+        None,
+        None,
+        &json!({}),
+    )?;
+    Ok(())
+}
+
 /// A bot member was kicked or banned: a hosted bot is disabled and stopped.
 ///
 /// # Errors

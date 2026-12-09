@@ -131,15 +131,17 @@ fn run_job<C: Core>(core: &mut C, job: AdminJob) -> Effects {
             core.bot_logs(&lines);
             Effects::default()
         }
-        // The bot runtime is listening: start every hosted bot (ADR-0019).
-        AdminJob::LoadHosted => Effects {
-            send: Vec::new(),
-            control: core
-                .hosted_bots()
-                .into_iter()
-                .map(|l| Control::Bot(BotEffect::Load(Box::new(l))))
-                .collect(),
-        },
+        // The bot runtime is listening: start every hosted bot (ADR-0019), after starting
+        // again those a host upgrade may have fixed (ADR-0021).
+        AdminJob::LoadHosted => {
+            let mut fx = core.revive_bots();
+            fx.control.extend(
+                core.hosted_bots()
+                    .into_iter()
+                    .map(|l| Control::Bot(BotEffect::Load(Box::new(l)))),
+            );
+            fx
+        }
         AdminJob::Operator {
             community,
             op,

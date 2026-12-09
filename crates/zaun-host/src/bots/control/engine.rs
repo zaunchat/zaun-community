@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use zaun_community_engine::OperatorBotOp;
 use zaun_community_engine::bot_policy::BotPolicy;
 use zaun_community_protocol::ids::{BotId, CommunityId};
-use zaun_community_protocol::signed::{SUPPORTED_WORLDS, parse_package, verify_package};
+use zaun_community_protocol::signed::{SUPPORTED_WORLDS, host_runs, parse_package, verify_package};
 
 use crate::registry::RegistryClient;
 use crate::runtime::AdminJob;
@@ -84,9 +84,9 @@ impl EngineBotControl {
             .and_then(|p| verify_package(p, self.allow_unsigned))
             .map_err(|e| refuse(format!("not a valid package: {e}")))?;
         let world = &verified.header.world;
-        if !SUPPORTED_WORLDS.contains(&world.as_str()) {
+        if !host_runs(world) {
             return Err(refuse(format!(
-                "the package is built for {world}; this host runs {}",
+                "the package is built for {world}; this host runs {}: it needs a newer zaun-host",
                 SUPPORTED_WORLDS.join(", ")
             )));
         }

@@ -99,3 +99,55 @@ fn updates_advisories_yanks_and_revoked_keys_are_reported() {
     assert_eq!(daily[0].yanked, None);
     assert_eq!(daily[0].advisories.len(), 1);
 }
+
+#[test]
+fn an_update_for_a_newer_host_is_a_note_not_an_update() {
+    let root = tmp("check-newer-world");
+    let reg = Reg::new(&root, "acme");
+    let p3 = super::super::test_kit::package_for(
+        APP,
+        "2.0.0",
+        &reg.publisher,
+        json!({}),
+        "zaun:bot/bot@0.7.0",
+    );
+    let p2 = package(APP, "1.1.0", &reg.publisher, json!({}));
+    let bot = Bot {
+        app_id: APP.into(),
+        releases: vec![(release(APP, &p3), p3), (release(APP, &p2), p2)],
+    };
+    reg.publish(std::slice::from_ref(&bot), NOW, NOW, &json!({}));
+    let c = client(
+        &[&reg],
+        BuiltinKeys::default(),
+        &root.join("seen.json"),
+        NOW,
+    );
+    let source = Some(c.registries.source(&c.registries.list()[0]));
+    let bots = [
+        hosted(
+            APP,
+            "1.0.0",
+            &reg.publisher,
+            json!({}),
+            source.clone(),
+            None,
+        ),
+        hosted(APP, "1.1.0", &reg.publisher, json!({}), source, None),
+    ];
+    let reports = check(&c, &BotPolicy::default(), &bots, false);
+    let needs = "2.0.0 is built for zaun:bot/bot@0.7.0";
+    // 1.0.0 may go to 1.1.0, which this host runs; 1.1.0 has nowhere to go here.
+    assert_eq!(reports[0].update.as_ref().unwrap().version, "1.1.0");
+    assert!(
+        reports[0].notes[0].contains(needs),
+        "{:?}",
+        reports[0].notes
+    );
+    assert!(reports[1].update.is_none());
+    assert!(
+        reports[1].notes[0].contains(needs),
+        "{:?}",
+        reports[1].notes
+    );
+}
