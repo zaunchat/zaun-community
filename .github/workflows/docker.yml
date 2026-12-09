@@ -1,18 +1,23 @@
 # The zaun-host container image (deploy/Dockerfile, Alpine + static musl), built natively
-# for amd64 and arm64 and published to ghcr.io/zaunchat/zaun-host from main and from tags.
-# A `v*` tag is also the release: the static binaries are taken from the image just built and
-# smoke-tested (one build per architecture, not a second one for the binaries), packaged with
-# their SHA-256 sums, and published as a GitHub release.
+# for amd64 and arm64 and published to ghcr.io/zaunchat/zaun-host from main (`edge`, `sha-…`).
+#
+# A release (release.yml) calls this workflow with the commit and its tag: the static binaries
+# are taken from the image just built and smoke-tested (one build per architecture, not a
+# second one for the binaries) and packaged with their SHA-256 sums for release.yml to publish.
+# A dev release's build writes its version (0.8.1-dev.42) into the manifests first, so the
+# binary says what it is; its image is tagged with that version only. A stable release's image
+# gets the version, major.minor, `latest` and the release commit's `sha-…`. A tag pushed by hand
+# builds nothing.
 #
 # Pull requests build and smoke-test it without publishing, when they change what the image is
 # made from beyond the Rust code CI already tests: deploy/, the dependencies (Cargo.lock: a new
-# crate may not build for musl) or this workflow.
+# crate may not build for musl) or this workflow. Run by hand, it also packages the binaries
+# (kept as the run's artifacts) without releasing.
 name: Docker image
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
     paths:
       - deploy/**
@@ -20,18 +25,38 @@ on:
       - .dockerignore
       - .github/workflows/docker.yml
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      sha:
+        description: The commit to build (a stable release's tagged commit)
+        type: string
+        required: true
+      tag:
+        description: The release's tag (v0.8.1, v0.8.1-dev.42); names the archives and the image
+        type: string
+        required: true
+      channel:
+        description: dev or stable
+        type: string
+        required: true
 
 permissions:
   contents: read
 
-# A newer push replaces a running build; a tag's run (a release) is never cancelled.
+# A newer push replaces a running build. A release's build is never cancelled, and has a group
+# of its own (main's pushes don't cancel it, nor it them).
 concurrency:
-  group: docker-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  group: docker-${{ inputs.tag || github.ref }}
+  cancel-in-progress: ${{ inputs.tag == '' && !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/zaun-host
   PUBLISH: ${{ github.event_name != 'pull_request' }}
+  # Set when release.yml calls this workflow (empty otherwise).
+  RELEASE_TAG: ${{ inputs.tag }}
+  # The caches are saved from main's own builds only: a release (whose github.ref is main too)
+  # restores them and saves nothing, or every dev version's Cargo.lock would add a cache entry.
+  SAVE_CACHE: ${{ github.ref == 'refs/heads/main' && !inputs.tag }}
 
 jobs:
   build:
@@ -49,6 +74,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.sha }}
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         id: buildx
@@ -57,17 +83,19 @@ jobs:
       # runner's builder, so every build compiled every dependency again (about 6 of its
       # 17–21 min). They are kept in the Actions cache and put back into the builder before
       # the build: dependencies compile again only when Cargo.lock, the toolchain or the
-      # Dockerfile change. Saved from main only; pull requests and tags restore main's.
+      # Dockerfile change. Saved from main only; pull requests and releases restore main's.
       - name: Cargo cache (main saves it)
-        if: github.ref == 'refs/heads/main'
+        if: env.SAVE_CACHE == 'true'
         id: cargo-main
+        # zizmor: ignore[cache-poisoning] written by main's own pushes only (SAVE_CACHE), which
+        # a pull request can't reach; a release restores it.
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: docker-cargo
           key: docker-cargo-${{ matrix.slug }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'deploy/Dockerfile') }}
           restore-keys: docker-cargo-${{ matrix.slug }}-
       - name: Cargo cache (restored only)
-        if: github.ref != 'refs/heads/main'
+        if: env.SAVE_CACHE != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: docker-cargo
@@ -84,7 +112,20 @@ jobs:
               "docker-cargo/target": "/src/target"
             }
           # Taken back out only where it is saved: on main, when the key changed.
-          skip-extraction: ${{ github.ref != 'refs/heads/main' || steps.cargo-main.outputs.cache-hit == 'true' }}
+          skip-extraction: ${{ env.SAVE_CACHE != 'true' || steps.cargo-main.outputs.cache-hit == 'true' }}
+
+      # A dev release builds the version release.yml chose (written for this build only, never
+      # committed; after the cache key above, which follows the committed Cargo.lock). A stable
+      # release's tag already has it.
+      - name: Set the dev version
+        if: inputs.channel == 'dev'
+        uses: zaunchat/.github/actions/release-version@7e18966022684ac22b5a7d15a6430a4eac0f4b74 # master
+        with:
+          mode: set
+          tag-prefix: v
+          files: Cargo.toml#workspace.package
+          version: ${{ inputs.tag }}
+          apply: "true"
 
       - name: Build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -95,14 +136,21 @@ jobs:
           load: true
           tags: zaun-host:smoke
           cache-from: type=gha,scope=${{ matrix.slug }}
-          # Written from main only: other refs read main's layers and add none of their own.
-          cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope={0}', matrix.slug) || '' }}
+          # Written from main only: other refs and releases read main's layers and add none of
+          # their own.
+          cache-to: ${{ env.SAVE_CACHE == 'true' && format('type=gha,mode=max,scope={0}', matrix.slug) || '' }}
 
       # Offline only: the container gets no network, so nothing reaches a SimpleX server.
+      # A release's binary must say the release's version.
       - name: Smoke test
         run: |
           docker image inspect zaun-host:smoke --format 'size: {{.Size}} bytes'
-          docker run --rm --network none zaun-host:smoke version
+          version=$(docker run --rm --network none zaun-host:smoke version)
+          echo "$version"
+          if [ -n "$RELEASE_TAG" ] && ! grep -qxF "zaun-host ${RELEASE_TAG#v}" <<< "$version"; then
+            echo "::error::the binary says \"$version\", the release is ${RELEASE_TAG#v}"
+            exit 1
+          fi
           docker volume create zaun-smoke
           docker run --rm --network none -v zaun-smoke:/var/lib/zaun-host zaun-host:smoke init
           docker run --rm --network none -v zaun-smoke:/var/lib/zaun-host zaun-host:smoke status
@@ -111,15 +159,17 @@ jobs:
 
       # The release's binary is the image's: the same build, smoke-tested above.
       - name: Package the binary
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        if: env.RELEASE_TAG != '' || github.event_name == 'workflow_dispatch'
         env:
           ARCH: ${{ matrix.arch }}
+          # The release's tag, or the ref of a run by hand.
+          NAME: ${{ inputs.tag || github.ref_name }}
         run: |
           mkdir -p out
           id=$(docker create zaun-host:smoke)
           docker cp "$id:/usr/local/bin/zaun-host" out/zaun-host
           docker rm "$id"
-          name="zaun-host-${GITHUB_REF_NAME//\//-}-${ARCH}-linux-musl"
+          name="zaun-host-${NAME//\//-}-${ARCH}-linux-musl"
           file out/zaun-host
           ./out/zaun-host version
           mkdir -p "dist/$name"
@@ -128,7 +178,7 @@ jobs:
           (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        if: env.RELEASE_TAG != '' || github.event_name == 'workflow_dispatch'
         with:
           name: zaun-host-${{ matrix.arch }}
           path: |
@@ -193,6 +243,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
+        if: env.RELEASE_TAG == ''
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
@@ -202,6 +253,28 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+      # A release's tags come from its tag, not from github.ref (main, for release.yml): the
+      # version (0.8.1, 0.8.1-dev.42) and, for a stable release only, major.minor (semver leaves
+      # it out for a prerelease), `latest` and the release commit's sha-… (a dev build's commit
+      # already has main's image under its sha-…).
+      - name: The release commit's short sha
+        id: commit
+        if: inputs.channel == 'stable'
+        env:
+          SHA: ${{ inputs.sha }}
+        run: echo "short=${SHA::7}" >> "$GITHUB_OUTPUT"
+      - id: meta-release
+        if: env.RELEASE_TAG != ''
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}},value=${{ inputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag }}
+            type=raw,value=latest,enable=${{ inputs.channel == 'stable' }}
+            type=raw,value=sha-${{ steps.commit.outputs.short }},enable=${{ inputs.channel == 'stable' }}
+      # Both metadata steps export DOCKER_METADATA_OUTPUT_*: the one that ran is read.
       - name: Create the manifest list
         working-directory: ${{ runner.temp }}/digests
         run: |
@@ -216,30 +289,5 @@ jobs:
           docker buildx imagetools create "${tags[@]}" "${images[@]}"
       - name: Inspect
         env:
-          VERSION: ${{ steps.meta.outputs.version }}
+          VERSION: ${{ steps.meta.outputs.version || steps.meta-release.outputs.version }}
         run: docker buildx imagetools inspect "$IMAGE:$VERSION"
-
-  release:
-    name: GitHub release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write # create the release and upload its assets
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: dist
-          pattern: zaun-host-*
-          merge-multiple: true
-      - name: Create the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          prerelease=""
-          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes $prerelease \
-            --title "zaun-host $GITHUB_REF_NAME"
