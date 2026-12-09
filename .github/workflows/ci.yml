@@ -14,64 +14,150 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Rust caches are saved from main only: a pull request restores main's and saves nothing, so
-# Dependabot's branches can't push main's caches out of the repository's 10 GB.
+# Compiled crates are shared through sccache on Cloudflare R2 (zaunchat/.github's rust-cache-r2,
+# whose bucket drops every object a week after it was written); nothing here uses GitHub's
+# cache. Without the R2 secrets (a fork's pull request, Dependabot) the jobs build from nothing.
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   RUST_BACKTRACE: "1"
 
 jobs:
-  fmt:
-    name: Format
+  # Which parts of the tree a push or pull request touches, so a job its files cannot affect is
+  # skipped (a skipped job counts as passed: CI still succeeds and release.yml still runs).
+  # A push to main is compared with the last commit CI passed on main, not the previous push,
+  # so a cancelled or failed run's changes are tested again. Nothing skips for a file this does
+  # not know, a change to this workflow, a run by hand or a diff it cannot read.
+  changes:
+    name: Changes
+    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read # the last green CI run on main
+    outputs:
+      rust: ${{ steps.paths.outputs.rust }}
+      live: ${{ steps.paths.outputs.live }}
+      shell: ${{ steps.paths.outputs.shell }}
+    steps:
+      - id: paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          everything() {
+            echo "$1: every job runs"
+            printf '%s=true\n' rust live shell >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          [ "$EVENT" != workflow_dispatch ] || everything "a run by hand"
+          if [ "$EVENT" = push ]; then
+            BASE=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // empty') || everything "no CI history"
+          fi
+          case "$BASE" in "" | 0000000000000000000000000000000000000000) everything "no base commit" ;; esac
+          # The comparison lists at most 300 files.
+          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" --jq '
+            if (.files | length) >= 300 then error("300 files or more")
+            else .files[] | .filename, (.previous_filename // empty) end') || everything "no file list"
+          [ -n "$files" ] || everything "no changed files"
+          rust=false live=false shell=false
+          while IFS= read -r f; do
+            echo "changed: $f"
+            case "$f" in
+              .github/workflows/ci.yml) everything "this workflow changed" ;;
+              # Prose, the image's own files (docker.yml builds and smoke-tests them) and the
+              # other workflows: no test reads them. deploy/zaun-host.example.toml is not here:
+              # the host's config tests include it.
+              README.md | LICENSE | .gitignore | .dockerignore | .github/dependabot.yml \
+                | .github/workflows/docker.yml | .github/workflows/release.yml \
+                | deploy/Dockerfile | deploy/Dockerfile.dockerignore | deploy/compose.yaml \
+                | deploy/zaun-host.service | deploy/zaun-host-bots.conf | scripts/interop/*) ;;
+              deploy/docker-entrypoint.sh) shell=true ;;
+              # The live job starts its relays with these.
+              scripts/local-smp/*) shell=true live=true ;;
+              # The crates, Cargo.toml and Cargo.lock, the toolchain, clippy, rustfmt and deny.
+              *) everything "$f changed" ;;
+            esac
+          done <<< "$files"
+          echo "rust=$rust live=$live shell=$shell"
+          printf 'rust=%s\nlive=%s\nshell=%s\n' "$rust" "$live" "$shell" >> "$GITHUB_OUTPUT"
+
+  # Format, Clippy and Rustdoc in one job: clippy and rustdoc check the same dependencies, and
+  # with the shared cache a second job would only fetch them again. Each step runs even when
+  # an earlier one failed, so one run shows every problem.
+  lint:
+    name: Format, Clippy, Rustdoc
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    timeout-minutes: 20
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: cargo fmt --all --check
-
-  clippy:
-    name: Clippy
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: ${{ !cancelled() }}
+        uses: zaunchat/.github/actions/rust-cache-r2@d5dd50b80fdd0693169a4992f44b0ee3dc92e14b # master
         with:
-          persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+          account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          access-key-id: ${{ secrets.R2_CACHE_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.R2_CACHE_SECRET_ACCESS_KEY }}
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - if: ${{ !cancelled() }}
+        run: cargo doc --workspace --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
 
   # x86_64 also runs the hosted-bot tests against real WebAssembly guests (ADR-0019): the
   # runtime's sandbox tests and the host's end-to-end test (owner, engine, bridge, runtime, guest
   # answering /ping). They are the same test binaries, switched on at run time.
+  #
+  # aarch64 runs on pushes to main (and by hand), not on pull requests: it finds only what is
+  # different on ARM, a pull request's x86_64 run covers the rest, and main's run still gates
+  # every release (release.yml needs CI to pass). macOS is skipped for now.
+  #
+  # cargo-nextest runs the test binaries side by side (cargo test runs them one after another:
+  # about 3 minutes, mostly two binaries of 45 s each); it doesn't run doctests, so they follow.
   test:
     name: Test (${{ matrix.arch }})
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { arch: x86_64, runner: ubuntu-24.04, guests: "1" }
-          - { arch: aarch64, runner: ubuntu-24.04-arm, guests: "0" }
-    runs-on: ${{ matrix.runner }}
+        arch: ${{ fromJSON(github.event_name == 'pull_request' && '["x86_64"]' || '["x86_64", "aarch64"]') }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     env:
-      ZAUN_BOT_GUEST_TESTS: ${{ matrix.guests }}
+      ZAUN_BOT_GUEST_TESTS: ${{ matrix.arch == 'x86_64' && '1' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: matrix.guests == '1'
+      - if: matrix.arch == 'x86_64'
         run: rustup target add wasm32-wasip2
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test --workspace --locked
+          tool: cargo-nextest@0.9.149
+      - uses: zaunchat/.github/actions/rust-cache-r2@d5dd50b80fdd0693169a4992f44b0ee3dc92e14b # master
+        with:
+          account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          access-key-id: ${{ secrets.R2_CACHE_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.R2_CACHE_SECRET_ACCESS_KEY }}
+      - run: cargo nextest run --workspace --locked --no-fail-fast
+      - if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked --doc
 
   # The live tests on a real relay: the official smp-server and xftp-server binaries, run on
   # the runner's loopback only. Nothing here talks to a public SimpleX server.
   live:
     name: Live (local relay)
+    needs: changes
+    if: needs.changes.outputs.live == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -82,9 +168,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: zaunchat/.github/actions/rust-cache-r2@d5dd50b80fdd0693169a4992f44b0ee3dc92e14b # master
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          access-key-id: ${{ secrets.R2_CACHE_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.R2_CACHE_SECRET_ACCESS_KEY }}
       - name: Fetch the official relay binaries
         run: scripts/local-smp/download.sh "$SIMPLEXMQ_VERSION" x86_64 "$RUNNER_TEMP/simplex-bin"
       - name: Start a loopback smp-server and xftp-server
@@ -106,6 +194,9 @@ jobs:
 
   deny:
     name: Dependencies (cargo deny)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    timeout-minutes: 10
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -115,22 +206,11 @@ jobs:
         with:
           command: check advisories bans licenses sources
 
-  docs:
-    name: Rustdoc
-    runs-on: ubuntu-24.04
-    env:
-      RUSTDOCFLAGS: -D warnings
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo doc --workspace --no-deps --locked
-
   shell:
     name: Shell scripts
+    needs: changes
+    if: needs.changes.outputs.shell == 'true'
+    timeout-minutes: 5
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -67,6 +67,7 @@ jobs:
         include:
           - { platform: linux/amd64, runner: ubuntu-24.04, slug: amd64, arch: x86_64 }
           - { platform: linux/arm64, runner: ubuntu-24.04-arm, slug: arm64, arch: aarch64 }
+    timeout-minutes: 60
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read # check out the source
@@ -226,6 +227,7 @@ jobs:
     name: Publish the multi-arch image
     needs: build
     if: github.event_name != 'pull_request'
+    timeout-minutes: 10
     runs-on: ubuntu-24.04
     permissions:
       contents: read

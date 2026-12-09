@@ -41,14 +41,25 @@ on:
 permissions:
   contents: read
 
-# One release at a time; a second one waits rather than racing the first.
+# Dev and stable runs queue in groups of their own. A group holds one running and one waiting
+# run, and a newer waiting run replaces the waiting one: among dev runs that is right (the newest
+# commit is the one worth releasing), but a stable release must never be dropped for a dev run,
+# so they don't share a group. A CI run that failed or isn't main's push makes no release and
+# gets a group of its own, so it can't replace a waiting dev run either. A dev and a stable run
+# may overlap: their tags differ (v0.8.1-dev.42, v0.8.1) and only stable moves main, `latest` and
+# the major.minor tag; a dev release whose version a stable release overtook meanwhile is not
+# published (see publish).
 concurrency:
-  group: release-zaun-host
+  group: >-
+    release-zaun-host-${{ github.event_name == 'workflow_dispatch' && 'stable'
+    || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && 'dev')
+    || format('noop-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
   prepare:
     name: Version and notes
+    timeout-minutes: 15
     # workflow_run runs this file from main for every CI run: only main's pushes that passed
     # make a dev release. A dispatch is a stable release, from main only.
     if: >-
@@ -134,7 +145,7 @@ jobs:
             echo "Changed since ${last:-the start}: a dev release."
           fi
 
-      - uses: zaunchat/.github/actions/release-notes@7e18966022684ac22b5a7d15a6430a4eac0f4b74 # master
+      - uses: zaunchat/.github/actions/release-notes@d5dd50b80fdd0693169a4992f44b0ee3dc92e14b # master
         id: notes
         if: steps.changed.outputs.skip != 'true'
         with:
@@ -219,6 +230,7 @@ jobs:
   publish:
     name: GitHub release
     needs: [prepare, build]
+    timeout-minutes: 10
     runs-on: ubuntu-24.04
     permissions:
       contents: write # create the release (and a dev release's tag) and upload its assets
@@ -232,9 +244,41 @@ jobs:
         with:
           name: release-notes
           path: notes
-      # A dev release's tag doesn't exist yet: the release makes it on its commit. A stable
-      # release's tag was pushed by prepare.
+      # A dev release's tag doesn't exist yet: the release makes it on its commit. GITHUB_TOKEN
+      # can't create a tag on a commit whose .github/workflows/ differ from main's (HTTP 403
+      # "Resource not accessible by integration"), which happens when a workflow change landed on
+      # main while this build ran: that newer commit's own CI run makes the next dev release, so
+      # this one is skipped. So is a dev version a stable release overtook meanwhile (0.8.1-dev.42
+      # after 0.8.1). Its image tag stays until the image prune below drops it with the others.
+      - name: Still the commit to release?
+        id: check
+        if: needs.prepare.outputs.channel == 'dev'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          git init -q repo
+          cd repo
+          git fetch -q --no-tags --depth=1 "https://github.com/$GITHUB_REPOSITORY" "$SHA" +refs/heads/main:refs/remotes/origin/main
+          main=$(git rev-parse origin/main)
+          if ! git diff --quiet "$SHA" "$main" -- .github/workflows; then
+            echo "::warning::main (${main::7}) has other workflows than ${SHA::7}: GitHub refuses this token a tag on ${SHA::7}. No dev release from it; main's newer CI run makes the next one."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          stable=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')
+          stable=${stable#v}
+          base=${VERSION%%-*}
+          if [ -n "$stable" ] && [ "$(printf '%s\n%s\n' "$base" "$stable" | sort -V | tail -n 1)" = "$stable" ]; then
+            echo "::warning::zaun-host $stable was released while $VERSION was built: no dev release older than it."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Releasing ${SHA::7} as $VERSION."
+      # A stable release's tag was pushed by prepare.
       - name: Create the release
+        if: steps.check.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -256,6 +300,7 @@ jobs:
     name: Keep the newest 10 dev releases
     needs: [prepare, publish]
     if: needs.prepare.outputs.channel == 'dev'
+    timeout-minutes: 10
     runs-on: ubuntu-24.04
     permissions:
       contents: write # delete old dev releases and their tags
@@ -272,4 +317,62 @@ jobs:
           while read -r tag; do
             echo "Deleting $tag"
             gh release delete "$tag" --yes --cleanup-tag || echo "::warning::$tag: not fully deleted (its tag may be kept by a ruleset)"
+          done
+
+  # The images of old dev releases go too: ghcr.io/zaunchat/zaun-host versions whose every tag is
+  # a dev version (0.8.1-dev.42), beyond the newest 10. A version with any other tag (a stable
+  # version, major.minor, `latest`, `edge`, `sha-…`) or none is never touched here, except the
+  # untagged per-architecture images (and their attestations) a pruned dev image lists: they
+  # were pushed for that build only (its binary says its own dev version, so no other image
+  # holds them), and are deleted with it so no storage is left behind.
+  prune-images:
+    name: Keep the newest 10 dev images
+    needs: [prepare, publish]
+    if: needs.prepare.outputs.channel == 'dev'
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write # delete old dev image versions
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PACKAGE: /orgs/${{ github.repository_owner }}/packages/container/zaun-host/versions
+      IMAGE: ghcr.io/${{ github.repository_owner }}/zaun-host
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Delete older dev images
+        run: |
+          set -euo pipefail
+          gh api --paginate "$PACKAGE?per_page=100" > versions.json
+          jq -s 'add' versions.json > all.json
+          echo "$(jq length all.json) versions in all."
+          # Dev-only: tagged, and every tag a dev version. Newest first; the first 10 stay.
+          jq -r '[.[] | select((.metadata.container.tags | length) > 0
+                    and all(.metadata.container.tags[]; test("^[0-9]+\\.[0-9]+\\.[0-9]+-dev\\.[0-9]+$")))]
+                 | sort_by(.created_at) | reverse
+                 | (.[:10][] | "keep \(.id) \(.metadata.container.tags | join(","))"),
+                   (.[10:][] | "drop \(.id) \(.name) \(.metadata.container.tags | join(","))")' all.json > plan.txt
+          grep '^keep' plan.txt || true
+          # The digests an image lists (an index's images and attestations, and theirs).
+          listed() {
+            local raw d
+            raw=$(docker buildx imagetools inspect --raw "$IMAGE@$1") || return 1
+            for d in $(jq -r '.manifests[]?.digest' <<< "$raw"); do
+              echo "$d"
+              listed "$d" || return 1
+            done
+          }
+          { grep '^drop' plan.txt || true; } | while read -r _ id digest tags; do
+            children=$(listed "$digest") || { echo "::warning::$tags: its images could not be read; left as is"; continue; }
+            echo "Deleting $tags ($id, $digest)"
+            gh api -X DELETE "$PACKAGE/$id" --silent || { echo "::warning::$tags: not deleted"; continue; }
+            for child in $children; do
+              cid=$(jq -r --arg d "$child" '.[] | select(.name == $d and (.metadata.container.tags | length) == 0) | .id' all.json)
+              [ -n "$cid" ] || continue
+              echo "  and its image $child ($cid)"
+              gh api -X DELETE "$PACKAGE/$cid" --silent || echo "::warning::$child: not deleted"
+            done
           done
