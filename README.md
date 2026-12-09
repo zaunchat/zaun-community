@@ -66,6 +66,12 @@ answers without any extra SimpleX round trips.
 - **Only whoever runs the host installs it**, and grants it exactly what it may do: which
   permissions, whether it may read messages, which internet hosts it may reach (none by
   default), how much storage. The operator sets a ceiling the owner can't exceed.
+- **The owner decides who else manages bots.** The **Manage Bots** permission lets a role
+  install, update, configure, enable, disable and remove bots below it, and grant them
+  permissions it holds itself. Only the owner can give or take away Manage Bots (an
+  administrator holds it only when a role gives it), and the owner alone grants a bot the
+  sensitive abilities: reading every message, reviewing posts, direct messages, voice and
+  network access. Bot logs stay the owner's. Every change names who made it in the audit log.
 - **It is sandboxed**: no files, no environment, no sockets, capped memory and CPU per call.
 - **Every member can see it**: bots carry a BOT badge, and anyone can read a bot's card with
   its exact grants. Every change is announced.
@@ -73,7 +79,8 @@ answers without any extra SimpleX round trips.
   autocomplete, buttons, selects, Components V2 layouts, modals, and replies only you see.
 
 Bots are written with the SDKs in [zaun-bot](https://github.com/zaunchat/zaun-bot) and installed
-with `zaun-host bot install` (or by the community owner from the app).
+with `zaun-host bot install` (or by the community owner, or a member with Manage Bots, from the
+app).
 
 - **Registries** list signed bots. `zaun-host bot search` and `bot install APP_ID` read a
   registry's signed catalog, check it with the registry key in `[[bots.registry]]`, then

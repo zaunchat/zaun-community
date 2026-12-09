@@ -1,4 +1,4 @@
-//! The management hierarchy primitives H1–H4 (permissions §4.1).
+//! The management hierarchy primitives H1–H6 (permissions §4.1).
 //!
 //! Every check here is additional to the command's required bit (§6) and passes for the owner.
 
@@ -98,11 +98,25 @@ pub fn h3(actor: &Party, changed: Permissions, held: Permissions) -> Result<(), 
 /// H5: bits of [`Permissions::ADMIN_GRANTED`] (`KEEP_FILES`) change, in a role's bits, an
 /// override, or a role being assigned, only by the owner or an `ADMINISTRATOR` holder,
 /// whatever else the actor holds. Refused as `FORBIDDEN{missing: ADMINISTRATOR}`.
+///
+/// It also applies H6 ([`owner_only`]) first, so every path that hands out bits checks both.
 pub fn admin_only(actor: &Party, changed: Permissions) -> Result<(), Denial> {
+    owner_only(actor, changed)?;
     if actor.is_owner || actor.is_admin || (changed & Permissions::ADMIN_GRANTED).is_empty() {
         Ok(())
     } else {
         Err(Denial::missing(Permissions::ADMINISTRATOR))
+    }
+}
+
+/// H6: bits of [`Permissions::OWNER_GRANTED`] (`MANAGE_BOTS`) change, in a role's bits or a
+/// role being granted, only by the owner: not by an `ADMINISTRATOR` holder, nor by a holder of
+/// the bit itself. Refused as `FORBIDDEN{reason: "hierarchy"}` (the owner is above everyone).
+pub fn owner_only(actor: &Party, changed: Permissions) -> Result<(), Denial> {
+    if actor.is_owner || (changed & Permissions::OWNER_GRANTED).is_empty() {
+        Ok(())
+    } else {
+        Err(Denial::hierarchy())
     }
 }
 

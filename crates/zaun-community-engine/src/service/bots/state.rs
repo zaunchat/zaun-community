@@ -10,7 +10,7 @@ use crate::repo::bots;
 use crate::repo::bots::BotRow;
 use crate::service::bots::card::{card_for, load_effect, unload_effects};
 use crate::service::bots::events::{announce, announce_commands};
-use crate::service::bots::shared::{found, owner_community};
+use crate::service::bots::shared::{found, manager};
 use zaun_community_protocol::command::bot::{LogKind, LogLevel};
 
 /// `bot.enable` / `bot.disable`. Disabling stops a hosted bot, closes its connection and
@@ -19,8 +19,10 @@ use zaun_community_protocol::command::bot::{LogKind, LogLevel};
 /// # Errors
 /// `FORBIDDEN`, `NOT_FOUND`, `INTERNAL`.
 pub(crate) fn set_enabled(ctx: &mut Ctx<'_>, policy: &BotPolicy, bot: BotId, on: bool) -> Handled {
-    let c = owner_community(ctx)?;
+    let m = manager(ctx)?;
+    let c = m.community();
     let row = found(ctx, c, bot)?;
+    m.over(ctx, row.member_id)?;
     let row = switch(ctx, c, policy, row, on)?;
     ok(&card_for(&row, Some(policy), true))
 }
@@ -50,8 +52,10 @@ pub(crate) fn switch(
     let action = if on { "bot.enable" } else { "bot.disable" };
     let by = if ctx.operator().is_some() {
         "the host operator"
-    } else {
+    } else if ctx.actor().is_ok_and(|a| a.is_owner) {
         "the owner"
+    } else {
+        "a bot manager"
     };
     let (kind, level, text) = if on {
         (LogKind::Enabled, LogLevel::Info, format!("enabled by {by}"))

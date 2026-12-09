@@ -10,7 +10,7 @@ use crate::repo::bots;
 use crate::repo::bots::BotRow;
 use crate::service::bots::card::{card_for, load_effect, manifest};
 use crate::service::bots::events::{announce, check_grants};
-use crate::service::bots::shared::owner_community;
+use crate::service::bots::shared::{Manager, manager};
 use crate::service::bots::source::check_policy;
 use crate::service::bots::update::{activate, hosted, sync_member};
 
@@ -18,13 +18,16 @@ use crate::service::bots::update::{activate, hosted, sync_member};
 /// the ceiling; covering a waiting update's request activates it.
 ///
 /// # Errors
-/// `FORBIDDEN{ceiling}`, `FORBIDDEN` by `install_policy` when the waiting update it would
+/// `FORBIDDEN{ceiling}`, `FORBIDDEN{missing | hierarchy}` for a manager granting beyond what it
+/// may (H3, H5, H6, owner-granted capabilities), `FORBIDDEN` by `install_policy` when the waiting update it would
 /// activate is no longer allowed, `NOT_FOUND`, `CONFLICT{invalid_state}`, `INTERNAL`.
 pub(crate) fn grant(ctx: &mut Ctx<'_>, policy: &BotPolicy, body: &Grant) -> Handled {
-    let c = owner_community(ctx)?;
+    let m = manager(ctx)?;
+    let c = m.community();
     let row = crate::service::bots::shared::found(ctx, c, body.bot_id)?;
+    m.over(ctx, row.member_id)?;
     if row.kind == BotKind::External {
-        let row = grant_external(ctx, c, policy, row, body)?;
+        let row = grant_external(ctx, &m, policy, row, body)?;
         return ok(&card_for(&row, Some(policy), true));
     }
     let row = hosted(ctx, c, body.bot_id)?;
@@ -35,6 +38,7 @@ pub(crate) fn grant(ctx: &mut Ctx<'_>, policy: &BotPolicy, body: &Grant) -> Hand
             .clone()
             .unwrap_or_else(|| row.grants.capabilities.clone()),
     };
+    m.may_grant(ctx, &row.grants, &grants)?;
     let row = apply_grant(ctx, c, policy, row, grants)?;
     ok(&card_for(&row, Some(policy), true))
 }
@@ -48,7 +52,7 @@ pub(crate) fn grant(ctx: &mut Ctx<'_>, policy: &BotPolicy, body: &Grant) -> Hand
 /// `FORBIDDEN{ceiling}`, `INTERNAL`.
 fn grant_external(
     ctx: &mut Ctx<'_>,
-    c: CommunityId,
+    m: &Manager,
     policy: &BotPolicy,
     mut row: BotRow,
     body: &Grant,
@@ -71,6 +75,8 @@ fn grant_external(
     if !policy.allows(&grants) {
         return Err(ErrorBody::forbidden(None, Some(Reason::Ceiling)).into());
     }
+    m.may_grant(ctx, &row.grants, &grants)?;
+    let c = m.community();
     let old = std::mem::replace(&mut row.grants, grants);
     row.granted_at = ctx.now_ms;
     bots::save(ctx.tx, c, &row)?;

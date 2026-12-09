@@ -42,6 +42,7 @@ bitflags! {
         const USE_APPLICATION_COMMANDS = 1 << 27;
         const KEEP_FILES = 1 << 28;
         const PIN_MESSAGES = 1 << 29;
+        const MANAGE_BOTS = 1 << 30;
         const CONNECT = 1 << 32;
         const SPEAK = 1 << 33;
         const STREAM = 1 << 34;
@@ -92,6 +93,11 @@ impl Permissions {
     /// Bits only the owner and `ADMINISTRATOR` holders may grant or take away, in a role or an
     /// override (permissions §4.1, H5): they cost the host storage, not just the community.
     pub const ADMIN_GRANTED: Self = Self::KEEP_FILES;
+
+    /// Bits only the owner may grant or take away, in a role (permissions §4.1, H6), and that
+    /// `ADMINISTRATOR` does not imply (§3): who manages the community's bots is the owner's
+    /// decision alone.
+    pub const OWNER_GRANTED: Self = Self::MANAGE_BOTS;
 
     /// Every known bit that is not channel-scoped.
     pub const COMMUNITY_SCOPED: Self = Self::KNOWN.difference(Self::CHANNEL_SCOPED);
@@ -144,7 +150,10 @@ mod tests {
         assert!(Permissions::CHANNEL_SCOPED.contains(Permissions::KEEP_FILES));
         assert_eq!(Permissions::PIN_MESSAGES.bits(), 1 << 29);
         assert!(Permissions::CHANNEL_SCOPED.contains(Permissions::PIN_MESSAGES));
-        assert_eq!(Permissions::KNOWN.bits().count_ones(), 39);
+        assert_eq!(Permissions::MANAGE_BOTS.bits(), 1 << 30);
+        assert!(Permissions::COMMUNITY_SCOPED.contains(Permissions::MANAGE_BOTS));
+        assert!(Permissions::OWNER_GRANTED.contains(Permissions::MANAGE_BOTS));
+        assert_eq!(Permissions::KNOWN.bits().count_ones(), 40);
         assert!(
             Permissions::CHANNEL_SCOPED
                 .intersection(Permissions::COMMUNITY_SCOPED)

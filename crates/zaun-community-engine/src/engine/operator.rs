@@ -86,7 +86,7 @@ impl Engine {
                     let p = svc::verify_package(package, policy.allow_unsigned)?;
                     to_json(&owner(&svc::install_package(
                         ctx,
-                        c,
+                        &svc::Manager::Owner(c),
                         &policy,
                         p,
                         source.unwrap_or_else(BotSource::direct),

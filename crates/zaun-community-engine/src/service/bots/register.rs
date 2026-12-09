@@ -11,16 +11,19 @@ use crate::repo::bots::BotRow;
 use crate::repo::{bots, communities, members};
 use crate::service::bots::card::card;
 use crate::service::bots::events::announce;
-use crate::service::bots::shared::owner_community;
+use crate::service::bots::shared::manager;
 use crate::service::common::views;
 
-/// `bot.register`: the owner marks an active member (not the owner) as an external bot.
+/// `bot.register`: the owner or a bot manager marks an active member (not the owner) as an external bot.
 ///
 /// # Errors
 /// `FORBIDDEN`, `NOT_FOUND`, `CONFLICT{invalid_state | already_installed}`, `INTERNAL`.
 pub(crate) fn register(ctx: &mut Ctx<'_>, body: &Register) -> Handled {
-    let c = owner_community(ctx)?;
+    let m = manager(ctx)?;
+    let c = m.community();
     let rec = members::get(ctx.tx, c, body.member_id)?.ok_or_else(ErrorBody::not_found)?;
+    // Marking a member is acting on it: a manager marks only members below it, never itself.
+    m.over(ctx, rec.member_id)?;
     let owner = communities::get(ctx.tx, c)?.and_then(|r| r.owner_member_id);
     if rec.state != MembershipState::Active || owner == Some(rec.member_id) || rec.bot_id.is_some()
     {

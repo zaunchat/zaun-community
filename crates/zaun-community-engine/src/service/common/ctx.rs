@@ -219,9 +219,11 @@ mod tests {
 
     #[test]
     fn an_owner_only_row_refuses_everyone_else() {
-        let install = row("bot.install").unwrap();
-        assert!(!owner_admits(install, false));
-        assert!(owner_admits(install, true));
+        let logs = row("bot.logs").unwrap();
+        assert!(!owner_admits(logs, false));
+        assert!(owner_admits(logs, true));
+        // Bot management is a bit now (`MANAGE_BOTS`), not the owner's alone.
+        assert!(owner_admits(row("bot.install").unwrap(), false));
         // A recovery (§4.6) may come from a member who is not the owner yet; the handler
         // decides.
         let publish = row("community.descriptor.publish").unwrap();

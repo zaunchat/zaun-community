@@ -60,7 +60,7 @@ impl<'a> Resolver<'a> {
             (false, true) => base(ctx.everyone, subject.roles),
             (false, false) => Permissions::empty(),
         };
-        let admin = admitted && base == ALL;
+        let admin = admitted && base.contains(Permissions::ADMINISTRATOR);
         let now = ctx.now_ms;
         let exempt = owner || !admitted;
         let timed_out = !exempt && !admin && subject.timeout_until_ms.is_some_and(|t| t > now);
@@ -118,7 +118,8 @@ impl<'a> Resolver<'a> {
             return Resolved::unrestricted(Permissions::empty());
         }
         let grants = if self.admin {
-            all_in(ch.kind)
+            // An administrator holds an owner-granted bit only when a role gives it (§3).
+            all_in(ch.kind).difference(Permissions::OWNER_GRANTED.difference(self.base))
         } else {
             channel_grants(self.base, self.subject.id, self.subject.roles, ch)
         };

@@ -73,6 +73,7 @@ mod permissions_gate;
 mod permissions_governance;
 mod permissions_keep_files;
 mod permissions_lockdown;
+mod permissions_manage_bots;
 mod permissions_members;
 mod permissions_overrides;
 mod permissions_props_manage;

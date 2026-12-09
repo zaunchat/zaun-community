@@ -26,11 +26,30 @@ fn administrator_gets_all_and_overrides_cannot_take_it_away() {
         ov_member(2, P::empty(), P::SEND_MESSAGES),
     ];
     let c = ctx(P::empty());
-    assert_eq!(cp(subject(2, &roles), &c), ALL);
+    // Every bit but `MANAGE_BOTS`, which the owner hands out separately (§3, H6).
+    assert_eq!(cp(subject(2, &roles), &c), ALL - P::MANAGE_BOTS);
     assert_eq!(
         chp(subject(2, &roles), &c, &text(&ovs)),
+        all_in(ChannelKind::Text) - P::MANAGE_BOTS
+    );
+}
+
+#[test]
+fn administrator_holds_manage_bots_only_when_a_role_gives_it() {
+    let c = ctx(P::empty());
+    let given = [role(1, P::ADMINISTRATOR, 2), role(3, P::MANAGE_BOTS, 1)];
+    assert_eq!(cp(subject(2, &given), &c), ALL);
+    assert_eq!(
+        chp(subject(2, &given), &c, &text(&[])),
         all_in(ChannelKind::Text)
     );
+    // From @everyone too.
+    let admin = [role(1, P::ADMINISTRATOR, 1)];
+    assert_eq!(cp(subject(2, &admin), &ctx(P::MANAGE_BOTS)), ALL);
+    // A plain holder gets just the bit; the owner always holds it.
+    let plain = [role(3, P::MANAGE_BOTS, 1)];
+    assert!(cp(subject(2, &plain), &c).contains(P::MANAGE_BOTS));
+    assert!(cp(owner(1), &c).contains(P::MANAGE_BOTS));
 }
 
 #[test]
@@ -42,7 +61,7 @@ fn community_role_permissions_are_ored() {
 
 #[test]
 fn unknown_bits_never_grant() {
-    let roles = [role(1, P::from_bits_retain(1 << 60 | 1 << 30), 1)];
+    let roles = [role(1, P::from_bits_retain(1 << 60 | 1 << 31), 1)];
     let ovs = [ov_role(0, P::from_bits_retain(1 << 61), P::empty())];
     let c = ctx(P::VIEW_CHANNEL);
     assert_eq!(cp(subject(2, &roles), &c), P::VIEW_CHANNEL);

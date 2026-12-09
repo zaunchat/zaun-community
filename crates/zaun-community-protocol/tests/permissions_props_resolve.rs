@@ -44,8 +44,10 @@ proptest! {
     fn administrator_gets_all(w in world()) {
         let w = w.unrestricted();
         prop_assume!(w.is_admin());
-        prop_assert_eq!(w.cp().effective, ALL);
-        prop_assert_eq!(w.chp().effective, all_in(w.kind));
+        // Every bit but the owner-granted ones, which only a role's own bit gives (§3).
+        let owner = P::OWNER_GRANTED;
+        prop_assert_eq!(w.cp().effective - owner, ALL - owner);
+        prop_assert_eq!(w.chp().effective - owner, all_in(w.kind) - owner);
     }
 
     /// 4–6. Known mask and dependencies hold for every result; the view gate at channel level.

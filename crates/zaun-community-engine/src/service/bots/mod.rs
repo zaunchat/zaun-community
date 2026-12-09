@@ -1,6 +1,7 @@
 //! Bot management (specification §8.13, ADR-0019): install, update, grant, enable, disable,
-//! remove and register are the owner's (or the host operator's) alone; list and get are open
-//! to every member. Routed by [`route`].
+//! remove, register and configure need `MANAGE_BOTS` (the owner and the host operator always
+//! pass), with the hierarchy over the bot and the owner-granted rules for members; logs stay
+//! the owner's; list and get are open to every member. Routed by [`route`].
 
 pub(crate) mod card;
 pub(crate) mod configure;
@@ -25,7 +26,7 @@ pub(crate) use grant::apply_grant;
 pub(crate) use install::install_package;
 pub(crate) use package::{Package, verify as verify_package, worlds};
 pub(crate) use remove::remove_row;
-pub(crate) use shared::{found, policy, unmanaged};
+pub(crate) use shared::{Manager, found, policy, unmanaged};
 pub(crate) use state::{crashed, member_removed, revive, switch};
 pub(crate) use update::apply_update;
 

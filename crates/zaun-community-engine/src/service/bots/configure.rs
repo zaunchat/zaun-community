@@ -1,4 +1,4 @@
-//! `bot.configure` (§8.13): the owner (or the operator) sets the values of the settings a
+//! `bot.configure` (§8.13): the owner, a bot manager or the operator sets the values of the settings a
 //! bot's manifest declares. The bot gets them at once (`on-config-change`, or a restart for a
 //! 0.1.0 bot); values never reach the bot card, the log or the audit log.
 
@@ -12,17 +12,19 @@ use crate::repo::bots;
 use crate::repo::bots::BotRow;
 use crate::service::body_error;
 use crate::service::bots::card::{config_values, manifest};
-use crate::service::bots::shared::{found, owner_community};
+use crate::service::bots::shared::{found, manager};
 use crate::transport::Control;
 
 /// `bot.configure`.
 ///
 /// # Errors
-/// `FORBIDDEN` (not the owner), `NOT_FOUND`, `BAD_REQUEST{field: "config.<key>"}` for a key
+/// `FORBIDDEN` (no `MANAGE_BOTS`, or the bot is not below the actor), `NOT_FOUND`, `BAD_REQUEST{field: "config.<key>"}` for a key
 /// the running manifest does not declare, `INTERNAL`.
 pub(crate) fn configure(ctx: &mut Ctx<'_>, body: &Configure) -> Handled {
-    let c = owner_community(ctx)?;
+    let m = manager(ctx)?;
+    let c = m.community();
     let row = found(ctx, c, body.bot_id)?;
+    m.over(ctx, row.member_id)?;
     ok(&apply_config(ctx, c, &row, body)?)
 }
 

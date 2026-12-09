@@ -81,16 +81,25 @@ pub const fn with_dependants(mask: Permissions) -> Permissions {
     out
 }
 
-/// `base(m)` for a non-owner (steps 1–2): `@everyone` OR the member's roles; `ALL` with
-/// `ADMINISTRATOR`; otherwise masked by `KNOWN`.
+/// `base(m)` for a non-owner (steps 1–2): `@everyone` OR the member's roles; with
+/// `ADMINISTRATOR`, `ALL` except the owner-granted bits it does not hold itself
+/// ([`Permissions::OWNER_GRANTED`], §3); otherwise masked by `KNOWN`.
 #[must_use]
 pub fn base(everyone: Permissions, roles: &[Role]) -> Permissions {
     let p = roles.iter().fold(everyone, |p, r| p | r.permissions);
     if p.contains(Permissions::ADMINISTRATOR) {
-        ALL
+        admin_all(p)
     } else {
         p & Permissions::KNOWN
     }
+}
+
+/// What `ADMINISTRATOR` grants a member whose roles give `held`: every known bit, but an
+/// owner-granted bit (`MANAGE_BOTS`) only when a role gives it explicitly (§3).
+#[must_use]
+pub const fn admin_all(held: Permissions) -> Permissions {
+    ALL.difference(Permissions::OWNER_GRANTED)
+        .union(held.intersection(Permissions::OWNER_GRANTED))
 }
 
 /// The grants of an owner or administrator in a channel.

@@ -175,15 +175,17 @@ pub(super) const ROWS: &[(&str, R)] = &[
     // §10.5: one's own custom status, and the current presences.
     ("member.status.set", MEMBER),
     ("presence.list", MEMBER),
-    // Bots (specification §8.13): the owner alone manages them; no bit substitutes.
-    ("bot.install", R::access(Access::Owner)),
-    ("bot.update", R::access(Access::Owner)),
-    ("bot.grant", R::access(Access::Owner)),
-    ("bot.enable", R::access(Access::Owner)),
-    ("bot.disable", R::access(Access::Owner)),
-    ("bot.remove", R::access(Access::Owner)),
-    ("bot.register", R::access(Access::Owner)),
-    ("bot.configure", R::access(Access::Owner)),
+    // Bots (specification §8.13): `MANAGE_BOTS`, which only the owner hands out (H6). The
+    // engine adds the hierarchy over the bot's member, H3 on granted bits, and keeps the
+    // owner-granted capabilities (`Capabilities::owner_granted`) the owner's.
+    ("bot.install", co(P::MANAGE_BOTS)),
+    ("bot.update", co(P::MANAGE_BOTS)),
+    ("bot.grant", co(P::MANAGE_BOTS)),
+    ("bot.enable", co(P::MANAGE_BOTS)),
+    ("bot.disable", co(P::MANAGE_BOTS)),
+    ("bot.remove", co(P::MANAGE_BOTS)),
+    ("bot.register", co(P::MANAGE_BOTS)),
+    ("bot.configure", co(P::MANAGE_BOTS)),
     // A bot may log message content it saw: its logs are the owner's alone too.
     ("bot.logs", R::access(Access::Owner)),
     ("bot.list", MEMBER),

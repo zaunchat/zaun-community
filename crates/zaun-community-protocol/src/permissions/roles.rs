@@ -6,7 +6,7 @@ use crate::ids::RoleId;
 
 use super::denial::{Denial, Invalid, Refusal};
 use super::grants::{Grant, overrides_held};
-use super::hierarchy::{Party, Top, act_on, admin_only, h3, h4, no_new_unknown};
+use super::hierarchy::{Party, Top, act_on, admin_only, h3, h4, no_new_unknown, owner_only};
 use super::input::Role;
 
 /// `role.create`: H3 on the new role's bits. Returns the new role's position; the engine
@@ -51,12 +51,14 @@ pub fn role_update(
     Ok(())
 }
 
-/// `role.delete`: not `@everyone`; H4.
+/// `role.delete`: not `@everyone`; H4; H6: a role holding an owner-granted bit
+/// (`MANAGE_BOTS`) is deleted only by the owner, since deleting it takes the bit away.
 pub fn role_delete(actor: &Party, role: &Role) -> Result<(), Refusal> {
     if role.id.is_everyone() {
         return Err(Invalid::Everyone.into());
     }
-    Ok(h4(actor, role.position)?)
+    h4(actor, role.position)?;
+    Ok(owner_only(actor, role.permissions)?)
 }
 
 /// `role.reorder`: `roles` is the community's role table, `moves` the request's

@@ -58,9 +58,16 @@ fn override_edit_targets_follow_h1_h2_h4_and_admins_skip_only_h3() {
         is_admin: true,
         ..party(1, 5)
     };
+    let all = ALL - P::OWNER_GRANTED;
     assert_eq!(
-        override_edit(&admin, E, OS::Role(4), (E, E), (ALL, E)),
+        override_edit(&admin, E, OS::Role(4), (E, E), (all, E)),
         Ok(())
+    );
+    // H6 binds administrators: `MANAGE_BOTS` is the owner's (it is community-scoped, so an
+    // override holding it is refused anyway; the hierarchy says so first).
+    assert_eq!(
+        override_edit(&admin, E, OS::Role(4), (E, E), (P::MANAGE_BOTS, E)),
+        Err(hierarchy())
     );
     assert_eq!(
         override_edit(&admin, E, OS::Role(5), (E, E), (E, E)),

@@ -2,7 +2,7 @@
 
 use serde_json::json;
 use zaun_community_protocol::command::bot::{GrantChoice, Install, chosen};
-use zaun_community_protocol::command::object::{BotKind, BotSource, BotState};
+use zaun_community_protocol::command::object::{BotKind, BotSource, BotState, Grants};
 use zaun_community_protocol::ids::BotId;
 use zaun_community_protocol::limits::BOTS_PER_COMMUNITY;
 
@@ -14,23 +14,25 @@ use crate::service::bots::card::{card, load_effect};
 use crate::service::bots::events::{announce, check_grants};
 use crate::service::bots::member::{insert_member, managed_role, welcome};
 use crate::service::bots::package::{Package, from_attachment};
-use crate::service::bots::shared::owner_community;
+use crate::service::bots::shared::{Manager, manager};
 use crate::service::bots::source::{app_source, check_install_policy};
 
-/// `bot.install`: the owner; the host allows installs over the protocol.
+/// `bot.install`: the owner or a bot manager; the host allows installs over the protocol.
 ///
 /// # Errors
 /// `FORBIDDEN`, `UNSUPPORTED_FEATURE{bots}`, the package's errors, `CONFLICT`, `INTERNAL`.
 pub(crate) fn install(ctx: &mut Ctx<'_>, policy: &BotPolicy, body: &Install) -> Handled {
-    let c = owner_community(ctx)?;
+    let m = manager(ctx)?;
+    let c = m.community();
     if ctx.operator().is_none() && !policy.allow_remote_install {
         return Err(ErrorBody::unsupported_feature("bots").into());
     }
+    m.place(ctx, body.role_position)?;
     let package = from_attachment(ctx, c, body.package, policy.allow_unsigned)?;
     let source = app_source(ctx, c, body.source.as_ref(), &package)?;
     let row = install_package(
         ctx,
-        c,
+        &m,
         policy,
         package,
         source,
@@ -40,7 +42,7 @@ pub(crate) fn install(ctx: &mut Ctx<'_>, policy: &BotPolicy, body: &Install) -> 
     ok(&card(&row, Some(policy)))
 }
 
-/// Installs a verified package in community `c` with the source the host decided: the
+/// Installs a verified package in `by`'s community, within what `by` may grant, with the source the host decided: the
 /// member, its managed role, the row, the events and the load effect.
 ///
 /// # Errors
@@ -48,13 +50,14 @@ pub(crate) fn install(ctx: &mut Ctx<'_>, policy: &BotPolicy, body: &Install) -> 
 /// `FORBIDDEN{ceiling}`, `INTERNAL`.
 pub(crate) fn install_package(
     ctx: &mut Ctx<'_>,
-    c: CommunityId,
+    by: &Manager,
     policy: &BotPolicy,
     package: Package,
     source: BotSource,
     choice: Option<&GrantChoice>,
     role_position: Option<u32>,
 ) -> Result<BotRow, ServiceError> {
+    let c = by.community();
     check_install_policy(policy, &package, &source)?;
     let m = &package.manifest;
     if bots::app_installed(ctx.tx, c, &m.app_id)? {
@@ -67,10 +70,12 @@ pub(crate) fn install_package(
     let mut grants = chosen(choice, &request);
     if choice.is_none() {
         // The defaults are everything the manifest asks for within the ceiling (§8.13), so a
-        // manifest asking for what this host never grants still installs, with less.
-        grants = policy.cap(&grants);
+        // manifest asking for what this host never grants still installs, with less; for a
+        // bot manager, also within what it may hand out (the owner can widen them later).
+        grants = by.narrow(policy.cap(&grants));
     }
     check_grants(&grants, &request, policy)?;
+    by.may_grant(ctx, &Grants::default(), &grants)?;
     let bot_id = ctx.new_id(BotId::random)?;
     let (member_id, secret) = insert_member(ctx, c, bot_id, &m.name)?;
     let role_id = managed_role(

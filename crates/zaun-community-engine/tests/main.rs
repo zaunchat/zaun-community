@@ -48,6 +48,7 @@ mod bots_ceiling;
 mod bots_config;
 mod bots_lifecycle;
 mod bots_manage;
+mod bots_managers;
 mod bots_moderation;
 mod bots_pending;
 mod bots_source;

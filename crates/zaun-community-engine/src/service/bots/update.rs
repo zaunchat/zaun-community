@@ -15,7 +15,7 @@ use crate::repo::{bots, members, roles};
 use crate::service::bots::card::{card_for, load_effect};
 use crate::service::bots::events::announce;
 use crate::service::bots::package::from_attachment;
-use crate::service::bots::shared::{found, owner_community};
+use crate::service::bots::shared::{found, manager};
 use crate::service::bots::source::{app_source, check_install_policy};
 use crate::service::common::views;
 
@@ -34,11 +34,15 @@ pub(crate) fn hosted(ctx: &Ctx<'_>, c: CommunityId, bot: BotId) -> Result<BotRow
 /// # Errors
 /// `FORBIDDEN{publisher}`, `CONFLICT{stale_revision | invalid_state}`, the package's errors.
 pub(crate) fn update(ctx: &mut Ctx<'_>, policy: &BotPolicy, body: &Update) -> Handled {
-    let c = owner_community(ctx)?;
+    let m = manager(ctx)?;
+    let c = m.community();
     if ctx.operator().is_none() && !policy.allow_remote_install {
         return Err(ErrorBody::unsupported_feature("bots").into());
     }
     let row = hosted(ctx, c, body.bot_id)?;
+    // An update never widens the grants (it narrows them or waits for `bot.grant`), so only
+    // the hierarchy over the bot binds a manager here.
+    m.over(ctx, row.member_id)?;
     let p = from_attachment(ctx, c, body.package, policy.allow_unsigned)?;
     let source = app_source(ctx, c, body.source.as_ref(), &p)?;
     let row = apply_update(ctx, c, policy, row, p, source)?;

@@ -38,7 +38,7 @@ pub use gate::{
 };
 pub use grants::{ChannelOverride, Grant};
 pub use hierarchy::{
-    Party, Top, act_on, admin_only, h1, h2, h3, h3_owner_only, h4, no_new_unknown,
+    Party, Top, act_on, admin_only, h1, h2, h3, h3_owner_only, h4, no_new_unknown, owner_only,
 };
 pub use input::{Channel, Context, Override, OverrideTarget, Role, Subject};
 pub use lockdown::{

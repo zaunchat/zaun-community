@@ -58,7 +58,7 @@ fn administrator_cannot_be_timed_out() {
         timeout_until_ms: Some(NOW + 1),
         ..subject(2, &roles)
     };
-    assert_eq!(cp(s, &ctx(P::empty())), ALL);
+    assert_eq!(cp(s, &ctx(P::empty())), ALL - P::MANAGE_BOTS);
 }
 
 #[test]

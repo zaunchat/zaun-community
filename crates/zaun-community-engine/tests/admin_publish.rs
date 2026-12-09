@@ -16,10 +16,9 @@ fn owner_only_commands_refuse_other_members_before_anything_else() {
     // Refused for who sends it, before the body is even read (permissions §6).
     // `community.descriptor.publish` is not here: a recovery (§4.6) may come from a member
     // who is not the owner yet, so its handler decides (see `publish_is_owner_only…`).
-    for kind in ["bot.install", "bot.remove"] {
-        let resp = f.members[0].call(&mut net, kind, None, json!({ "nonsense": true }));
-        assert_eq!(code(&resp), "FORBIDDEN", "{kind}: {resp}");
-    }
+    // `bot.install` and the other management commands need `MANAGE_BOTS` now (bots_managers).
+    let resp = f.members[0].call(&mut net, "bot.logs", None, json!({ "nonsense": true }));
+    assert_eq!(code(&resp), "FORBIDDEN", "{resp}");
 }
 
 #[test]

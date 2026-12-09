@@ -11,7 +11,7 @@ use crate::repo::members::state as member_state;
 use crate::repo::{bots, roles};
 use crate::service::bots::card::unload_effects;
 use crate::service::bots::events::{announce_commands, announce_removed};
-use crate::service::bots::shared::{found, owner_community};
+use crate::service::bots::shared::{found, manager};
 
 /// `bot.remove`: the member leaves (its messages stay), the managed role and commands go, and
 /// with `delete_data` the packages and the bot's storage too.
@@ -19,8 +19,10 @@ use crate::service::bots::shared::{found, owner_community};
 /// # Errors
 /// `FORBIDDEN`, `NOT_FOUND`, `INTERNAL`.
 pub(crate) fn remove(ctx: &mut Ctx<'_>, bot: BotId, delete_data: bool) -> Handled {
-    let c = owner_community(ctx)?;
+    let m = manager(ctx)?;
+    let c = m.community();
     let row = found(ctx, c, bot)?;
+    m.over(ctx, row.member_id)?;
     remove_row(ctx, c, &row, delete_data)?;
     ok(&Empty {})
 }

@@ -67,6 +67,37 @@ impl Capabilities {
                 .all(|a| other.local_network.contains(a))
     }
 
+    /// The capabilities only the owner grants, even to a `MANAGE_BOTS` holder (specification
+    /// §8.13 "Who manages bots"): those that read every message (`message_content`, `review`),
+    /// reach members privately (`dms`), hear voice (`voice`), or send data off the host
+    /// (`network`, `local_network`). Everything else is cleared.
+    #[must_use]
+    pub fn owner_granted(&self) -> Self {
+        Self {
+            message_content: self.message_content,
+            voice: self.voice,
+            dms: self.dms,
+            review: self.review,
+            network: self.network.clone(),
+            local_network: self.local_network.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// These capabilities without the owner-granted ones ([`Self::owner_granted`]).
+    #[must_use]
+    pub fn without_owner_granted(&self) -> Self {
+        Self {
+            message_content: false,
+            voice: false,
+            dms: false,
+            review: false,
+            network: Vec::new(),
+            local_network: Vec::new(),
+            ..self.clone()
+        }
+    }
+
     /// What both allow.
     #[must_use]
     pub fn intersect(&self, other: &Self) -> Self {
