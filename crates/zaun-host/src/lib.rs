@@ -40,8 +40,9 @@ pub mod registry;
 pub mod runtime;
 pub mod transport;
 mod turn;
+pub mod update;
 
 pub use error::HostError;
-pub use host::{DEFAULT_DISPLAY_NAME, Host, HostConfig};
+pub use host::{DEFAULT_DISPLAY_NAME, Host, HostCloser, HostConfig};
 pub use keys::passphrase::Passphrase;
 pub use keys::{keyfile, passphrase, private_file, secret_file};

@@ -8,7 +8,25 @@ use zaun_community_protocol::keys::PublicKey;
 use super::start::Host;
 use crate::runtime::LocalLink;
 
+/// Closes a running [`Host`]'s SimpleX client from another thread, so that [`Host::wait`]
+/// returns and shuts the host down: how a self-update stops the host it replaces (ADR-0021).
+#[derive(Debug, Clone)]
+pub struct HostCloser(Arc<crate::transport::SimplexTransport>);
+
+impl HostCloser {
+    /// Closes the client (idempotent).
+    pub fn close(&self) {
+        self.0.close();
+    }
+}
+
 impl Host {
+    /// A [`HostCloser`] for this host.
+    #[must_use]
+    pub fn closer(&self) -> HostCloser {
+        HostCloser(Arc::clone(&self.transport))
+    }
+
     /// The SimpleX address members and owners connect to. Share it deliberately; the host
     /// never logs it.
     #[must_use]

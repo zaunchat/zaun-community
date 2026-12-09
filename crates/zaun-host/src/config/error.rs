@@ -90,6 +90,9 @@ pub enum ConfigError {
     /// `bots.trusted_publishers[i]` is not a publisher key id.
     #[error("bots.trusted_publishers[{0}] is not a publisher key id (base64url, 43 characters)")]
     BadPublisher(usize),
+    /// An `[update]` setting is invalid.
+    #[error("{0}")]
+    Update(&'static str),
     /// A setting needs another one.
     #[error("{0}")]
     Needs(&'static str),

@@ -76,6 +76,9 @@ pub enum HostError {
     /// The running host refused a `zaun-host bot` request.
     #[error("bot control: {0}")]
     Control(String),
+    /// A self-update step failed (ADR-0021).
+    #[error("update: {0}")]
+    Update(#[from] crate::update::UpdateError),
     /// A file in the data directory could not be read or written.
     #[error("{path}: {source}")]
     Io {

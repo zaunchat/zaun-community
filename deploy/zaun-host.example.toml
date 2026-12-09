@@ -38,6 +38,23 @@ log_level = "info"
 # never the bytes, until the servers drop it. Members granted KEEP_FILES may keep a file: the
 # host then stores the bytes under <data_dir>/simplex/zaun-attachments/ and puts them on the
 # file servers again for readers, so keep the limits modest on shared servers.
+[update]
+# New zaun-host releases (ADR-0021). Each is checked against the release key built into this
+# binary, then its size and SHA-256; it is never older than what runs, and it is tried on a
+# copy of host.db before anything is replaced.
+mode = "notify"             # "notify": log a newer release (doctor shows it too), change nothing;
+                            # "auto": also install it in the window, back up host.db first, and
+                            # roll back by itself if the new version doesn't come up; "off": never ask
+channel = "stable"          # "stable" | "dev" (every prerelease, v<x.y.z>-dev.N)
+check_hours = 12            # between checks (1-168); one small request to GitHub, no identifiers
+window = "03:00-05:00"      # auto: when (UTC) it may restart the host; "" = any time
+health_secs = 120           # auto: how long the new version has to come up (30-3600)
+# url = "https://mirror.example/zaun-host/release.json"   # a mirror instead of GitHub
+# http_proxy = "socks5h://127.0.0.1:9050"                  # else HTTPS_PROXY / ALL_PROXY
+# auto replaces the binary the host was started from, so that file's folder must be writable by
+# the host's user (e.g. /var/lib/zaun-host/bin/zaun-host, deploy/zaun-host.service). In a
+# container it only notifies: pull the new image instead.
+
 [attachments]
 enabled = true
 max_file_mb = 25           # largest file, relay-only or kept, 1..=1024

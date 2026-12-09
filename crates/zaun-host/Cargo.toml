@@ -35,6 +35,12 @@ zaun-registry.workspace = true
 url.workspace = true
 # `zaun-host dev`'s throwaway state folder.
 tempfile.workspace = true
+# Self-update (ADR-0021): the release key's signature, the tarball's SHA-256, its gzip, and
+# the https requests (all already in the graph).
+ed25519-dalek.workspace = true
+sha2.workspace = true
+flate2.workspace = true
+ureq.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true

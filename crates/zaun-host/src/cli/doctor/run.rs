@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use super::{Env, Level, Report, files, keys, memory, servers, sqlite, store, volume};
+use super::{Env, Level, Report, files, keys, memory, servers, sqlite, store, updates, volume};
 use crate::prelude::*;
 
 /// Checks that need the configuration.
@@ -18,6 +18,7 @@ const NEED_DATA_DIR: &[&str] = &[
     "host.db",
     "simplex/",
     "address",
+    updates::LABEL,
 ];
 
 /// Runs every check against the configuration at `config_path`.
@@ -43,6 +44,7 @@ pub(crate) fn checks(config_path: &Path, env: &Env) -> Report {
                 sqlite::host_db(&layout.host_db(), in_use, &mut report);
                 store::simplex_store(&layout, in_use, &mut report);
                 store::address(&layout, &mut report);
+                updates::check(&config, &mut report);
             } else {
                 report.skip_all(NEED_DATA_DIR, "no usable data directory");
             }

@@ -20,6 +20,9 @@ pub fn parse(args: &[String]) -> Result<Command, ArgError> {
     if command == "dev" {
         return dev(rest);
     }
+    if command == "update" {
+        return update(rest);
+    }
     let mut opts = Options::default();
     let mut it = rest.iter();
     while let Some(flag) = it.next() {
@@ -93,6 +96,60 @@ fn set_once(slot: &mut Option<PathBuf>, value: PathBuf, flag: &str) -> Result<()
         return err(format!("{flag} given twice"));
     }
     Ok(())
+}
+
+/// `update check | apply [--yes] | rollback [--yes]`, each with `[--channel C]` (check and
+/// apply) and `--config F | --data-dir D`.
+fn update(args: &[String]) -> Result<Command, ArgError> {
+    use super::command::{ArgError, UpdateOp};
+    let Some((sub, rest)) = args.split_first() else {
+        return err("update needs check, apply or rollback");
+    };
+    let mut opts = Options::default();
+    let (mut channel, mut db) = (None, None);
+    let mut it = rest.iter();
+    while let Some(flag) = it.next() {
+        let mut value = || match it.next() {
+            Some(v) if !v.starts_with("--") => Ok(v.clone()),
+            _ => err(format!("{flag} needs a value")),
+        };
+        match flag.as_str() {
+            "--config" | "-c" => set_once(&mut opts.config, value()?.into(), flag)?,
+            "--data-dir" | "-d" => set_once(&mut opts.data_dir, value()?.into(), flag)?,
+            "--channel" if sub == "check" || sub == "apply" => {
+                let v = value()?;
+                let c = crate::update::Channel::parse(&v)
+                    .ok_or_else(|| ArgError("--channel is stable or dev".into()))?;
+                if channel.replace(c).is_some() {
+                    return err("--channel given twice");
+                }
+            }
+            "--yes" | "-y" if sub == "apply" || sub == "rollback" => opts.yes = true,
+            "--db" if sub == "preflight" => set_once(&mut db, value()?.into(), flag)?,
+            "-h" | "--help" => return Ok(Command::Help),
+            other => return err(format!("unknown option {other:?} for update {sub}")),
+        }
+    }
+    let op = match sub.as_str() {
+        "check" => UpdateOp::Check,
+        "apply" => UpdateOp::Apply,
+        "rollback" => UpdateOp::Rollback,
+        "preflight" => {
+            UpdateOp::Preflight(db.ok_or_else(|| ArgError("update preflight needs --db".into()))?)
+        }
+        other => {
+            return err(format!(
+                "unknown update command {other:?} (check, apply, rollback)"
+            ));
+        }
+    };
+    let yes = opts.yes;
+    Ok(Command::Update {
+        source: opts.source()?,
+        op,
+        channel,
+        yes,
+    })
 }
 
 /// `dev --bot FILE [--config KEY=VALUE]... [--data D]`.

@@ -50,6 +50,8 @@ pub struct FileConfig {
     pub expressions: Option<zaun_community_engine::expression_store::ExpressionLimits>,
     /// Bots (`[bots]`): the ceiling on every bot's grants.
     pub bots: BotsConfig,
+    /// Self-update (`[update]`, ADR-0021).
+    pub update: crate::update::UpdateConfig,
 }
 
 impl FileConfig {
@@ -97,6 +99,7 @@ impl FileConfig {
         let voice = raw.voice.check()?;
         let expressions = raw.expressions.check()?;
         let bots = raw.bots.check()?;
+        let update = raw.update.check()?;
         let layout = Layout::new(raw.data_dir.clone());
         Ok(Self {
             passphrase_file: raw
@@ -119,6 +122,7 @@ impl FileConfig {
             voice,
             expressions,
             bots,
+            update,
         })
     }
 

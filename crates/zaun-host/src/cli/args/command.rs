@@ -12,6 +12,20 @@ pub enum RegistryOp {
     Reset(String),
 }
 
+/// An `update` subcommand (ADR-0021).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateOp {
+    /// What is available and whether this install can take it.
+    Check,
+    /// Download, verify, try and install the newer release.
+    Apply,
+    /// Put back the version and databases from before the last update.
+    Rollback,
+    /// Run by the old binary on the new one before a swap: load the config and migrate the
+    /// copy of `host.db` at this path. Not for operators.
+    Preflight(PathBuf),
+}
+
 /// Where the configuration comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigSource {
@@ -143,6 +157,17 @@ pub enum Command {
         /// What to do.
         op: RegistryOp,
         /// `--yes`: reset without the confirmation prompt.
+        yes: bool,
+    },
+    /// `update check | apply | rollback`: the host's own updates (ADR-0021).
+    Update {
+        /// The host's configuration.
+        source: ConfigSource,
+        /// What to do.
+        op: UpdateOp,
+        /// `--channel stable|dev`, instead of `[update] channel`.
+        channel: Option<crate::update::Channel>,
+        /// `--yes`: no confirmation prompt.
         yes: bool,
     },
     /// `dev --bot FILE [--config KEY=VALUE]... [--data D]`: a throwaway local community

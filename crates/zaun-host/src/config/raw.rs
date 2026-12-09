@@ -42,6 +42,8 @@ pub(super) struct RawConfig {
     pub(super) expressions: super::expressions::RawExpressions,
     #[serde(default)]
     pub(super) bots: bots::RawBots,
+    #[serde(default)]
+    pub(super) update: crate::update::config::RawUpdate,
 }
 
 /// `[keys]`: where the host's key files are, when not in the data directory (a separate,

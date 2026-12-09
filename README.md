@@ -202,6 +202,25 @@ cargo build --release -p zaun-host
   `deploy/Dockerfile` builds a small container image. Both are optional; the single binary
   is enough.
 
+### Updates
+
+Hosts learn about new releases by themselves: `[update] mode = "notify"` (the default) logs
+a newer release, and `zaun-host update check` shows it and what to run. Every release carries a
+manifest signed by the project's release key, whose public half is built into `zaun-host`, so
+neither GitHub nor a mirror can slip in a binary the project didn't sign, and an update is never
+older than what runs.
+
+- **Hands-free:** set `mode = "auto"` (and a `window`, in UTC) and install the binary where the
+  host's user may replace it (see `deploy/zaun-host.service`). The host downloads and verifies
+  the release, tries it on a copy of `host.db`, stops, backs up its databases, swaps the binary
+  and restarts in place. If the new version doesn't come up, it puts the old binary and
+  databases back by itself, and skips that version.
+- **By hand, once:** `zaun-host update apply` does the same right away; `zaun-host update
+  rollback` (host stopped) goes back to the previous version.
+- **Docker:** the container only notifies. Pull a new tag (`ghcr.io/zaunchat/zaun-host:<version>`,
+  `:<major.minor>` or `:latest`) and recreate the container, or let Watchtower do it.
+- `channel = "dev"` follows the prereleases made from every green `main`.
+
 ## Status
 
 - **Done:** the protocol, the engine and the host. They are tested end to end against a real

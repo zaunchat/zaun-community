@@ -12,4 +12,5 @@ mod start;
 mod tests;
 
 pub use config::{DEFAULT_DISPLAY_NAME, HostConfig};
+pub use running::HostCloser;
 pub use start::Host;

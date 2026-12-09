@@ -16,6 +16,7 @@ mod live_relay;
 mod live_voice;
 mod migrate_cli;
 mod received_texts;
+mod self_update;
 
 /// Cargo finds no test file by itself (`autotests = false`): each must be a module above.
 #[test]

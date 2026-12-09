@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use super::args::{self, Command, ConfigSource, DEFAULT_CONFIG, USAGE};
 use super::{
     address, backup, bot, compact, dev, doctor, export, id, import, init, purge, restore, run,
-    status,
+    status, update,
 };
 use crate::prelude::*;
 
@@ -58,9 +58,9 @@ pub fn main_with(args: &[String]) -> ExitCode {
         Command::Run {
             source,
             passphrase_file,
-        } => load(&source).and_then(|(_, mut c)| {
+        } => load(&source).and_then(|(path, mut c)| {
             c.passphrase_flag = passphrase_file;
-            run::run(&c)
+            run::run(&c, &path)
         }),
         Command::Address(source) => load(&source).and_then(|(_, c)| address::address(&c)),
         Command::Id(source) => load(&source).and_then(|(_, c)| id::id(&c)),
@@ -120,6 +120,12 @@ pub fn main_with(args: &[String]) -> ExitCode {
             bot::bot(&c, request, yes, follow)
         }),
         Command::Dev(opts) => dev::dev(&opts),
+        Command::Update {
+            source,
+            op,
+            channel,
+            yes,
+        } => update::update(&source, &op, channel, yes),
         Command::Registry { source, op, yes } => {
             load(&source).and_then(|(_, c)| bot::registry(&c, &op, yes))
         }

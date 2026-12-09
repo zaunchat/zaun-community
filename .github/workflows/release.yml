@@ -11,6 +11,13 @@
 #   publishes the latest release. The image gets the version, major.minor, `latest` and the
 #   commit's sha-…. `dry-run` shows the version and notes and pushes or builds nothing.
 #
+# Self-update (ADR-0021): every release also carries release.json, a manifest of its tarballs
+# (version, channel, per-arch size and SHA-256, and min_from / requires_manual from
+# deploy/update-policy.json), and release.json.sig, its Ed25519 signature by the release key.
+# Hosts verify it against the public key compiled into them before they replace anything. The
+# private key is the ZAUN_RELEASE_SIGNING_KEY secret of the `release` environment, which only
+# main may deploy to; only the publish job enters it.
+#
 # Notes come from the shared release-notes action (Cloudflare Workers AI; a plain list of the
 # commits when no model answers). A tag pushed by hand releases nothing.
 name: Release
@@ -237,6 +244,8 @@ jobs:
     needs: [prepare, build]
     timeout-minutes: 10
     runs-on: ubuntu-24.04
+    # The release key's secret lives here; the environment allows main only.
+    environment: release
     permissions:
       contents: write # create the release (and a dev release's tag) and upload its assets
     steps:
@@ -281,6 +290,78 @@ jobs:
             exit 0
           fi
           echo "Releasing ${SHA::7} as $VERSION."
+      # The release's own trust file and update policy, from its commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.check.outputs.skip != 'true'
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          path: src
+          persist-credentials: false
+          sparse-checkout: |
+            crates/zaun-host/src/update/trust.rs
+            deploy/update-policy.json
+          sparse-checkout-cone-mode: false
+      # release.json and its signature (ADR-0021). The key must be one this commit's binaries
+      # trust, and the signature is checked before it is attached. The key never reaches disk
+      # outside the runner's temp folder, and is removed at once.
+      - name: Sign the release manifest
+        if: steps.check.outputs.skip != 'true'
+        env:
+          SIGNING_KEY: ${{ secrets.ZAUN_RELEASE_SIGNING_KEY }}
+          CHANNEL: ${{ needs.prepare.outputs.channel }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::ZAUN_RELEASE_SIGNING_KEY is not set in the release environment."
+            exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/release.pem"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          openssl pkey -in "$key" -pubout -out "$RUNNER_TEMP/release.pub.pem"
+          pub=$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
+          trusted=$(grep -o '0x[0-9a-f][0-9a-f]' src/crates/zaun-host/src/update/trust.rs | sed 's/^0x//' | tr -d '\n')
+          found=false
+          for ((i = 0; i + 64 <= ${#trusted}; i += 64)); do
+            [ "${trusted:i:64}" = "$pub" ] && found=true
+          done
+          if [ "$found" != true ]; then
+            echo "::error::The signing key ($pub) is not in this commit's RELEASE_KEYS: hosts would refuse the release."
+            exit 1
+          fi
+          policy=src/deploy/update-policy.json
+          artifacts=$(
+            for f in dist/zaun-host-"$TAG"-*-linux-musl.tar.gz; do
+              file=$(basename "$f")
+              arch=${file#"zaun-host-$TAG-"}
+              arch=${arch%-linux-musl.tar.gz}
+              (cd dist && sha256sum -c "$file.sha256" > /dev/null)
+              jq -n --arg arch "$arch" --arg file "$file" --argjson size "$(stat -c %s "$f")" \
+                --arg sha256 "$(sha256sum "$f" | cut -d' ' -f1)" '{arch: $arch, file: $file, size: $size, sha256: $sha256}'
+            done | jq -s .
+          )
+          if [ "$(jq length <<< "$artifacts")" -lt 2 ]; then
+            echo "::error::expected the x86_64 and aarch64 tarballs in dist/"
+            exit 1
+          fi
+          jq -n --arg version "$VERSION" --arg channel "$CHANNEL" --arg date "$(date -u +%Y-%m-%d)" \
+            --arg min_from "$(jq -r '.min_from // ""' "$policy")" \
+            --argjson manual "$(jq '.requires_manual // false' "$policy")" \
+            --arg notes "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" \
+            --argjson artifacts "$artifacts" \
+            '{format: 1, product: "zaun-host", version: $version, channel: $channel, date: $date,
+              min_from: $min_from, requires_manual: $manual, notes_url: $notes, artifacts: $artifacts}' \
+            > dist/release.json
+          openssl pkeyutl -sign -inkey "$key" -rawin -in dist/release.json -out "$RUNNER_TEMP/sig"
+          [ "$(stat -c %s "$RUNNER_TEMP/sig")" = 64 ] || { echo "::error::not an Ed25519 key"; exit 1; }
+          openssl pkeyutl -verify -pubin -inkey "$RUNNER_TEMP/release.pub.pem" -rawin \
+            -in dist/release.json -sigfile "$RUNNER_TEMP/sig" > /dev/null
+          { base64 -w0 "$RUNNER_TEMP/sig"; echo; } > dist/release.json.sig
+          cat dist/release.json
+          echo "Signed with the release key $pub."
       # A stable release's tag was pushed by prepare.
       - name: Create the release
         if: steps.check.outputs.skip != 'true'

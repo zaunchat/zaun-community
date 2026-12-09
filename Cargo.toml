@@ -74,6 +74,9 @@ rustix = { version = "1.1.6", default-features = false, features = ["std", "fs",
 # ureq 3.5) makes `[bots] http_proxy = "socks5h://…"` work: without it ureq panics on a
 # configured SOCKS proxy.
 ureq = { version = "3", default-features = false, features = ["rustls", "socks-proxy"] }
+# zaun-host's self-update unpacks its release tarball (ADR-0021); the version and backend
+# zaun-registry and wasmtime already build.
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 # The URL type of zaun-registry's `Fetch` trait (already in the graph through zaun-registry).
 url = "2.5"
 # Bot registries (zaun-registry, AGPL-3.0-only): catalog and history verification, the seen

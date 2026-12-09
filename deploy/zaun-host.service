@@ -7,6 +7,14 @@
 #   sudo systemctl daemon-reload && sudo systemctl enable --now zaun-host
 #   sudo -u zaun-host zaun-host address --data-dir /var/lib/zaun-host
 # No port is opened: the host only makes outbound connections to its SMP/XFTP servers.
+#
+# Updates: by default ([update] mode = "notify") the host logs new releases and `zaun-host
+# update check` prints the commands to install one. For `mode = "auto"` (and `zaun-host update
+# apply`), the host must be able to replace its own binary, which /usr/local/bin under
+# ProtectSystem=strict forbids. Install it in the state directory instead:
+#   sudo install -D -o zaun-host -g zaun-host -m 0755 zaun-host /var/lib/zaun-host/bin/zaun-host
+# and set ExecStart=/var/lib/zaun-host/bin/zaun-host run below. The host then swaps in a
+# verified release and restarts itself in place (same PID), rolling back if it fails to start.
 
 [Unit]
 Description=Zaun community host (SimpleX)

@@ -21,6 +21,7 @@ pub(super) mod sqlite;
 mod store;
 #[cfg(test)]
 mod tests;
+mod updates;
 mod volume;
 
 pub(super) use files::CHAT_DB;

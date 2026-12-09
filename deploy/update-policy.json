@@ -1,0 +1,5 @@
+{
+  "about": "Written into each release's signed release.json by release.yml (ADR-0021). min_from: the oldest zaun-host that may update to this one by itself. requires_manual: true when updating needs a step the host cannot take (say which in the release notes); hosts then only report it. Change both in the commit that needs it.",
+  "min_from": "0.8.0",
+  "requires_manual": false
+}

@@ -83,6 +83,20 @@ USAGE:
       registries in [bots] (their signed catalogs are verified first). update without a
       package uses the registry the bot came from; --check only reports updates,
       advisories, yanks and revoked keys. An update that asks for more waits for the owner.
+  zaun-host update check [--channel stable|dev]
+  zaun-host update apply [--channel stable|dev] [--yes]
+  zaun-host update rollback [--yes]
+      This host's own updates. Releases are verified against the release key compiled
+      into this binary (then size and SHA-256), never downgraded, and tried on a copy of
+      host.db before anything is replaced. check: what is available, and whether this
+      install can take it (or the commands to do it by hand). apply: download, verify, try,
+      then back up the databases and the binary into <data_dir>/update/previous/ and swap
+      it in; a running host applies it within seconds and restarts in place, a stopped one
+      on its next start. If the new version does not come up healthy, it rolls back by
+      itself. rollback (host stopped): put back the previous binary and the databases from
+      before the update, under a new incarnation; what happened since is lost. [update] in
+      the config: mode = \"notify\" (default) | \"auto\" | \"off\", channel, check_hours,
+      window (UTC), health_secs, url, http_proxy. In a container it only notifies.
   zaun-host help | version
 
 The config defaults to $ZAUN_HOST_CONFIG, else /etc/zaun-host/zaun-host.toml.

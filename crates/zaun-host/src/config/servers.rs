@@ -78,7 +78,15 @@ pub fn render(data_dir: &Path, smp: &[String], xftp: &[String]) -> String {
          # With allow_list: the community ids (base64url) whose owners may create.\n\
          creation_allow_list = []\n\n\
          # off | error | warn | info | debug. Never logs content, keys or links.\n\
-         log_level = \"info\"\n",
+         log_level = \"info\"\n\n\
+         # New zaun-host releases, signed by the project's release key. notify: log them\n\
+         # (one small request to GitHub every check_hours); auto: also install them in the\n\
+         # window (UTC) and roll back by itself if the new version does not start; off: never ask.\n\
+         [update]\n\
+         mode = \"notify\"\n\
+         channel = \"stable\"\n\
+         check_hours = 12\n\
+         window = \"03:00-05:00\"\n",
         dir = quoted(&data_dir.to_string_lossy()),
         smp = list(smp),
         xftp = list(xftp),
