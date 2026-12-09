@@ -4,10 +4,10 @@
 # attestations; these pile up.
 #
 # Kept: every version with a tag that is a stable version (0.8.0, 0.8), `latest` or `edge`;
-# every dev version (0.8.1-dev.42: release.yml keeps the newest 10); the newest 20 versions with
-# only `sha-…` tags (and `edge`: the last 20 main pushes); a version with any other tag; every untagged version
-# a kept version lists (an index's images and attestations, resolved from the registry, and
-# theirs); and anything younger than a day (a build in progress pushes its images by digest
+# every dev version (0.8.1-dev.42: release.yml keeps the newest 10); the last 20 main pushes
+# (versions tagged only `sha-…`, and `edge`); a version with any other tag; every untagged
+# version a kept version lists (an index's images and attestations, resolved from the
+# registry, and theirs); and anything younger than a day (a build in progress pushes its images by digest
 # before the index that lists them). Deleted: older versions whose tags are all `sha-…`, and
 # untagged versions no kept version lists. If any kept index can't be read, nothing untagged is
 # deleted.
