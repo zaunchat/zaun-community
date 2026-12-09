@@ -72,7 +72,7 @@ jobs:
               # other workflows: no test reads them. deploy/zaun-host.example.toml is not here:
               # the host's config tests include it.
               README.md | LICENSE | .gitignore | .dockerignore | .github/dependabot.yml \
-                | .github/workflows/docker.yml | .github/workflows/release.yml \
+                | .github/workflows/docker.yml | .github/workflows/release.yml | .github/workflows/prune-images.yml \
                 | deploy/Dockerfile | deploy/Dockerfile.dockerignore | deploy/compose.yaml \
                 | deploy/zaun-host.service | deploy/zaun-host-bots.conf | scripts/interop/*) ;;
               deploy/docker-entrypoint.sh) shell=true ;;

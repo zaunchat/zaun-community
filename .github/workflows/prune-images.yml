@@ -1,0 +1,115 @@
+# Old versions of ghcr.io/zaunchat/zaun-host, deleted once a day so the package holds only
+# images someone may still pull. Every main push adds a multi-arch index (tagged `edge` and
+# `sha-…`, `edge` moving on with the next push) and its untagged per-arch images and
+# attestations; these pile up.
+#
+# Kept: every version with a tag that is a stable version (0.8.0, 0.8), `latest` or `edge`;
+# every dev version (0.8.1-dev.42: release.yml keeps the newest 10); the newest 20 versions with
+# a `sha-…` tag (the last 20 main pushes); a version with any other tag; every untagged version
+# a kept version lists (an index's images and attestations, resolved from the registry, and
+# theirs); and anything younger than a day (a build in progress pushes its images by digest
+# before the index that lists them). Deleted: older versions whose tags are all `sha-…`, and
+# untagged versions no kept version lists. If any kept index can't be read, nothing untagged is
+# deleted.
+#
+# Run by hand, it only prints what it would delete unless `delete` is ticked.
+name: Prune images
+
+on:
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: Delete (unticked, it only prints the plan)
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: prune-images
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Delete old images
+    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write # list and delete the package's versions
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PACKAGE: /orgs/${{ github.repository_owner }}/packages/container/zaun-host/versions
+      IMAGE: ghcr.io/${{ github.repository_owner }}/zaun-host
+      DELETE: ${{ github.event_name == 'schedule' || inputs.delete }}
+      KEEP_SHA: "20"
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Plan
+        run: |
+          set -euo pipefail
+          gh api --paginate "$PACKAGE?per_page=100" | jq -s 'add' > all.json
+          echo "$(jq length all.json) versions in all."
+          day_ago=$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ)
+          # Tagged versions: drop those whose tags are all sha-… and that are not among the newest
+          # KEEP_SHA versions with a sha-… tag; keep every other tagged version.
+          jq -r --argjson n "$KEEP_SHA" '
+            def tags: .metadata.container.tags;
+            def sha: test("^sha-[0-9a-f]+$");
+            ([.[] | select(any(tags[]; sha))] | sort_by(.created_at) | reverse | .[:$n] | map(.id)) as $recent
+            | .[] | select((tags | length) > 0)
+            | (if all(tags[]; sha) and (.id as $id | $recent | index($id) | not) then "drop" else "keep" end)
+              + " \(.id) \(.name) \(tags | join(","))"' all.json > tagged.txt
+          for tag in latest edge; do
+            grep -Eq "^keep [0-9]+ \S+ (.*,)?$tag(,|$)" tagged.txt || { echo "::error::no kept version is tagged $tag"; exit 1; }
+          done
+          # Every digest a kept version lists, and the digests those list.
+          listed() {
+            local raw d
+            raw=$(docker buildx imagetools inspect --raw "$IMAGE@$1") || return 1
+            for d in $(jq -r '.manifests[]?.digest' <<< "$raw"); do
+              echo "$d"
+              listed "$d" || return 1
+            done
+          }
+          : > referenced.txt
+          while read -r _ _ digest tags; do
+            listed "$digest" >> referenced.txt || { echo "::error::$tags ($digest) could not be read"; exit 1; }
+          done < <(grep '^keep' tagged.txt)
+          sort -u -o referenced.txt referenced.txt
+          # Untagged versions: kept when a kept version lists them or they are younger than a day.
+          jq -r --arg since "$day_ago" --rawfile refs referenced.txt '
+            ($refs | split("\n") | map(select(. != ""))) as $listed
+            | .[] | select((.metadata.container.tags | length) == 0)
+            | (if (.name as $d | $listed | index($d)) or .created_at >= $since then "keep" else "drop" end)
+              + " \(.id) \(.name) -"' all.json > untagged.txt
+          cat tagged.txt untagged.txt > plan.txt
+          echo "Kept, tagged:"
+          grep '^keep' tagged.txt | cut -d' ' -f2- || true
+          echo "Kept, untagged: $(grep -c '^keep' untagged.txt || true) (listed by a kept index, or younger than a day)"
+          echo "To delete: $(grep -c '^drop' tagged.txt || true) sha-… versions and $(grep -c '^drop' untagged.txt || true) untagged versions"
+          grep '^drop' plan.txt | cut -d' ' -f2- || true
+          {
+            echo "### zaun-host images"
+            echo "$(jq length all.json) versions; $(grep -c '^keep' plan.txt || true) kept, $(grep -c '^drop' plan.txt || true) to delete (delete: $DELETE)."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Delete
+        if: env.DELETE == 'true'
+        run: |
+          set -euo pipefail
+          failed=0
+          # The sha-… indexes first, then the images no kept index lists.
+          while read -r _ id digest tags; do
+            if gh api -X DELETE "$PACKAGE/$id" --silent; then
+              echo "deleted $id $digest $tags"
+            else
+              echo "::warning::$id ($digest $tags) not deleted"
+              failed=$((failed + 1))
+            fi
+          done < <(grep '^drop' plan.txt)
+          [ "$failed" -eq 0 ] || { echo "::error::$failed versions not deleted"; exit 1; }
