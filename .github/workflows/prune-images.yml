@@ -53,7 +53,15 @@ jobs:
       - name: Plan
         run: |
           set -euo pipefail
-          gh api --paginate "$PACKAGE?per_page=100" | jq -s 'add' > all.json
+          # The listing is paged; a page that fails (GitHub answers 502 now and then) lists it
+          # all again, three times at most.
+          for try in 1 2 3; do
+            if gh api --paginate "$PACKAGE?per_page=100" > pages.json && jq -s 'add' pages.json > all.json; then
+              break
+            fi
+            [ "$try" -lt 3 ] || { echo "::error::the package's versions could not be listed"; exit 1; }
+            sleep 20
+          done
           echo "$(jq length all.json) versions in all."
           day_ago=$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ)
           # Tagged versions: drop those whose tags are all sha-… and that are not among the newest
