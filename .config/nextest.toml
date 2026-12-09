@@ -1,0 +1,6 @@
+# CI runs the tests with cargo-nextest. The slowest tests (the hosted-bot tests, which build and
+# run WebAssembly guests, and the voice relay's) start first, so the run isn't left waiting on
+# one of them at the end.
+[[profile.default.overrides]]
+filter = "test(/bot_e2e/) | binary(guest) | binary(review_guest) | binary(relay_peers)"
+priority = 50
