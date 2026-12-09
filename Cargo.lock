@@ -831,7 +831,7 @@ dependencies = [
  "rand 0.10.4",
  "rcgen",
  "sec1",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "signature",
  "spki",
  "subtle",
@@ -916,7 +916,7 @@ checksum = "6ebaa1a2bf1290ab3bfe5a7b771d050ebffab2711c19a81691c683a5144a25de"
 dependencies = [
  "curve25519-dalek",
  "ed25519",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "subtle",
  "zeroize",
 ]
@@ -1311,9 +1311,9 @@ dependencies = [
 
 [[package]]
 name = "hpke"
-version = "0.15.1"
+version = "0.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f512e325a1a71bf3273fb9b7fc9e5d96dac136fb4a95d0e6637001b12ea3e09"
+checksum = "34d620bb85b79e01a3447fa82ac496a7b8e1c4e63d961c18593f0a80f2f4741b"
 dependencies = [
  "aead",
  "aes-gcm",
@@ -1322,7 +1322,7 @@ dependencies = [
  "hybrid-array",
  "ml-kem",
  "rand_core 0.10.1",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "sha3",
  "shake",
  "subtle",
@@ -1826,7 +1826,7 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
- "sha2 0.11.1",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -1840,7 +1840,7 @@ dependencies = [
  "fiat-crypto",
  "primefield",
  "primeorder",
- "sha2 0.11.1",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -2626,9 +2626,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.1"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -2718,7 +2718,7 @@ dependencies = [
  "salsa20",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "sha3",
  "sntrup761",
  "subtle",
@@ -2867,7 +2867,7 @@ dependencies = [
  "hmac",
  "p256",
  "sha1",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "str0m-proto",
  "time",
 ]
@@ -2902,7 +2902,7 @@ dependencies = [
  "md-5",
  "rand 0.10.4",
  "sha1",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "smallvec",
  "subtle",
  "thiserror",
@@ -2972,7 +2972,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -4024,7 +4024,7 @@ version = "0.8.1"
 dependencies = [
  "aho-corasick",
  "chacha20poly1305",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "hkdf",
  "proptest",
  "regex",
@@ -4047,14 +4047,14 @@ dependencies = [
  "base64 0.23.1",
  "bitflags",
  "ed25519-dalek",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "hkdf",
  "hpke",
  "ml-dsa",
  "proptest",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "sha3",
  "thiserror",
  "x-wing",
@@ -4071,18 +4071,18 @@ dependencies = [
  "crossbeam-channel",
  "ed25519-dalek",
  "flate2",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "hmac",
  "rusqlite",
  "rustix",
  "serde",
  "serde_json",
  "sha1",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "simplex-client",
  "tempfile",
  "thiserror",
- "toml 0.9.12+spec-1.1.0",
+ "toml 1.2.3+spec-1.1.0",
  "ureq",
  "url",
  "zaun-bot-runtime",
@@ -4104,7 +4104,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.3",
  "spdx",
  "thiserror",
  "toml 0.9.12+spec-1.1.0",
