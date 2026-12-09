@@ -47,7 +47,7 @@ jobs:
         with:
           persist-credentials: false
       - id: fix
-        uses: zaunchat/.github/actions/fix-yanked@adb366d12f420ecb890d634e160b49417967d256 # master
+        uses: zaunchat/.github/actions/fix-yanked@1d737b77186856c8002ba22f50bc1a05ca14c8c1 # master
       - if: steps.fix.outputs.changed == 'true'
         uses: zaunchat/.github/actions/rust-cache-r2@d5dd50b80fdd0693169a4992f44b0ee3dc92e14b # master
         with:
@@ -98,7 +98,7 @@ jobs:
           path: ${{ runner.temp }}/fixed
       - name: Take the fixed Cargo.lock
         run: cp "$RUNNER_TEMP/fixed/Cargo.lock" Cargo.lock
-      - uses: zaunchat/.github/actions/fix-yanked/commit@adb366d12f420ecb890d634e160b49417967d256 # master
+      - uses: zaunchat/.github/actions/fix-yanked/commit@1d737b77186856c8002ba22f50bc1a05ca14c8c1 # master
         with:
           lockfile: Cargo.lock
           message-file: ${{ runner.temp }}/fixed/message
