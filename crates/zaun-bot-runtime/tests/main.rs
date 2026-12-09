@@ -4,9 +4,11 @@
 //! Shared helpers are modules here too (`use crate::support;` in a test file).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod compat;
 mod guest;
 mod packages;
 mod review_guest;
+mod semver_link;
 mod storage;
 
 /// Cargo finds no test file by itself (`autotests = false`): each must be a module above.

@@ -1,0 +1,11 @@
+Released Rust example-ping packages, one per zaun:bot world, from the github.com/zaunchat/zaun-bot
+releases (unsigned, as each release built them). Never rebuild them: they stand for bots already
+installed on hosts, built by past wit-bindgen and zbot versions. Each new zaun-bot release adds its
+package here and a row to CORPUS in tests/compat.rs (ADR-0021).
+
+ping-0.1.0.zbot  zaun-bot v0.1.0 example-ping-v0.1.0.zbot  sha256 0c7d6206cf969416c928d263de1cd35cd5c6aa90a6b2b4674afa4794bd796b39
+ping-0.2.0.zbot  zaun-bot v0.2.0 example-ping-v0.2.0.zbot  sha256 9532d96f64563acb4da7c8b03d351a2c6973c43d44c4b8bcbb5d1e592e3afcd5
+ping-0.3.0.zbot  zaun-bot v0.3.0 example-ping-v0.3.0.zbot  sha256 ba312be1601555dd00937b946a5c81031aa212178d21d81394aa3404feea8bc0
+ping-0.4.0.zbot  zaun-bot v0.4.1 example-ping-v0.4.1.zbot  sha256 7af198f778ebd032ff07c9d589c8aa1ea3d6487027236c68ec28d5910c41d619
+ping-0.5.0.zbot  zaun-bot v0.5.0 example-ping-v0.5.0.zbot  sha256 cb5ead5ed0c23d40f5e2cff4af6500421ed7fe0fe2f0ed59f84125d5a130c486
+ping-0.6.0.zbot  zaun-bot v0.6.0 example-ping-v0.6.0.zbot  sha256 2f42ede405d2302b6963aae11b4393db44fac25ab5d38986221af5f7dc07bf96

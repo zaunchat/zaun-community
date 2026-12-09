@@ -4013,8 +4013,11 @@ dependencies = [
  "tempfile",
  "thiserror",
  "ureq",
+ "wasm-encoder",
  "wasmtime",
  "wasmtime-wasi",
+ "wit-component",
+ "wit-parser",
  "zaun-community-protocol",
 ]
 
