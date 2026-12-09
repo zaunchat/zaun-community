@@ -5,7 +5,7 @@
 #
 # Kept: every version with a tag that is a stable version (0.8.0, 0.8), `latest` or `edge`;
 # every dev version (0.8.1-dev.42: release.yml keeps the newest 10); the newest 20 versions with
-# a `sha-…` tag (the last 20 main pushes); a version with any other tag; every untagged version
+# only `sha-…` tags (and `edge`: the last 20 main pushes); a version with any other tag; every untagged version
 # a kept version lists (an index's images and attestations, resolved from the registry, and
 # theirs); and anything younger than a day (a build in progress pushes its images by digest
 # before the index that lists them). Deleted: older versions whose tags are all `sha-…`, and
@@ -64,12 +64,14 @@ jobs:
           done
           echo "$(jq length all.json) versions in all."
           day_ago=$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ)
-          # Tagged versions: drop those whose tags are all sha-… and that are not among the newest
-          # KEEP_SHA versions with a sha-… tag; keep every other tagged version.
+          # Tagged versions: a main push's tags are sha-… (and edge, on the newest). Drop those
+          # whose tags are all sha-… and that are not among the newest KEEP_SHA main pushes; keep
+          # every other tagged version (a stable release's sha-… tag doesn't count as a push).
           jq -r --argjson n "$KEEP_SHA" '
             def tags: .metadata.container.tags;
             def sha: test("^sha-[0-9a-f]+$");
-            ([.[] | select(any(tags[]; sha))] | sort_by(.created_at) | reverse | .[:$n] | map(.id)) as $recent
+            ([.[] | select((tags | length) > 0 and all(tags[]; sha or . == "edge"))]
+             | sort_by(.created_at) | reverse | .[:$n] | map(.id)) as $recent
             | .[] | select((tags | length) > 0)
             | (if all(tags[]; sha) and (.id as $id | $recent | index($id) | not) then "drop" else "keep" end)
               + " \(.id) \(.name) \(tags | join(","))"' all.json > tagged.txt
