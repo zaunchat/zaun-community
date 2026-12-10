@@ -1,0 +1,20 @@
+[package]
+name = "zaun-soak-recorder"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-only"
+
+# Not part of the zaun-community workspace: the soak test's recorder bot, built for
+# wasm32-wasip2 by scripts/soak/run.sh (or the soak test itself).
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "0.57"
+
+[profile.release]
+opt-level = "s"
+strip = true

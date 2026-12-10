@@ -1,0 +1,158 @@
+# The soak test (scripts/soak/run.sh): real clients and hosted bots against a real zaun-host on
+# a local relay for a long session, through restarts, a crash, a self-update from the previous
+# stable release, network cuts and a relay restart. Nightly, and by hand.
+#
+# A failed night opens (or comments on) the one open issue labelled `soak`; a passing night
+# closes it. Runs by hand report there only when asked (`issue`).
+name: Soak
+
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: quick (~8 min of workload) or nightly (~90 min)
+        type: choice
+        options: [nightly, quick]
+        default: nightly
+      minutes:
+        description: Minutes of workload (empty for the mode's default)
+        required: false
+      seed:
+        description: Seed (empty for the run number)
+        required: false
+      desync:
+        description: Also force ratchet desyncs (a client's store rolled back)
+        type: boolean
+        default: false
+      issue:
+        description: Open, update or close the `soak` issue with the result
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: soak
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+  SIMPLEXMQ_VERSION: 7.1.0
+  UBUNTU: "24_04"
+
+jobs:
+  soak:
+    name: Soak (${{ inputs.mode || 'nightly' }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup target add wasm32-wasip2
+      - uses: zaunchat/.github/actions/rust-cache-r2@d5dd50b80fdd0693169a4992f44b0ee3dc92e14b # master
+        with:
+          account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          access-key-id: ${{ secrets.R2_CACHE_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.R2_CACHE_SECRET_ACCESS_KEY }}
+      # As release.yml's dev builds: the next patch's dev version, so the update scenario goes
+      # from the latest stable release to this build.
+      - name: Version this build as the next dev release
+        run: |
+          base=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "zaun-host") | .version')
+          IFS=. read -r major minor patch <<< "${base%%-*}"
+          next="$major.$minor.$((patch + 1))-dev.$GITHUB_RUN_NUMBER"
+          sed -i "0,/^version = \"$base\"\$/s//version = \"$next\"/" Cargo.toml
+          cargo update --workspace
+          grep -q "^version = \"$next\"\$" Cargo.toml
+          echo "Soaking zaun-host $next"
+      - name: Soak
+        env:
+          MODE: ${{ inputs.mode || 'nightly' }}
+          ZAUN_SOAK_MINUTES: ${{ inputs.minutes }}
+          ZAUN_SOAK_SEED: ${{ inputs.seed || github.run_number }}
+          ZAUN_SOAK_DESYNC: ${{ inputs.desync && '1' || '0' }}
+          ZAUN_SOAK_OUT: ${{ runner.temp }}/soak
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/soak/run.sh "$MODE"
+      - name: Collect the report
+        if: ${{ !cancelled() }}
+        env:
+          OUT: ${{ runner.temp }}/soak
+          REPORT: ${{ runner.temp }}/soak-report
+        run: |
+          mkdir -p "$REPORT/host-logs" "$REPORT/relay-logs"
+          for f in summary.md results.json resources.csv soak.log test.log; do
+            [ -f "$OUT/$f" ] && cp "$OUT/$f" "$REPORT/"
+          done
+          cp "$OUT"/logs/*.log "$REPORT/host-logs/" 2>/dev/null || true
+          find "$OUT/relays" -name run.log -exec sh -c 'cp "$1" "$2/$(basename "$(dirname "$1")").log"' _ {} "$REPORT/relay-logs" \; 2>/dev/null || true
+          # The clients' SimpleX logs (error kinds only, no content).
+          mkdir -p "$REPORT/client-logs"
+          cp "$OUT"/clients/*.simplex.log "$REPORT/client-logs/" 2>/dev/null || true
+          if [ -f "$OUT/summary.md" ]; then
+            cat "$OUT/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The soak wrote no summary; see the soak step's log." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: soak-report-${{ github.run_number }}
+          path: ${{ runner.temp }}/soak-report
+          retention-days: 30
+
+  # One issue labelled `soak`: opened (or commented on) when a night fails, closed when one
+  # passes. Only the issue API is used, with this run's token.
+  report:
+    name: Report
+    needs: soak
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.issue) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: soak-report-${{ github.run_number }}
+          path: report
+      - name: Open, update or close the soak issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.soak.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh label create soak --color B60205 --description "Found by the nightly soak test" 2>/dev/null || true
+          open=$(gh issue list --label soak --state open --limit 1 --json number --jq '.[0].number // empty')
+          summary=report/summary.md
+          body() {
+            echo "$1 ($RUN_URL, $(date -u +%Y-%m-%d))."
+            echo
+            if [ -f "$summary" ]; then
+              head -c 50000 "$summary"
+            else
+              echo "No summary was written: the run failed before its report (see the run's log)."
+            fi
+          }
+          if [ "$RESULT" = success ]; then
+            if [ -n "$open" ]; then
+              gh issue comment "$open" --body "$(body "The soak passed again")"
+              gh issue close "$open" --reason completed
+            fi
+          else
+            if [ -n "$open" ]; then
+              gh issue comment "$open" --body "$(body "The soak failed again")"
+            else
+              gh issue create --label soak --title "Soak test failing" --body "$(body "The nightly soak failed")"
+            fi
+          fi

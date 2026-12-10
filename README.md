@@ -263,10 +263,43 @@ older than what runs.
   `:<major.minor>` or `:latest`) and recreate the container, or let Watchtower do it.
 - `channel = "dev"` follows the prereleases made from every green `main`.
 
+## Soak test
+
+A long run of real clients and hosted bots against one host, on a local SimpleX relay and file
+server only, that fails on anything a member or an operator would notice:
+
+```sh
+scripts/soak/run.sh quick     # about 8 minutes of workload (plus the build)
+scripts/soak/run.sh nightly   # about 90 minutes
+```
+
+- **Who:** six clients (the protocol crate's client session over `simplex-client`), passers-by
+  who join and leave, a recorder bot that counts every event it gets, and the official
+  Counting, Moderation, Welcome, Giveaway and Tickets bots, downloaded from the official
+  catalog and checked against its SHA3-256 hashes.
+- **What they do:** a seeded workload of posts, edits, deletes, reactions, pins, typing,
+  presence, small and multi-chunk attachments, role changes, voice joins, counting moves and
+  giveaways.
+- **What goes wrong on purpose:** graceful restarts, a crash (SIGKILL), a self-update from the
+  previous stable release (its signature checked against the release key), network cuts to the
+  relay for everyone or one client, a relay restart, clients asleep, a clock off by a minute or
+  two, and with `ZAUN_SOAK_DESYNC=1` a client's ratchets rolled back.
+- **What must hold:** every message reaches every member once and in order; nothing is deleted
+  that the test or a bot's rules didn't delete; a bot gets each event at most once and misses
+  none; running bots show online; clients are ready again soon after each disruption; files
+  arrive with the same bytes; the update comes up healthy; the host never panics, exits or
+  disables a bot, and its memory, threads and file descriptors stay bounded; `message.send`
+  latency stays within budget.
+
+The report (`summary.md`, `results.json`, `resources.csv` and every log) lands in
+`target/soak/`. The `Soak` workflow runs it every night and keeps one issue labelled `soak`
+open while it fails. The script's header lists the settings (seed, minutes, clients, ports).
+
 ## Status
 
 - **Done:** the protocol, the engine and the host. They are tested end to end against a real
-  local SimpleX relay: an owner and two members, with a host restart in the middle.
+  local SimpleX relay: an owner and two members, with a host restart in the middle, and soaked
+  nightly (above).
 - **Not done yet:**
   - the app side. The Rust client library,
     [`zaun-client`](https://github.com/zaunchat/zaun-client/tree/main/zaun), has its first

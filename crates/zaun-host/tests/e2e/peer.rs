@@ -40,6 +40,9 @@ pub struct Peer {
     /// What became of the files this participant put up once (`UploadFile`), released
     /// descriptions included (the host's own classifier drops those).
     pub uploads: Receiver<(String, UploadState)>,
+    /// How far this participant's clock is off (ms, either way): every time the session is
+    /// given is shifted by it, as on a device whose clock is wrong.
+    pub skew_ms: i64,
 }
 
 /// A started client, its classified events, its upload results and its reader thread.
@@ -112,7 +115,13 @@ impl Peer {
             raw_out: Vec::new(),
             files: Vec::new(),
             uploads,
+            skew_ms: 0,
         }
+    }
+
+    /// The time on this participant's clock (wall clock plus [`Peer::skew_ms`]).
+    pub fn now(&self) -> u64 {
+        now_ms().saturating_add_signed(self.skew_ms)
     }
 
     /// Connects to `address` and waits (≤ 90 s) until the host accepted: returns the ms taken.
@@ -154,7 +163,7 @@ impl Peer {
 
     /// Sends every queued session text; returns them with the send time.
     pub fn flush(&mut self) -> (u64, Vec<String>) {
-        let now = now_ms();
+        let now = self.now();
         let texts = self.session.drain_transmit();
         for text in &texts {
             self.send_raw(text);
@@ -173,6 +182,7 @@ impl Peer {
         while let Ok((at, event)) = self.rx.try_recv() {
             match event {
                 TransportEvent::Frame(id, text) if id == self.friend => {
+                    let at = at.saturating_add_signed(self.skew_ms);
                     for e in self.session.receive(&text, at) {
                         self.inbox.push((at, e));
                     }
@@ -189,7 +199,7 @@ impl Peer {
                 _ => {}
             }
         }
-        let now = now_ms();
+        let now = self.now();
         for e in self.session.poll_timeouts(now) {
             self.inbox.push((now, e));
         }

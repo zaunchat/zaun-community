@@ -6,6 +6,7 @@
 
 mod common;
 mod e2e;
+mod soak;
 
 mod backup_cli;
 mod in_memory;
@@ -13,6 +14,7 @@ mod live_e2e;
 mod live_files;
 mod live_local;
 mod live_relay;
+mod live_soak;
 mod live_voice;
 mod migrate_cli;
 mod received_texts;

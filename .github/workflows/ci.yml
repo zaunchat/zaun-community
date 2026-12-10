@@ -74,7 +74,10 @@ jobs:
               README.md | LICENSE | .gitignore | .dockerignore | .github/dependabot.yml \
                 | .github/workflows/docker.yml | .github/workflows/release.yml | .github/workflows/prune-images.yml \
                 | deploy/Dockerfile | deploy/Dockerfile.dockerignore | deploy/compose.yaml \
-                | deploy/zaun-host.service | deploy/zaun-host-bots.conf | scripts/interop/*) ;;
+                | deploy/zaun-host.service | deploy/zaun-host-bots.conf | scripts/interop/* \
+                | .github/workflows/soak.yml) ;;
+              # The soak's driver (soak.yml runs it); the shell job checks it.
+              scripts/soak/*) shell=true ;;
               deploy/docker-entrypoint.sh) shell=true ;;
               # The live job starts its relays with these.
               scripts/local-smp/*) shell=true live=true ;;
@@ -220,4 +223,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: shellcheck -x deploy/docker-entrypoint.sh scripts/local-smp/*.sh
+      - run: shellcheck -x deploy/docker-entrypoint.sh scripts/local-smp/*.sh scripts/soak/*.sh
