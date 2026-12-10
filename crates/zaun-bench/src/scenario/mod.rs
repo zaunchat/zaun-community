@@ -5,6 +5,7 @@ pub(crate) mod coldstart;
 mod coldstart_load;
 mod coldstart_seed;
 pub(crate) mod fanout;
+pub(crate) mod messages;
 pub(crate) mod search;
 mod search_load;
 mod search_queries;

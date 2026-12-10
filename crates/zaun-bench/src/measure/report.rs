@@ -21,6 +21,22 @@ impl Report {
             .push((phase.to_owned(), metric.to_owned(), value.into()));
     }
 
+    /// Adds a p50 / p95 / p99 / max row for `s`.
+    pub fn latency95(&mut self, phase: &str, what: &str, s: &Samples) {
+        self.row(
+            phase,
+            &format!("{what}: calls / p50 / p95 / p99 / max"),
+            format!(
+                "{} / {} / {} / {} / {}",
+                s.count(),
+                us(s.quantile(0.50)),
+                us(s.quantile(0.95)),
+                us(s.quantile(0.99)),
+                us(s.quantile(1.0))
+            ),
+        );
+    }
+
     /// Adds p50 / p99 / mean rows for `s`.
     pub fn latency(&mut self, phase: &str, what: &str, s: &Samples) {
         let mean = s.total_ns().checked_div(s.count()).unwrap_or(0);

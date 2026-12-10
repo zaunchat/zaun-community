@@ -125,6 +125,10 @@ pub fn kind_of(text: &str) -> &'static str {
         ("\"type\":\"invite.redeem\"", "invite.redeem"),
         ("\"type\":\"invite.create\"", "invite.create"),
         ("\"type\":\"community.create\"", "community.create"),
+        ("\"type\":\"reaction.add\"", "reaction.add"),
+        ("\"type\":\"message.edit\"", "message.edit"),
+        ("\"type\":\"message.delete\"", "message.delete"),
+        ("\"type\":\"signal.typing\"", "signal.typing"),
     ];
     KINDS
         .iter()

@@ -5,6 +5,7 @@
 //! ```text
 //! cargo run --release -p zaun-bench -- <scenario> <members> [posts]
 //!   scenario: setup | fanout | catchup | fanout-all | all | store | search | coldstart
+//!             | messages
 //!             (default: all 10)
 //!   posts:    messages posted in each fan-out phase (in `store`: the seed; in `search`: the
 //!             messages loaded into the searched history) (default: 100)
@@ -21,6 +22,9 @@
 //! `coldstart` admits `min(N - 1, 500)` members over the protocol (online, bar the measured
 //! one), writes the rest into `host.db`, makes `posts` text channels (default 100) with
 //! history, and measures one member's first load after an app restart step by step.
+//! `messages` brings all `N` members online viewing one channel, posts `posts` messages at 50
+//! a second from up to 20 of them in turn, then times each message action (reactions, edits,
+//! deletes, typing, history pages) with what its answer and pushes take.
 
 use crate::prelude::*;
 
@@ -31,7 +35,7 @@ mod simulation;
 #[cfg(test)]
 mod tests;
 
-use scenario::{catchup, coldstart, fanout, search, store};
+use scenario::{catchup, coldstart, fanout, messages, search, store};
 use simulation::online::View;
 
 /// Errors end the run with a message; the benchmark has no recovery.
@@ -62,11 +66,19 @@ fn main() -> std::process::ExitCode {
 fn run(scenario: &str, n: usize, posts: usize, active_max: usize) -> Result<String> {
     if !matches!(
         scenario,
-        "setup" | "fanout" | "catchup" | "fanout-all" | "all" | "store" | "search" | "coldstart"
+        "setup"
+            | "fanout"
+            | "catchup"
+            | "fanout-all"
+            | "all"
+            | "store"
+            | "search"
+            | "coldstart"
+            | "messages"
     ) || n == 0
     {
         return Err(
-            "usage: zaun-bench <setup|fanout|catchup|fanout-all|all|store|search|coldstart> <members> [posts]"
+            "usage: zaun-bench <setup|fanout|catchup|fanout-all|all|store|search|coldstart|messages> <members> [posts]"
                 .into(),
         );
     }
@@ -120,6 +132,9 @@ fn run(scenario: &str, n: usize, posts: usize, active_max: usize) -> Result<Stri
     }
     if scenario == "store" {
         store::run(&mut sim, &members, posts, &mut report)?;
+    }
+    if scenario == "messages" {
+        messages::run(&mut sim, &members, posts, &mut report)?;
     }
     if scenario == "search" {
         search::run(&mut sim, &members, posts, &mut report)?;

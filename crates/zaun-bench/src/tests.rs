@@ -71,5 +71,22 @@ fn every_scenario_runs_end_to_end() {
         table.contains("| end | client anomalies (errors, give-ups) | 0 |"),
         "{table}"
     );
+    let table = crate::run("messages", 3, 40, 2).unwrap();
+    assert!(
+        table.contains("| busy | RATE_LIMITED responses | 0 |"),
+        "{table}"
+    );
+    assert!(
+        table.contains("| busy | client gaps detected | 0 |"),
+        "{table}"
+    );
+    assert!(
+        table.contains("| actions | message.history older 50: calls / p50"),
+        "{table}"
+    );
+    assert!(
+        table.contains("| end | client anomalies (errors, give-ups) | 0 |"),
+        "{table}"
+    );
     assert!(crate::run("nope", 3, 4, 2).is_err());
 }

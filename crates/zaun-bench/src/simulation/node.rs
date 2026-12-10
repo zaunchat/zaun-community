@@ -44,6 +44,9 @@ pub struct Node {
     pub got: (u64, u64),
     /// Transport messages this node sent the host, and their bytes.
     pub sent: (u64, u64),
+    /// Keeps `message.send` responses (the `messages` scenario reads their ids); others are
+    /// dropped, as a long fan-out would pile them up.
+    pub keep_sends: bool,
 }
 
 impl Node {
@@ -67,6 +70,7 @@ impl Node {
             dirty: false,
             got: (0, 0),
             sent: (0, 0),
+            keep_sends: false,
         }
     }
 
@@ -86,7 +90,7 @@ impl Node {
                     if r.result.is_err() {
                         self.anomalies += 1;
                     }
-                    if r.kind != "sync.resume" && r.kind != "message.send" {
+                    if r.kind != "sync.resume" && (r.kind != "message.send" || self.keep_sends) {
                         self.responses.push(r);
                     }
                 }
