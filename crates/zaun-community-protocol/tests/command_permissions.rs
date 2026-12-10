@@ -1,5 +1,5 @@
 //! Per-command permission overrides (specification §8.14 "Command permissions"): the
-//! override verdict, Discord's precedence, and the body checks.
+//! override verdict, their precedence, and the body checks.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use serde_json::json;

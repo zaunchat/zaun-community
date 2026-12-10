@@ -199,10 +199,10 @@ pub(super) const ROWS: &[(&str, R)] = &[
     ("bot.list", MEMBER),
     ("bot.get", MEMBER),
     // §8.14. The bot side is checked by the engine (the actor must be a bot, and the
-    // interaction its own); a response needs no SEND_MESSAGES, as on Discord.
+    // interaction its own); a response needs no SEND_MESSAGES.
     ("command.set", MEMBER),
     ("command.list", MEMBER),
-    // Discord: MANAGE_GUILD, plus MANAGE_ROLES for role overrides (the engine passes it).
+    // MANAGE_COMMUNITY, plus MANAGE_ROLES for role overrides (the engine passes it).
     ("command.permissions.get", co(P::MANAGE_COMMUNITY)),
     (
         "command.permissions.update",

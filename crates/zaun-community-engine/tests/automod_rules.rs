@@ -35,7 +35,7 @@ fn managing_rules_needs_manage_community() {
             "{kind}"
         );
     }
-    // MANAGE_SAFETY is not enough: AutoMod is Discord's MANAGE_GUILD.
+    // MANAGE_SAFETY is not enough: AutoMod needs MANAGE_COMMUNITY.
     seed_role(&net, c, m.member, P::MANAGE_SAFETY, 1);
     assert_eq!(
         code(&m.call(&mut net, "automod.rules.create", None, body.clone())),

@@ -48,8 +48,8 @@ BEGIN
         WHERE community_id = NEW.community_id AND message_id = NEW.message_id;
 END;
 
--- PIN_MESSAGES (bit 29, 536870912) splits pinning off MANAGE_MESSAGES (bit 18, 262144), as
--- Discord did: whoever could pin keeps it. Every role holding MANAGE_MESSAGES gets the bit,
+-- PIN_MESSAGES (bit 29, 536870912) splits pinning off MANAGE_MESSAGES (bit 18, 262144), so
+-- whoever could pin keeps it. Every role holding MANAGE_MESSAGES gets the bit,
 -- and every override that allows or denies MANAGE_MESSAGES allows or denies it too, so a
 -- channel that took MANAGE_MESSAGES away still refuses pinning. A bot's managed role keeps
 -- exactly its grant (`bot.grant` adds the bit). Newcomer masks that remove MANAGE_MESSAGES

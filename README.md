@@ -1,6 +1,6 @@
 # Zaun Community
 
-**Discord-style communities on top of [SimpleX](https://simplex.chat): channels, roles,
+**Communities on top of [SimpleX](https://simplex.chat): channels, roles,
 moderation and history, with no accounts, no phone numbers and no central company.**
 
 SimpleX is a private messenger. It has no user IDs, and its servers can't tell who is
@@ -50,8 +50,8 @@ messages.
 ### The one trade-off to know
 
 **Connections are encrypted, but the host can read the channels.** Channel messages are not
-end-to-end encrypted between members. Whoever runs the host is trusted, much like a
-Discord server owner trusts Discord, except that here you can run it yourself.
+end-to-end encrypted between members. Whoever runs the host is trusted, the way any
+hosted chat service is, except that here you can run it yourself.
 
 That trade-off is what makes large communities work. One host sends each post to thousands
 of members, instead of every phone sending to everyone. Search, moderation and catch-up also
@@ -75,7 +75,7 @@ answers without any extra SimpleX round trips.
 - **It is sandboxed**: no files, no environment, no sockets, capped memory and CPU per call.
 - **Every member can see it**: bots carry a BOT badge, and anyone can read a bot's card with
   its exact grants. Every change is announced.
-- **Discord-style interactions**: slash, user and message commands with options and
+- **Interactions**: slash, user and message commands with options and
   autocomplete, buttons, selects, Components V2 layouts, modals, and replies only you see.
 
 Bots are written with the SDKs in [zaun-bot](https://github.com/zaunchat/zaun-bot) and installed
@@ -160,7 +160,7 @@ What a community has today:
   only passes keys along can't listen in. A host that hands out a fake key for someone could,
   so `zaun-client` pins each member's key the first time it sees it, refuses a changed one, and
   shows a fingerprint people can compare.
-- **Roles and permissions:** like Discord, with per-channel overrides and a management
+- **Roles and permissions:** with per-channel overrides and a management
   hierarchy, so nobody can act above their own rank.
 - **Invites:** limited uses, expiry and optional approval.
 - **Moderation:** probation for newcomers, kicks, bans, timeouts, suspensions, reports and an
@@ -246,7 +246,7 @@ older than what runs.
   - the app side. The Rust client library,
     [`zaun-client`](https://github.com/zaunchat/zaun-client/tree/main/zaun), has its first
     version (join, post, attachments, moderate, voice, an audio player for bots, a local
-    cache, permission checks and Discord-style embeds). Its JavaScript/WebAssembly build, for
+    cache, permission checks and rich embeds). Its JavaScript/WebAssembly build, for
     browsers, Node.js and Bun, does all of that too, voice included (Chromium and Firefox are
     tested; Safari uses the same standard API but is untested; Node.js and Bun use werift).
     Integration with the Zaun desktop app hasn't started;

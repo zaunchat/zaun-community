@@ -1,4 +1,4 @@
-//! Application commands of bots (specification §8.14), in Discord's shapes.
+//! Application commands of bots (specification §8.14).
 
 mod check;
 mod definition;

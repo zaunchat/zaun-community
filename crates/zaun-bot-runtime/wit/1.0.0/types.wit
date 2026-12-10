@@ -1,7 +1,7 @@
 package zaun:bot@1.0.0;
 
-/// Shared data types. Shapes follow the Zaun specification §8.5, §8.13 and §8.14, which follow
-/// Discord's interaction model. WIT has no recursive types, so nesting (containers, sections,
+/// Shared data types. Shapes follow the Zaun specification §8.5, §8.13 and §8.14, which define
+/// the interaction model. WIT has no recursive types, so nesting (containers, sections,
 /// sub-commands) is spelled out level by level.
 @since(version = 1.0.0)
 interface types {
@@ -327,7 +327,7 @@ interface types {
 
     // ---- messages (§8.5, §8.14) -------------------------------------------------------
 
-    /// Discord's values: 4, 64, 4096, 32768. `LOADING` is host-set only.
+    /// The protocol's values: 4, 64, 4096, 32768. `LOADING` is host-set only.
     flags message-flags { suppress-embeds, ephemeral, suppress-notifications, components-v2 }
 
     record mentions { everyone: bool, members: list<id>, roles: list<id> }

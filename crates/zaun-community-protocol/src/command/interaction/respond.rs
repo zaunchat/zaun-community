@@ -8,7 +8,7 @@ use crate::command::object::{
 use crate::ids::InteractionId;
 use crate::limits::AUTOCOMPLETE_CHOICES;
 
-/// Interaction response types (Discord's callback numbers).
+/// Interaction response types (the protocol's callback numbers).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "u8", into = "u8")]
 pub enum ResponseType {

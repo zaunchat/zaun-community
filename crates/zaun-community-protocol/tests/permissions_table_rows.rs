@@ -78,7 +78,7 @@ fn rows() -> Vec<(&'static str, Scope, P, Option<P>)> {
             V | P::USE_APPLICATION_COMMANDS,
             None,
         ),
-        // Discord: MANAGE_GUILD; MANAGE_ROLES besides for role overrides (conditional).
+        // MANAGE_COMMUNITY; MANAGE_ROLES besides for role overrides (conditional).
         ("command.permissions.get", Co, P::MANAGE_COMMUNITY, None),
         ("command.permissions.update", Co, P::MANAGE_COMMUNITY, None),
     ];
@@ -109,7 +109,7 @@ fn rows() -> Vec<(&'static str, Scope, P, Option<P>)> {
         let name: &'static str = Box::leak(format!("bot.{verb}").into_boxed_str());
         out.push((name, Co, P::MANAGE_BOTS, None));
     }
-    // AutoMod (§8.17): Discord's MANAGE_GUILD, this protocol's MANAGE_COMMUNITY.
+    // AutoMod (§8.17): MANAGE_COMMUNITY.
     for verb in ["create", "update", "delete", "list"] {
         let name: &'static str = Box::leak(format!("automod.rules.{verb}").into_boxed_str());
         out.push((name, Co, P::MANAGE_COMMUNITY, None));

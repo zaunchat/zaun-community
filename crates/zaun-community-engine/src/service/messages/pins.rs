@@ -74,7 +74,7 @@ pub(crate) fn pin(ctx: &mut Ctx<'_>, body: &Pin) -> Handled {
             pinned_by: Some(actor.id()),
         }),
     )?;
-    // "Pinned a message", by the pinner (Discord's CHANNEL_PINNED_MESSAGE).
+    // "Pinned a message", by the pinner.
     post(
         ctx,
         &actor,

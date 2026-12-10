@@ -39,7 +39,7 @@ pub struct AutomodRule {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum AutomodTrigger {
-    /// Words in a message's text: `keywords` with Discord's wildcards, `regex` patterns,
+    /// Words in a message's text: `keywords` with `*` wildcards, `regex` patterns,
     /// and an `allow` list that excuses a match.
     Keyword {
         /// `word` (the whole word), `word*` (a word starting with it), `*word` (ending with

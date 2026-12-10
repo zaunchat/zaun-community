@@ -1,6 +1,6 @@
 //! Custom emoji in text (specification §8.16): `<:name:id>`, or `<a:name:id>` for an
-//! animated one, as Discord writes them. The host never reads them from message content;
-//! clients show the community's emoji there and `:name:` for an id they do not know.
+//! animated one. The host never reads them from message content; clients show the
+//! community's emoji there and `:name:` for an id they do not know.
 
 use std::ops::Range;
 

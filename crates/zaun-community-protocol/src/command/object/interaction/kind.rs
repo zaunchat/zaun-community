@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// `type` of an interaction (Discord's numbers; `PING` is not used).
+/// `type` of an interaction (`PING` is not used).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "u8", into = "u8")]
 pub enum InteractionType {

@@ -1,4 +1,4 @@
-//! Outgoing components and modals, in Discord's numeric-`type` JSON (§8.14).
+//! Outgoing components and modals, in the protocol's numeric-`type` JSON (§8.14).
 
 use crate::prelude::*;
 

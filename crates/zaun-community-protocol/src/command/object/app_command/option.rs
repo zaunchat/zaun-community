@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::ChannelKind;
 
-/// `type` of an option (Discord's numbers 1–11).
+/// `type` of an option (numbers 1–11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "u8", into = "u8")]
 pub enum OptionType {
@@ -95,7 +95,7 @@ pub struct CommandOption {
     /// The kind of value.
     #[serde(rename = "type")]
     pub kind: OptionType,
-    /// 1–32, Discord's name pattern.
+    /// 1–32, the slash-name pattern.
     pub name: String,
     /// Localized names.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

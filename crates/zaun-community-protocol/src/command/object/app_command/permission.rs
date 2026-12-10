@@ -1,5 +1,5 @@
-//! Per-command permission overrides (specification §8.14 "Command permissions"), in Discord's
-//! model: `{kind: "role" | "member" | "channel", id, allow}`.
+//! Per-command permission overrides (specification §8.14 "Command permissions"):
+//! `{kind: "role" | "member" | "channel", id, allow}`.
 
 use crate::prelude::*;
 
@@ -166,8 +166,7 @@ pub fn overrides_allow(
 }
 
 /// The overrides that govern a command: its own when it has any, otherwise the bot-wide
-/// defaults (Discord: app-level permissions apply to every command without overrides of its
-/// own).
+/// defaults (the bot-wide list applies to every command without overrides of its own).
 #[must_use]
 pub fn applicable<'a>(
     own: &'a [CommandOverride],

@@ -1,4 +1,4 @@
-//! JSON for [`Component`]: an object whose numeric `type` selects the kind (Discord's form).
+//! JSON for [`Component`]: an object whose numeric `type` selects the kind.
 
 use serde::de::{DeserializeOwned, Error as _};
 use serde::ser::Error as _;

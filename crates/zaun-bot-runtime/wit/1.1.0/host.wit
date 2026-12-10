@@ -555,7 +555,7 @@ interface voice-moderation {
 interface automod {
     use types.{id, host-error, timestamp};
 
-    /// Words in a text: `word`, `word*`, `*word`, `*word*` (Discord's wildcards); regular
+    /// Words in a text: `word`, `word*`, `*word`, `*word*` (wildcards at either end); regular
     /// expressions in the host's linear-time dialect; `allow` excuses a match.
     record keyword-trigger { keywords: list<string>, regex: list<string>, allow: list<string> }
     /// Links: every link when `domains` is empty, else links to these domains and their

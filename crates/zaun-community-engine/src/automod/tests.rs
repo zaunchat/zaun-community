@@ -67,7 +67,7 @@ fn a_plain_keyword_is_a_whole_word() {
 }
 
 #[test]
-fn wildcards_follow_discord() {
+fn keyword_wildcards_match_prefix_suffix_or_anywhere() {
     let prefix = || keywords(&["cat*"], &[], &[]);
     assert_eq!(first(prefix(), "a catalog").as_deref(), Some("catalog"));
     assert_eq!(first(prefix(), "bobcat"), None);

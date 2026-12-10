@@ -22,7 +22,7 @@ pub const WAITING_MASK: Permissions = Permissions::SEND_MESSAGES
     .union(Permissions::CREATE_INVITE);
 
 /// What both participants of a `dm` channel may always do (specification §8.15). Either may
-/// pin, as on Discord.
+/// pin.
 pub const DM_GRANTS: Permissions = Permissions::VIEW_CHANNEL
     .union(Permissions::SEND_MESSAGES)
     .union(Permissions::READ_MESSAGE_HISTORY)

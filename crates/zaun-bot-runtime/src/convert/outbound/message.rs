@@ -5,7 +5,7 @@ use crate::prelude::*;
 use super::component::component;
 use crate::bindings::zaun::bot::types::{Embed, Mentions, MessageBody, MessageFlags};
 
-/// Discord's flag values (§8.14).
+/// The protocol's flag values (§8.14).
 pub(crate) fn flags(f: MessageFlags) -> u32 {
     let mut bits = 0;
     if f.contains(MessageFlags::SUPPRESS_EMBEDS) {

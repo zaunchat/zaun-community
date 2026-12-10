@@ -9,7 +9,7 @@ use crate::command::object::{
 use crate::ids::AttachmentId;
 use crate::limits::{ATTACHMENTS_PER_MESSAGE, MESSAGE_CONTENT};
 
-/// Message flags (u32, Discord's values).
+/// Message flags (u32, the protocol's values).
 pub mod flags {
     /// Embeds are not shown.
     pub const SUPPRESS_EMBEDS: u32 = 4;

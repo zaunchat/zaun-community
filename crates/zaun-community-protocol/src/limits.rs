@@ -204,7 +204,7 @@ pub const EMBED_FIELDS: usize = 25;
 pub const EMBED_FIELD_NAME: (usize, usize) = (1, 256);
 /// Embed field `value`, scalars.
 pub const EMBED_FIELD_VALUE: (usize, usize) = (1, 1_024);
-/// A link preview's (`type: "link"`) `description`, scalars (Discord's preview length).
+/// A link preview's (`type: "link"`) `description`, scalars.
 pub const LINK_DESCRIPTION: (usize, usize) = (1, 350);
 /// A link preview's `site_name`, scalars.
 pub const LINK_SITE_NAME: (usize, usize) = (1, 256);
@@ -371,7 +371,7 @@ pub const DM_UNANSWERED_PER_HOUR: usize = 5;
 pub const AUTOMOD_RULES_MAX: usize = 10;
 /// An AutoMod rule's `name`, scalars.
 pub const AUTOMOD_RULE_NAME: (usize, usize) = (1, 100);
-/// Keywords in one trigger (Discord's 1 000), each 1–60 scalars.
+/// Keywords in one trigger (1 000), each 1–60 scalars.
 pub const AUTOMOD_KEYWORDS_MAX: usize = 1_000;
 /// One keyword or allow-list entry, scalars (its `*` wildcards included).
 pub const AUTOMOD_KEYWORD: (usize, usize) = (1, 60);

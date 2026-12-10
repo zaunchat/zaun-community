@@ -108,7 +108,7 @@ pub(super) const ROWS: &[(&str, R)] = &[
     ("expression.update", co(P::MANAGE_EMOJIS)),
     ("expression.delete", co(P::MANAGE_EMOJIS)),
     ("expression.fetch", MEMBER),
-    // AutoMod (§8.17): Discord's MANAGE_GUILD, this protocol's MANAGE_COMMUNITY.
+    // AutoMod (§8.17): MANAGE_COMMUNITY.
     ("automod.rules.list", co(P::MANAGE_COMMUNITY)),
     ("automod.rules.create", co(P::MANAGE_COMMUNITY)),
     ("automod.rules.update", co(P::MANAGE_COMMUNITY)),

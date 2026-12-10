@@ -1,9 +1,8 @@
-//! Message and modal components (specification §8.14), in Discord's shapes and numeric
-//! `type` values.
+//! Message and modal components (specification §8.14), each kind named by a numeric `type`.
 //!
-//! On the wire a component is a JSON object whose `type` number selects its kind, as on
-//! Discord. Pictures and files name attachments of the same message, never URLs, so no
-//! client fetches anything remote to show a component.
+//! On the wire a component is a JSON object whose `type` number selects its kind. Pictures and
+//! files name attachments of the same message, never URLs, so no client fetches anything remote
+//! to show a component.
 
 mod check;
 mod find;

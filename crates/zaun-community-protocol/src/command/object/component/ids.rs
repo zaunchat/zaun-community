@@ -74,7 +74,7 @@ impl Component {
 }
 
 /// Gives every component without an `id` (nested ones included) the smallest number from 1
-/// that no component of `list` holds, in document order, as Discord does (§8.14: "assigned
+/// that no component of `list` holds, in document order (§8.14: "assigned
 /// by the host when absent").
 pub fn assign_ids(list: &mut [Component]) {
     let mut taken = BTreeSet::new();

@@ -15,7 +15,7 @@ fn bad(field: &str) -> ServiceError {
     ErrorBody::bad_request(Some(field)).into()
 }
 
-/// `min ≤ n ≤ max` with Discord's defaults of 1.
+/// `min ≤ n ≤ max` with defaults of 1.
 fn count(n: usize, min: Option<u32>, max: Option<u32>) -> Result<(), ServiceError> {
     let (lo, hi) = (min.unwrap_or(1) as usize, max.unwrap_or(1) as usize);
     if (lo..=hi).contains(&n) {

@@ -1,4 +1,4 @@
-//! Activities shown with a member's presence (specification §10.5), in Discord's model:
+//! Activities shown with a member's presence (specification §10.5):
 //! "Playing X", "Listening to X", … Plain data: no pictures, and a link only for streaming.
 
 use crate::prelude::*;

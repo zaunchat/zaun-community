@@ -10,10 +10,10 @@ use crate::limits::{
     APP_COMMAND_TEXT_TOTAL, APP_COMMANDS, APP_LOCALIZATIONS, APP_OPTION_LENGTH_MAX,
 };
 
-/// A slash command or option name: Discord's `^[-_\p{Ll}\p{Lo}\p{N}]{1,32}$`.
+/// A slash command or option name: `^[-_\p{Ll}\p{Lo}\p{N}]{1,32}$`.
 ///
 /// SPEC: `\p{Lo}` (letters without case) is approximated as alphabetic and neither upper- nor
-/// lower-case; Devanagari and Thai marks Discord also allows are not accepted.
+/// lower-case; Devanagari and Thai combining marks are not accepted.
 fn slash_name(field: &str, name: &str) -> Result<(), BodyError> {
     check::text(field, name, APP_COMMAND_NAME)?;
     let ok = name.chars().all(|c| {
