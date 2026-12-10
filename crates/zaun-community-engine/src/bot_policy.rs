@@ -144,6 +144,9 @@ pub struct BotLoad {
     pub voice_key: Option<VoiceKey>,
     /// Its configuration: every declared key with the owner's value or its default.
     pub config: ConfigValues,
+    /// The head of its member stream when loaded: a session with no saved cursors starts
+    /// there, so nothing from before is delivered to the bot as new.
+    pub member_head: u64,
 }
 
 /// A bot's configuration values. `Debug` shows only the keys: a value may be secret.

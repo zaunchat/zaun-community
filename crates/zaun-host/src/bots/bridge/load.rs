@@ -10,6 +10,7 @@ use zaun_community_protocol::ids::BotId;
 use super::Bridge;
 use crate::bots::conn::BotConn;
 use crate::bots::convert;
+use crate::bots::cursors::Saved;
 use crate::bots::link::Link;
 use crate::bots::voice::{BotVoice, VoiceSetup};
 
@@ -23,8 +24,9 @@ impl Bridge {
         let key = bot.to_b64();
         self.runtime.unload(&key);
         if !self.conns.contains_key(&bot) {
-            let mut conn = BotConn::new(&load, &self.setup.host_key);
             let now = self.setup.clock.now_ms();
+            let saved = crate::bots::cursors::load(&self.setup.runtime.storage_dir, bot);
+            let mut conn = BotConn::new(&load, &self.setup.host_key, saved, now);
             if let Err(e) = conn.session.hello(now) {
                 self.log.warn(format_args!("bot {key}: hello: {e}"));
                 return;
@@ -112,12 +114,37 @@ impl Bridge {
     }
 
     pub(super) fn stop(&mut self, bot: BotId) {
+        self.save_cursors(bot, true);
         self.runtime.unload(&bot.to_b64());
         self.watch.forget_bot(bot);
         self.reviews_of_stopped(bot);
         if let Some(mut conn) = self.conns.remove(&bot) {
             conn.fail_all("bot stopped");
             drop(self.setup.link.inbound().send(Inbound::Closed(conn.tref)));
+        }
+    }
+}
+
+impl Bridge {
+    /// Writes the bot's cursors when they moved (`cursors.rs`), or always with `touch` (a
+    /// stop: the time says how long it was away).
+    pub(super) fn save_cursors(&mut self, bot: BotId, touch: bool) {
+        let now = self.setup.clock.now_ms();
+        let Some(conn) = self.conns.get_mut(&bot) else {
+            return;
+        };
+        if !conn.ready {
+            return;
+        }
+        let saved = Saved::of(&conn.session, now);
+        if !touch && conn.saved.as_ref().is_some_and(|s| s.same(&saved)) {
+            return;
+        }
+        match crate::bots::cursors::save(&self.setup.runtime.storage_dir, bot, &saved) {
+            Ok(()) => conn.saved = Some(saved),
+            Err(e) => self
+                .log
+                .warn(format_args!("bot {}: cursors not saved: {e}", bot.to_b64())),
         }
     }
 }

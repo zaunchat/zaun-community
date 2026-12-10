@@ -11,6 +11,7 @@ mod bridge;
 mod conn;
 mod control;
 pub(crate) mod convert;
+mod cursors;
 mod link;
 mod logs;
 mod packages;

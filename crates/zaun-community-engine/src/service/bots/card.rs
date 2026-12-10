@@ -176,6 +176,7 @@ pub(crate) fn load_effect(
         events: p.manifest.events,
         voice_key,
         config: ConfigValues(config_values(tx, c, row)?),
+        member_head: crate::repo::counters::member(tx, c, row.member_id)?.head,
     })))))
 }
 

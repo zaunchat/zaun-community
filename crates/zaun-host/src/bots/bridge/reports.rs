@@ -176,9 +176,15 @@ impl Bridge {
     }
 
     pub(super) fn session_events(&mut self, bot: BotId, events: Vec<ClientEvent>) {
+        if events.is_empty() {
+            return;
+        }
         for event in events {
             self.session_event(bot, event);
         }
+        // What was just delivered is written before anything else reaches the bot, so a
+        // restart resumes after it (`cursors.rs`).
+        self.save_cursors(bot, false);
     }
 }
 

@@ -83,6 +83,39 @@ fn package(component: &[u8]) -> Vec<u8> {
     package_of(component, "0.1.0", "1.0.0", &json!({}))
 }
 
+/// The bot bridge over `pipeline`, storing under `dir`, and the engine asked for its bots.
+fn start_bots(
+    pipeline: &Pipeline,
+    dir: &Path,
+    host_pk: &zaun_community_protocol::keys::PublicKey,
+    clock: &Arc<dyn Clock>,
+) -> Bots {
+    let logs_tx = pipeline.admin().unwrap();
+    let setup = BotsSetup {
+        link: pipeline.local_link().unwrap(),
+        runtime: zaun_bot_runtime::RuntimeConfig {
+            cache_dir: None,
+            storage_dir: dir.join("bots"),
+            http: zaun_bot_runtime::HttpConfig::default(),
+        },
+        host_key: host_pk.clone(),
+        files: Arc::new(Files::new(dir)),
+        clock: Arc::clone(clock),
+        voice_direct: false,
+        review_timeout_ms: 3_000,
+        crashed: Box::new(|_| {}),
+        // As `host/bots.rs` wires it: entries reach the engine for `bot.logs`.
+        log_entries: crate::bots::log_sender(logs_tx),
+    };
+    let bots = Bots::start(setup, Logger::new(Level::Off)).unwrap();
+    pipeline
+        .admin()
+        .unwrap()
+        .send(AdminJob::LoadHosted)
+        .unwrap();
+    bots
+}
+
 pub(crate) fn enabled() -> bool {
     if std::env::var("ZAUN_BOT_GUEST_TESTS").ok().as_deref() == Some("1") {
         return true;
@@ -94,6 +127,8 @@ pub(crate) fn enabled() -> bool {
 /// A host with the bot bridge, and its owner in a new community.
 pub(super) struct Host {
     pipeline: Pipeline,
+    host_pk: zaun_community_protocol::keys::PublicKey,
+    clock: Arc<dyn Clock>,
     bots: Option<Bots>,
     admin: Sender<AdminJob>,
     pub(super) owner: Owner,
@@ -143,26 +178,8 @@ impl Host {
             log,
         )
         .unwrap();
-        let logs_tx = pipeline.admin().unwrap();
-        let setup = BotsSetup {
-            link: pipeline.local_link().unwrap(),
-            runtime: zaun_bot_runtime::RuntimeConfig {
-                cache_dir: None,
-                storage_dir: dir.path().join("bots"),
-                http: zaun_bot_runtime::HttpConfig::default(),
-            },
-            host_key: host_pk.clone(),
-            files: Arc::new(Files::new(dir.path())),
-            clock: Arc::clone(&clock),
-            voice_direct: false,
-            review_timeout_ms: 3_000,
-            crashed: Box::new(|_| {}),
-            // As `host/bots.rs` wires it: entries reach the engine for `bot.logs`.
-            log_entries: crate::bots::log_sender(logs_tx),
-        };
-        let bots = Bots::start(setup, log).unwrap();
+        let bots = start_bots(&pipeline, dir.path(), &host_pk, &clock);
         let admin = pipeline.admin().unwrap();
-        admin.send(AdminJob::LoadHosted).unwrap();
 
         let (calls_tx, calls) = unbounded();
         let port = Arc::new(FakePort {
@@ -198,7 +215,10 @@ impl Host {
         let challenge = serde_json::from_value(welcome["host_challenge"].clone()).unwrap();
         let owner_key = SecretKey::generate().unwrap();
         let now = clock.now_ms();
-        let host = HostInfo::new(host_pk, vec!["simplex:/contact#/?v=2&smp=test".to_owned()]);
+        let host = HostInfo::new(
+            host_pk.clone(),
+            vec!["simplex:/contact#/?v=2&smp=test".to_owned()],
+        );
         let g = genesis(
             &SecretKey::generate().unwrap(),
             &SecretKey::generate().unwrap().public_key(),
@@ -221,6 +241,8 @@ impl Host {
             .to_owned();
         Self {
             pipeline,
+            host_pk,
+            clock,
             bots: Some(bots),
             admin,
             owner,
@@ -290,6 +312,18 @@ impl Host {
             "{line} not logged {at_least} times: {:?}",
             logs.after(bot, None).0
         );
+    }
+
+    /// Stops the bot bridge and every bot, then starts them again, as a host restart does
+    /// (the engine and its database stay).
+    pub(super) fn restart_bots(&mut self) {
+        drop(self.bots.take());
+        self.bots = Some(start_bots(
+            &self.pipeline,
+            self._dir.path(),
+            &self.host_pk,
+            &self.clock,
+        ));
     }
 
     pub(super) fn stop(mut self) {
@@ -576,4 +610,64 @@ fn a_hosted_bots_lines_and_the_hosts_notes_reach_bot_logs() {
         std::thread::sleep(STEP);
     }
     panic!("bot.logs never held the bot's line and its start: {entries:?}");
+}
+
+/// A bot that saw messages before a restart is not handed them again after it, with its
+/// saved cursors or without them (the first start on a host that saved none): before 0.9.1
+/// each restart replayed the channel's whole history to every bot as new messages.
+#[test]
+fn a_restart_hands_a_bot_no_message_twice() {
+    if !enabled() {
+        return;
+    }
+    let component = guest("echo");
+    let mut h = Host::start(false);
+    let manifest = json!({"app_id": "org.zaun.echo", "version": "1.0.0", "name": "Echo",
+        "permissions": "65537", "capabilities": {"message_content": true},
+        "events": ["messages"]});
+    let card = h.operator(OperatorBotOp::Install {
+        package: package_with(&component, "0.1.0", &manifest),
+        source: None,
+        grants: None,
+        role_position: None,
+    });
+    let bot = card["bot_id"].as_str().unwrap().to_owned();
+    h.command_id("ping");
+    let general = h.general.clone();
+    for n in ["one", "two", "three"] {
+        h.owner
+            .call("message.send", Some(&general), json!({"content": n}));
+    }
+    h.log_lines(&bot, "saw three (dm: false)", 1);
+    let cursors = h._dir.path().join("bots").join(&bot).join("cursors.json");
+    assert!(cursors.exists());
+
+    let seen = |h: &Host, word: &str| {
+        let line = format!("saw {word} (dm: false)");
+        h.logs_of(&bot)
+            .iter()
+            .filter(|l| l.ends_with(&line))
+            .count()
+    };
+    for round in ["four", "five"] {
+        if round == "five" {
+            // As on the first start after an upgrade: no saved cursors at all.
+            std::fs::remove_file(&cursors).unwrap();
+        }
+        h.restart_bots();
+        // Wait for the new instance to be up and connected: it sees the next message.
+        for _ in 0..POLLS {
+            h.owner
+                .call("message.send", Some(&general), json!({"content": round}));
+            std::thread::sleep(STEP * 5);
+            if seen(&h, round) > 0 {
+                break;
+            }
+        }
+        assert!(seen(&h, round) > 0, "{round}: {:?}", h.logs_of(&bot));
+        for old in ["one", "two", "three"] {
+            assert_eq!(seen(&h, old), 0, "{old} again: {:?}", h.logs_of(&bot));
+        }
+    }
+    h.stop();
 }

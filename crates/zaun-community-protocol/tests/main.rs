@@ -17,6 +17,7 @@ mod client_host;
 mod client_host_restart;
 mod client_incarnation;
 mod client_keepalive;
+mod client_live_only;
 mod client_member;
 mod client_owner;
 mod client_pair_held;

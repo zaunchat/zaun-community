@@ -125,6 +125,14 @@ impl Session {
         {
             return deliver(Held { envelope, event }, out);
         }
+        // A live consumer takes a channel it never tracked from its first event: what came
+        // before is history, not news.
+        if let Key::Channel(id) = key
+            && self.config.live_only
+            && self.cursors.channel(&id).is_none()
+        {
+            self.cursors.set_channel(id, seq.saturating_sub(1));
+        }
         match self.cursors.offer(key, seq, Held { envelope, event }) {
             Offer::Duplicate => {}
             Offer::Ready(ready) => ready.into_iter().for_each(|h| deliver(h, out)),

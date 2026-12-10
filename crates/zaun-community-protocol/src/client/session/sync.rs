@@ -63,7 +63,13 @@ impl Session {
         let mut new_ahead = false;
         for head in &page.new {
             let id = head.channel_id;
-            release(self.cursors.raise(Key::Channel(id), head.floor), out);
+            // A live consumer starts a channel it never tracked at its head, not its floor.
+            let start = if self.config.live_only && self.cursors.channel(&id).is_none() {
+                head.head_seq.max(head.floor)
+            } else {
+                head.floor
+            };
+            release(self.cursors.raise(Key::Channel(id), start), out);
             self.cursors.note_head(id, head.head_seq);
             // A channel in the background is read once viewed (§10.5); any other now.
             new_ahead |= !self.cursors.in_background(id) && self.cursors.behind(&id);
@@ -166,10 +172,16 @@ impl Session {
         channel_id: Option<crate::ids::ChannelId>,
         out: &mut Vec<ClientEvent>,
     ) {
-        match (stream, channel_id) {
-            (Stream::Member, _) => self.cursors.drop_held(Key::Member),
-            (Stream::Channel, Some(id)) => self.cursors.drop_held(Key::Channel(id)),
+        let key = match (stream, channel_id) {
+            (Stream::Member, _) => Key::Member,
+            (Stream::Channel, Some(id)) => Key::Channel(id),
             _ => return,
+        };
+        if self.config.live_only {
+            // Nothing is rebuilt: the hole is accepted and the stream goes on live.
+            release(self.cursors.skip_gap(key), out);
+        } else {
+            self.cursors.drop_held(key);
         }
         out.push(ClientEvent::ResyncRequired { stream, channel_id });
     }

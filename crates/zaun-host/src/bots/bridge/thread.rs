@@ -93,6 +93,10 @@ impl Bridge {
                 default(Duration::from_millis(TIMER_MS)) => self.timers(),
             }
         }
+        let bots: Vec<BotId> = self.conns.keys().copied().collect();
+        for bot in bots {
+            self.save_cursors(bot, true);
+        }
         for (bot, mut conn) in self.conns.drain() {
             conn.fail_all("host stopping");
             self.runtime.unload(&bot.to_b64());

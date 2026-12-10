@@ -73,6 +73,13 @@ pub struct SessionConfig {
     /// [`super::RESUME_AFTER_SILENCE_MS`]. A client that only sends now and then and catches
     /// up itself turns it off.
     pub keep_alive: bool,
+    /// A live consumer (a hosted bot): history is never read as if it were new. A channel
+    /// the session has no cursor for starts at its first live event, and at its head when a
+    /// `sync.resume` lists it as `new`, instead of at its floor; a stream the host cannot
+    /// repair (`RESYNC_REQUIRED`) skips to its held events and goes on. The caller seeds and
+    /// persists the cursors itself ([`super::Session::cursors_mut`]). Off by default: an
+    /// application shows history and pages it.
+    pub live_only: bool,
 }
 
 impl SessionConfig {
@@ -99,6 +106,7 @@ impl SessionConfig {
             ack_every_signals: 8,
             ack_every_ms: 15_000,
             keep_alive: true,
+            live_only: false,
         }
     }
 }
