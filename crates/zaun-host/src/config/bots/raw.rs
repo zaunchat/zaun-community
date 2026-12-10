@@ -30,6 +30,8 @@ pub(in crate::config) struct RawBots {
     allow_dms: bool,
     review_timeout_ms: u64,
     http_proxy: Option<String>,
+    http_timeout_secs: u64,
+    media_open_timeout_secs: u64,
     install_policy: InstallPolicyName,
     trusted_publishers: Vec<String>,
     auto_update: AutoUpdate,
@@ -57,6 +59,8 @@ impl Default for RawBots {
             allow_dms: d.allow_dms,
             review_timeout_ms: d.review_timeout_ms,
             http_proxy: d.http_proxy,
+            http_timeout_secs: d.http_timeout_secs,
+            media_open_timeout_secs: d.media_open_timeout_secs,
             install_policy: d.install_policy,
             trusted_publishers: Vec::new(),
             auto_update: d.auto_update,
@@ -84,6 +88,12 @@ impl RawBots {
         }
         if !(1..=1024).contains(&self.max_storage_mb) {
             return Err(ConfigError::Range("bots.max_storage_mb", "1..=1024"));
+        }
+        if !(1..=120).contains(&self.http_timeout_secs) {
+            return Err(ConfigError::Range("bots.http_timeout_secs", "1..=120"));
+        }
+        if !(1..=60).contains(&self.media_open_timeout_secs) {
+            return Err(ConfigError::Range("bots.media_open_timeout_secs", "1..=60"));
         }
         if self.network_allow_list.len() > 256 {
             return Err(ConfigError::Range(
@@ -139,6 +149,8 @@ impl RawBots {
             allow_dms: self.allow_dms,
             review_timeout_ms: self.review_timeout_ms,
             http_proxy: self.http_proxy,
+            http_timeout_secs: self.http_timeout_secs,
+            media_open_timeout_secs: self.media_open_timeout_secs,
             install_policy: self.install_policy,
             trusted_publishers,
             auto_update: self.auto_update,

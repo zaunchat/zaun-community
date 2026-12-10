@@ -49,7 +49,7 @@ impl Bridge {
             &key,
             &load.component.0,
             convert::grants(&load),
-            convert::limits(&load),
+            convert::limits(&load, self.setup.runtime.http.timeout),
             link,
             load.config.0.clone(),
         );
@@ -99,7 +99,7 @@ impl Bridge {
                 clock: Arc::clone(&self.setup.clock),
                 direct: self.setup.voice_direct,
                 notices: self.notices.0.clone(),
-                ogg_budget: convert::limits(load)
+                ogg_budget: convert::limits(load, self.setup.runtime.http.timeout)
                     .memory_bytes
                     .min(crate::bots::voice::OGG_BUDGET_MAX),
             };

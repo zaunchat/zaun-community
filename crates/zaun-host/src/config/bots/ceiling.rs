@@ -47,6 +47,13 @@ pub struct BotsConfig {
     /// Route bot requests through this proxy (`socks5h://` or `http://`, no credentials).
     /// Registry fetches use it too.
     pub http_proxy: Option<String>,
+    /// Longest one `http.fetch` of a bot may take, seconds (1-120, default 10). A bot may ask
+    /// for less, never more. A handler call that fetches gets this plus 20 s of wall time.
+    pub http_timeout_secs: u64,
+    /// How long voice playback waits for a media URL to connect and send its response
+    /// headers, seconds (1-60, default 10), for the first request and every range re-open.
+    /// The audio itself then flows at the server's pace.
+    pub media_open_timeout_secs: u64,
     /// Which packages may be installed and updated to.
     pub install_policy: InstallPolicyName,
     /// Publisher key ids `install_policy = "publishers"` lets in.
@@ -78,6 +85,8 @@ impl Default for BotsConfig {
             allow_dms: true,
             review_timeout_ms: zaun_community_protocol::limits::REVIEW_TIMEOUT_DEFAULT_MS,
             http_proxy: None,
+            http_timeout_secs: 10,
+            media_open_timeout_secs: 10,
             install_policy: InstallPolicyName::Any,
             trusted_publishers: Vec::new(),
             auto_update: AutoUpdate::Off,

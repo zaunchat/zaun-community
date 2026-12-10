@@ -127,6 +127,11 @@ review_timeout_ms = 3000    # how long one review bot has for its verdict on a h
                             # past it the community's review_failure decides
 # http_proxy = "socks5h://127.0.0.1:9050"   # route bot requests through a proxy (e.g. Tor)
                             # registry downloads use it too, and look up no name locally
+http_timeout_secs = 10      # longest one bot http.fetch may take (1-120); a bot may ask for
+                            # less. Raise it for a slow server (a local media server behind a
+                            # slow proxy); a handler call then gets this plus 20 s
+media_open_timeout_secs = 10 # how long voice playback waits for a media URL's first response,
+                            # and each range re-open on a seek (1-60); the audio then streams
 # Bot registries: signed catalogs to search, install and update from (`zaun-host bot search`,
 # `bot install APP_ID`). The host checks each catalog's signature with the key pinned here,
 # refuses an older or expired catalog, and checks every package's SHA3-256 and signature.

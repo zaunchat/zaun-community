@@ -270,4 +270,59 @@ mod tests {
         assert_eq!((r.status, r.body.as_slice()), (200, &b"ok"[..]));
         assert!(server.join().unwrap().starts_with("GET /resolve?q=song"));
     }
+
+    fn get(port: u16, timeout_ms: Option<u32>) -> Request {
+        Request {
+            method: "GET".into(),
+            url: format!("http://127.0.0.1:{port}/search?q=song"),
+            headers: Vec::new(),
+            body: None,
+            timeout_ms,
+        }
+    }
+
+    #[test]
+    fn the_operator_timeout_is_the_ceiling_for_a_slow_server() {
+        let delay = Duration::from_millis(600);
+        // Within the operator's ceiling a slow answer arrives.
+        let (port, server) = super::super::slow::serve(1, delay, b"found");
+        let raised = HttpConfig {
+            timeout: Duration::from_secs(5),
+            ..HttpConfig::default()
+        };
+        let c = local(&[&format!("127.0.0.1:{port}")]);
+        let r = fetch(&raised, &c, get(port, None)).unwrap();
+        assert_eq!((r.status, r.body.as_slice()), (200, &b"found"[..]));
+        server.join().unwrap();
+
+        // Past it the request times out, whatever longer timeout the bot asks for.
+        let (port, server) = super::super::slow::serve(2, delay, b"found");
+        let low = HttpConfig {
+            timeout: Duration::from_millis(200),
+            ..HttpConfig::default()
+        };
+        let c = local(&[&format!("127.0.0.1:{port}")]);
+        assert_eq!(fetch(&low, &c, get(port, None)), Err(HttpError::Timeout));
+        assert_eq!(
+            fetch(&low, &c, get(port, Some(60_000))),
+            Err(HttpError::Timeout)
+        );
+        server.join().unwrap();
+
+        // A bot may still ask for less than a raised ceiling.
+        let (port, server) = super::super::slow::serve(1, delay, b"found");
+        let c = local(&[&format!("127.0.0.1:{port}")]);
+        assert_eq!(
+            fetch(&raised, &c, get(port, Some(200))),
+            Err(HttpError::Timeout)
+        );
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn the_default_ceiling_is_still_ten_seconds() {
+        let d = HttpConfig::default();
+        assert_eq!(d.timeout, Duration::from_secs(10));
+        assert_eq!(d.open_timeout, Duration::from_secs(10));
+    }
 }

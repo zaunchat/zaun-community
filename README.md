@@ -122,6 +122,16 @@ The official and community registries are built in, with their keys compiled int
 Registries you add with `[[bots.registry]]` show their key id and name on their bots, never
 Official or Community.
 
+A bot's `http.fetch` gives up after 10 s, and voice playback waits 10 s for a track URL's
+first response. For a slower server (a media server next to the host, behind a slow proxy),
+raise them in `[bots]`:
+
+```toml
+[bots]
+http_timeout_secs = 30        # 1..=120: the longest one fetch may take (a bot may ask for less)
+media_open_timeout_secs = 30  # 1..=60: a track URL's first response, and each seek's re-open
+```
+
 ## What's inside
 
 | Crate | What it does |

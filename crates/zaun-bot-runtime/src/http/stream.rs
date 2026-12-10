@@ -3,15 +3,11 @@
 //! plays while it downloads.
 
 use std::io::Read;
-use std::time::Duration;
 
 use super::request::map_error;
 use super::target::target;
 use super::{HttpConfig, HttpError, agent};
 use crate::grants::Capabilities;
-
-/// How long connecting and the response headers may take; the body then flows at its pace.
-const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Opens `url` for reading if `caps` grants its host and it resolves to public addresses.
 /// The reader stops with an error past `max_bytes`.
@@ -25,9 +21,10 @@ pub fn open_stream(
     max_bytes: u64,
 ) -> Result<Box<dyn Read + Send>, HttpError> {
     let t = target(url, caps, config.proxy.is_some())?;
+    // Connecting and the response headers; the body then flows at its pace.
     let agent = agent(config, &t, |b| {
-        b.timeout_connect(Some(OPEN_TIMEOUT))
-            .timeout_recv_response(Some(OPEN_TIMEOUT))
+        b.timeout_connect(Some(config.open_timeout))
+            .timeout_recv_response(Some(config.open_timeout))
     })?;
     let response = agent.get(t.uri.to_string()).call().map_err(map_error)?;
     let status = response.status().as_u16();

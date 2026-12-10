@@ -1,5 +1,7 @@
 //! The engine's grants and limits in the runtime's terms.
 
+use std::time::Duration;
+
 use zaun_bot_runtime::{Capabilities, Grants, Limits};
 use zaun_community_engine::bot_policy::BotLoad;
 
@@ -23,9 +25,15 @@ pub(super) fn grants(load: &BotLoad) -> Grants {
     }
 }
 
-/// The runtime's limits for `load`.
-pub(super) fn limits(load: &BotLoad) -> Limits {
+/// Wall time a handler call gets beyond one fetch at the operator's ceiling: with the default
+/// 10 s ceiling, the runtime's own 30 s.
+const WALL_PAST_FETCH_MS: u64 = 20_000;
+
+/// The runtime's limits for `load`. A call's wall time covers at least one fetch that takes
+/// the whole `http_timeout` (`[bots] http_timeout_secs`), and 20 s besides.
+pub(super) fn limits(load: &BotLoad, http_timeout: Duration) -> Limits {
     let mut limits = Limits::default();
+    limits.wall_ms_per_call = wall_ms(limits.wall_ms_per_call, http_timeout);
     if let Some(m) = load.limits.memory_bytes {
         limits.memory_bytes = usize::try_from(m).unwrap_or(limits.memory_bytes);
     }
@@ -34,6 +42,14 @@ pub(super) fn limits(load: &BotLoad) -> Limits {
     }
     limits.storage_bytes = load.grants.capabilities.storage_bytes;
     limits
+}
+
+/// `wall_ms`, raised to one fetch at `http_timeout` plus [`WALL_PAST_FETCH_MS`].
+fn wall_ms(wall_ms: u32, http_timeout: Duration) -> u32 {
+    let fetch = u64::try_from(http_timeout.as_millis())
+        .unwrap_or(u64::MAX)
+        .saturating_add(WALL_PAST_FETCH_MS);
+    wall_ms.max(u32::try_from(fetch).unwrap_or(u32::MAX))
 }
 
 /// Whether the bot gets events of `kind`: its manifest names the type, its group or `*`, and
@@ -101,4 +117,22 @@ pub(crate) fn policy(
         Vec::new()
     };
     p
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use zaun_bot_runtime::Limits;
+
+    use super::wall_ms;
+
+    #[test]
+    fn a_raised_fetch_ceiling_raises_the_wall_time_and_the_default_keeps_it() {
+        let d = Limits::default().wall_ms_per_call;
+        assert_eq!(wall_ms(d, Duration::from_secs(10)), d);
+        assert_eq!(d, 30_000);
+        assert_eq!(wall_ms(d, Duration::from_secs(1)), d);
+        assert_eq!(wall_ms(d, Duration::from_secs(120)), 140_000);
+    }
 }

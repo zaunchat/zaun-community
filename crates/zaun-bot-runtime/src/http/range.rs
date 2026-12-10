@@ -5,15 +5,11 @@
 use std::io::Read;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
 
 use super::request::map_error;
 use super::target::target;
 use super::{HttpConfig, HttpError, Target, agent};
 use crate::grants::Capabilities;
-
-/// How long connecting and the response headers may take; the body then flows at its pace.
-const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// A checked URL that can be read from any offset the server allows.
 #[derive(Debug)]
@@ -81,9 +77,11 @@ impl HttpSource {
     /// # Errors
     /// [`HttpError`]; a status other than 2xx (206 for a range) is [`HttpError::Transport`].
     pub fn open_at(&mut self, offset: u64) -> Result<Box<dyn Read + Send>, HttpError> {
+        // Connecting and the response headers; the body then flows at its pace.
+        let open = self.config.open_timeout;
         let agent = agent(&self.config, &self.target, |b| {
-            b.timeout_connect(Some(OPEN_TIMEOUT))
-                .timeout_recv_response(Some(OPEN_TIMEOUT))
+            b.timeout_connect(Some(open))
+                .timeout_recv_response(Some(open))
         })?;
         let mut req = agent.get(self.target.uri.to_string());
         if offset > 0 {
@@ -121,5 +119,60 @@ impl HttpSource {
     #[must_use]
     pub const fn ranges(&self) -> bool {
         self.ranges
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    const TRACK: &[u8] = b"OggS-a-track-of-some-bytes";
+
+    fn local(port: u16) -> Capabilities {
+        Capabilities {
+            local_network: vec![format!("127.0.0.1:{port}")],
+            ..Capabilities::default()
+        }
+    }
+
+    fn read(mut r: Box<dyn Read + Send>) -> Vec<u8> {
+        let mut v = Vec::new();
+        r.read_to_end(&mut v).unwrap();
+        v
+    }
+
+    #[test]
+    fn a_slow_media_server_opens_within_a_raised_limit() {
+        // The server's first byte comes later than the short limit allows, but well within
+        // the raised one; the range re-open gets the same time.
+        let (port, server) = super::super::slow::serve(2, Duration::from_millis(600), TRACK);
+        let config = HttpConfig {
+            open_timeout: Duration::from_secs(5),
+            // The fetch ceiling does not apply to media.
+            timeout: Duration::from_millis(100),
+            ..HttpConfig::default()
+        };
+        let url = format!("http://127.0.0.1:{port}/track.ogg");
+        let mut s = http_source(&config, &local(port), &url, 1 << 20).unwrap();
+        assert_eq!(read(s.open_at(0).unwrap()), TRACK);
+        assert_eq!((s.size(), s.ranges()), (Some(TRACK.len() as u64), true));
+        assert_eq!(read(s.open_at(5).unwrap()), &TRACK[5..]);
+        let heads = server.join().unwrap();
+        assert!(heads[1].contains("bytes=5-"), "{}", heads[1]);
+    }
+
+    #[test]
+    fn a_slow_media_server_times_out_past_the_limit() {
+        let (port, server) = super::super::slow::serve(1, Duration::from_millis(600), TRACK);
+        let config = HttpConfig {
+            open_timeout: Duration::from_millis(200),
+            ..HttpConfig::default()
+        };
+        let url = format!("http://127.0.0.1:{port}/track.ogg");
+        let mut s = http_source(&config, &local(port), &url, 1 << 20).unwrap();
+        assert_eq!(s.open_at(0).err(), Some(HttpError::Timeout));
+        server.join().unwrap();
     }
 }
