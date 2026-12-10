@@ -30,8 +30,8 @@ pub fn classify(event: Event) -> TransportEvent {
             }
             SendStatus::Queued { .. } | SendStatus::Sent => TransportEvent::Ignored,
         },
-        Event::Message(m) => offered(m.info()),
-        Event::MessageUpdate(m) => file_update(m.info()),
+        Event::Message(m) => notice(m.info()).unwrap_or_else(|| offered(m.info())),
+        Event::MessageUpdate(m) => notice(m.info()).unwrap_or_else(|| file_update(m.info())),
         Event::Offline(offline) => TransportEvent::Offline(offline),
         Event::Raw(types::Event::Failed { request, code, .. }) => {
             TransportEvent::Failed(format!("{request:?}: {code}"))
@@ -50,6 +50,28 @@ pub fn classify(event: Event) -> TransportEvent {
             TransportEvent::UploadEnded { name, end }
         }
         _ => TransportEvent::Ignored,
+    }
+}
+
+/// A connection notice in a friend's chat: its ratchet re-sync state, or a message that did
+/// not decrypt.
+fn notice(info: &ChatMessage) -> Option<TransportEvent> {
+    use simplex_client::types::model::ChatNotice;
+    let ChatRef::Direct(friend) = info.chat else {
+        return None;
+    };
+    match &info.body {
+        MessageBody::Notice(ChatNotice::RatchetSync { status, .. }) => {
+            let status = serde_json::to_value(status).ok()?;
+            Some(TransportEvent::RatchetSync(
+                friend,
+                status.as_str()?.to_owned(),
+            ))
+        }
+        MessageBody::Notice(ChatNotice::DecryptionError { .. }) => {
+            Some(TransportEvent::Undecryptable(friend))
+        }
+        _ => None,
     }
 }
 

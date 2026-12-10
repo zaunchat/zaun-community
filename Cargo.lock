@@ -2697,7 +2697,7 @@ checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 [[package]]
 name = "simplex-client"
 version = "0.7.0"
-source = "git+https://github.com/zaunchat/zaun-client?rev=ae167256a23b7fd1318ff5189dddddf1eb30dc31#ae167256a23b7fd1318ff5189dddddf1eb30dc31"
+source = "git+https://github.com/zaunchat/zaun-client?rev=e3f228e02243e1560729edfe630d86f5752cf6f7#e3f228e02243e1560729edfe630d86f5752cf6f7"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -2972,7 +2972,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

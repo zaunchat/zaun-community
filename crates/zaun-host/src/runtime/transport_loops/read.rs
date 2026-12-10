@@ -96,6 +96,17 @@ pub fn read(
                 log.warn(format_args!("relays {state}"));
                 None
             }
+            // The operator's view of a connection out of step: which one, and that it mends.
+            TransportEvent::RatchetSync(id, state) => {
+                log.warn(format_args!("connection {id}: ratchet re-sync {state}"));
+                None
+            }
+            TransportEvent::Undecryptable(id) => {
+                log.warn(format_args!(
+                    "connection {id}: a message did not decrypt (re-synced on the next)"
+                ));
+                None
+            }
             TransportEvent::Failed(what) => {
                 log.warn(format_args!("SimpleX request failed: {what}"));
                 None

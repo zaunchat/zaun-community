@@ -17,6 +17,11 @@ pub enum TransportEvent {
     Closed(i64),
     /// No relay is reachable (`true`), or one is again (`false`).
     Offline(bool),
+    /// A friend's ratchet re-sync moved on (a notice in its chat), in the client's words
+    /// (`ok`, `allowed`, `required`, `started`, `agreed`). The client re-syncs by itself.
+    RatchetSync(i64, String),
+    /// A friend's message did not decrypt (a notice in its chat).
+    Undecryptable(i64),
     /// The client refused a request after accepting it, or a send was refused or not
     /// delivered (kind and code only, no free text).
     Failed(String),
