@@ -7,6 +7,7 @@ use ureq::http::{Method, Request as HttpRequest};
 use super::config::HttpConfig;
 use super::error::HttpError;
 use super::target::{agent, target};
+
 use crate::grants::Capabilities;
 
 /// Request headers a bot may not set (and every `Proxy-*` header): they belong to the
@@ -54,6 +55,45 @@ pub struct Response {
     pub body: Vec<u8>,
 }
 
+/// The agent and request for `req`, if `caps` grants its host and the host resolves to
+/// public addresses; `timeouts` sets the agent's timeouts.
+pub(super) fn prepare(
+    config: &HttpConfig,
+    caps: &Capabilities,
+    req: Request,
+    timeouts: impl FnOnce(
+        ureq::config::ConfigBuilder<ureq::typestate::AgentScope>,
+    ) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope>,
+) -> Result<(ureq::Agent, HttpRequest<Vec<u8>>), HttpError> {
+    let t = target(&req.url, caps, config.proxy.is_some())?;
+    let agent = agent(config, &t, timeouts)?;
+    let method = Method::from_bytes(req.method.as_bytes()).map_err(|_| HttpError::InvalidUrl)?;
+    let mut builder = HttpRequest::builder().method(method).uri(t.uri);
+    for (name, value) in &req.headers {
+        if header_allowed(name) {
+            builder = builder.header(name, value);
+        }
+    }
+    let request = builder
+        .body(req.body.unwrap_or_default())
+        .map_err(|_| HttpError::InvalidUrl)?;
+    Ok((agent, request))
+}
+
+/// A response's headers as text pairs.
+pub(super) fn headers<B>(response: &ureq::http::Response<B>) -> Vec<(String, String)> {
+    response
+        .headers()
+        .iter()
+        .map(|(k, v)| {
+            (
+                k.as_str().to_owned(),
+                String::from_utf8_lossy(v.as_bytes()).into_owned(),
+            )
+        })
+        .collect()
+}
+
 /// Makes the request if `caps` grants its host and the host resolves to public addresses.
 ///
 /// # Errors
@@ -63,34 +103,13 @@ pub fn fetch(
     caps: &Capabilities,
     req: Request,
 ) -> Result<Response, HttpError> {
-    let t = target(&req.url, caps, config.proxy.is_some())?;
     let timeout = req.timeout_ms.map_or(config.timeout, |ms| {
         config.timeout.min(Duration::from_millis(u64::from(ms)))
     });
-    let agent = agent(config, &t, |b| b.timeout_global(Some(timeout)))?;
-    let uri = t.uri;
-    let method = Method::from_bytes(req.method.as_bytes()).map_err(|_| HttpError::InvalidUrl)?;
-    let mut builder = HttpRequest::builder().method(method).uri(uri);
-    for (name, value) in &req.headers {
-        if header_allowed(name) {
-            builder = builder.header(name, value);
-        }
-    }
-    let request = builder
-        .body(req.body.unwrap_or_default())
-        .map_err(|_| HttpError::InvalidUrl)?;
+    let (agent, request) = prepare(config, caps, req, |b| b.timeout_global(Some(timeout)))?;
     let response = agent.run(request).map_err(map_error)?;
     let status = response.status().as_u16();
-    let headers = response
-        .headers()
-        .iter()
-        .map(|(k, v)| {
-            (
-                k.as_str().to_owned(),
-                String::from_utf8_lossy(v.as_bytes()).into_owned(),
-            )
-        })
-        .collect();
+    let headers = headers(&response);
     let body = response
         .into_body()
         .with_config()

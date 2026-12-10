@@ -8,7 +8,7 @@ pub const SUPPORTED_WORLDS: [&str; 7] = [
     "zaun:bot/bot@0.4.0",
     "zaun:bot/bot@0.5.0",
     "zaun:bot/bot@0.6.0",
-    "zaun:bot/bot@1.0.0",
+    "zaun:bot/bot@1.1.0",
 ];
 
 /// Which contract a component was built against.
@@ -20,7 +20,7 @@ pub(crate) enum World {
     V4,
     V5,
     V6,
-    /// Any 1.x: one additive world (ADR-0021), linked to the 1.0.0 definitions; a bot that
+    /// Any 1.x: one additive world (ADR-0021), linked to the 1.1.0 definitions; a bot that
     /// imports a function this host lacks fails at link, naming it.
     One,
 }

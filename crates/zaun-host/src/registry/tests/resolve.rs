@@ -400,7 +400,7 @@ fn a_release_for_a_newer_host_gives_way_to_one_this_host_runs() {
         got.notes,
         [
             "org.acme.ping 2.0.0 is built for zaun:bot/bot@0.7.0; this host runs \
-             zaun:bot/bot@0.1.0 to 1.0.0: it needs a newer zaun-host; using 1.1.0"
+             zaun:bot/bot@0.1.0 to 1.1.0: it needs a newer zaun-host; using 1.1.0"
         ]
     );
     // Named, it is refused before anything is downloaded.

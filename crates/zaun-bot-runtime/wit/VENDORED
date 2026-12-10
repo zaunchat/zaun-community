@@ -20,11 +20,19 @@ one directory per contract version the host runs:
 - 1.0.0/: zaun:bot@1.0.0 (zaun-bot main, ee900ae), the bindings in src/bindings.rs: the
   first 1.x world (ADR-0021). It is 0.6.0 plus `interface channels` (`create`, `edit`,
   `delete`, `overrides`, `set-overrides`) and the types `override-target`,
-  `permission-override`, `new-channel` and `channel-edit`; no 0.6.0 type changed. Every 1.x
-  bot links to these definitions (wasmtime matches `1.m` imports to them by line).
+  `permission-override`, `new-channel` and `channel-edit`; no 0.6.0 type changed. Kept for the
+  1.0.0 guest (`channels`), which links to the 1.1.0 bindings.
+- 1.1.0/: zaun:bot@1.1.0 (zaun-bot main, up to "fix(wit): community-edit leaves review-failure
+  out"; ADR-0022), the bindings in src/bindings.rs: 1.0.0 with every new item gated
+  `@since(version = 1.1.0)` and nothing of 1.0.0 changed. New functions in `messages` (get),
+  `community` (search-members, members-with-role), `audit` (query), `storage` (increment,
+  compare-and-set, set-expiring) and `http` (fetch-stream, read-stream, close-stream), and the
+  interfaces `roles`, `voice-moderation`, `automod`, `invites`, `attachments`, `reactions`,
+  `search`, `community-settings`, `access`, `presences` and `expressions`. Every 1.x bot links
+  to these definitions (wasmtime matches `1.m` imports to them by line).
 
 A new contract version is a new directory next to these, never an edit of an old one. After
 copying, rebuild this crate and run `cargo test -p zaun-bot-runtime`, with
-ZAUN_BOT_GUEST_TESTS=1 for the guest tests (guests echo, echo2, echo3, review, echo5, echo6 and
-channels cover 0.1.0, 0.2.0, 0.3.0, 0.4.0, 0.5.0, 0.6.0 and 1.0.0). They are copied rather
-than referenced so this repository builds on its own (CI, Docker).
+ZAUN_BOT_GUEST_TESTS=1 for the guest tests (guests echo, echo2, echo3, review, echo5, echo6,
+channels and admin11 cover 0.1.0, 0.2.0, 0.3.0, 0.4.0, 0.5.0, 0.6.0, 1.0.0 and 1.1.0). They
+are copied rather than referenced so this repository builds on its own (CI, Docker).

@@ -18,6 +18,9 @@ crossbeam-channel.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+# `expressions.create`: an image's pieces (base64url) and its SHA3-256.
+base64.workspace = true
+sha3.workspace = true
 
 [[test]]
 name = "it"

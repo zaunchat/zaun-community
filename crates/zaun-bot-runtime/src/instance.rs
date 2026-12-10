@@ -115,6 +115,7 @@ impl Instance {
             link: Arc::clone(&parts.link),
             grants: Arc::clone(&parts.grants),
             http: Arc::clone(&parts.http),
+            streams: crate::http::Streams::default(),
             kv,
             log: LogSink::new(parts.bot_id.clone(), parts.reports.clone()),
             timers: Vec::new(),

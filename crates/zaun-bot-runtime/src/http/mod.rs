@@ -7,6 +7,7 @@ mod error;
 mod range;
 mod request;
 mod stream;
+mod streamed;
 mod target;
 
 pub use config::HttpConfig;
@@ -14,6 +15,7 @@ pub use error::HttpError;
 pub use range::{HttpSource, http_source};
 pub use request::{Request, Response, fetch};
 pub use stream::open_stream;
+pub use streamed::{READ_MAX, STREAMS_MAX, Streams, WAIT_MAX};
 pub(crate) use target::{Target, agent};
 
 /// A local server that waits before it answers, for the timeout tests.

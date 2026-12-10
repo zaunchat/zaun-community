@@ -166,4 +166,10 @@ impl Host for State {
             message_id(&answer).ok_or_else(|| host_error("INTERNAL", Some("no message id")))?;
         Ok((channel_id, id))
     }
+
+    fn get(&mut self, channel_id: String, message_id: String) -> Result<Message, HostError> {
+        let request = json!({ "message_id": message_id });
+        let answer = State::send(self, "message.get", Some(&channel_id), &request)?;
+        Ok(message(&answer, &channel_id, 0, 0))
+    }
 }

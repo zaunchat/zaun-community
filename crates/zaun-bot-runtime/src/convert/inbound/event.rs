@@ -32,10 +32,10 @@ pub(crate) fn events(v: &Value, dms: &HashSet<String>, newest: bool) -> Vec<Even
 }
 
 /// One presence entry `{member_id, status, activity?}`.
-fn presence(p: &Value) -> Presence {
+pub(crate) fn presence(p: &Value) -> Presence {
     Presence {
         member_id: p.str_of("member_id"),
-        status: p.get("status").map(|s| s.str_of("t")).unwrap_or_default(),
+        status: crate::convert::kind_in(p.get("status")),
         activity: p
             .get("activity")
             .and_then(crate::imports::presence::activity_in),

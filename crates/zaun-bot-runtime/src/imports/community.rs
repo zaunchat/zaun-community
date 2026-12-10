@@ -36,12 +36,20 @@ impl State {
         Ok(items)
     }
 
-    fn need_members(&self) -> Result<(), HostError> {
+    pub(crate) fn need_members(&self) -> Result<(), HostError> {
         if self.grants.capabilities.members {
             Ok(())
         } else {
             Err(self.refuse("members"))
         }
+    }
+}
+
+impl State {
+    /// One `member.list` page for `request`.
+    fn members(&self, request: &Value) -> Result<Vec<Member>, HostError> {
+        let answer = self.send("member.list", None, request)?;
+        Ok(answer.list_of("members").iter().map(member).collect())
     }
 }
 
@@ -62,13 +70,7 @@ impl Host for State {
         if let Some(a) = after {
             request["after"] = Value::from(a);
         }
-        let answer = self.send("member.list", None, &request)?;
-        let list = answer
-            .get("members")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        Ok(list.iter().map(member).collect())
+        self.members(&request)
     }
 
     fn get_channel(&mut self, channel_id: String) -> Result<Channel, HostError> {
@@ -147,5 +149,25 @@ impl Host for State {
         let request = Obj::new().set("member_id", member_id).opt("reason", reason);
         self.send("member.unban", None, &Value::from(request))
             .map(drop)
+    }
+
+    fn search_members(&mut self, prefix: String, limit: u32) -> Result<Vec<Member>, HostError> {
+        self.need_members()?;
+        let request = json!({ "query": prefix, "limit": limit.clamp(1, 100) });
+        self.members(&request)
+    }
+
+    fn members_with_role(
+        &mut self,
+        role_id: String,
+        after: Option<String>,
+        limit: u32,
+    ) -> Result<Vec<Member>, HostError> {
+        self.need_members()?;
+        let request = Obj::new()
+            .set("role_id", role_id)
+            .opt("after", after)
+            .set("limit", limit.clamp(1, 100));
+        self.members(&Value::from(request))
     }
 }

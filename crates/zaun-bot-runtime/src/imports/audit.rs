@@ -1,9 +1,9 @@
-//! `zaun:bot/audit` → `audit.list` (§8.8). The permission `VIEW_AUDIT_LOG` is the engine's
+//! `zaun:bot/audit` → `audit.list` (§8.8), with `target_id` from 1.1.0. The permission `VIEW_AUDIT_LOG` is the engine's
 //! check, as for any member.
 
 use crate::prelude::*;
 
-use crate::bindings::zaun::bot::audit::Host;
+use crate::bindings::zaun::bot::audit::{AuditQuery, Host};
 use crate::bindings::zaun::bot::types::{AuditChange, AuditEntry};
 
 /// A JSON value as the text WIT carries: a string as it is, anything else as JSON.
@@ -39,6 +39,13 @@ fn entry(v: &Value) -> AuditEntry {
     }
 }
 
+impl State {
+    fn audit(&self, request: Obj) -> Result<Vec<AuditEntry>, HostError> {
+        let answer = self.send("audit.list", None, &Value::from(request))?;
+        Ok(answer.list_of("entries").iter().map(entry).collect())
+    }
+}
+
 impl Host for State {
     fn list(
         &mut self,
@@ -47,20 +54,24 @@ impl Host for State {
         action: Option<String>,
         actor: Option<String>,
     ) -> Result<Vec<AuditEntry>, HostError> {
-        let request = Value::from(
+        self.audit(
             Obj::new()
                 .set("limit", limit.clamp(1, 100))
                 .opt("before", before)
                 .opt("action", action)
                 .opt("actor_id", actor),
-        );
-        let answer = self.send("audit.list", None, &request)?;
-        let list = answer
-            .get("entries")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        Ok(list.iter().map(entry).collect())
+        )
+    }
+
+    fn query(&mut self, q: AuditQuery) -> Result<Vec<AuditEntry>, HostError> {
+        self.audit(
+            Obj::new()
+                .set("limit", q.limit.clamp(1, 100))
+                .opt("before", q.before)
+                .opt("action", q.action)
+                .opt("actor_id", q.actor)
+                .opt("target_id", q.target),
+        )
     }
 }
 

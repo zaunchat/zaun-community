@@ -143,6 +143,8 @@ pub(crate) struct State {
     pub(crate) link: Arc<dyn HostLink>,
     pub(crate) grants: Arc<Grants>,
     pub(crate) http: Arc<HttpConfig>,
+    /// Open `http.fetch-stream` bodies (zaun:bot 1.1.0).
+    pub(crate) streams: crate::http::Streams,
     pub(crate) kv: Option<Kv>,
     pub(crate) log: LogSink,
     pub(crate) timers: Vec<TimerCmd>,

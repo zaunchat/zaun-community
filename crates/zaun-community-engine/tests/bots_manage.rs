@@ -560,7 +560,8 @@ fn packages_for_a_world_the_host_cannot_run_are_refused() {
         ("zaun:bot/bot@0.6.0", true),
         ("zaun:bot/bot@0.7.0", false),
         ("zaun:bot/bot@1.0.0", true),
-        ("zaun:bot/bot@1.1.0", false),
+        ("zaun:bot/bot@1.1.0", true),
+        ("zaun:bot/bot@1.2.0", false),
         ("zaun:bot/bot@2.0.0", false),
     ];
     for (i, (world, ok_)) in worlds.into_iter().enumerate() {
@@ -580,7 +581,7 @@ fn packages_for_a_world_the_host_cannot_run_are_refused() {
             assert_eq!(answer["error"]["field"], "world", "{answer}");
             // The message says what the package needs and what this host runs (ADR-0021).
             let text = answer["error"]["message"].as_str().unwrap_or_default();
-            let runs = "this host runs zaun:bot/bot@0.1.0 to 1.0.0";
+            let runs = "this host runs zaun:bot/bot@0.1.0 to 1.1.0";
             assert_eq!(text, format!("built for {world}; {runs}"), "{answer}");
         }
     }

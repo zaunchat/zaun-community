@@ -30,6 +30,25 @@ pub trait HostLink: Send + Sync {
         bytes: Vec<u8>,
     ) -> Result<String, String>;
 
+    /// Bytes of attachment `attachment_id` of a message in `channel_id`
+    /// (`attachment.download`, so the engine checks the bot may read it), from `offset`, at
+    /// most `max`: the file's whole size and the bytes read. The host serves the copy it
+    /// keeps (zaun:bot 1.1.0).
+    ///
+    /// # Errors
+    /// The engine's error object, as JSON; `UNSUPPORTED{reason: relay_only}` for a file the
+    /// host does not keep.
+    fn download(
+        &self,
+        channel_id: &str,
+        attachment_id: &str,
+        offset: u64,
+        max: u64,
+    ) -> Result<(u64, Vec<u8>), String> {
+        let _ = (channel_id, attachment_id, offset, max);
+        Err(r#"{"code":"UNSUPPORTED","feature":"attachment.download"}"#.to_owned())
+    }
+
     /// A voice call (capability `voice`, already checked): the host's voice participant for
     /// this bot carries it out (ADR-0020).
     ///
