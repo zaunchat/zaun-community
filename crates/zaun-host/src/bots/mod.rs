@@ -12,6 +12,7 @@ mod conn;
 mod control;
 pub(crate) mod convert;
 mod cursors;
+mod download;
 mod link;
 mod logs;
 mod packages;

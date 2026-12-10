@@ -133,6 +133,21 @@ impl Bridge {
         };
         match conn.waiting.remove(&id) {
             Some(Waiter::Command(reply)) => drop(reply.send(result)),
+            Some(Waiter::Download(pending)) => {
+                let attachment = result.as_ref().ok().and_then(|body| {
+                    serde_json::from_str::<serde_json::Value>(body)
+                        .ok()?
+                        .get("attachment_id")?
+                        .as_str()
+                        .map(str::to_owned)
+                });
+                match (result, attachment) {
+                    (Err(e), _) => drop(pending.reply.send(Err(e))),
+                    (Ok(_), None) => drop(pending.reply.send(Err(refuse("INTERNAL", "download")))),
+                    // The engine's `SendFile` follows its answer (texts go before controls).
+                    (Ok(_), Some(id)) => drop(conn.downloads.insert(id, pending)),
+                }
+            }
             Some(Waiter::Upload(mut pending)) => {
                 let attachment = result.as_ref().ok().and_then(|body| {
                     serde_json::from_str::<serde_json::Value>(body)

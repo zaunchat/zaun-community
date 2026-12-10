@@ -6,7 +6,7 @@ use zaun_community_engine::transport::{Control, FileRef, Inbound, TransportRef};
 use zaun_community_protocol::ids::BotId;
 
 use super::Bridge;
-use crate::bots::upload;
+use crate::bots::{download, upload};
 use crate::runtime::LocalOutbound;
 
 impl Bridge {
@@ -43,6 +43,9 @@ impl Bridge {
             LocalOutbound::Control(Control::ReceiveFile { from, offer, file }) => {
                 self.receive_file(&from, &offer, file);
             }
+            LocalOutbound::Control(Control::SendFile {
+                to, file, relay, ..
+            }) => self.send_file(to, file, relay.is_some()),
             LocalOutbound::Control(other) => {
                 self.log.debug(format_args!("bots: ignored {other:?}"));
             }
@@ -107,5 +110,32 @@ impl Bridge {
         // The plain id, as `HostLink::upload` promises (not a JSON string).
         let id = pending.attachment_id.unwrap_or_default();
         drop(pending.reply.send(Ok(id)));
+    }
+
+    /// The engine sends a file to a bot that asked for it (`attachment.download`): its
+    /// download gets the range it asked for, from the host's copy. A relay-only file has none
+    /// here. The transfer slot is freed either way.
+    fn send_file(&mut self, to: TransportRef, file: FileRef, relay: bool) {
+        let pending = self
+            .bot_of(&to)
+            .and_then(|bot| self.conns.get_mut(&bot))
+            .and_then(|c| c.downloads.remove(&file.attachment.to_b64()));
+        if let Some(p) = pending {
+            let answer = if relay {
+                Err(download::relay_only())
+            } else {
+                download::read_range(&self.setup.files.path(file), p.offset, p.max).map_err(|e| {
+                    self.log.warn(format_args!("bot download: {e}"));
+                    super::requests::refuse("NOT_FOUND", "file")
+                })
+            };
+            drop(p.reply.send(answer));
+        }
+        drop(
+            self.setup
+                .link
+                .inbound()
+                .send(Inbound::FileSent { to, file }),
+        );
     }
 }

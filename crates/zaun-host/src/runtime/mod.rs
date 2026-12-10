@@ -4,6 +4,8 @@
 mod admin;
 mod attach;
 #[cfg(test)]
+mod bot_e2e_admin11_tests;
+#[cfg(test)]
 mod bot_e2e_channels_tests;
 #[cfg(test)]
 mod bot_e2e_members_tests;

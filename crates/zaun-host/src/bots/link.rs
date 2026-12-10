@@ -44,6 +44,40 @@ pub enum Request {
         /// Where the attachment id goes.
         reply: Sender<Answer>,
     },
+    /// Bytes of an attachment the bot may read (zaun:bot 1.1.0).
+    Download {
+        /// The bot.
+        bot: BotId,
+        /// The channel (base64url).
+        channel: String,
+        /// The attachment (base64url).
+        attachment: String,
+        /// Where to start.
+        offset: u64,
+        /// The most bytes to read.
+        max: u64,
+        /// Where the size and bytes go.
+        reply: Sender<super::download::Fetched>,
+    },
+}
+
+impl Request {
+    /// The bot that made the call.
+    pub(super) const fn bot(&self) -> BotId {
+        match self {
+            Self::Command { bot, .. } | Self::Upload { bot, .. } | Self::Download { bot, .. } => {
+                *bot
+            }
+        }
+    }
+
+    /// Answers the call with the error object `err` (JSON).
+    pub(super) fn fail(self, err: String) {
+        match self {
+            Self::Command { reply, .. } | Self::Upload { reply, .. } => drop(reply.send(Err(err))),
+            Self::Download { reply, .. } => drop(reply.send(Err(err))),
+        }
+    }
 }
 
 /// The link one bot holds.
@@ -59,7 +93,7 @@ fn error(code: &str, message: &str) -> String {
 }
 
 impl Link {
-    fn ask(&self, make: impl FnOnce(Sender<Answer>) -> Request) -> Answer {
+    fn ask<T>(&self, make: impl FnOnce(Sender<Result<T, String>>) -> Request) -> Result<T, String> {
         let (reply, answer) = bounded(1);
         self.tx
             .send_timeout(make(reply), ANSWER_WAIT)
@@ -91,6 +125,23 @@ impl HostLink for Link {
             name: name.to_owned(),
             mime: mime.to_owned(),
             bytes,
+            reply,
+        })
+    }
+
+    fn download(
+        &self,
+        channel_id: &str,
+        attachment_id: &str,
+        offset: u64,
+        max: u64,
+    ) -> super::download::Fetched {
+        self.ask(|reply| Request::Download {
+            bot: self.bot,
+            channel: channel_id.to_owned(),
+            attachment: attachment_id.to_owned(),
+            offset,
+            max,
             reply,
         })
     }

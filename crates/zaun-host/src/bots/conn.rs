@@ -12,6 +12,7 @@ use zaun_community_protocol::ids::{BotId, CommunityId, MemberId, RequestId};
 use zaun_community_protocol::keys::PublicKey;
 
 use super::cursors::Saved;
+use super::download::PendingDownload;
 use super::link::{Answer, Request};
 use super::upload::PendingUpload;
 
@@ -29,6 +30,9 @@ pub(super) struct BotConn {
     pub(super) waiting: HashMap<RequestId, Waiter>,
     pub(super) queued: Vec<Request>,
     pub(super) uploads: HashMap<String, PendingUpload>,
+    /// Downloads whose `attachment.download` was answered, by attachment id, waiting for the
+    /// engine's `SendFile`.
+    pub(super) downloads: HashMap<String, PendingDownload>,
     /// The bot's voice thread, when it may join voice (ADR-0020).
     pub(super) voice: Option<std::sync::Arc<super::voice::BotVoice>>,
     /// The bot's latest `signal.presence` body not sent yet (§10.5 window).
@@ -45,6 +49,8 @@ pub(super) enum Waiter {
     Command(Sender<Answer>),
     /// The `attachment.upload` of an upload, whose bytes go next.
     Upload(PendingUpload),
+    /// The `attachment.download` of a download, whose file comes next.
+    Download(PendingDownload),
 }
 
 impl BotConn {
@@ -92,6 +98,7 @@ impl BotConn {
             waiting: HashMap::new(),
             queued: Vec::new(),
             uploads: HashMap::new(),
+            downloads: HashMap::new(),
             voice: None,
             presence_pending: None,
             presence_sent_ms: None,
@@ -106,17 +113,17 @@ impl BotConn {
             match w {
                 Waiter::Command(reply) => drop(reply.send(Err(err.clone()))),
                 Waiter::Upload(up) => drop(up.reply.send(Err(err.clone()))),
+                Waiter::Download(down) => drop(down.reply.send(Err(err.clone()))),
             }
         }
         for up in self.uploads.drain().map(|(_, u)| u) {
             drop(up.reply.send(Err(err.clone())));
         }
+        for down in self.downloads.drain().map(|(_, d)| d) {
+            drop(down.reply.send(Err(err.clone())));
+        }
         for req in self.queued.drain(..) {
-            match req {
-                Request::Command { reply, .. } | Request::Upload { reply, .. } => {
-                    drop(reply.send(Err(err.clone())));
-                }
-            }
+            req.fail(err.clone());
         }
     }
 }

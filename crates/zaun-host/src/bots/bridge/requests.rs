@@ -5,6 +5,7 @@ use zaun_community_protocol::ids::{BotId, ChannelId};
 
 use super::Bridge;
 use crate::bots::conn::Waiter;
+use crate::bots::download::PendingDownload;
 use crate::bots::link::Request;
 use crate::bots::upload::{self, PendingUpload};
 
@@ -14,19 +15,14 @@ pub(super) fn refuse(code: &str, message: impl std::fmt::Display) -> String {
 
 impl Bridge {
     pub(super) fn request(&mut self, req: Request) {
-        let bot = match &req {
-            Request::Command { bot, .. } | Request::Upload { bot, .. } => *bot,
-        };
+        let bot = req.bot();
         if let Request::Command { kind, body, .. } = &req
             && let Some(id) = super::watch::interaction_of(kind, body)
         {
             self.watch.answered(&id);
         }
         let Some(conn) = self.conns.get_mut(&bot) else {
-            let reply = match req {
-                Request::Command { reply, .. } | Request::Upload { reply, .. } => reply,
-            };
-            drop(reply.send(Err(refuse("NOT_FOUND", "bot not connected"))));
+            req.fail(refuse("NOT_FOUND", "bot not connected"));
             return;
         };
         if !conn.ready {
@@ -40,6 +36,22 @@ impl Bridge {
             } if kind == "signal.presence" => {
                 drop(reply.send(Ok("{}".to_owned())));
                 self.presence(bot, body);
+                return;
+            }
+            Request::Download {
+                channel,
+                attachment,
+                offset,
+                max,
+                reply,
+                ..
+            } => {
+                self.download(
+                    bot,
+                    &channel,
+                    &attachment,
+                    PendingDownload { reply, offset, max },
+                );
                 return;
             }
             other => other,
@@ -74,6 +86,7 @@ impl Bridge {
                     reply,
                 )
             }
+            Request::Download { .. } => return,
         };
         let sent = self.send(bot, &kind, channel.as_deref(), &body);
         match (sent, waiter) {
@@ -87,6 +100,20 @@ impl Bridge {
             }
             (Ok(None), _) => drop(reply.send(Ok("{}".to_owned()))),
             (Err(e), _) => drop(reply.send(Err(e))),
+        }
+        self.transmit(bot);
+    }
+
+    /// Sends `attachment.download`; its answer, then the engine's `SendFile`, finish it.
+    fn download(&mut self, bot: BotId, channel: &str, attachment: &str, pending: PendingDownload) {
+        let body = serde_json::json!({ "attachment_id": attachment }).to_string();
+        match self.send(bot, "attachment.download", Some(channel), &body) {
+            Ok(Some(id)) => {
+                self.waiting(bot)
+                    .map(|w| w.insert(id, Waiter::Download(pending)));
+            }
+            Ok(None) => drop(pending.reply.send(Err(refuse("INTERNAL", "download")))),
+            Err(e) => drop(pending.reply.send(Err(e))),
         }
         self.transmit(bot);
     }
