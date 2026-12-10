@@ -43,6 +43,7 @@ fn member_commands_trip_and_recover_and_are_not_recorded() {
 #[test]
 fn messages_are_limited_per_member_and_per_channel() {
     let mut net = Net::new();
+    net.flat_standing();
     let mut f = community(&mut net, "Msg", 2);
     let general = Some(f.general);
     net.engine.set_rate_limit("member.messages", 2, 60_000);

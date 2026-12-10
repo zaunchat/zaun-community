@@ -58,6 +58,8 @@ pub struct HostInfo {
     pub search: crate::db::budget::Budget,
     /// What one search may spend.
     pub search_limits: crate::db::budget::Limits,
+    /// The rate limits `session.welcome.limits.rate` reports (§12).
+    pub rate: std::cell::RefCell<crate::service::ratelimit::rules::RateHints>,
 }
 
 /// The envelope fields a handler may need.

@@ -27,6 +27,9 @@ use crate::transport::TransportRef;
 pub struct ConnTable {
     pub(super) map: HashMap<TransportRef, ConnState>,
     pub(super) bound: HashMap<(CommunityId, MemberId), Vec<TransportRef>>,
+    /// Members with a bound connection, per community (a message's fan-out, `ratelimit`).
+    /// Kept with `bound`: an entry goes when its count reaches 0.
+    pub(super) online: HashMap<CommunityId, u32>,
     /// Fragments buffered for unbound connections (`fragments.rs`).
     pub(super) unbound_fragments: UnboundFragments,
     /// Connections changed since the engine's last pass.
@@ -157,6 +160,12 @@ impl ConnTable {
         self.map.get_mut(&tref)
     }
 
+    /// Members of `c` with a bound connection.
+    #[must_use]
+    pub fn online(&self, c: CommunityId) -> u32 {
+        self.online.get(&c).copied().unwrap_or(0)
+    }
+
     /// Unbound connections, for the cap of `schema.md`.
     #[must_use]
     pub fn unbound_count(&self) -> usize {
@@ -165,7 +174,11 @@ impl ConnTable {
 
     fn index(&mut self, tref: TransportRef, binding: Option<(CommunityId, MemberId)>) {
         if let Some(key) = binding {
-            self.bound.entry(key).or_default().push(tref);
+            let list = self.bound.entry(key).or_default();
+            if list.is_empty() {
+                *self.online.entry(key.0).or_default() += 1;
+            }
+            list.push(tref);
         }
     }
 
@@ -177,6 +190,12 @@ impl ConnTable {
             list.retain(|t| t != tref);
             if list.is_empty() {
                 self.bound.remove(&key);
+                if let Some(n) = self.online.get_mut(&key.0) {
+                    *n = n.saturating_sub(1);
+                    if *n == 0 {
+                        self.online.remove(&key.0);
+                    }
+                }
             }
         }
     }

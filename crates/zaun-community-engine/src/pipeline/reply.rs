@@ -89,6 +89,7 @@ impl Engine {
             request_id,
             mutating,
             now,
+            live: env.community_id.map_or(0, |c| self.conns.online(c)),
         };
         let limiter = &mut self.guard.limiter;
         let result = self

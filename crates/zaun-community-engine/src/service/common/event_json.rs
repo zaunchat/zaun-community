@@ -66,6 +66,7 @@ pub fn body(event: &Event) -> serde_json::Result<Value> {
         E::ExpressionDeleted(b) => v(b),
         E::AutomodRulesUpdated(b) => v(b),
         E::AutomodAlert(b) => v(b),
+        E::SafetyAlert(b) => v(b),
     }
 }
 

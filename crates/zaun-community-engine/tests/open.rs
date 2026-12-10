@@ -11,7 +11,7 @@ use zaun_community_engine::repo::communities;
 fn migrations_apply_on_a_fresh_database() {
     let (_dir, w) = common::writer();
     assert_eq!(w.schema_version().unwrap(), i64::from(SCHEMA_VERSION));
-    assert_eq!(SCHEMA_VERSION, 32);
+    assert_eq!(SCHEMA_VERSION, 33);
     let tables = common::tables(&w);
     assert_eq!(tables.len(), 65, "{tables:?}");
     assert_eq!(tables.first().map(String::as_str), Some("host_meta"));
@@ -25,7 +25,7 @@ fn migrations_apply_on_a_fresh_database() {
     // again; 0025 adds the search map and the FTS5 index with its shadow tables; 0026 rebuilds
     // `expressions`; 0027 adds the pins; 0028 the avatars and their uploads; 0029 changes
     // data only; 0030 adds the AutoMod tables and rebuilds `audit_log` once more; 0031 adds
-    // the command permissions and 0032 the bot logs, which so come last.
+    // the command permissions and 0032 the bot logs; 0033 rebuilds `audit_log` last.
     assert_eq!(
         &tables[tables.len() - 32..tables.len() - 15],
         [
@@ -63,9 +63,9 @@ fn migrations_apply_on_a_fresh_database() {
             "avatar_uploads",
             "automod_rules",
             "automod_revisions",
-            "audit_log",
             "command_permissions",
-            "bot_logs"
+            "bot_logs",
+            "audit_log"
         ]
     );
 }

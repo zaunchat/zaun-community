@@ -116,7 +116,7 @@ fn the_held_queue_stays_bounded() {
                 &mut net,
                 "message.send",
                 Some(ch),
-                json!({ "content": "x" }),
+                json!({ "content": format!("x{posted}") }),
             ));
             posted += 1;
         }

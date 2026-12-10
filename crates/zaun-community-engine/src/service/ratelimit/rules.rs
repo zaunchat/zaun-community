@@ -4,8 +4,10 @@
 
 use std::collections::HashMap;
 
+use serde_json::{Map, Value, json};
 use zaun_community_protocol::envelope::RateCategory as K;
 
+use crate::service::ratelimit::abuse::Preset;
 use crate::service::ratelimit::bucket::Rule;
 use crate::service::ratelimit::standing::PROBATION_SHARE;
 
@@ -32,7 +34,23 @@ pub const CATEGORIES: &[(&str, K)] = &[
     ("hello", K::Hello),
     ("profile", K::Profile),
     ("moderation", K::Moderation),
+    ("dms", K::Dms),
 ];
+
+/// Whether `name` names a rule [`Rules::set`] takes (for configuration checks).
+#[must_use]
+pub fn known(name: &str) -> bool {
+    Rules::default().set(name, Rule::new(1, 1))
+}
+
+/// The wire name of `k` (§11).
+#[must_use]
+pub fn category_name(k: K) -> &'static str {
+    CATEGORIES
+        .iter()
+        .find(|c| c.1 == k)
+        .map_or("other", |c| c.0)
+}
 
 /// The default in-memory rules: `(scope, category, burst, window_ms)`.
 // SPEC: governance.md marks every default provisional. Sustained rates follow it (commands
@@ -64,6 +82,9 @@ pub const DEFAULTS: &[(&str, K, u32, u64)] = &[
     ("community", K::Messages, 600, 3 * SECOND),
     ("host", K::Messages, 2_000, SECOND),
     ("member", K::Attachments, 10, MINUTE),
+    // Upload bytes, in MiB: a few large files an hour per member, more for the community.
+    ("member_bytes", K::Attachments, 4_096, HOUR),
+    ("community_bytes", K::Attachments, 65_536, HOUR),
     ("member", K::Mentions, 200, MINUTE),
     ("member", K::Reactions, 60, MINUTE),
     ("channel", K::Reactions, 100, SECOND),
@@ -105,25 +126,54 @@ pub const QUOTAS: &[(&str, u32, u64)] = &[
     ("membership_request_host", 1_000, HOUR),
 ];
 
+/// New connections host-wide (`host.connections`): 50 a second, 200 at once.
+pub const OPENS: Rule = Rule::new(200, 4 * SECOND);
+
+/// The categories `session.welcome.limits.rate` reports, at the member scope.
+const HINTED: [K; 10] = [
+    K::Messages,
+    K::Reactions,
+    K::Mentions,
+    K::Attachments,
+    K::History,
+    K::Search,
+    K::Sync,
+    K::Profile,
+    K::Interactions,
+    K::Commands,
+];
+
+/// What `session.welcome.limits.rate` tells clients, kept on the host's info so the
+/// welcome can read it: the member-scope rules and the abuse settings that scale them.
+#[derive(Debug, Clone)]
+pub struct RateHints {
+    /// `[burst, window_ms]` by category ([`Rules::hints`]).
+    pub map: Map<String, Value>,
+    /// The settings `scale_pct` is computed with.
+    pub abuse: crate::service::ratelimit::abuse::AbuseConfig,
+}
+
+impl Default for RateHints {
+    fn default() -> Self {
+        Self {
+            map: Rules::default().hints(),
+            abuse: crate::service::ratelimit::abuse::AbuseConfig::default(),
+        }
+    }
+}
+
 /// The rule set in force.
 #[derive(Debug, Clone)]
 pub struct Rules {
     rules: HashMap<(&'static str, K), Rule>,
     quotas: HashMap<&'static str, Rule>,
+    /// New connections host-wide.
+    pub opens: Rule,
 }
 
 impl Default for Rules {
     fn default() -> Self {
-        Self {
-            rules: DEFAULTS
-                .iter()
-                .map(|&(s, k, burst, window)| ((s, k), Rule::new(burst, window)))
-                .collect(),
-            quotas: QUOTAS
-                .iter()
-                .map(|&(s, limit, window)| (s, Rule::new(limit, window)))
-                .collect(),
-        }
+        Self::preset(Preset::Default)
     }
 }
 
@@ -133,14 +183,47 @@ const SCOPES: &[&str] = &[
     "member_keys",
     "member_target",
     "member_keys_request",
+    "member_bytes",
     "invite",
     "channel",
     "community",
+    "community_bytes",
     "probation",
     "host",
 ];
 
 impl Rules {
+    /// The defaults under `preset`: each rule's burst scaled as [`Preset::scale`] says.
+    #[must_use]
+    pub fn preset(preset: Preset) -> Self {
+        Self {
+            rules: DEFAULTS
+                .iter()
+                .map(|&(s, k, burst, window)| {
+                    ((s, k), Rule::new(burst, window).scaled(preset.scale(s)))
+                })
+                .collect(),
+            quotas: QUOTAS
+                .iter()
+                .map(|&(s, limit, window)| (s, Rule::new(limit, window)))
+                .collect(),
+            opens: OPENS.scaled(preset.scale("host")),
+        }
+    }
+
+    /// `session.welcome.limits.rate`: `[burst, window_ms]` of the member-scope rules a
+    /// client may pace itself by.
+    #[must_use]
+    pub fn hints(&self) -> Map<String, Value> {
+        HINTED
+            .iter()
+            .filter_map(|&k| {
+                let r = self.get("member", k)?;
+                Some((category_name(k).to_owned(), json!([r.burst, r.window_ms])))
+            })
+            .collect()
+    }
+
     /// The rule of `scope` for `category`, if limited. Unless set itself, `probation` is
     /// [`PROBATION_SHARE`]'s slice of the `community` rule: a quarter of its burst (at least
     /// one) over the same window.
@@ -162,11 +245,16 @@ impl Rules {
         self.quotas.get(scope).copied()
     }
 
-    /// Sets rule `name` (`<scope>.<category>` or `quota.<scope>`); `false` if unknown.
+    /// Sets rule `name` (`<scope>.<category>`, `quota.<scope>` or `host.connections`);
+    /// `false` if unknown.
     pub fn set(&mut self, name: &str, rule: Rule) -> bool {
         let Some((scope, rest)) = name.split_once('.') else {
             return false;
         };
+        if name == "host.connections" {
+            self.opens = rule;
+            return true;
+        }
         if scope == "quota" {
             if let Some(&(s, _, _)) = QUOTAS.iter().find(|q| q.0 == rest) {
                 self.quotas.insert(s, rule);

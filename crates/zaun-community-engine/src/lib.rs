@@ -46,3 +46,5 @@ pub use engine::{
     VoiceConfig, Work,
 };
 pub use host_keys::{HOST_SECRET_LEN, HostKeys, HostSecret};
+pub use service::ratelimit::abuse::{AbuseConfig, Preset as RatePreset};
+pub use service::ratelimit::rules::known as rate_rule_known;

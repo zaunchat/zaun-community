@@ -41,7 +41,8 @@ impl Engine {
             }
             return;
         }
-        if self.conns.unbound_count() >= UNBOUND_CAP {
+        // New connections are paced host-wide before anything is stored for them (§12).
+        if !self.guard.limiter.open(now) || self.conns.unbound_count() >= UNBOUND_CAP {
             out.control.push(Control::Close(tref.clone()));
             return;
         }

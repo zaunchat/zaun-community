@@ -113,6 +113,20 @@ impl Net {
         client
     }
 
+    /// Every member's own budgets at their plain size, whatever its standing (tests of the
+    /// categories and layers; `ratelimit_abuse` tests standing).
+    pub fn flat_standing(&mut self) {
+        let cfg = self.engine.abuse_config();
+        self.engine
+            .set_abuse_config(zaun_community_engine::AbuseConfig {
+                new_pct: 100,
+                raid_new_pct: 100,
+                trusted_pct: 100,
+                owner_pct: 100,
+                ..cfg
+            });
+    }
+
     /// The host's public key.
     pub fn host_public_key(&self) -> zaun_community_protocol::keys::PublicKey {
         self.engine.host_public_key().clone()

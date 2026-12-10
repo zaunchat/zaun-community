@@ -90,7 +90,8 @@ fn snapshot_pages_of_the_largest_channels_fit_a_frame() {
     for id in &made {
         assert!(ids.contains(id), "every channel listed");
     }
-    assert!(net.engine.take_diagnostics().is_empty());
+    let notes = net.engine.take_diagnostics();
+    assert!(notes.is_empty(), "{notes:?}");
 }
 
 #[test]
@@ -149,7 +150,8 @@ fn ban_and_audit_pages_of_the_largest_reasons_fit_a_frame() {
         banned.len(),
         "every ban audited and listed once"
     );
-    assert!(net.engine.take_diagnostics().is_empty());
+    let notes = net.engine.take_diagnostics();
+    assert!(notes.is_empty(), "{notes:?}");
 }
 
 #[test]
@@ -185,7 +187,8 @@ fn pending_pages_of_the_largest_notes_fit_a_frame() {
     assert_eq!(ids.len(), listed, "no request twice");
     asked.sort_by_key(ToString::to_string);
     assert_eq!(ids, asked, "every request listed");
-    assert!(net.engine.take_diagnostics().is_empty());
+    let notes = net.engine.take_diagnostics();
+    assert!(notes.is_empty(), "{notes:?}");
 }
 
 #[test]

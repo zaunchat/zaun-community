@@ -10,6 +10,7 @@ use crate::prelude::*;
 use crate::service::ratelimit::bill::Bill;
 use crate::service::ratelimit::limiter::{Charge, Who};
 use crate::service::ratelimit::standing::{Standing, is_moderation};
+use crate::service::ratelimit::weigh;
 
 /// Who sent a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,12 +54,8 @@ pub fn commands(s: Sender, kind: &str) -> Vec<Charge> {
     bill.0
 }
 
-/// Mentions a command asks for: each member, each role, and `@everyone`.
-fn mention_count(m: Option<&zaun_community_protocol::command::object::Mentions>) -> usize {
-    m.map_or(0, |m| {
-        m.members.len() + m.roles.len() + usize::from(m.everyone)
-    })
-}
+/// Bytes of one upload-budget token.
+const MIB: u64 = 1 << 20;
 
 /// The category charges of a parsed command. `community` and `channel` are the target
 /// (binding or envelope) and the channel (envelope or body); `standing` is the sender's.
@@ -77,23 +74,24 @@ pub fn charges(
         return bill.0;
     }
     match cmd {
+        // A message weighs more with many links (`weigh.rs`); its mentions cost by reach.
         C::MessageSend(b) => {
-            bill.messages(me, community, channel);
-            bill.add(me, K::Mentions, mention_count(b.mentions.as_ref()));
+            bill.messages(me, community, channel, weigh::message(Some(&b.content)));
+            bill.add(me, K::Mentions, weigh::mentions(b.mentions.as_ref()));
         }
         // An edit or a deletion reaches every reader as a new message does, so it takes the
         // same budget; an edit's new mentions notify like a new message's.
         C::MessageEdit(b) => {
-            bill.messages(me, community, channel);
-            bill.add(me, K::Mentions, mention_count(b.mentions.as_ref()));
+            bill.messages(me, community, channel, weigh::message(Some(&b.content)));
+            bill.add(me, K::Mentions, weigh::mentions(b.mentions.as_ref()));
         }
-        C::MessageDelete(_) => bill.messages(me, community, channel),
+        C::MessageDelete(_) => bill.messages(me, community, channel, 1),
         // A pin reaches every reader (`channel.pins_updated`, and its "pinned a message"),
         // as a message does; unpinning likewise. Listing pins is a history read.
-        C::MessagePin(_) | C::MessageUnpin(_) => bill.messages(me, community, channel),
+        C::MessagePin(_) | C::MessageUnpin(_) => bill.messages(me, community, channel, 1),
         // Clearing reactions reaches every reader as a deletion does; reading one message or
         // who reacted is a history read.
-        C::ReactionClear(_) => bill.messages(me, community, channel),
+        C::ReactionClear(_) => bill.messages(me, community, channel, 1),
         C::ChannelPins(_) | C::MessageGet(_) | C::ReactionList(_) => {
             bill.add(me, K::History, 1);
             bill.aggregate(community, K::History);
@@ -103,7 +101,17 @@ pub fn charges(
             bill.channel((community, channel), K::Reactions);
             bill.aggregate(community, K::Reactions);
         }
-        C::AttachmentUpload(_) | C::AttachmentDownload(_) | C::AttachmentKeep(_) => {
+        // An upload also spends its size from the member's and the community's byte budgets.
+        C::AttachmentUpload(b) => {
+            bill.add(me, K::Attachments, 1);
+            bill.aggregate(community, K::Attachments);
+            if let Some((c, m)) = s.member {
+                let mib = usize::try_from(b.size.div_ceil(MIB)).unwrap_or(usize::MAX);
+                bill.add(Who::MemberBytes(c, m), K::Attachments, mib);
+                bill.add(Who::CommunityBytes(c), K::Attachments, mib);
+            }
+        }
+        C::AttachmentDownload(_) | C::AttachmentKeep(_) => {
             bill.add(me, K::Attachments, 1);
             bill.aggregate(community, K::Attachments);
         }
@@ -152,7 +160,8 @@ pub fn charges(
             bill.add(me, K::Search, 1);
             bill.aggregate(community, K::Search);
         }
-        C::SyncEvents(_) | C::SyncSnapshot(_) | C::SyncResume(_) => {
+        // A member-list page is a sync read: a large community is listed as it is shown.
+        C::SyncEvents(_) | C::SyncSnapshot(_) | C::SyncResume(_) | C::MemberList(_) => {
             bill.add(me, K::Sync, 1);
             bill.aggregate(community, K::Sync);
         }

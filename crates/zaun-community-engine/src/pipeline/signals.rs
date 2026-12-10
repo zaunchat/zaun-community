@@ -57,6 +57,10 @@ impl Engine {
         if !charged && !stop_after_start {
             return;
         }
+        // Under load, signals go first (§12): a stop still goes, or typists would linger.
+        if !stop_after_start && self.guard.limiter.shed_signal(now) {
+            return;
+        }
         match &cmd {
             Command::SignalTyping(b) => {
                 let Some(ch) = typing_channel(env, &cmd) else {

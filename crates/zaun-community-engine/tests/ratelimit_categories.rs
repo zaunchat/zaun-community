@@ -37,6 +37,7 @@ fn limited(r: &Value, scope: &str, category: &str) {
 #[test]
 fn interactions_have_their_own_category() {
     let mut net = Net::new();
+    net.flat_standing();
     let mut f = community(&mut net, "Ix", 0);
     let ch = Some(f.general);
     let body = json!({"type": 2, "data": {"command_id": b64::encode(&[7u8; 16])}});
@@ -52,6 +53,7 @@ fn interactions_have_their_own_category() {
 #[test]
 fn edits_and_deletions_take_the_message_budget() {
     let mut net = Net::new();
+    net.flat_standing();
     let mut f = community(&mut net, "Edit", 0);
     let ch = Some(f.general);
     net.engine.set_rate_limit("member.messages", 3, 60_000);

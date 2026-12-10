@@ -128,6 +128,7 @@ impl Engine {
             expression_store: crate::expression_store::ExpressionSlot::default(),
             search,
             search_limits: crate::db::budget::Limits::default(),
+            rate: std::cell::RefCell::default(),
         };
         crate::repo::attachments::reset_sends(db.conn()).map_err(|e| EngineError::Db(e.into()))?;
         crate::repo::attachments::reset_keeps(db.conn()).map_err(|e| EngineError::Db(e.into()))?;

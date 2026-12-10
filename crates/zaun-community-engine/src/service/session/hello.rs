@@ -85,7 +85,7 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
         incarnation: ctx.host.incarnation,
         proof: proof.clone(),
         capabilities,
-        limits: defaults::limits(ctx.host.window),
+        limits: rate_limits(ctx),
         binding: ctx
             .session
             .binding
@@ -127,4 +127,22 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
     });
     ctx.changes.held_pair = held;
     ok(&welcome)
+}
+
+/// The effective limits (§6.2) with `rate`: the member-scope budgets a client may pace itself
+/// by, and `scale_pct`, the bound member's share of the content ones (§12).
+fn rate_limits(ctx: &Ctx<'_>) -> serde_json::Map<String, serde_json::Value> {
+    use crate::service::ratelimit::standing::MODERATION_BITS;
+    use crate::service::ratelimit::trust::Tier;
+    let mut limits = defaults::limits(ctx.host.window);
+    let hints = ctx.host.rate.borrow();
+    let mut rate = hints.map.clone();
+    let pct = ctx.actor.as_ref().map_or(100, |a| {
+        let cp = a.resolver(ctx.now_ms).community().effective;
+        let moderator = a.is_owner || cp.intersects(MODERATION_BITS);
+        Tier::of(a, moderator, &hints.abuse, ctx.now_ms).pct(&hints.abuse, false)
+    });
+    rate.insert("scale_pct".into(), pct.into());
+    limits.insert("rate".into(), rate.into());
+    limits
 }

@@ -76,6 +76,8 @@ pub(crate) struct Input<'a> {
     pub request_id: RequestId,
     pub mutating: bool,
     pub now: u64,
+    /// Members of the envelope's community online now (a message's fan-out, §12).
+    pub live: u32,
 }
 
 /// Runs idempotency → gating → parse → rate limits → handler → pending cap and quota
@@ -137,14 +139,22 @@ pub(crate) fn run(
     let command = Command::parse(kind, inp.env.body.get())
         .and_then(|c| c.validate_at(inp.now).map(|()| c))
         .map_err(|e| TxErr::Early(body_error(&e)))?;
-    let quotas = if reviewed {
-        Vec::new()
+    let admitted = if reviewed {
+        limits::Admitted::none()
     } else {
         limits::before(tx, limiter, inp, &command, actor.as_ref())?
     };
     let mut ctx = Ctx::new(tx, inp.now, inp.host, inp.info, inp.session, actor);
     ctx.review = review;
-    let body = dispatch(&command, &mut ctx)?;
+    let body = match dispatch(&command, &mut ctx) {
+        Ok(body) => body,
+        Err(e) => {
+            if let ServiceError::Reply(b) = &e {
+                limits::failed(limiter, inp, &command, b);
+            }
+            return Err(e.into());
+        }
+    };
     if let Some(refusal) = ctx.changes.refusal.take() {
         // A refusal whose writes stay (AutoMod's `BLOCKED`, §8.17): answered and recorded
         // here, in the transaction that keeps them; nothing was created, so no quota counts.
@@ -164,7 +174,7 @@ pub(crate) fn run(
     if ctx.changes.hold.is_some() {
         return Ok(Step::Held(Box::new(ctx.into_live().0)));
     }
-    limits::after(tx, limiter, inp, &command, &body, &quotas)?;
+    limits::after(tx, limiter, inp, &command, &body, &admitted)?;
     let (changes, live) = ctx.into_live();
     let json = serde_json::to_string(&ResponseEnvelope::ok_json(inp.request_id, &body)?)?;
     if inp.mutating

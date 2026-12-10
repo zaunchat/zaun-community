@@ -48,6 +48,7 @@ impl Engine {
             self.lockdown_expiry(now);
             self.membership_timers(now, out);
             self.guard.limiter.sweep(now);
+            self.safety_alerts(now);
             self.guard
                 .bot_refusals
                 .retain(|_, at| now.saturating_sub(*at) < crate::engine::bots::REFUSAL_NOTE_MS);
@@ -96,6 +97,18 @@ impl Engine {
             .transaction(|tx| crate::service::moderation_tick(tx, now))
         {
             self.note(format!("moderation: {e:?}"));
+        }
+    }
+
+    /// Posts the limiter's alerts (`ratelimit/alert.rs`), each in a transaction of its own.
+    fn safety_alerts(&mut self, now: u64) {
+        for a in self.guard.limiter.take_alerts() {
+            let posted = self
+                .db
+                .transaction(|tx| crate::service::ratelimit::alert::post(tx, a, now));
+            if let Err(e) = posted {
+                self.note(format!("safety alert: {e:?}"));
+            }
         }
     }
 

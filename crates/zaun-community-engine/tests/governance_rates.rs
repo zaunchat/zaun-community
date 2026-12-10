@@ -28,6 +28,7 @@ fn history(net: &mut Net, who: &mut Client, ch: ChannelId) -> Value {
 #[test]
 fn moderation_commands_have_their_own_member_budget() {
     let mut net = Net::new();
+    net.flat_standing();
     let mut f = community(&mut net, "ModBudget", 0);
     for _ in 0..60 {
         ok(&f
@@ -43,6 +44,7 @@ fn moderation_commands_have_their_own_member_budget() {
 #[test]
 fn deleting_another_members_message_is_moderation_not_messages() {
     let mut net = Net::new();
+    net.flat_standing();
     let mut f = community(&mut net, "ModDelete", 1);
     let g = Some(f.general);
     let theirs = ok(&f.members[0].call(&mut net, "message.send", g, json!({ "content": "x" })));
@@ -110,6 +112,7 @@ fn probation_members_share_a_quarter_of_the_community_aggregate() {
 #[test]
 fn renaming_another_member_costs_moderation() {
     let mut net = Net::new();
+    net.flat_standing();
     let mut f = community(&mut net, "Rename", 1);
     net.engine.set_rate_limit("member.moderation", 2, 60_000);
     let me = f.members[0].member;

@@ -1,79 +1,26 @@
 //! The layered in-memory limiter (ADR-0016 §7, specification §12): one bucket per (scope
 //! key, category). Keys are connection ids, member ids, invitation secret hashes, channel,
-//! community and host: never IP addresses or client fingerprints.
+//! community and host: never IP addresses or client fingerprints. Every refusal goes through
+//! [`Limiter::refuse`], which counts it (`stats.rs`) and notes ignored hints (`offenders.rs`).
 
 use std::collections::HashMap;
 
-use zaun_community_protocol::envelope::{RateCategory, RateScope};
+use zaun_community_protocol::envelope::{RateCategory, RateScope, Reason};
 
 use crate::prelude::*;
+use crate::service::ratelimit::abuse::AbuseConfig;
+use crate::service::ratelimit::alert::Alert;
 use crate::service::ratelimit::bucket::{Bucket, Rule};
+use crate::service::ratelimit::dupes::Dupes;
+use crate::service::ratelimit::offenders::Offenders;
+use crate::service::ratelimit::raid::Raids;
 use crate::service::ratelimit::rules::Rules;
+use crate::service::ratelimit::stats::Stats;
+
+pub use crate::service::ratelimit::who::Who;
 
 /// Buckets kept before idle ones are dropped.
 const SWEEP_AT: usize = 50_000;
-
-/// Who a charge counts against.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Who {
-    /// One transport connection (unbound connections).
-    Connection(i64),
-    /// One member.
-    Member(CommunityId, MemberId),
-    /// One member's `voice.keys`, a budget of its own inside `voice` (each fans out to every
-    /// participant).
-    MemberKeys(CommunityId, MemberId),
-    /// One member's `voice.signal`s to one other participant.
-    MemberTarget(CommunityId, MemberId, MemberId),
-    /// One member's `voice.keys.request`s to one other participant (each makes it resend).
-    MemberKeysRequest(CommunityId, MemberId, MemberId),
-    /// One invitation, by its secret hash.
-    Invite([u8; 32]),
-    /// One channel.
-    Channel(CommunityId, ChannelId),
-    /// One community.
-    Community(CommunityId),
-    /// One community's probation members together: a slice of each community aggregate
-    /// ([`Rules::get`] derives it), so a probation raid leaves the rest intact (F6).
-    Probation(CommunityId),
-    /// The whole host.
-    Host,
-}
-
-impl Who {
-    /// The rule-name prefix.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Connection(_) => "connection",
-            Self::Member(..) => "member",
-            Self::MemberKeys(..) => "member_keys",
-            Self::MemberTarget(..) => "member_target",
-            Self::MemberKeysRequest(..) => "member_keys_request",
-            Self::Invite(_) => "invite",
-            Self::Channel(..) => "channel",
-            Self::Community(_) => "community",
-            Self::Probation(_) => "probation",
-            Self::Host => "host",
-        }
-    }
-
-    /// The `RATE_LIMITED` scope.
-    #[must_use]
-    pub const fn scope(self) -> RateScope {
-        match self {
-            Self::Connection(_) => RateScope::Connection,
-            Self::Member(..)
-            | Self::MemberKeys(..)
-            | Self::MemberTarget(..)
-            | Self::MemberKeysRequest(..) => RateScope::Member,
-            Self::Invite(_) => RateScope::Invite,
-            Self::Channel(..) => RateScope::Channel,
-            Self::Community(_) | Self::Probation(_) => RateScope::Community,
-            Self::Host => RateScope::Host,
-        }
-    }
-}
 
 /// `n` tokens of `category` against `who`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,52 +31,126 @@ pub struct Charge {
     pub category: RateCategory,
     /// Tokens.
     pub n: u32,
+    /// The rule's burst scaled to this percentage (the sender's standing, `trust.rs`).
+    pub pct: u16,
+    /// Refused while the sender cools down (`offenders.rs`).
+    pub cool: bool,
 }
 
-/// The buckets and the rules in force.
+/// The buckets, the rules in force and the abuse state.
 #[derive(Debug, Default)]
 pub struct Limiter {
     /// The rules.
     pub rules: Rules,
+    /// The abuse settings.
+    pub abuse: AbuseConfig,
     buckets: HashMap<(Who, RateCategory), Bucket>,
+    /// New connections opened (`load.rs`).
+    pub(super) opens: Bucket,
+    /// The transport's input backlog, per mille, and when it was told (`load.rs`).
+    pub(super) backlog: (u32, u64),
+    pub(super) offenders: Offenders,
+    pub(super) dupes: Dupes,
+    pub(super) raids: Raids,
+    /// What was refused since the last report.
+    pub stats: Stats,
+    pub(super) alerts: Vec<Alert>,
 }
 
 impl Limiter {
-    /// Takes every charge, or none: the first that does not fit gives `RATE_LIMITED`.
+    /// Takes every charge, or none: a cooldown, or the first that does not fit, gives
+    /// `RATE_LIMITED`.
     ///
     /// # Errors
-    /// `RATE_LIMITED{retry_after_ms, scope, category}`.
+    /// `RATE_LIMITED{retry_after_ms, scope, category, reason?}`.
     pub fn charge(&mut self, charges: &[Charge], now: u64) -> Result<(), ErrorBody> {
-        let mut taken = Vec::with_capacity(charges.len());
+        let sender = charges.iter().map(|c| c.who).find(|w| w.is_sender());
+        if let Some(s) = sender
+            && let Some(wait) = self.offenders.cooling(s, now)
+            && let Some(c) = charges.iter().find(|c| c.cool)
+        {
+            let k = Some(c.category);
+            let e = ErrorBody::rate_limited_because(wait, s.scope(), k, Reason::Cooldown);
+            return Err(self.refuse(sender, (s.name(), c.category), e, now));
+        }
         for c in charges {
-            let Some(rule) = self.rules.get(c.who.name(), c.category) else {
+            let Some(rule) = self.rule(c) else {
                 continue;
             };
-            let key = (c.who, c.category);
-            let bucket = self.buckets.get(&key).copied().unwrap_or_default();
-            match bucket.take(rule, c.n, now) {
-                Ok(next) => taken.push((key, next)),
-                Err(wait) => {
-                    return Err(ErrorBody::rate_limited(
-                        wait,
-                        c.who.scope(),
-                        Some(c.category),
-                    ));
-                }
+            let bucket = self.bucket(c.who, c.category);
+            if let Err(wait) = bucket.take(rule, c.n, now) {
+                let e = ErrorBody::rate_limited(wait, c.who.scope(), Some(c.category));
+                return Err(self.refuse(sender, (c.who.name(), c.category), e, now));
             }
         }
-        for (key, bucket) in taken {
-            self.buckets.insert(key, bucket);
+        for c in charges {
+            if let Some(rule) = self.rule(c)
+                && let Ok(next) = self.bucket(c.who, c.category).take(rule, c.n, now)
+            {
+                self.buckets.insert((c.who, c.category), next);
+            }
         }
         if self.buckets.len() > SWEEP_AT {
-            self.sweep(now);
+            self.buckets.retain(|_, b| !b.idle(now));
         }
         Ok(())
     }
 
-    /// Drops buckets that are full again.
+    /// `c`'s rule, scaled to its standing.
+    fn rule(&self, c: &Charge) -> Option<Rule> {
+        self.rules
+            .get(c.who.name(), c.category)
+            .map(|r| r.scaled(c.pct))
+    }
+
+    pub(super) fn bucket(&self, who: Who, category: RateCategory) -> Bucket {
+        self.buckets
+            .get(&(who, category))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// Counts refusal `e` of `sender` by `rule` and notes an ignored hint; returns `e`.
+    pub fn refuse(
+        &mut self,
+        sender: Option<Who>,
+        rule: (&'static str, RateCategory),
+        e: ErrorBody,
+        now: u64,
+    ) -> ErrorBody {
+        let reason = e.extras.reason.as_ref().and_then(|r| r.code());
+        self.stats.refused(rule, sender, reason);
+        let own = matches!(
+            e.extras.scope,
+            Some(RateScope::Member | RateScope::Connection | RateScope::Invite)
+        );
+        if let (Some(s), true) = (sender, own) {
+            let wait = e.extras.retry_after_ms.unwrap_or(0);
+            if let Some(up) = self.offenders.refused(s, rule.1, wait, now, &self.abuse) {
+                self.escalated(s, up);
+            }
+        }
+        e
+    }
+
+    /// Takes `n` tokens of `category` from `who` whatever is left, and counts a strike: a
+    /// penalty for a command that failed in a way abuse does (an invalid invitation).
+    pub fn penalize(&mut self, who: Who, category: RateCategory, n: u32, now: u64) {
+        if let Some(rule) = self.rules.get(who.name(), category) {
+            let next = self.bucket(who, category).force(rule, n, now);
+            self.buckets.insert((who, category), next);
+        }
+        if let Some(up) = self.offenders.strike(who, now, &self.abuse) {
+            self.escalated(who, up);
+        }
+    }
+
+    /// Drops what is no longer needed at `now`.
     pub fn sweep(&mut self, now: u64) {
         self.buckets.retain(|_, b| !b.idle(now));
+        self.offenders.sweep(now);
+        self.dupes.sweep(now, &self.abuse);
+        self.raids.sweep(now, &self.abuse);
     }
 
     /// Sets a rule (see [`Rules::set`]).

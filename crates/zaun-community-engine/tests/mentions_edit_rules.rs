@@ -49,6 +49,7 @@ fn naming_mentions_in_an_edit_needs_send_messages() {
 #[test]
 fn an_edits_mentions_count_against_the_rate_limit() {
     let mut net = Net::new();
+    net.flat_standing();
     let mut f = community(&mut net, "Busy", 1);
     let ch = Some(f.general);
     let m = &mut f.members[0];
