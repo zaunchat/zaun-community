@@ -63,6 +63,7 @@ pub const SUPPORTED_WORLDS: &[&str] = &[
     "zaun:bot/bot@0.4.0",
     "zaun:bot/bot@0.5.0",
     "zaun:bot/bot@0.6.0",
+    "zaun:bot/bot@1.0.0",
 ];
 
 /// The worlds whose bots export `on-review`: only they may ask for the `review` capability

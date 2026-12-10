@@ -4,6 +4,7 @@
 
 mod audio;
 mod audit;
+mod channels;
 mod community;
 mod dms;
 mod interactions;

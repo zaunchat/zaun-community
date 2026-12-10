@@ -16,7 +16,7 @@ const SNAPSHOT_PAGES: usize = 50;
 
 impl State {
     /// Every item of the `sync.snapshot` part `part` (`roles` or `channels`).
-    fn snapshot(&mut self, part: &str) -> Result<Vec<Value>, HostError> {
+    pub(crate) fn snapshot(&mut self, part: &str) -> Result<Vec<Value>, HostError> {
         let mut items = Vec::new();
         let mut after: Option<Value> = None;
         for _ in 0..SNAPSHOT_PAGES {

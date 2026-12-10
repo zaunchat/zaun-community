@@ -1,6 +1,7 @@
 //! End-to-end tests with a real guest component (`tests/guests/echo`, and one per newer
-//! contract; `guest_v5` for 0.5.0, `guest_v6` for 0.6.0). Building the guest needs the `wasm32-wasip2` target, so
-//! they run only with `ZAUN_BOT_GUEST_TESTS=1`.
+//! contract; `guest_v5` for 0.5.0, `guest_v6` for 0.6.0, `guest_channels` for 1.0.0).
+//! Building the guest needs the `wasm32-wasip2` target, so they run only with
+//! `ZAUN_BOT_GUEST_TESTS=1`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 #![allow(clippy::disallowed_methods, reason = "a test measures real time")]
 
@@ -14,6 +15,8 @@ use zaun_bot_runtime::{
     RuntimeReport, VoiceNotice, VoiceOp, VoiceReply, VoiceState, VoiceStatus,
 };
 
+#[path = "guest_channels/mod.rs"]
+mod guest_channels;
 #[path = "guest_v5/mod.rs"]
 mod guest_v5;
 #[path = "guest_v6/mod.rs"]

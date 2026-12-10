@@ -70,12 +70,13 @@ pub(crate) fn linker(engine: &wasmtime::Engine) -> wasmtime::Result<Linker<State
     crate::v3::add_to_linker(&mut linker)?;
     crate::v4::add_to_linker(&mut linker)?;
     crate::v5::add_to_linker(&mut linker)?;
+    crate::v6::add_to_linker(&mut linker)?;
     Ok(linker)
 }
 
 /// A live instance's exports, by contract version.
 enum Exports {
-    /// 0.6.0, or 0.5.0 (the same exports and types).
+    /// 1.x, 0.6.0 or 0.5.0 (the same exports and types).
     Current(Bot),
     /// 0.4.0, or 0.3.0 (without `on-review`).
     V4(crate::v4::Exports),
@@ -149,7 +150,7 @@ impl Instance {
             Ok(UpdateDeadline::Continue(ticks_for(left.min(wall_left))))
         });
         let bot = match parts.world {
-            World::V6 | World::V5 => Exports::Current(Bot::instantiate(
+            World::One | World::V6 | World::V5 => Exports::Current(Bot::instantiate(
                 &mut store,
                 &parts.component,
                 &parts.linker,

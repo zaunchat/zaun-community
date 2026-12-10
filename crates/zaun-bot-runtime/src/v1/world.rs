@@ -1,13 +1,14 @@
 //! Which `zaun:bot` contract a component was built against.
 
 /// The contract versions this runtime runs, oldest first.
-pub const SUPPORTED_WORLDS: [&str; 6] = [
+pub const SUPPORTED_WORLDS: [&str; 7] = [
     "zaun:bot/bot@0.1.0",
     "zaun:bot/bot@0.2.0",
     "zaun:bot/bot@0.3.0",
     "zaun:bot/bot@0.4.0",
     "zaun:bot/bot@0.5.0",
     "zaun:bot/bot@0.6.0",
+    "zaun:bot/bot@1.0.0",
 ];
 
 /// Which contract a component was built against.
@@ -19,13 +20,16 @@ pub(crate) enum World {
     V4,
     V5,
     V6,
+    /// Any 1.x: one additive world (ADR-0021), linked to the 1.0.0 definitions; a bot that
+    /// imports a function this host lacks fails at link, naming it.
+    One,
 }
 
 impl World {
-    /// Built against a contract whose event cases need no conversion: 0.5.0, or 0.6.0, which
-    /// added no event case.
+    /// Built against a contract whose event cases need no conversion: 0.5.0, or 0.6.0 and
+    /// 1.x, which added no event case.
     pub(crate) const fn is_newest(self) -> bool {
-        matches!(self, Self::V5 | Self::V6)
+        matches!(self, Self::V5 | Self::V6 | Self::One)
     }
 
     /// The version of the `zaun:bot` interfaces `component` imports (an export's types come
@@ -47,6 +51,7 @@ impl World {
                 "0.4.0" => Self::V4,
                 "0.5.0" => Self::V5,
                 "0.6.0" => Self::V6,
+                v if v.starts_with("1.") => Self::One,
                 other => {
                     return Err(format!(
                         "built for zaun:bot@{other}; this host runs {}",
