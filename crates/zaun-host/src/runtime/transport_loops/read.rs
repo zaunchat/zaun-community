@@ -18,6 +18,10 @@ pub struct Limits<'a> {
     pub max_connections: usize,
     /// Every admitted frame is noted here, for the silence watchdog.
     pub silence: &'a Silence,
+    /// Where the handles of sends the relay took, or the client gave up on, go: the sender
+    /// thread holds a connection's frames until its message on the way is taken. `None`
+    /// ignores them.
+    pub sends_done: Option<&'a Sender<u64>>,
 }
 
 /// Re-announces existing friends, then reads `events` until they end, the client exits, or
@@ -107,6 +111,22 @@ pub fn read(
                 ));
                 None
             }
+            TransportEvent::Sent(handle) => {
+                if let Some(done) = limits.sends_done {
+                    // A full queue only delays the frames held for it (`lanes.rs`).
+                    let _ = done.try_send(handle);
+                }
+                None
+            }
+            TransportEvent::NotDelivered(handle) => {
+                log.warn(format_args!(
+                    "SimpleX request failed: send {handle}: not delivered"
+                ));
+                if let Some(done) = limits.sends_done {
+                    let _ = done.try_send(handle);
+                }
+                None
+            }
             TransportEvent::Failed(what) => {
                 log.warn(format_args!("SimpleX request failed: {what}"));
                 None
@@ -116,6 +136,9 @@ pub fn read(
             // deadline, so the member can ask again.
             TransportEvent::Refused { handle, code } => {
                 log.warn(format_args!("SimpleX send {handle} refused with {code}"));
+                if let Some(done) = limits.sends_done {
+                    let _ = done.try_send(handle);
+                }
                 files
                     .refused(handle)
                     .map(|(friend, file)| Inbound::FileSent {

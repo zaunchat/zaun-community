@@ -25,10 +25,9 @@ pub fn classify(event: Event) -> TransportEvent {
                 handle: handle.0,
                 code: code.to_string(),
             },
-            SendStatus::Failed { .. } => {
-                TransportEvent::Failed(format!("send {}: not delivered", handle.0))
-            }
-            SendStatus::Queued { .. } | SendStatus::Sent => TransportEvent::Ignored,
+            SendStatus::Failed { .. } => TransportEvent::NotDelivered(handle.0),
+            SendStatus::Sent => TransportEvent::Sent(handle.0),
+            SendStatus::Queued { .. } => TransportEvent::Ignored,
         },
         Event::Message(m) => notice(m.info()).unwrap_or_else(|| offered(m.info())),
         Event::MessageUpdate(m) => notice(m.info()).unwrap_or_else(|| file_update(m.info())),

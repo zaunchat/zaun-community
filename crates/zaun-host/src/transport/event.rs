@@ -74,6 +74,10 @@ pub enum TransportEvent {
         /// The refusal's code.
         code: String,
     },
+    /// The relay took a message of send `handle` (one event per SimpleX message).
+    Sent(u64),
+    /// Send `handle` could not be delivered: the client gave up on it.
+    NotDelivered(u64),
     /// The client's engine stopped.
     Exited,
     /// Anything else (texts, groups, receipts, other files, the user's own messages).

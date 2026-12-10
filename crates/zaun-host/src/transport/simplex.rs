@@ -188,6 +188,10 @@ impl Port for SimplexTransport {
             .map_err(|e| describe(&e))
     }
 
+    fn reports_sent(&self) -> bool {
+        true
+    }
+
     fn remove(&self, friend: i64) -> Result<(), TransportError> {
         self.client.remove_friend(friend).map_err(|e| describe(&e))
     }

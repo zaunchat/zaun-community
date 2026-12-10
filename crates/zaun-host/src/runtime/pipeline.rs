@@ -6,12 +6,13 @@ use std::thread::JoinHandle;
 
 use crossbeam_channel::{Receiver, Sender, bounded};
 use zaun_community_engine::clock::Clock;
-use zaun_community_engine::transport::{Effects, Inbound};
+use zaun_community_engine::transport::Inbound;
 
 use super::admin::{ADMIN_CAPACITY, AdminJob};
 use super::core::Core;
+use super::engine_loop::{self, Burst};
 use super::local::LocalRoute;
-use super::{engine_loop, silence};
+use super::silence;
 use crate::prelude::*;
 
 /// Inbound events queued for the engine before the reader waits (backpressure).
@@ -42,7 +43,7 @@ pub(crate) struct Pipeline {
     pub(super) route: Arc<LocalRoute>,
     pub(super) reports: Option<Sender<Inbound>>,
     pub(super) admin: Option<Sender<AdminJob>>,
-    pub(super) effects: Option<Receiver<Effects>>,
+    pub(super) effects: Option<Receiver<Burst>>,
     pub(super) engine: Option<JoinHandle<()>>,
     pub(super) sender: Option<JoinHandle<()>>,
     pub(super) reader: Option<JoinHandle<()>>,

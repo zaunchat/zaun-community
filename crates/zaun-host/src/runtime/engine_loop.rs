@@ -16,6 +16,17 @@ use crate::log::Logger;
 /// The longest the engine goes without a tick, in milliseconds.
 pub const TICK_MS: u64 = 1000;
 
+/// One step's effects, and whether more input was already waiting when they were made: the
+/// sender waits a moment for the effects of that input only then, so that the answers to
+/// commands that arrived together share SimpleX messages without making a lone answer wait.
+#[derive(Debug, Default)]
+pub struct Burst {
+    /// The effects.
+    pub effects: Effects,
+    /// Input was waiting for the engine when these went out.
+    pub more: bool,
+}
+
 /// Milliseconds until the next tick is due; 0 means now. The first tick runs at once. A
 /// deadline the last tick already passed is ignored until the periodic tick, so an engine
 /// that keeps reporting a stale deadline cannot spin this thread.
@@ -53,7 +64,7 @@ pub fn run<C: Core>(
     mut core: C,
     clock: &Arc<dyn Clock>,
     inputs: &Inputs,
-    effects: &Sender<Effects>,
+    effects: &Sender<Burst>,
     log: Logger,
 ) {
     let Inputs {
@@ -101,7 +112,11 @@ pub fn run<C: Core>(
         for note in core.take_diagnostics() {
             log.warn(format_args!("engine: {note}"));
         }
-        if !out.is_empty() && effects.send(out).is_err() {
+        if out.is_empty() {
+            continue;
+        }
+        let more = !inbound.is_empty() || !reports.is_empty();
+        if effects.send(Burst { effects: out, more }).is_err() {
             return;
         }
     }

@@ -164,6 +164,7 @@ fn a_download_the_client_refuses_frees_its_slot_at_once() {
         zaun_community_engine::clock::ManualClock::new(0),
     ));
     let limits = Limits {
+        sends_done: None,
         max_connections: 10,
         silence: &silence,
     };
@@ -244,4 +245,130 @@ fn posted_files_are_put_up_one_at_a_time_and_a_removed_one_is_dropped_not_prepar
             caption
         )]
     );
+}
+
+/// A port that reports when the relay takes a send, recording each `send_many`.
+struct LanePort {
+    sends: crossbeam_channel::Sender<(i64, Vec<String>)>,
+    next: std::sync::atomic::AtomicU64,
+}
+
+impl crate::transport::Port for LanePort {
+    fn accept(&self, _: i64) -> Result<(), TransportError> {
+        Ok(())
+    }
+    fn reject(&self, _: i64) -> Result<(), TransportError> {
+        Ok(())
+    }
+    fn send(&self, friend: i64, frame: &str) -> Result<u64, TransportError> {
+        self.send_many(friend, &[frame.to_owned()])
+    }
+    fn send_many(&self, friend: i64, frames: &[String]) -> Result<u64, TransportError> {
+        self.sends.send((friend, frames.to_vec())).unwrap();
+        Ok(self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+    fn reports_sent(&self) -> bool {
+        true
+    }
+    fn remove(&self, _: i64) -> Result<(), TransportError> {
+        Ok(())
+    }
+    fn connections(&self) -> usize {
+        0
+    }
+    fn ready_friends(&self) -> Vec<(i64, bool)> {
+        Vec::new()
+    }
+    fn receive_file(&self, _: i64, _: i64) -> Result<(), ReceiveError> {
+        Ok(())
+    }
+    fn send_file(
+        &self,
+        _: i64,
+        _: &str,
+        _: &std::path::Path,
+        _: &str,
+    ) -> Result<u64, TransportError> {
+        Ok(0)
+    }
+    fn drop_upload(&self, _: &str) {}
+    fn prepare_upload(&self, _: &str, _: &std::path::Path) -> Result<(), TransportError> {
+        Ok(())
+    }
+    fn send_relay(
+        &self,
+        _: i64,
+        _: &str,
+        _: &str,
+        _: &zaun_community_engine::transport::RelayFile,
+        _: &str,
+    ) -> Result<u64, TransportError> {
+        Ok(0)
+    }
+    fn delete_relay(&self, _: &str, _: &str, _: &zaun_community_engine::transport::RelayFile) {}
+    fn forget_relay(&self, _: &str) {}
+    fn fetch_relay(
+        &self,
+        _: &zaun_community_engine::transport::RelayFile,
+        _: &std::path::Path,
+        _: crate::transport::FetchDone,
+    ) {
+    }
+}
+
+#[test]
+fn a_connection_s_frames_wait_for_its_message_on_the_way_and_go_together() {
+    use crate::runtime::engine_loop::Burst;
+    use std::time::Duration;
+    use zaun_community_engine::transport::Effects;
+
+    let to = |friend: i64, text: &str| Outbound {
+        to: transport_ref(friend),
+        text: text.to_owned(),
+    };
+    let burst = |texts: Vec<Outbound>| Burst {
+        effects: Effects {
+            send: texts,
+            ..Effects::default()
+        },
+        more: false,
+    };
+    let (sends_tx, sends) = unbounded();
+    let (effects_tx, effects) = unbounded();
+    let (done_tx, done) = unbounded();
+    let (inbound_tx, _inbound) = unbounded();
+    let handle = std::thread::spawn(move || {
+        let port = LanePort {
+            sends: sends_tx,
+            next: std::sync::atomic::AtomicU64::new(1),
+        };
+        let files = Files::new(std::path::Path::new("/nonexistent"));
+        let route = crate::runtime::local::LocalRoute::default();
+        let out = super::Out {
+            port: &port,
+            files: &files,
+            route: &route,
+            done: Some(&done),
+        };
+        super::send(&effects, &out, &inbound_tx, Logger::new(Level::Off));
+    });
+    let wait = Duration::from_secs(5);
+    // Nothing on its way: the frame goes at once, without waiting for more (handle 1).
+    effects_tx.send(burst(vec![to(7, "a")])).unwrap();
+    assert_eq!(sends.recv_timeout(wait).unwrap(), (7, vec!["a".to_owned()]));
+    // While it is on its way, the next frames wait; another connection does not.
+    effects_tx
+        .send(burst(vec![to(7, "b"), to(9, "x")]))
+        .unwrap();
+    assert_eq!(sends.recv_timeout(wait).unwrap(), (9, vec!["x".to_owned()]));
+    effects_tx.send(burst(vec![to(7, "c")])).unwrap();
+    assert!(sends.recv_timeout(Duration::from_millis(100)).is_err());
+    // The relay took message 1: both go together, in order.
+    done_tx.send(1).unwrap();
+    assert_eq!(
+        sends.recv_timeout(wait).unwrap(),
+        (7, vec!["b".to_owned(), "c".to_owned()])
+    );
+    drop(effects_tx);
+    handle.join().unwrap();
 }

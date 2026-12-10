@@ -43,6 +43,14 @@ pub trait Port: Send + Sync + 'static {
         Ok(last)
     }
 
+    /// Whether the events say when the relay takes each send ([`TransportEvent::Sent`]), so
+    /// that a connection's frames can wait for the message on its way and go together.
+    ///
+    /// [`TransportEvent::Sent`]: super::TransportEvent::Sent
+    fn reports_sent(&self) -> bool {
+        false
+    }
+
     /// Removes the connection to `friend`, after the sends queued before it.
     ///
     /// # Errors
