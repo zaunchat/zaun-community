@@ -1,6 +1,6 @@
 //! The message-content capability (specification §8.13): a bot without `message_content` gets
 //! message events without content, embeds and attachments, except for messages that mention
-//! it, reply to it or that it wrote.
+//! it, reply to it or that it wrote, and AutoMod alerts without what matched.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
@@ -113,6 +113,13 @@ pub(crate) fn for_bot_with(
         return Ok(json.to_owned());
     };
     let kind = env["type"].as_str().unwrap_or_default().to_owned();
+    // What matched is a piece of a member's message (or name): content the bot may not read.
+    if kind == "automod.alert" {
+        if let Some(body) = env.get_mut("body").and_then(Value::as_object_mut) {
+            body.insert("matched".into(), Value::String(String::new()));
+        }
+        return Ok(serde_json::to_string(&env).unwrap_or_else(|_| json.to_owned()));
+    }
     if kind != "message.created" && kind != "message.updated" {
         return Ok(json.to_owned());
     }
@@ -136,6 +143,27 @@ pub(crate) fn for_bot_with(
         }
     }
     Ok(serde_json::to_string(&env).unwrap_or_else(|_| json.to_owned()))
+}
+
+/// Whether stored message `m` concerns bot `bot` as [`for_bot`] decides for its events: the
+/// bot wrote it, is among its stored member mentions, or it replies to the bot's message. (A
+/// DM's messages always concern the bot; the caller checks the channel.)
+///
+/// # Errors
+/// SQLite errors.
+pub(crate) fn concerns(
+    conn: &Connection,
+    c: CommunityId,
+    bot: MemberId,
+    m: &crate::repo::messages::MessageRecord,
+) -> rusqlite::Result<bool> {
+    if m.author == bot || m.mentions.members.contains(&bot) {
+        return Ok(true);
+    }
+    Ok(match m.reply_to {
+        Some(r) => message_author(conn, c, r)? == Some(bot),
+        None => false,
+    })
 }
 
 /// [`for_bot`] over a list of message objects (`message.history` for a bot actor).

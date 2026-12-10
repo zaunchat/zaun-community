@@ -12,7 +12,8 @@ use crate::transport::{FileRef, RelayFile};
 
 /// `attachment.download`: answers the attachment object, then the host sends the file: its
 /// own copy of a kept one, or a recipient of the member's upload of a relay-only one (until
-/// it expires).
+/// it expires). A bot without `message_content` downloads only from messages that concern it
+/// (`NOT_FOUND` otherwise).
 ///
 /// # Errors
 /// `UNSUPPORTED_FEATURE`, `NOT_FOUND`, `FORBIDDEN`, `CONFLICT{limit_reached}`, `INTERNAL`.
@@ -30,6 +31,13 @@ pub fn download(ctx: &mut Ctx<'_>, body: &Download) -> Handled {
     let message = rec.message.ok_or_else(not_found)?;
     let m = messages::get(ctx.tx, actor.community, message)?.ok_or_else(not_found)?;
     if !readable(ctx, &actor, &view, &m)? {
+        return Err(not_found());
+    }
+    // A bot without `message_content` gets only the files of messages it reads whole: its
+    // own, ones that mention it or reply to it, and DMs (§8.13, as message events).
+    if crate::service::messages::history::strips(ctx, &actor, &view)?
+        && !crate::distrib::strip::concerns(ctx.tx, actor.community, actor.id(), &m)?
+    {
         return Err(not_found());
     }
     if attachments::member_sends(ctx.tx, actor.community, actor.id())? >= limits.member_downloads

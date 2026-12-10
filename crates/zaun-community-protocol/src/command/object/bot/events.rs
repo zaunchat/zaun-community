@@ -54,6 +54,9 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ("dms", &["dm.created", "dm.closed"]),
     ("voice", &["voice.joined", "voice.updated", "voice.left"]),
     ("invites", &["invite.created", "invite.used"]),
+    // In the channel a rule alerts in (or the community's, for rule changes); a bot without
+    // `message_content` gets an alert's `matched` emptied.
+    ("automod", &["automod.alert", "automod.rules_updated"]),
 ];
 
 /// The group an event type belongs to, if any.
@@ -139,6 +142,14 @@ mod tests {
         }
         assert!(wants(&ev(&["invites"]), &members, "invite.used"));
         assert!(known("invites") && known("voice") && known("member.banned"));
+        // AutoMod needs no capability.
+        for kind in ["automod.alert", "automod.rules_updated"] {
+            assert_eq!(group_of(kind), Some("automod"));
+            assert!(wants(&ev(&["automod"]), &caps, kind));
+            assert!(wants(&ev(&["*"]), &caps, kind));
+        }
+        assert!(!wants(&ev(&["messages"]), &caps, "automod.alert"));
+        assert!(known("automod"));
     }
 
     #[test]
