@@ -16,8 +16,8 @@ pub use body::{
     InteractionMessage, InteractionModal, InviteCreated, InviteUsed, MemberBanChanged, MemberLeft,
     MemberRemoved, MemberRolesUpdated, MemberTimedOut, MembershipUpdated, MessageCreated,
     MessageDeleted, MessageUpdated, MessagesBulkDeleted, PinsUpdated, PresenceSignal,
-    PresenceSignals, ReactionChanged, RemovalReason, RoleDeleted, RolesReordered, TypingSignal,
-    VisibilityReason,
+    PresenceSignals, ReactionChanged, RemovalReason, RoleDeleted, RolesReordered, SafetyAlert,
+    SafetyAlertKind, TypingSignal, VisibilityReason,
 };
 
 use crate::command::BodyError;
@@ -107,4 +107,7 @@ macros::events! {
     // the stream of the channel its rule names.
     "automod.rules_updated" => AutomodRulesUpdated(Box<AutomodRulesUpdated>) [Member];
     "automod.alert" => AutomodAlert(Box<AutomodAlert>) [Channel];
+    // Rate limits (§12): a raid or a member cooling down, to the owner and MANAGE_SAFETY
+    // holders.
+    "safety.alert" => SafetyAlert(SafetyAlert) [Member];
 }

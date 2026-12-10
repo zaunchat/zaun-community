@@ -215,6 +215,11 @@ fn samples() -> Vec<(&'static str, Value)> {
                 "actions": ["block", "alert"]}),
         ),
         (
+            "safety.alert",
+            json!({"kind": "raid", "count": 41, "window_s": 600, "until": 9,
+                "suggestion": "lockdown"}),
+        ),
+        (
             "command.permissions_updated",
             json!({"bot_id": A, "command_id": null, "overrides": [
                 {"kind": "channel", "id": "AAAAAAAAAAAAAAAAAAAAAA", "allow": false}

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// `FORBIDDEN` and `CONFLICT` reasons (§11).
+/// `FORBIDDEN`, `CONFLICT` and `RATE_LIMITED` reasons (§11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
@@ -43,6 +43,12 @@ pub enum Reason {
     NoStorage,
     /// `CONFLICT`: another custom emoji (or sticker) of the community has that name (§8.16).
     NameTaken,
+    /// `RATE_LIMITED`: the same, or nearly the same, message was sent too often (§12).
+    Duplicate,
+    /// `RATE_LIMITED`: the sender kept sending before `retry_after_ms` and cools down (§12).
+    Cooldown,
+    /// `RATE_LIMITED`: the host is shedding bulk work under load (§12).
+    Overload,
 }
 
 /// The `reason` extra field (§11): a [`Reason`] code of `FORBIDDEN` and `CONFLICT`, or the
@@ -105,6 +111,9 @@ impl Reason {
             Self::DmsClosed => "dms_closed",
             Self::NoStorage => "no_storage",
             Self::NameTaken => "name_taken",
+            Self::Duplicate => "duplicate",
+            Self::Cooldown => "cooldown",
+            Self::Overload => "overload",
         }
     }
 }

@@ -68,6 +68,8 @@ pub const AUDIT_ACTIONS: &[&str] = &[
     "automod.triggered",
     "command.permissions_update",
     "bot.logs",
+    "ratelimit.raid",
+    "ratelimit.cooldown",
 ];
 
 /// An audit entry (§8.8).

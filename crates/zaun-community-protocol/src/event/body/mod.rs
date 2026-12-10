@@ -7,6 +7,7 @@ mod expression;
 mod invite;
 mod member;
 mod message;
+mod safety;
 mod structure;
 
 pub use activity::{ActivityEntry, ChannelActivity};
@@ -25,6 +26,7 @@ pub use message::{
     MessageCreated, MessageDeleted, MessageUpdated, MessagesBulkDeleted, PinsUpdated,
     ReactionChanged,
 };
+pub use safety::{SafetyAlert, SafetyAlertKind};
 pub use structure::{
     ChannelCreated, ChannelDeleted, ChannelsReordered, DescriptorUpdated, RoleDeleted,
     RolesReordered, VisibilityReason,

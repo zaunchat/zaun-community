@@ -118,6 +118,20 @@ impl ErrorBody {
         e
     }
 
+    /// `RATE_LIMITED` as [`ErrorBody::rate_limited`], with why (`duplicate`, `cooldown`,
+    /// `overload`). Older clients read an unknown reason as text.
+    #[must_use]
+    pub fn rate_limited_because(
+        retry_after_ms: u64,
+        scope: RateScope,
+        category: Option<RateCategory>,
+        reason: Reason,
+    ) -> Self {
+        let mut e = Self::rate_limited(retry_after_ms, scope, category);
+        e.extras.reason = Some(ReasonField::Code(reason));
+        e
+    }
+
     /// `TIMED_OUT` until the given time.
     #[must_use]
     pub fn timed_out(until: u64) -> Self {
