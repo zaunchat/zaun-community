@@ -3997,6 +3997,7 @@ dependencies = [
 name = "zaun-bench"
 version = "0.10.0"
 dependencies = [
+ "serde",
  "serde_json",
  "tempfile",
  "zaun-community-engine",

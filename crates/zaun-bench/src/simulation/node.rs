@@ -40,6 +40,10 @@ pub struct Node {
     pub retry_at: Option<u64>,
     /// Queued in the simulation's to-flush list.
     pub dirty: bool,
+    /// Transport messages the host sent this node, and their bytes (cold-start accounting).
+    pub got: (u64, u64),
+    /// Transport messages this node sent the host, and their bytes.
+    pub sent: (u64, u64),
 }
 
 impl Node {
@@ -61,6 +65,8 @@ impl Node {
             retries: 0,
             retry_at: None,
             dirty: false,
+            got: (0, 0),
+            sent: (0, 0),
         }
     }
 

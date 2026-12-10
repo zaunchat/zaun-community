@@ -31,6 +31,8 @@ impl Sim {
                     continue;
                 };
                 let node = &mut self.nodes[i];
+                node.got.0 += 1;
+                node.got.1 += out.text.len() as u64;
                 let Some(session) = node.session.as_mut() else {
                     self.meter.undelivered += 1;
                     continue;
@@ -51,6 +53,10 @@ impl Sim {
                     .map(Session::drain_transmit)
                     .unwrap_or_default();
                 let tref = self.nodes[i].tref.clone();
+                for text in &texts {
+                    self.nodes[i].sent.0 += 1;
+                    self.nodes[i].sent.1 += text.len() as u64;
+                }
                 for text in texts {
                     self.input(Inbound::Text(tref.clone(), text));
                 }

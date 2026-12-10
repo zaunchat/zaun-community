@@ -4,7 +4,8 @@
 //!
 //! ```text
 //! cargo run --release -p zaun-bench -- <scenario> <members> [posts]
-//!   scenario: setup | fanout | catchup | fanout-all | all | store | search   (default: all 10)
+//!   scenario: setup | fanout | catchup | fanout-all | all | store | search | coldstart
+//!             (default: all 10)
 //!   posts:    messages posted in each fan-out phase (in `store`: the seed; in `search`: the
 //!             messages loaded into the searched history) (default: 100)
 //! ```
@@ -17,6 +18,9 @@
 //! within an hour from a few members, pages back through them and restarts the engine.
 //! `search` measures `message.send` with and without the search index, loads `posts` messages
 //! straight into `host.db`, reports the index's size and times typical searches.
+//! `coldstart` admits `min(N - 1, 500)` members over the protocol (online, bar the measured
+//! one), writes the rest into `host.db`, makes `posts` text channels (default 100) with
+//! history, and measures one member's first load after an app restart step by step.
 
 use crate::prelude::*;
 
@@ -27,7 +31,7 @@ mod simulation;
 #[cfg(test)]
 mod tests;
 
-use scenario::{catchup, fanout, search, store};
+use scenario::{catchup, coldstart, fanout, search, store};
 use simulation::online::View;
 
 /// Errors end the run with a message; the benchmark has no recovery.
@@ -35,6 +39,8 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 /// Members online in the `fanout` phase at most (ADR-0015: ≤ 100 active).
 const ACTIVE_MAX: usize = 100;
+/// Members admitted over the protocol (and online) in `coldstart` at most.
+const COLD_ADMITTED_MAX: usize = 500;
 
 fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -56,16 +62,28 @@ fn main() -> std::process::ExitCode {
 fn run(scenario: &str, n: usize, posts: usize, active_max: usize) -> Result<String> {
     if !matches!(
         scenario,
-        "setup" | "fanout" | "catchup" | "fanout-all" | "all" | "store" | "search"
+        "setup" | "fanout" | "catchup" | "fanout-all" | "all" | "store" | "search" | "coldstart"
     ) || n == 0
     {
         return Err(
-            "usage: zaun-bench <setup|fanout|catchup|fanout-all|all|store|search> <members> [posts]"
+            "usage: zaun-bench <setup|fanout|catchup|fanout-all|all|store|search|coldstart> <members> [posts]"
                 .into(),
         );
     }
     let mut report = Report::default();
     let mut sim = Sim::new()?;
+    if scenario == "coldstart" {
+        let admitted = n.saturating_sub(1).clamp(1, COLD_ADMITTED_MAX);
+        scenario::setup::run(&mut sim, admitted, &mut report)?;
+        let members: Vec<usize> = (1..=admitted).collect();
+        let synthetic = n.saturating_sub(1 + admitted);
+        coldstart::run(&mut sim, &members, synthetic, posts, &mut report)?;
+        return Ok(format!(
+            "## zaun-bench `coldstart` N = {n}, channels = {posts}\n\nCPU: {}\n\n{}",
+            measure::process::cpu_model(),
+            report.markdown()
+        ));
+    }
     let setup_refused = scenario::setup::run(&mut sim, n, &mut report)?;
     let members: Vec<usize> = (1..=n).collect();
     let k = n.min(active_max).max(1);
