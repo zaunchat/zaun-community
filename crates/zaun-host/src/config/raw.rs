@@ -44,6 +44,8 @@ pub(super) struct RawConfig {
     pub(super) bots: bots::RawBots,
     #[serde(default)]
     pub(super) update: crate::update::config::RawUpdate,
+    #[serde(default)]
+    pub(super) limits: super::limits::RawLimits,
 }
 
 /// `[keys]`: where the host's key files are, when not in the data directory (a separate,

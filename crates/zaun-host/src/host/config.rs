@@ -63,6 +63,8 @@ pub struct HostConfig {
     pub bots: BotsConfig,
     /// Custom emoji and stickers; `None` turns them off.
     pub expressions: Option<zaun_community_engine::expression_store::ExpressionLimits>,
+    /// Rate limits (`[limits]`, specification §12).
+    pub limits: crate::config::LimitsConfig,
 }
 
 impl HostConfig {
@@ -95,6 +97,7 @@ impl HostConfig {
             turn_credential_ttl_s: crate::config::TURN_CREDENTIAL_TTL_S,
             bots: BotsConfig::default(),
             expressions: Some(zaun_community_engine::expression_store::ExpressionLimits::default()),
+            limits: crate::config::LimitsConfig::default(),
         }
     }
 
@@ -131,6 +134,7 @@ impl HostConfig {
         }
         config.bots = file.bots.clone();
         config.expressions = file.expressions;
+        config.limits = file.limits.clone();
         Ok(config)
     }
 }

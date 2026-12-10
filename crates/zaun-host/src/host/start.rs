@@ -50,6 +50,7 @@ impl Host {
         let host_key = config.host_key.clone();
         let secret_file = config.secret_key_file.clone();
         let engine_config = config.engine_config();
+        let limits = config.limits.clone();
         let engine_clock = Arc::clone(&clock);
         let packages = Files::new(&config.simplex_dir);
         let images = crate::files::ExpressionFiles::new(&config.simplex_dir);
@@ -86,6 +87,7 @@ impl Host {
                 secret: crate::keys::secret_file::load_or_create(&secret_file)?,
             };
             let mut engine = Engine::open(&db, keys, engine_config, engine_clock)?;
+            limits.apply(&mut engine);
             engine.set_expression_store(Box::new(images));
             engine.set_package_files(Box::new(crate::bots::AttachmentPackages(packages)));
             if let Some(ice) = ice {

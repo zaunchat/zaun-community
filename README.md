@@ -219,6 +219,31 @@ cargo build --release -p zaun-host
   `deploy/Dockerfile` builds a small container image. Both are optional; the single binary
   is enough.
 
+### Rate limits
+
+The host limits what each member, connection, channel and community may do, and the host as a
+whole, with token buckets: short bursts are fine, floods are not. A message costs more with many
+links or mentions and more at the host when many members are online; uploads also spend bytes.
+
+- **People are never in the way of themselves:** chatting, pasting a long message, reacting,
+  opening history or uploading a few files stay far below every limit. New members (a day, no
+  role) get half the message and reaction budget; members of a month, moderators and bots twice
+  it; the owner four times, and nothing locks the owner out of moderation.
+- **Abuse slows down by itself:** the fifth copy of a message in a minute waits; a client that
+  keeps sending before its `retry_after_ms` cools down (15 s, then 1 min, 4 min, 15 min); a
+  join flood tells the moderators (`safety.alert`, suggesting a lockdown) and slows the new
+  arrivals; guessing invitations, churning connections and hello floods are paced before
+  anything is stored.
+- **Under load** the host drops typing and presence first, then makes bulk reads (history,
+  search, sync) from non-moderators wait, so messages and moderation keep flowing.
+- **Every refusal says how long to wait** (`RATE_LIMITED` with `retry_after_ms`, `scope` and,
+  when it applies, `reason`: `duplicate`, `cooldown` or `overload`). Clients wait and send
+  what was queued; nothing is dropped silently.
+- **Tuning:** `[limits]` in `zaun-host.toml` picks a preset (`small`, `default`, `large`,
+  `strict`), the abuse settings and single rules (see `deploy/zaun-host.example.toml`);
+  `zaun-host doctor` checks them. The host logs one line a minute with what it refused, by rule
+  and sender id, never content.
+
 ### Updates
 
 Hosts learn about new releases by themselves: `[update] mode = "notify"` (the default) logs

@@ -52,6 +52,8 @@ pub struct FileConfig {
     pub bots: BotsConfig,
     /// Self-update (`[update]`, ADR-0021).
     pub update: crate::update::UpdateConfig,
+    /// Rate limits (`[limits]`, specification §12).
+    pub limits: super::LimitsConfig,
 }
 
 impl FileConfig {
@@ -100,6 +102,7 @@ impl FileConfig {
         let expressions = raw.expressions.check()?;
         let bots = raw.bots.check()?;
         let update = raw.update.check()?;
+        let limits = raw.limits.check()?;
         let layout = Layout::new(raw.data_dir.clone());
         Ok(Self {
             passphrase_file: raw
@@ -123,6 +126,7 @@ impl FileConfig {
             expressions,
             bots,
             update,
+            limits,
         })
     }
 

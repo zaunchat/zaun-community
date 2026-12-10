@@ -21,6 +21,12 @@ pub trait Core {
     fn take_diagnostics(&mut self) -> Vec<String> {
         Vec::new()
     }
+    /// The rate limiter's counts since the last call, for the host's log (no content).
+    fn take_rate_report(&mut self) -> Option<String> {
+        None
+    }
+    /// The transport's input queue is `permille` full: the engine sheds load past a point.
+    fn set_backlog(&mut self, _permille: u32) {}
     /// The hosted bots to start with the host (ADR-0019).
     fn hosted_bots(&mut self) -> Vec<BotLoad> {
         Vec::new()
@@ -68,6 +74,14 @@ impl Core for Engine {
 
     fn take_diagnostics(&mut self) -> Vec<String> {
         Engine::take_diagnostics(self)
+    }
+
+    fn take_rate_report(&mut self) -> Option<String> {
+        Engine::take_rate_report(self)
+    }
+
+    fn set_backlog(&mut self, permille: u32) {
+        Engine::set_backlog(self, permille);
     }
 
     fn hosted_bots(&mut self) -> Vec<BotLoad> {

@@ -36,6 +36,26 @@ pub(super) fn config(path: &Path, report: &mut Report) -> Option<FileConfig> {
         }
     };
     report.ok("config", format!("{} parses and validates", path.display()));
+    let l = &config.limits;
+    report.ok(
+        "limits",
+        format!(
+            "preset {}, {} rule(s) set by hand; duplicates {}, strikes {}, raid at {} joins",
+            l.preset,
+            l.rules.len(),
+            l.abuse.duplicates,
+            l.abuse.strikes,
+            l.abuse.raid_joins
+        ),
+    );
+    if l.abuse.duplicates == 0 || l.abuse.strikes == 0 || l.abuse.raid_joins == 0 {
+        report.warn(
+            "limits",
+            "a defence is off (duplicates, strikes or raid_joins = 0): floods meet only the \
+             plain budgets"
+                .to_owned(),
+        );
+    }
     if let Some(m) = std::fs::metadata(path).ok().as_ref().and_then(mode)
         && m & 0o022 != 0
     {

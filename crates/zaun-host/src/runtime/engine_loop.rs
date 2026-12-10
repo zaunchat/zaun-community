@@ -15,6 +15,8 @@ use crate::log::Logger;
 
 /// The longest the engine goes without a tick, in milliseconds.
 pub const TICK_MS: u64 = 1000;
+/// How often the rate limiter's counts are logged (when anything was refused).
+const RATE_REPORT_MS: u64 = 60_000;
 
 /// One step's effects, and whether more input was already waiting when they were made: the
 /// sender waits a moment for the effects of that input only then, so that the answers to
@@ -75,6 +77,7 @@ pub fn run<C: Core>(
         silence,
     } = inputs;
     let mut last_tick = None;
+    let mut next_report = clock.now_ms().saturating_add(RATE_REPORT_MS);
     let mut reports = reports.clone();
     let mut admin = admin.clone();
     loop {
@@ -83,12 +86,21 @@ pub fn run<C: Core>(
             let now = clock.now_ms();
             last_tick = Some(now);
             log_silence(silence.check(), log);
+            if now >= next_report {
+                next_report = now.saturating_add(RATE_REPORT_MS);
+                if let Some(line) = core.take_rate_report() {
+                    log.info(format_args!("{line}"));
+                }
+            }
             core.tick()
         } else {
             select! {
                 recv(stop) -> _ => return,
                 recv(inbound) -> msg => match msg {
-                    Ok(input) => core.handle(input),
+                    Ok(input) => {
+                        core.set_backlog(backlog(inbound.len()));
+                        core.handle(input)
+                    }
                     Err(_) => return,
                 },
                 recv(admin) -> msg => match msg {
@@ -120,6 +132,13 @@ pub fn run<C: Core>(
             return;
         }
     }
+}
+
+/// How full the transport's input queue is, per mille: the host's load as the limiter sees
+/// it (specification §12 load shedding).
+fn backlog(queued: usize) -> u32 {
+    let permille = queued.saturating_mul(1000) / super::INBOUND_CAPACITY.max(1);
+    u32::try_from(permille).unwrap_or(u32::MAX)
 }
 
 fn log_silence(notice: Option<super::silence::Notice>, log: Logger) {

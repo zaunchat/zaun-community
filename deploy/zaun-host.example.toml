@@ -55,6 +55,28 @@ health_secs = 120           # auto: how long the new version has to come up (30-
 # the host's user (e.g. /var/lib/zaun-host/bin/zaun-host, deploy/zaun-host.service). In a
 # container it only notifies: pull the new image instead.
 
+# Rate limits (hosting.md, "Rate limits"). The defaults never get in the way of people
+# chatting, pasting, reacting or uploading a few files; they stop floods. Every refusal tells
+# the client how long to wait (RATE_LIMITED, retry_after_ms), and the host logs one line a
+# minute with what it refused (counts and ids, never content).
+[limits]
+preset = "default"         # small (a small machine), default, large (big communities), strict
+# duplicates = 4           # copies of one message a member may post per minute, 0..=8 (0 = off)
+# strikes = 10             # requests sent before their retry_after_ms ran out, before a
+#                          # cooldown, 0..=100 (0 = off); clients that wait as told never get one
+# cooldown_s = 15          # the first cooldown; each next one is 4 times longer
+# cooldown_max_s = 900     # the longest cooldown
+# raid_joins = 30          # joins in 10 minutes that make a raid (alert, new members slowed),
+#                          # also needing 5 times the community's usual rate; 0 = off
+# new_member_hours = 24    # members this new (without a role) get new_member_pct of the
+# new_member_pct = 50      # message, reaction and mention budgets, 10..=100
+# shed_at_pct = 75         # host load past which history, search and sync from non-moderators
+#                          # wait (typing and presence are dropped from 2/3 of it), 50..=100
+# [limits.rules]           # single rules: "<scope>.<category>" = [burst, window seconds]
+# "member.messages" = [120, 60]
+# "member_bytes.attachments" = [4096, 3600]   # MiB a member may upload per hour
+# "host.connections" = [200, 4]               # new connections host-wide
+
 [attachments]
 enabled = true
 max_file_mb = 25           # largest file, relay-only or kept, 1..=1024

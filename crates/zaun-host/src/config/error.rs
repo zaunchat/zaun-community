@@ -67,6 +67,11 @@ pub enum ConfigError {
     /// `bots.http_proxy` is not `socks5h://host:port` or `http://host:port`.
     #[error("bots.http_proxy must be socks5h://host:port or http://host:port, without credentials")]
     BadBotProxy,
+    /// `[limits.rules]` names a rule the host does not have.
+    #[error(
+        "limits.rules: {0} is not a rule (<scope>.<category>, quota.<scope> or host.connections)"
+    )]
+    UnknownRateRule(String),
     /// A number is out of range.
     #[error("{0} must be in {1}")]
     Range(&'static str, &'static str),
