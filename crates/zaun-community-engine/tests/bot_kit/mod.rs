@@ -178,3 +178,8 @@ pub fn connect_bot(
     bot.member = Some(serde_json::from_value(card["member_id"].clone()).unwrap());
     bot
 }
+
+/// The `bot:` transport reference of a card's bot.
+pub fn bot_tref(card: &Value) -> TransportRef {
+    TransportRef(bot_ref(bot_id(card)))
+}

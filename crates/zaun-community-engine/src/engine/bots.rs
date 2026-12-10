@@ -250,9 +250,11 @@ impl Engine {
         };
         if let Some(conn) = self.conns.get_mut(tref) {
             if conn.binding == Some((c, row.member_id)) {
+                // Restored from the database at startup (or opened again): the bot runs.
                 conn.reassembler = zaun_community_protocol::framing::Reassembler::new();
                 conn.flow.start_session(now);
                 conn.answered.clear();
+                self.bot_online(c, row.member_id, now, out);
                 return;
             }
             if let Some(old) = self.conns.remove(tref) {
@@ -267,22 +269,31 @@ impl Engine {
                 let mut state = ConnState::new(id, tref.clone(), self.host.window);
                 state.binding = Some((c, row.member_id));
                 self.conns.insert(state);
-                // A hosted bot is online while its connection is (§10.5); it may set its
-                // own status and activity after.
-                self.host.presences.borrow_mut().set(
-                    c,
-                    row.member_id,
-                    zaun_community_protocol::command::signal::PresenceStatus::Online,
-                    None,
-                    true,
-                    now,
-                );
-                self.flush_presence(now, out);
+                self.bot_online(c, row.member_id, now, out);
             }
             Err(e) => {
                 self.note(format!("open bot connection: {e}"));
                 out.control.push(Control::Close(tref.clone()));
             }
         }
+    }
+
+    /// A hosted bot is online while its connection is open (§10.5), from the moment it
+    /// loads, idle or not; a status and activity it set itself are kept.
+    fn bot_online(&mut self, c: CommunityId, m: MemberId, now: u64, out: &mut Effects) {
+        {
+            let mut presences = self.host.presences.borrow_mut();
+            if !presences.has(c, m) {
+                presences.set(
+                    c,
+                    m,
+                    zaun_community_protocol::command::signal::PresenceStatus::Online,
+                    None,
+                    true,
+                    now,
+                );
+            }
+        }
+        self.flush_presence(now, out);
     }
 }

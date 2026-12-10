@@ -176,6 +176,12 @@ impl Presences {
         }
     }
 
+    /// Whether `m` set a presence (or was given one) that is still kept.
+    #[must_use]
+    pub fn has(&self, c: CommunityId, m: MemberId) -> bool {
+        self.set.contains_key(&(c, m))
+    }
+
     /// Whether no member set a presence.
     #[must_use]
     pub fn is_empty(&self) -> bool {
