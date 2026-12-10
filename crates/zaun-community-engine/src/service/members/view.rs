@@ -90,6 +90,17 @@ pub fn object(
     })
 }
 
+/// Whether `viewer` may see `r` at all, as [`target`] decides: not after leaving or a ban,
+/// and `pending` only with `APPROVE_MEMBERS`.
+#[must_use]
+pub const fn visible(r: &MemberRecord, viewer: Viewer) -> bool {
+    match r.state {
+        S::Left | S::Banned => false,
+        S::Pending => viewer.admissions,
+        S::Probation | S::Active | S::Suspended => true,
+    }
+}
+
 /// Loads member `m` in any state; `NOT_FOUND` when it does not exist.
 ///
 /// # Errors

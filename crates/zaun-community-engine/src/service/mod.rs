@@ -91,6 +91,7 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         // member
         C::MemberList(_)
         | C::MemberGet(_)
+        | C::MemberGetMany(_)
         | C::MemberPermissions(_)
         | C::MemberUpdate(_)
         | C::MemberRolesUpdate(_)
@@ -166,7 +167,7 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         C::SignalTyping(_) | C::SignalPresence(_) => signals::route(ctx, command),
         // presence (§10.5) and custom status (§8.3)
         C::MemberStatusSet(b) => presence::set::set(ctx, b),
-        C::PresenceList(_) => presence::list::list(ctx),
+        C::PresenceList(b) => presence::list::list(ctx, b),
         // host migration
         C::MigrationReauth(b) => migration::reauth::reauth(ctx, b),
         // bots (§8.13): BOTS-X

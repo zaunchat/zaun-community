@@ -65,6 +65,7 @@ macros::commands! {
     "channel.permissions.update" => ChannelPermissionsUpdate(channel::PermissionsUpdate) -> Channel;
     "member.list" => MemberList(member::List) -> member::Page;
     "member.get" => MemberGet(member::Get) -> Member;
+    "member.get_many" => MemberGetMany(member::GetMany) -> member::Members;
     "member.permissions" => MemberPermissions(member::PermissionsOf) -> member::MemberPermissions;
     "member.update" => MemberUpdate(member::Update) -> Member;
     "member.roles.update" => MemberRolesUpdate(member::RolesUpdate) -> Member;

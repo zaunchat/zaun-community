@@ -250,6 +250,11 @@ fn samples() -> Vec<(&'static str, Value)> {
         ),
         ("presence.list", json!({})),
         (
+            "presence.list",
+            json!({"after": A, "limit": 200, "members": true}),
+        ),
+        ("member.get_many", json!({"member_ids": [A]})),
+        (
             "member.avatar.upload",
             json!({"sha3_256": id32, "size": 3, "offset": 0, "data": "AQID"}),
         ),
@@ -326,6 +331,7 @@ fn reserialize(command: &Command) -> Value {
         ChannelPermissionsUpdate,
         MemberList,
         MemberGet,
+        MemberGetMany,
         MemberUpdate,
         MemberRolesUpdate,
         MemberKick,

@@ -3,13 +3,16 @@
 use zaun_community_protocol::command::sync::{
     CommunitySnapshot, PageCursor, Snapshot, SnapshotItem, SnapshotPage, SnapshotPart,
 };
-use zaun_community_protocol::limits::{PAGE_BYTES, SNAPSHOT_PAGE};
+use zaun_community_protocol::limits::PAGE_BYTES;
 use zaun_community_protocol::model::ChannelKind;
 
 use crate::prelude::*;
 use crate::repo::{communities, counters, roles};
 use crate::service::common::budget::{Budget, json_len};
 use crate::service::common::views;
+
+/// Items in a page without `limit`, at most: as many channels as a community may have.
+const SNAPSHOT_UNLIMITED: usize = zaun_community_protocol::limits::CHANNELS_PER_COMMUNITY;
 
 /// `sync.snapshot`: one part, paged by id (§10.1): at most `limit` items, cut sooner when
 /// their JSON would pass `PAGE_BYTES` (the first always goes), `next` resuming after the
@@ -22,7 +25,9 @@ pub fn snapshot(ctx: &mut Ctx<'_>, body: &Snapshot) -> Handled {
     let actor = ctx.actor()?.clone();
     let c = actor.community;
     let as_of_member_seq = counters::member(ctx.tx, c, actor.id())?.head;
-    let limit = body.limit.map_or(SNAPSHOT_PAGE, |l| l as usize);
+    // Without `limit` a page holds what fits the byte budget: a community's channels (about
+    // 500 bytes each) in two pages instead of one per hundred, one round trip each.
+    let limit = body.limit.map_or(SNAPSHOT_UNLIMITED, |l| l as usize);
     let after = body.after.map_or([0u8; 16], |p| p.0);
     let room = PAGE_BYTES.saturating_sub(json_len(&SnapshotPage {
         as_of_member_seq,
@@ -43,6 +48,7 @@ pub fn snapshot(ctx: &mut Ctx<'_>, body: &Snapshot) -> Handled {
                 descriptor,
                 delegation,
                 member: views::member(ctx.tx, c, &actor.member, true)?,
+                member_count: Some(crate::repo::members::state::admitted_count(ctx.tx, c)?),
             };
             page.push([0u8; 16], SnapshotItem::Community(Box::new(item)));
         }

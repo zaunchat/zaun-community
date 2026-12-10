@@ -32,8 +32,10 @@ pub const GENERAL: &str = "general";
 
 /// Capabilities this host supports (§6.2); `voice` too when voice is on. `embeds`: the host
 /// keeps message embeds (§8.5); a host without it ignores them, so a client sends embeds only
-/// when the welcome lists it.
-pub const CAPABILITIES: &[&str] = &["frag", "kind.announcement", "embeds"];
+/// when the welcome lists it. `members.lazy` (zaun-host 0.11.0): `member.get_many`, paged
+/// `presence.list` with member objects, and `member_count` in the snapshot, so a client of a
+/// large community loads the members it shows instead of every member.
+pub const CAPABILITIES: &[&str] = &["frag", "kind.announcement", "embeds", "members.lazy"];
 
 /// The admission policy of a new community: the governance.md preset named by the owner's
 /// descriptor `admission_summary.level`, with approval also required when its mode is

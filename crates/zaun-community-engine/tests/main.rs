@@ -104,6 +104,7 @@ mod members_forget;
 mod members_grant;
 mod members_hierarchy;
 mod members_kick;
+mod members_lazy;
 mod membership_decide;
 mod membership_denials;
 mod membership_policy;

@@ -104,4 +104,9 @@ pub struct CommunitySnapshot {
     pub delegation: Option<SignedJson>,
     /// The member's own member object.
     pub member: Member,
+    /// Admitted members (`probation`, `active`, `suspended`), bots included, as in
+    /// `community.get`; absent from hosts before zaun-host 0.11.0. A client decides from it
+    /// whether to load every member or only those it shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_count: Option<u32>,
 }
