@@ -37,6 +37,23 @@ pub enum Audience {
     },
 }
 
+impl Audience {
+    /// The membership states (and the member left out) that make up this audience when it
+    /// is whole states, as [`resolve`] reads them; `None` when it needs each member's
+    /// permissions or names a list.
+    #[must_use]
+    pub fn whole_states(&self) -> Option<(&'static [S], Option<MemberId>)> {
+        match self {
+            Self::Bound => Some((&[S::Pending, S::Probation, S::Active, S::Suspended], None)),
+            Self::Admitted { except } => Some((&[S::Probation, S::Active], *except)),
+            Self::ChannelViewers(_)
+            | Self::Members(_)
+            | Self::Permission(_)
+            | Self::Watchers { .. } => None,
+        }
+    }
+}
+
 /// The members of `c` in `audience` at `now`, ordered by id.
 ///
 /// # Errors

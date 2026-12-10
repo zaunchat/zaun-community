@@ -35,7 +35,19 @@ impl Engine {
         let c = p.community;
         let mut out = Vec::new();
         let Some((ch, seq)) = p.channel else {
+            // Only a pushable connection takes the event (`deliver`), so the others are not
+            // rendered: in a large community most recipients are offline, and each copy
+            // carries the recipient's own `member_seq`.
+            let online: std::collections::HashSet<MemberId> = self
+                .conns
+                .iter()
+                .filter(|s| s.pushable(now))
+                .filter_map(|s| s.binding.filter(|(bc, _)| *bc == c).map(|(_, m)| m))
+                .collect();
             for (m, mseq) in events::recipients(conn, p.event_id)? {
+                if !online.contains(&m) {
+                    continue;
+                }
                 let item = Queued {
                     json: render_event(&p.payload, Some(mseq))?.into(),
                     member_seq: Some(mseq),

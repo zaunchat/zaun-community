@@ -9,7 +9,7 @@ use crate::repo::audit::AuditRecord;
 use crate::repo::messages::events as message_events;
 use crate::repo::{audit, counters, events};
 use crate::service::common::event_json::{envelope, related_channel};
-use crate::service::{LiveEvent, resolve_audience};
+use crate::service::{Audience, LiveEvent, resolve_audience};
 
 impl Ctx<'_> {
     /// The community events are emitted in: the actor's, or the one just bound.
@@ -85,6 +85,18 @@ impl Ctx<'_> {
     /// SQLite or serialisation errors (`INTERNAL`).
     pub fn emit_member(&mut self, audience: &Audience, event: &Event) -> Result<(), ServiceError> {
         let c = self.event_community()?;
+        // Whole membership states (a role, channel or profile change reaches everyone) are
+        // journaled set-wise: two statements instead of two per member.
+        if let Some((states, except)) = audience.whole_states() {
+            if !events::any_in(self.tx, c, states, except)? {
+                return Ok(());
+            }
+            let ch = related_channel(event);
+            let json = envelope(event, c, ch, "member", self.now_ms, self.event_actor())?;
+            let id = events::insert(self.tx, c, None, event.name(), &json, self.now_ms)?;
+            events::journal_states(self.tx, c, states, except, id)?;
+            return Ok(());
+        }
         let recipients = resolve_audience(self.tx, c, audience, self.now_ms)?;
         if recipients.is_empty() {
             return Ok(());
