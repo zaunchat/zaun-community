@@ -39,7 +39,9 @@ UMask=0077
 
 # Resources: the 512 MB target (ADR-0015).
 MemoryMax=512M
-TasksMax=64
+# 0.9.0 runs a watchdog thread per hosted bot, plus the update checker: 64 runs out
+# with about six bots ("could not start the watchdog thread", bots disabled).
+TasksMax=512
 LimitNOFILE=16384
 
 # Sandbox.
