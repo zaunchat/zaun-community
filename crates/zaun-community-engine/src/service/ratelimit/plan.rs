@@ -91,7 +91,10 @@ pub fn charges(
         // A pin reaches every reader (`channel.pins_updated`, and its "pinned a message"),
         // as a message does; unpinning likewise. Listing pins is a history read.
         C::MessagePin(_) | C::MessageUnpin(_) => bill.messages(me, community, channel),
-        C::ChannelPins(_) => {
+        // Clearing reactions reaches every reader as a deletion does; reading one message or
+        // who reacted is a history read.
+        C::ReactionClear(_) => bill.messages(me, community, channel),
+        C::ChannelPins(_) | C::MessageGet(_) | C::ReactionList(_) => {
             bill.add(me, K::History, 1);
             bill.aggregate(community, K::History);
         }

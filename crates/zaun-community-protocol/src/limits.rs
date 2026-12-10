@@ -55,6 +55,8 @@ pub const BULK_DELETE_MAX: usize = 1_000;
 pub const EMOJI_MAX_BYTES: usize = 64;
 /// Distinct reaction emoji per message.
 pub const REACTIONS_PER_MESSAGE: usize = 20;
+/// `reaction.list`'s default page size (§8.5); at most `PAGE_SMALL`.
+pub const REACTIONS_PAGE: usize = 25;
 /// Pinned messages per channel (§8.5 `message.pin`): one more is `CONFLICT{limit_reached}`.
 pub const PINS_PER_CHANNEL: usize = 250;
 /// Page size: `channel.pins` (§8.5), and its default.

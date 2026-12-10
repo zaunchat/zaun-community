@@ -11,7 +11,7 @@ use crate::ids::{CommunityId, MemberId, RequestId};
 
 /// Whether a command `type` is mutating, hence idempotent and recorded (§7.3): every command
 /// except `session.hello`, `*.get`, `*.list`, `message.history`, `message.search`,
-/// `channel.pins`, `audit.list`,
+/// `channel.pins`, `member.permissions`, `audit.list`,
 /// `member.bans`, `membership.pending`, `invite.uses`, `community.rotations`, `attachment.download`,
 /// `expression.fetch`, `voice.join`, `voice.signal`, `voice.keys`, `voice.keys.request`, `sync.*`
 /// and `signal.*`.
@@ -35,6 +35,7 @@ pub fn is_mutating(kind: &str) -> bool {
             | "attachment.download"
             | "expression.fetch"
             | "bot.logs"
+            | "member.permissions"
             | "voice.join"
             | "voice.signal"
             | "voice.keys"

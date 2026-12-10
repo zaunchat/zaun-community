@@ -55,6 +55,11 @@ fn samples() -> Vec<(&'static str, Value)> {
             json!({"set": [], "remove": [{"t": "role", "c": "AAAAAAAAAAAAAAAAAAAAAA"}]}),
         ),
         ("member.list", json!({"limit": 1})),
+        (
+            "member.list",
+            json!({"limit": 1, "query": "Ab", "role_id": A, "order": "joined"}),
+        ),
+        ("member.permissions", json!({})),
         ("member.get", json!({"member_id": A})),
         (
             "member.update",
@@ -95,6 +100,16 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("reaction.add", json!({"message_id": A, "emoji": "👍"})),
         ("reaction.remove", json!({"message_id": A, "emoji": "👍"})),
         (
+            "reaction.list",
+            json!({"message_id": A, "emoji": "👍", "after": A, "limit": 100}),
+        ),
+        ("reaction.clear", json!({"message_id": A, "emoji": "👍"})),
+        ("message.get", json!({"message_id": A})),
+        (
+            "member.permissions",
+            json!({"member_id": A, "channel_id": A}),
+        ),
+        (
             "invite.create",
             json!({"max_uses": 0, "expires_in_s": null}),
         ),
@@ -107,6 +122,7 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("invite.uses", json!({"invite_id": A, "limit": 1})),
         ("audit.list", json!({"limit": 1, "action": "member.ban"})),
         ("audit.list", json!({"limit": 1, "actor_id": A})),
+        ("audit.list", json!({"limit": 1, "target_id": A})),
         ("sync.snapshot", json!({"part": "community"})),
         (
             "sync.events",
@@ -332,6 +348,10 @@ fn reserialize(command: &Command) -> Value {
         ChannelPins,
         ReactionAdd,
         ReactionRemove,
+        ReactionList,
+        ReactionClear,
+        MessageGet,
+        MemberPermissions,
         InviteCreate,
         InviteRedeem,
         InviteRevoke,

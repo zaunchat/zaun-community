@@ -542,3 +542,15 @@ fn the_largest_report_fits_a_get_and_a_list_page() {
     assert!(empty + PAGE_BYTES <= MAX_FRAME, "{empty}");
     eprintln!("largest report {one} B, report.get {get} B");
 }
+
+#[test]
+fn a_full_reaction_list_page_is_far_below_the_byte_budget() {
+    use zaun_community_protocol::command::message::ReactionMembers;
+    let id = MemberId::from_bytes([8; 16]);
+    let page = ReactionMembers {
+        member_ids: vec![id; zaun_community_protocol::limits::PAGE_SMALL],
+        next: Some(id),
+    };
+    let len = serde_json::to_string(&page).unwrap().len();
+    assert!(len * 4 < PAGE_BYTES, "{len}");
+}

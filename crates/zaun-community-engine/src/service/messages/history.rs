@@ -1,6 +1,7 @@
 //! `message.history` with history floors (specification §8.5, §10.6, ADR-0014).
 
-use zaun_community_protocol::command::message::{History, HistoryPage};
+use zaun_community_protocol::command::message::{Get, History, HistoryPage};
+use zaun_community_protocol::command::object::Message;
 use zaun_community_protocol::limits::PAGE_BYTES;
 
 use crate::prelude::*;
@@ -55,6 +56,61 @@ pub fn within_history(
     Ok(window.allows(ctx.tx, actor, view, m)?)
 }
 
+/// Whether `actor` reads `view`'s messages stripped: a bot without `message_content` reads
+/// only what concerns it (§8.13); a DM to the bot is always whole (§8.15).
+///
+/// # Errors
+/// SQLite errors.
+pub(crate) fn strips(
+    ctx: &Ctx<'_>,
+    actor: &Actor,
+    view: &ChannelView,
+) -> Result<bool, ServiceError> {
+    Ok(actor.member.bot_id.is_some()
+        && view.dm.is_none()
+        && crate::distrib::strip::needs_stripping(ctx.tx, actor.community, actor.id())?)
+}
+
+/// The message object of `m` as `message.history` shows it to `actor`: stripped when
+/// `strip` ([`strips`]) unless it concerns the bot. Every path that hands a member a message
+/// object (`message.history`, `message.get`, `channel.pins`) uses this.
+///
+/// # Errors
+/// SQLite errors.
+pub(crate) fn shown(
+    ctx: &Ctx<'_>,
+    actor: &Actor,
+    m: &messages::MessageRecord,
+    strip: bool,
+) -> Result<Message, ServiceError> {
+    let mut message = views::message(ctx.tx, actor.community, m, actor.id())?;
+    if strip {
+        let replied = match message.reply_to {
+            Some(r) => crate::distrib::strip::message_author(ctx.tx, actor.community, r)?,
+            None => None,
+        };
+        crate::distrib::strip::strip_message(&mut message, actor.id(), replied);
+    }
+    Ok(message)
+}
+
+/// `message.get`: one live message of the envelope's channel as `message.history` would show
+/// it now (§8.5): `NOT_FOUND` unless the member may read it under the history rules, a
+/// lockdown's `restrict_expensive` window included.
+///
+/// # Errors
+/// `BAD_REQUEST{channel_id}`, `NOT_FOUND`, `FORBIDDEN`, `INTERNAL`.
+pub fn get(ctx: &mut Ctx<'_>, body: &Get) -> Handled {
+    let (view, m) = crate::service::messages::edit::live_message(ctx, body.message_id)?;
+    ctx.require(Some(&view), false, Permissions::empty())?;
+    let actor = ctx.actor()?.clone();
+    if !readable(ctx, &actor, &view, &m)? {
+        return Err(ErrorBody::not_found().into());
+    }
+    let strip = strips(ctx, &actor, &view)?;
+    ok(&shown(ctx, &actor, &m, strip)?)
+}
+
 /// `message.history`: live messages above the member's floor, allowed by both the stamped
 /// and the current history policy; `has_more` in the requested direction. A page stops
 /// before its messages exceed `PAGE_BYTES` of JSON, so it always fits one frame;
@@ -104,20 +160,9 @@ pub fn history(ctx: &mut Ctx<'_>, body: &History) -> Handled {
     // highest.
     let mut out = Vec::with_capacity(page.len());
     let mut budget = Budget::new(PAGE_BYTES);
-    // A bot without `message_content` reads only what concerns it (§8.13).
-    // A DM to the bot is always whole (§8.15).
-    let strip = actor.member.bot_id.is_some()
-        && view.dm.is_none()
-        && crate::distrib::strip::needs_stripping(ctx.tx, actor.community, actor.id())?;
+    let strip = strips(ctx, &actor, &view)?;
     for m in &page {
-        let mut message = views::message(ctx.tx, actor.community, m, actor.id())?;
-        if strip {
-            let replied = match message.reply_to {
-                Some(r) => crate::distrib::strip::message_author(ctx.tx, actor.community, r)?,
-                None => None,
-            };
-            crate::distrib::strip::strip_message(&mut message, actor.id(), replied);
-        }
+        let message = shown(ctx, &actor, m, strip)?;
         // The first message always goes: the limits make every message fit the budget on
         // its own (`MESSAGE_JSON_MAX`).
         if !budget.take(json_len(&message)) {

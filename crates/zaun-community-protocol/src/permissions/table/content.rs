@@ -68,6 +68,8 @@ pub(super) const ROWS: &[(&str, R)] = &[
         },
     ),
     ("message.history", ch(READ)),
+    // Only a message `message.history` would show now (§10.6).
+    ("message.get", ch(READ)),
     // The engine also requires that the member may read the message under the history
     // rules (§10.6); a timeout removes the bit (permissions §3.3 7a).
     ("message.pin", ch(VIEW.union(P::PIN_MESSAGES))),
@@ -92,6 +94,12 @@ pub(super) const ROWS: &[(&str, R)] = &[
             ..ch(VIEW)
         },
     ),
+    // The message must be readable under the history rules (§10.6).
+    ("reaction.list", ch(READ)),
+    // Every member's reactions at once: as removing others' (no H1: the message's, not a
+    // member's), and the message must be readable under the history rules. A timeout removes
+    // the bit (permissions §3.3 7a).
+    ("reaction.clear", ch(VIEW.union(P::MANAGE_MESSAGES))),
     (
         "attachment.upload",
         R {

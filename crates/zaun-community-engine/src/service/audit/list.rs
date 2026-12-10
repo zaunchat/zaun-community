@@ -3,6 +3,8 @@
 
 use std::collections::HashMap;
 
+use serde_json::Value;
+use zaun_community_protocol::b64;
 use zaun_community_protocol::command::audit::{List, Page};
 use zaun_community_protocol::limits::PAGE_BYTES;
 
@@ -40,10 +42,27 @@ pub fn list(ctx: &mut Ctx<'_>, body: &List) -> Handled {
         }
         None => i64::MAX,
     };
+    // `target_id` is a `target.c` as entries show it: base64url of the stored id. Text that
+    // is not base64url names no entry.
+    let target = match body.target_id.as_deref().map(b64::decode) {
+        Some(Ok(bytes)) => Some(bytes),
+        Some(Err(_)) => {
+            return ok(&Page {
+                entries: Vec::new(),
+                has_more: false,
+            });
+        }
+        None => None,
+    };
     let filter = crate::repo::audit::read::Filter {
         action: body.action.as_deref(),
         actor: body.actor_id,
+        target: target.as_deref(),
     };
+    let wanted = body
+        .target_id
+        .as_deref()
+        .map(|t| Value::String(t.to_owned()));
     let want = body.limit as usize + 1;
     let batch = body.limit + 1;
     let mut seen: HashMap<ChannelId, bool> = HashMap::new();
@@ -64,8 +83,14 @@ pub fn list(ctx: &mut Ctx<'_>, body: &List) -> Handled {
                     }
                 },
             };
-            if visible && entries.len() < want {
-                entries.push(crate::service::audit::view::entry(row));
+            let entry = crate::service::audit::view::entry(row);
+            // A community-wide entry shows no `target.c`, and a non-canonical spelling of
+            // the same bytes is not the text asked for.
+            let named = wanted
+                .as_ref()
+                .is_none_or(|w| entry.target.c.as_ref() == Some(w));
+            if visible && named && entries.len() < want {
+                entries.push(entry);
             }
         }
         if done {

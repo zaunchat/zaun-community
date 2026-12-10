@@ -58,24 +58,33 @@ pub fn below(
         "SELECT seq, audit_id, actor_member_id, action, target_kind, target_id, channel_id, \
          reason, changes, created_at FROM audit_log \
          WHERE community_id = ?1 AND seq < ?2 AND (?3 IS NULL OR action = ?3) \
-         AND (?5 IS NULL OR actor_member_id = ?5) \
+         AND (?5 IS NULL OR actor_member_id = ?5) AND (?6 IS NULL OR target_id = ?6) \
          ORDER BY seq DESC LIMIT ?4",
     )?;
     let actor = filter.actor.map(|m| m.as_bytes().to_vec());
     stmt.query_map(
-        params![c.as_bytes(), below, filter.action, limit, actor],
+        params![
+            c.as_bytes(),
+            below,
+            filter.action,
+            limit,
+            actor,
+            filter.target
+        ],
         decode,
     )?
     .collect()
 }
 
-/// What `audit.list` keeps: one action, one actor.
+/// What `audit.list` keeps: one action, one actor, one target.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Filter<'a> {
     /// Only this action.
     pub action: Option<&'a str>,
     /// Only entries this member made.
     pub actor: Option<MemberId>,
+    /// Only entries about this target id (its stored bytes).
+    pub target: Option<&'a [u8]>,
 }
 
 fn bad(idx: usize, ty: Type) -> rusqlite::Error {

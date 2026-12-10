@@ -201,3 +201,18 @@ pub fn request(
     ])?;
     Ok(())
 }
+
+/// How many members of `c` are admitted: `probation`, `active` or `suspended` (the states
+/// `member.list` shows to everyone).
+///
+/// # Errors
+/// SQLite errors.
+pub fn admitted_count(conn: &Connection, c: CommunityId) -> rusqlite::Result<u32> {
+    let n: i64 = conn.query_row(
+        "SELECT count(*) FROM members WHERE community_id = ?1 \
+         AND state IN ('probation', 'active', 'suspended')",
+        params![c.as_bytes()],
+        |row| row.get(0),
+    )?;
+    Ok(u32::try_from(n).unwrap_or(u32::MAX))
+}

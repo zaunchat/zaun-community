@@ -5,7 +5,7 @@ use crate::prelude::*;
 use crate::command::object::Member;
 
 /// `member.list` (§8.3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct List {
     /// Page start (exclusive): the last member of the previous page, in `order`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -19,7 +19,17 @@ pub struct List {
     /// request time of a `pending` member.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub joined_after: Option<u64>,
+    /// Only members whose display name starts with this, ignoring case (Unicode lowercase):
+    /// 1–32 scalars.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+    /// Only members holding this role; never `@everyone`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role_id: Option<RoleId>,
 }
+
+/// `member.list`'s `query`, in scalars at most.
+pub const MEMBER_QUERY_MAX: usize = 32;
 
 /// `member.list` order (§8.3).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -45,6 +55,8 @@ pub struct Page {
 impl Validate for List {
     fn validate(&self) -> Result<(), BodyError> {
         check::page(self.limit, PAGE_LARGE)?;
+        check::opt_text("query", self.query.as_deref(), (1, MEMBER_QUERY_MAX))?;
+        check::not_everyone("role_id", self.role_id.iter())?;
         self.joined_after
             .map_or(Ok(()), |t| check::json_safe("joined_after", t))
     }

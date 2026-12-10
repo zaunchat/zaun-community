@@ -22,12 +22,25 @@ use crate::service::members::view::Viewer;
 /// only the first page, of at most `EXPENSIVE_MEMBER_PAGE` members (`next` still says
 /// whether more exist).
 ///
+/// `query` keeps members whose display name starts with it, ignoring case (Unicode
+/// lowercase); `role_id` those holding the role. Both narrow either order and page with
+/// `after` as an unfiltered list does.
+// SPEC: `order: "joined"` supports `query` and `role_id` too: the filters only narrow the
+// rows, the cursor stays (join time, member id) of the last member shown.
+///
 /// # Errors
-/// `FORBIDDEN{reason:"lockdown"}` for `after` under `restrict_expensive`, `INTERNAL`.
+/// `NOT_FOUND` for an unknown `role_id`, `FORBIDDEN{reason:"lockdown"}` for `after` under
+/// `restrict_expensive`, `INTERNAL`.
 pub fn list(ctx: &mut Ctx<'_>, body: &List) -> Handled {
     ctx.require(None, false, Permissions::empty())?;
     let viewer = Viewer::of(ctx)?;
     let c = ctx.community()?;
+    // Roles are visible to every member: an unknown one is `NOT_FOUND`.
+    if let Some(role) = body.role_id
+        && crate::repo::roles::get(ctx.tx, c, role)?.is_none()
+    {
+        return Err(ErrorBody::not_found().into());
+    }
     let page = member_page_limit(ctx.actor()?, body.limit, body.after.is_some(), ctx.now_ms)?;
     let limit = usize::try_from(page).unwrap_or(usize::MAX);
     let query = PageQuery {
@@ -36,6 +49,8 @@ pub fn list(ctx: &mut Ctx<'_>, body: &List) -> Handled {
         with_pending: viewer.admissions,
         order: body.order.unwrap_or_default(),
         joined_after: body.joined_after,
+        role: body.role_id,
+        name_prefix: body.query.as_deref().map(str::to_lowercase),
     };
     let ids = pages::page(ctx.tx, c, &query)?;
     let next = (ids.len() > limit)

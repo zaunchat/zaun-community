@@ -65,6 +65,7 @@ macros::commands! {
     "channel.permissions.update" => ChannelPermissionsUpdate(channel::PermissionsUpdate) -> Channel;
     "member.list" => MemberList(member::List) -> member::Page;
     "member.get" => MemberGet(member::Get) -> Member;
+    "member.permissions" => MemberPermissions(member::PermissionsOf) -> member::MemberPermissions;
     "member.update" => MemberUpdate(member::Update) -> Member;
     "member.roles.update" => MemberRolesUpdate(member::RolesUpdate) -> Member;
     "member.kick" => MemberKick(member::Kick) -> Empty;
@@ -86,11 +87,14 @@ macros::commands! {
     "message.bulk_delete" => MessageBulkDelete(message::BulkDelete) -> message::BulkDeleted;
     "message.history" => MessageHistory(message::History) -> message::HistoryPage;
     "message.search" => MessageSearch(message::Search) -> message::SearchPage;
+    "message.get" => MessageGet(message::Get) -> object::Message;
     "message.pin" => MessagePin(message::Pin) -> Empty;
     "message.unpin" => MessageUnpin(message::Unpin) -> Empty;
     "channel.pins" => ChannelPins(message::Pins) -> message::PinsPage;
     "reaction.add" => ReactionAdd(message::ReactionAdd) -> Empty;
     "reaction.remove" => ReactionRemove(message::ReactionRemove) -> Empty;
+    "reaction.list" => ReactionList(message::ReactionList) -> message::ReactionMembers;
+    "reaction.clear" => ReactionClear(message::ReactionClear) -> Empty;
     "attachment.upload" => AttachmentUpload(attachment::Upload) -> attachment::Uploading;
     "attachment.download" => AttachmentDownload(attachment::Download) -> object::Attachment;
     "attachment.keep" => AttachmentKeep(attachment::Keep) -> object::Attachment;

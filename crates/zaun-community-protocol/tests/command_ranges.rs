@@ -47,6 +47,11 @@ fn page_limits() {
         ("community.rotations", 4, json!({})),
         ("sync.events", 200, json!({"stream": "member", "after": 0})),
         ("sync.snapshot", 100, json!({"part": "roles"})),
+        (
+            "reaction.list",
+            100,
+            json!({"message_id": A, "emoji": "👍"}),
+        ),
     ] {
         let with = |limit: u32| {
             let mut body = extra.clone();
@@ -167,4 +172,54 @@ fn clock_relative_bounds() {
     )
     .unwrap();
     cleared.validate_at(NOW).unwrap();
+}
+
+#[test]
+fn bot_1_1_filters() {
+    // member.list: a display-name prefix of 1–32 scalars; any role but @everyone.
+    ok("member.list", json!({"limit": 1, "query": "é".repeat(32)}));
+    ok(
+        "member.list",
+        json!({"limit": 1, "query": "a", "role_id": B}),
+    );
+    too_large(
+        "member.list",
+        json!({"limit": 1, "query": "a".repeat(33)}),
+        "query",
+        32,
+    );
+    bad("member.list", json!({"limit": 1, "query": ""}), "query");
+    bad(
+        "member.list",
+        json!({"limit": 1, "role_id": "AAAAAAAAAAAAAAAAAAAAAA"}),
+        "role_id",
+    );
+    // audit.list: a target id of at most 64 bytes.
+    ok(
+        "audit.list",
+        json!({"limit": 1, "target_id": "a".repeat(64)}),
+    );
+    too_large(
+        "audit.list",
+        json!({"limit": 1, "target_id": "a".repeat(65)}),
+        "target_id",
+        64,
+    );
+    bad(
+        "audit.list",
+        json!({"limit": 1, "target_id": ""}),
+        "target_id",
+    );
+    // reaction.clear: the emoji, when given, is checked as reaction.add's.
+    ok("reaction.clear", json!({"message_id": A}));
+    bad(
+        "reaction.clear",
+        json!({"message_id": A, "emoji": "x"}),
+        "emoji",
+    );
+    bad(
+        "reaction.list",
+        json!({"message_id": A, "emoji": "x"}),
+        "emoji",
+    );
 }

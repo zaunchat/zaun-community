@@ -1,4 +1,4 @@
-//! Member commands (specification §8.3): `member.list`, `member.get`, `member.update`,
+//! Member commands (specification §8.3): `member.list`, `member.get`, `member.permissions`, `member.update`,
 //! `member.roles.update`, `member.kick`, `member.ban`, `member.unban`, `member.bans`,
 //! `member.timeout`, `member.avatar.upload`, `.set` and `.reset`. Routed by [`route`]. Checks: `permissions::members`.
 //!
@@ -11,6 +11,7 @@ pub(crate) mod end;
 pub(crate) mod get;
 pub(crate) mod kick;
 pub(crate) mod list;
+pub(crate) mod permissions;
 pub(crate) mod roles;
 pub(crate) mod timeout;
 pub(crate) mod unban;
@@ -31,6 +32,7 @@ pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
     match command {
         Command::MemberList(b) => list::list(ctx, b),
         Command::MemberGet(b) => get::get(ctx, b),
+        Command::MemberPermissions(b) => permissions::permissions(ctx, b),
         Command::MemberUpdate(b) => update::update(ctx, b),
         Command::MemberRolesUpdate(b) => {
             let ids: Vec<_> = b.add.iter().chain(&b.remove).copied().collect();

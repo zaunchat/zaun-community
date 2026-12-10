@@ -8,6 +8,7 @@ mod bans;
 mod get;
 mod kick;
 mod list;
+mod permissions;
 mod roles;
 mod timeout;
 mod unban;
@@ -18,7 +19,8 @@ pub use ban::{BAN_TARGETS_MAX, BanDone, BanMember, BanRefusal, BanRefused, Banne
 pub use bans::{BanPage, Bans};
 pub use get::Get;
 pub use kick::Kick;
-pub use list::{List, MemberOrder, Page};
+pub use list::{List, MEMBER_QUERY_MAX, MemberOrder, Page};
+pub use permissions::{MemberPermissions, PermissionsOf};
 pub use roles::RolesUpdate;
 pub use timeout::Timeout;
 pub use unban::Unban;

@@ -25,6 +25,9 @@ pub(super) const ROWS: &[(&str, R)] = &[
     ("community.leave", BOUND),
     ("member.list", MEMBER),
     ("member.get", MEMBER),
+    // Computable from what members see; the channel must be one the actor views, the member
+    // one `member.get` would show (§8.3).
+    ("member.permissions", MEMBER),
     (
         "member.update",
         R {

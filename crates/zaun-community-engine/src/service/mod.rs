@@ -91,6 +91,7 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         // member
         C::MemberList(_)
         | C::MemberGet(_)
+        | C::MemberPermissions(_)
         | C::MemberUpdate(_)
         | C::MemberRolesUpdate(_)
         | C::MemberKick(_)
@@ -111,11 +112,14 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         C::MessageDelete(b) => messages::delete::delete(ctx, b),
         C::MessageBulkDelete(b) => messages::bulk_delete::bulk_delete(ctx, b),
         C::MessageHistory(b) => messages::history::history(ctx, b),
+        C::MessageGet(b) => messages::history::get(ctx, b),
         C::MessageSearch(b) => messages::search::search(ctx, b),
         C::MessagePin(b) => messages::pins::pin(ctx, b),
         C::MessageUnpin(b) => messages::pins::unpin(ctx, b),
         C::ChannelPins(b) => messages::pins::list(ctx, b),
-        C::ReactionAdd(_) | C::ReactionRemove(_) => reactions::route(ctx, command),
+        C::ReactionAdd(_) | C::ReactionRemove(_) | C::ReactionList(_) | C::ReactionClear(_) => {
+            reactions::route(ctx, command)
+        }
         C::AttachmentUpload(b) => attachments::upload::upload(ctx, b),
         C::AttachmentDownload(b) => attachments::download::download(ctx, b),
         C::AttachmentKeep(b) => attachments::keep::keep(ctx, b),

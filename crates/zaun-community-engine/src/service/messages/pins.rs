@@ -18,10 +18,9 @@ use crate::repo::messages;
 use crate::repo::messages::MessageRecord;
 use crate::repo::pins::{self, PinRecord};
 use crate::service::common::budget::{Budget, json_len};
-use crate::service::common::views;
 use crate::service::interactions::post::{Post, post};
 use crate::service::messages::edit::live_message;
-use crate::service::messages::history::{readable, within_history};
+use crate::service::messages::history::{readable, shown, strips, within_history};
 
 /// The live message `id` of the envelope's channel that the actor may pin or unpin: the
 /// command's bits, then a message it may read under the history rules (as a reply, without
@@ -151,9 +150,7 @@ pub(crate) fn list(ctx: &mut Ctx<'_>, body: &Pins) -> Handled {
     let actor = ctx.actor()?.clone();
     let c = actor.community;
     let limit = body.limit_or_default() as usize;
-    let strip = actor.member.bot_id.is_some()
-        && view.dm.is_none()
-        && crate::distrib::strip::needs_stripping(ctx.tx, c, actor.id())?;
+    let strip = strips(ctx, &actor, &view)?;
     // At most `PINS_PER_CHANNEL` rows: read them all and skip the unreadable ones.
     let all = pins::page(ctx.tx, c, ch, body.before, PINS_PER_CHANNEL as u32 + 1)?;
     let mut out = Vec::with_capacity(limit.min(all.len()));
@@ -170,14 +167,7 @@ pub(crate) fn list(ctx: &mut Ctx<'_>, body: &Pins) -> Handled {
             has_more = true;
             break;
         }
-        let mut message = views::message(ctx.tx, c, &m, actor.id())?;
-        if strip {
-            let replied = match message.reply_to {
-                Some(r) => crate::distrib::strip::message_author(ctx.tx, c, r)?,
-                None => None,
-            };
-            crate::distrib::strip::strip_message(&mut message, actor.id(), replied);
-        }
+        let message = shown(ctx, &actor, &m, strip)?;
         let item = PinnedMessage {
             pinned_at: pin.pinned_at,
             pinned_by: pin.pinned_by,

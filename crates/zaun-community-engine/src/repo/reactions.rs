@@ -102,3 +102,69 @@ pub fn delete(
     )?;
     Ok(())
 }
+
+/// Up to `limit` members who reacted to `m` with `emoji`, after `after`, in member-id order.
+///
+/// # Errors
+/// SQLite errors.
+pub fn members(
+    conn: &Connection,
+    c: CommunityId,
+    m: MessageId,
+    emoji: &str,
+    after: Option<MemberId>,
+    limit: u32,
+) -> rusqlite::Result<Vec<MemberId>> {
+    let after = after.map_or([0u8; 16], |a| *a.as_bytes());
+    let mut stmt = conn.prepare_cached(
+        "SELECT member_id FROM reactions WHERE community_id = ?1 AND message_id = ?2 \
+         AND emoji = ?3 AND member_id > ?4 ORDER BY member_id LIMIT ?5",
+    )?;
+    stmt.query_map(
+        params![c.as_bytes(), m.as_bytes(), emoji, after, limit],
+        |row| {
+            let b: Vec<u8> = row.get(0)?;
+            MemberId::from_slice(&b).ok_or_else(|| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Blob,
+                    "member id".into(),
+                )
+            })
+        },
+    )?
+    .collect()
+}
+
+/// Removes every reaction on `m` (or every one with `emoji`); returns the removed
+/// `(member, emoji)` pairs, oldest reaction first.
+///
+/// # Errors
+/// SQLite errors.
+pub fn clear(
+    conn: &Connection,
+    c: CommunityId,
+    m: MessageId,
+    emoji: Option<&str>,
+) -> rusqlite::Result<Vec<(MemberId, String)>> {
+    let mut stmt = conn.prepare_cached(
+        "DELETE FROM reactions WHERE community_id = ?1 AND message_id = ?2 \
+         AND (?3 IS NULL OR emoji = ?3) RETURNING member_id, emoji, created_at",
+    )?;
+    let mut out = stmt
+        .query_map(params![c.as_bytes(), m.as_bytes(), emoji], |row| {
+            let b: Vec<u8> = row.get(0)?;
+            let id = MemberId::from_slice(&b).ok_or_else(|| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Blob,
+                    "member id".into(),
+                )
+            })?;
+            Ok((row.get::<_, i64>(2)?, id, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    // RETURNING gives no order: oldest reaction first, then emoji and member.
+    out.sort();
+    Ok(out.into_iter().map(|(_, m, e)| (m, e)).collect())
+}
