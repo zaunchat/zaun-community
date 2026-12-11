@@ -37,7 +37,7 @@ pub const CATEGORIES: &[(&str, K)] = &[
     ("dms", K::Dms),
 ];
 
-/// Whether `name` names a rule [`Rules::set`] takes (for configuration checks).
+/// Whether `name` names a rule `Rules::set` takes (for configuration checks).
 #[must_use]
 pub fn known(name: &str) -> bool {
     Rules::default().set(name, Rule::new(1, 1))

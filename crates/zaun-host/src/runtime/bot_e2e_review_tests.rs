@@ -106,6 +106,9 @@ fn a_review_bot_holds_a_post_until_it_allows_or_blocks_it() {
         "message.send round trip, no review bot: p50 {base50:?} p99 {base99:?}; \
          one allowing review bot: p50 {p50:?} p99 {p99:?}"
     );
+    // The posts above went as fast as the owner's budgets allow (`commands` is the tighter
+    // one for an owner), so give the read a moment.
+    std::thread::sleep(Duration::from_secs(1));
     let history = h.owner.call(
         "message.history",
         Some(&h.general.clone()),
