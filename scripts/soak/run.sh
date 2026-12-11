@@ -47,7 +47,7 @@ if [ -z "${SMP_SERVER_BIN:-}" ] || [ -z "${XFTP_SERVER_BIN:-}" ]; then
 fi
 export LOCAL_SIMPLEX_DIR="$out/relays"
 export SMP_PORT=${SMP_PORT:-15330} XFTP_PORT=${XFTP_PORT:-15540}
-# shellcheck disable=SC2329 # run by the EXIT trap
+# shellcheck disable=SC2317,SC2329 # run by the EXIT trap
 stop_relays() {
   scripts/local-smp/smp-server.sh stop > /dev/null 2>&1 || true
   scripts/local-smp/xftp-server.sh stop > /dev/null 2>&1 || true
@@ -112,7 +112,10 @@ if [ -n "$from" ] && [ "$from" != none ]; then
   [ "$verified" = true ] || { say "release.json of $from: bad signature"; exit 1; }
   want=$(jq -r --arg f "$tarball" '.artifacts[] | select(.file == $f) | .sha256' "$rel/release.json")
   got=$(sha256sum "$rel/$tarball" | cut -d' ' -f1)
-  [ -n "$want" ] && [ "$want" = "$got" ] || { say "$tarball: SHA-256 $got, release.json says $want"; exit 1; }
+  if [ -z "$want" ] || [ "$want" != "$got" ]; then
+    say "$tarball: SHA-256 $got, release.json says $want"
+    exit 1
+  fi
   tar -C "$rel" -xzf "$rel/$tarball"
   export ZAUN_SOAK_FROM_BIN="$rel/zaun-host-$from-$arch-linux-musl/zaun-host"
   export ZAUN_SOAK_FROM_VERSION=${from#v}
@@ -132,7 +135,10 @@ if [ "$official" != none ]; then
   for app in ${official//,/ }; do
     url=$(jq -r --arg a "$app" '.bots[] | select(.app_id == $a) | .latest.stable.url' "$bots/catalog.json")
     sha3=$(jq -r --arg a "$app" '.bots[] | select(.app_id == $a) | .latest.stable.sha3' "$bots/catalog.json")
-    [ -n "$url" ] && [ "$url" != null ] || { say "$app is not in the catalog"; exit 1; }
+    if [ -z "$url" ] || [ "$url" = null ]; then
+      say "$app is not in the catalog"
+      exit 1
+    fi
     fetch -o "$bots/$app.zbot" "$url"
     got=$(openssl dgst -sha3-256 -r "$bots/$app.zbot" | cut -d' ' -f1)
     [ "$got" = "$sha3" ] || { say "$app: SHA3-256 $got, the catalog says $sha3"; exit 1; }
