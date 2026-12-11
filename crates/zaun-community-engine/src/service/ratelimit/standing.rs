@@ -23,6 +23,11 @@ pub const MODERATION_BITS: Permissions = Permissions::KICK_MEMBERS
     .union(Permissions::MANAGE_SAFETY)
     .union(Permissions::APPROVE_MEMBERS);
 
+/// A bot whose role holds one of these was let post faster by the owner (or a bot manager):
+/// its own budgets and its member buckets get `bot_boost_pct`.
+pub const BOT_BOOST_BITS: Permissions =
+    Permissions::BYPASS_SLOWMODE.union(Permissions::ADMINISTRATOR);
+
 /// The categories whose community aggregate a moderator is not charged: a raid of fresh
 /// accounts can drain them, and the moderator must still read and speak.
 pub const MODERATOR_SPARED: [K; 5] = [K::History, K::Search, K::Sync, K::Messages, K::Profile];
@@ -46,6 +51,10 @@ pub struct Standing {
     pub pct: u16,
     /// Members of the community online now (a message's fan-out).
     pub live: u32,
+    /// A bot: its share of its own budgets (`Who::Bot`, `Who::BotEdits`), percent: 100, or
+    /// `bot_boost_pct` when the owner lets it post faster. Its host charges are also charged
+    /// to the bots' share (`Who::Bots`).
+    pub bot: Option<u16>,
 }
 
 impl Default for Standing {
@@ -57,6 +66,7 @@ impl Default for Standing {
             owner: false,
             pct: 100,
             live: 0,
+            bot: None,
         }
     }
 }
@@ -87,13 +97,23 @@ impl Standing {
             _ => false,
         };
         let moderator = a.is_owner || cp.intersects(MODERATION_BITS);
+        let mut pct = Tier::of(a, moderator, cfg, now).pct(cfg, raid);
+        let bot = a.member.bot_id.map(|_| {
+            if cp.intersects(BOT_BOOST_BITS) {
+                pct = pct.max(cfg.bot_boost_pct);
+                cfg.bot_boost_pct
+            } else {
+                100
+            }
+        });
         Ok(Self {
             moderator,
             probation: a.state() == MembershipState::Probation,
             on_other,
             owner: a.is_owner,
-            pct: Tier::of(a, moderator, cfg, now).pct(cfg, raid),
+            pct,
             live: 0,
+            bot,
         })
     }
 

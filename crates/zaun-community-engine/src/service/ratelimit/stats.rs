@@ -20,8 +20,8 @@ const TOP: usize = 5;
 pub struct Stats {
     rules: HashMap<(&'static str, RateCategory), u32>,
     senders: HashMap<Who, u32>,
-    /// Refusals with `reason`: duplicate, cooldown, overload.
-    reasons: [u32; 3],
+    /// Refusals with `reason`: duplicate, cooldown, overload, concurrent, bot budget.
+    reasons: [u32; 5],
     /// Cooldowns begun.
     pub cooldowns: u32,
     /// Raids begun.
@@ -50,6 +50,8 @@ impl Stats {
             Some(Reason::Duplicate) => Some(0),
             Some(Reason::Cooldown) => Some(1),
             Some(Reason::Overload) => Some(2),
+            Some(Reason::Concurrent) => Some(3),
+            Some(Reason::BotBudget) => Some(4),
             _ => None,
         };
         if let Some(i) = slot {
@@ -70,10 +72,11 @@ impl Stats {
         for ((scope, k), n) in rules.iter().take(8) {
             let _ = write!(line, ", {scope}.{} {n}", category_name(*k));
         }
-        let [dup, cool, over] = std::mem::take(&mut self.reasons);
+        let [dup, cool, over, conc, bot] = std::mem::take(&mut self.reasons);
         let _ = write!(
             line,
-            "; duplicate {dup}, cooldown {cool}, overload {over}; cooldowns begun {}, raids {}, \
+            "; duplicate {dup}, cooldown {cool}, overload {over}, concurrent {conc}, \
+             bot budget {bot}; cooldowns begun {}, raids {}, \
              signals shed {}, connections refused {}",
             self.cooldowns, self.raids, self.shed_signals, self.opens
         );

@@ -79,7 +79,11 @@ impl Limiter {
             };
             let bucket = self.bucket(c.who, c.category);
             if let Err(wait) = bucket.take(rule, c.n, now) {
-                let e = ErrorBody::rate_limited(wait, c.who.scope(), Some(c.category));
+                let (scope, k) = (c.who.scope(), Some(c.category));
+                let e = match c.who.reason() {
+                    Some(r) => ErrorBody::rate_limited_because(wait, scope, k, r),
+                    None => ErrorBody::rate_limited(wait, scope, k),
+                };
                 return Err(self.refuse(sender, (c.who.name(), c.category), e, now));
             }
         }
@@ -96,10 +100,16 @@ impl Limiter {
         Ok(())
     }
 
-    /// `c`'s rule, scaled to its standing.
+    /// `c`'s rule, scaled to its standing. Unless set itself, a `bots` rule is
+    /// `bots_host_pct` of the host's.
     fn rule(&self, c: &Charge) -> Option<Rule> {
+        let name = c.who.name();
         self.rules
-            .get(c.who.name(), c.category)
+            .get(name, c.category)
+            .or_else(|| {
+                let host = self.rules.get("host", c.category)?;
+                (name == "bots").then(|| host.scaled(self.abuse.bots_host_pct))
+            })
             .map(|r| r.scaled(c.pct))
     }
 

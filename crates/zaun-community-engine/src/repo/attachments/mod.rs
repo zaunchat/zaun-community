@@ -227,6 +227,49 @@ pub fn transfers(conn: &Connection) -> rusqlite::Result<u64> {
     Ok(u64::try_from(n).unwrap_or(0))
 }
 
+/// Kept uploads of member `m` in progress (awaiting or receiving their file), and the
+/// soonest deadline among them.
+///
+/// # Errors
+/// SQLite errors.
+pub fn receiving(
+    conn: &Connection,
+    c: CommunityId,
+    m: MemberId,
+) -> rusqlite::Result<(u64, Option<u64>)> {
+    let (n, next): (i64, Option<i64>) = conn
+        .prepare_cached(
+            "SELECT count(*), min(deadline_at) FROM attachments \
+             WHERE community_id = ?1 AND uploader_id = ?2 AND state = 'receiving'",
+        )?
+        .query_row(params![c.as_bytes(), m.as_bytes()], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+    Ok((
+        u64::try_from(n).unwrap_or(0),
+        next.and_then(|v| u64::try_from(v).ok()),
+    ))
+}
+
+/// Ends the uploads of member `m` still awaiting their file (none offered yet): their
+/// deadline becomes `now`, so the next deadline pass removes them and tells the member. For
+/// a member whose last connection closed: nothing can offer those files any more.
+///
+/// # Errors
+/// SQLite errors.
+pub fn abandon_waiting(
+    conn: &Connection,
+    c: CommunityId,
+    m: MemberId,
+    now: u64,
+) -> rusqlite::Result<usize> {
+    conn.prepare_cached(
+        "UPDATE attachments SET deadline_at = ?3 WHERE community_id = ?1 AND uploader_id = ?2 \
+         AND state = 'receiving' AND accepted = 0 AND deadline_at > ?3",
+    )?
+    .execute(params![c.as_bytes(), m.as_bytes(), sql::int(now)?])
+}
+
 /// Downloads being sent to member `m`.
 ///
 /// # Errors

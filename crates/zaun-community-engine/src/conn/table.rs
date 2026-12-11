@@ -160,6 +160,15 @@ impl ConnTable {
         self.map.get_mut(&tref)
     }
 
+    /// Whether `(c, m)` has a connection bound, closing or not.
+    #[must_use]
+    pub fn has_member(&self, c: CommunityId, m: MemberId) -> bool {
+        self.bound.get(&(c, m)).is_some_and(|t| {
+            t.iter()
+                .any(|t| self.map.get(t).is_some_and(|s| s.binding == Some((c, m))))
+        })
+    }
+
     /// Members of `c` with a bound connection.
     #[must_use]
     pub fn online(&self, c: CommunityId) -> u32 {

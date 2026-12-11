@@ -18,6 +18,8 @@ pub(crate) mod standing;
 pub(crate) mod stats;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_spam;
 pub(crate) mod trust;
 pub(crate) mod weigh;
 pub(crate) mod who;

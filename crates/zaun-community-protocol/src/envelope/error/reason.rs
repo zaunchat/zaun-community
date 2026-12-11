@@ -49,6 +49,12 @@ pub enum Reason {
     Cooldown,
     /// `RATE_LIMITED`: the host is shedding bulk work under load (§12).
     Overload,
+    /// `RATE_LIMITED`: the member has as many uploads in progress as it may (§12); one
+    /// finishing, failing or expiring frees a slot.
+    Concurrent,
+    /// `RATE_LIMITED`: a bot spent one of its own budgets, or bots together their share of
+    /// the host (§12).
+    BotBudget,
 }
 
 /// The `reason` extra field (§11): a [`Reason`] code of `FORBIDDEN` and `CONFLICT`, or the
@@ -114,6 +120,8 @@ impl Reason {
             Self::Duplicate => "duplicate",
             Self::Cooldown => "cooldown",
             Self::Overload => "overload",
+            Self::Concurrent => "concurrent",
+            Self::BotBudget => "bot_budget",
         }
     }
 }

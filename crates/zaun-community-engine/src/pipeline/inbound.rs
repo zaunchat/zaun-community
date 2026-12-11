@@ -5,7 +5,7 @@ use zaun_community_protocol::framing::{Inbound as Frame, Pushed, classify};
 
 use crate::Engine;
 use crate::conn::{Answered, ConnState};
-use crate::repo::connections;
+use crate::repo::{attachments, connections};
 use crate::transport::{Control, Effects, Outbound, TransportRef};
 
 /// Most unbound connections at once (`schema.md`, `limits.unbound_connections`).
@@ -75,6 +75,13 @@ impl Engine {
             self.flush_presence(now, out);
             // A voice stay ends with its connection.
             self.voice_reconcile(c, now);
+            // Uploads no file was offered for yet end with the member's last connection:
+            // nothing can offer them now, and they would hold its upload slots (§12).
+            if !self.conns.has_member(c, m)
+                && let Err(e) = attachments::abandon_waiting(self.db.conn(), c, m, now)
+            {
+                self.note(format!("close connection: uploads: {e}"));
+            }
         }
     }
 

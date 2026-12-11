@@ -81,7 +81,13 @@ fn a_client_that_waits_as_told_never_cools_down() {
     let mut sent = 0;
     let mut i = 0;
     while sent < 60 {
-        let r = post(&mut net, m, f.general, &format!("update number {i}"));
+        // A different word each time (letters for the digits of `i`): not one shape.
+        let word: String = i
+            .to_string()
+            .bytes()
+            .map(|d| char::from(b'a' + d - b'0'))
+            .collect();
+        let r = post(&mut net, m, f.general, &format!("update number zz{word}"));
         i += 1;
         if limited(&r) {
             assert_eq!(reason(&r), None, "{r}");

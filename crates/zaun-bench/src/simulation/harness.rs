@@ -205,8 +205,9 @@ fn size(effects: &Effects) -> (u64, u64) {
     (effects.send.len() as u64, bytes)
 }
 
-/// Every member's budgets at their plain size and raids off: the simulation admits a thousand
-/// members in seconds (a raid, to the host) and posts from one of them every second. The
+/// Every member's budgets at their plain size, raids and near-duplicates off: the simulation
+/// admits a thousand members in seconds (a raid, to the host) and posts one templated text
+/// ("busy 00042: …", one shape) from a few of them many times a minute. The
 /// benchmark measures the engine's speed under the default budgets, not the abuse policy
 /// (the engine's `ratelimit_*` tests cover that).
 fn bench_standing(engine: &mut Engine) {
@@ -217,6 +218,7 @@ fn bench_standing(engine: &mut Engine) {
         trusted_pct: 100,
         owner_pct: 100,
         raid_joins: 0,
+        near_duplicates: 0,
         ..cfg
     });
 }

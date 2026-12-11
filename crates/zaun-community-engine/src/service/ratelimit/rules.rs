@@ -115,6 +115,15 @@ pub const DEFAULTS: &[(&str, K, u32, u64)] = &[
     // host bound is charged to holders of a moderation bit only.
     ("member", K::Moderation, 60, MINUTE),
     ("host", K::Moderation, 100, SECOND),
+    // A bot's own budgets, on top of its member buckets (which bound its bursts): over an
+    // hour, since a bot never sleeps and a loop would otherwise run at its burst rate all
+    // day. About one post, one edit and one reaction a second, ten commands a second; the
+    // owner lets a bot go faster with `BYPASS_SLOWMODE` (`bot_boost_pct`). Every bot
+    // together also gets only `bots_host_pct` of each host-wide rule (`bots.*`, derived).
+    ("bot", K::Commands, 36_000, HOUR),
+    ("bot", K::Messages, 3_600, HOUR),
+    ("bot_edits", K::Messages, 3_600, HOUR),
+    ("bot", K::Reactions, 3_600, HOUR),
 ];
 
 /// The persisted quotas (`rate_counters`): `(scope, limit, fixed window)`. The community
@@ -189,6 +198,9 @@ const SCOPES: &[&str] = &[
     "community",
     "community_bytes",
     "probation",
+    "bot",
+    "bot_edits",
+    "bots",
     "host",
 ];
 

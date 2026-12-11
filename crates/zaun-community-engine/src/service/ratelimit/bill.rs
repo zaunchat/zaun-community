@@ -48,10 +48,10 @@ impl Bill {
         // The attachment count is not scaled, only the bytes.
         let content = CONTENT.contains(&category)
             && (category != K::Attachments || matches!(who, Who::MemberBytes(..)));
-        let pct = if own && (content || owners) {
-            self.1.pct
-        } else {
-            100
+        let pct = match who {
+            Who::Bot(..) | Who::BotEdits(..) => self.1.bot.unwrap_or(100),
+            _ if own && (content || owners) => self.1.pct,
+            _ => 100,
         };
         let cool = own && !self.1.owner && COOLED.contains(&category);
         let n = u32::try_from(n).unwrap_or(u32::MAX);
@@ -62,6 +62,29 @@ impl Bill {
             pct,
             cool,
         });
+        // A bot's host-wide tokens also come out of the bots' share.
+        if who == Who::Host && self.1.bot.is_some() {
+            self.0.push(Charge {
+                who: Who::Bots,
+                category,
+                n,
+                pct: 100,
+                cool: false,
+            });
+        }
+    }
+
+    /// `n` tokens of a bot's own budget of `category` (its edits apart); nothing for anyone
+    /// else.
+    pub(crate) fn bot(&mut self, me: Who, edit: bool, category: K, n: usize) {
+        if let (Some(_), Who::Member(c, m)) = (self.1.bot, me) {
+            let who = if edit {
+                Who::BotEdits(c, m)
+            } else {
+                Who::Bot(c, m)
+            };
+            self.add(who, category, n);
+        }
     }
 
     /// The community (if known) and host aggregates. A moderator skips the community's for

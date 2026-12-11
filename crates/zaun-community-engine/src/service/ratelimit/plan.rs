@@ -19,6 +19,8 @@ pub struct Sender {
     pub conn: i64,
     /// The binding, if any.
     pub member: Option<(CommunityId, MemberId)>,
+    /// A hosted bot's connection (`bot:`).
+    pub bot: bool,
 }
 
 impl Sender {
@@ -43,13 +45,19 @@ pub fn invite_hash(secret: &InviteSecret) -> [u8; 32] {
 /// A bound member's `sync.ack` is charged to its member scope only, not to the host
 /// aggregate (§10.5, §12): acks are self-limiting (about one per 8 frames the host itself
 /// sent to that member), and refusing one only stalls that member's delivery. An unbound
-/// connection's `sync.ack` is charged like any other command.
+/// connection's `sync.ack` is charged like any other command. A bot's other commands also
+/// cost its own hourly budget and the bots' share of the host (`Who::Bot`, `Who::Bots`).
 #[must_use]
 pub fn commands(s: Sender, kind: &str) -> Vec<Charge> {
-    let mut bill = Bill::new(Standing::default());
+    let standing = Standing {
+        bot: s.bot.then_some(100),
+        ..Standing::default()
+    };
+    let mut bill = Bill::new(standing);
     bill.add(s.who(), K::Commands, 1);
     if !(kind == sync::Ack::NAME && s.member.is_some()) {
         bill.add(Who::Host, K::Commands, 1);
+        bill.bot(s.who(), false, K::Commands, 1);
     }
     bill.0
 }
@@ -76,28 +84,35 @@ pub fn charges(
     match cmd {
         // A message weighs more with many links (`weigh.rs`); its mentions cost by reach.
         C::MessageSend(b) => {
-            bill.messages(me, community, channel, weigh::message(Some(&b.content)));
+            let weight = weigh::message(Some(&b.content));
+            bill.messages(me, community, channel, weight);
+            bill.bot(me, false, K::Messages, weight);
             bill.add(me, K::Mentions, weigh::mentions(b.mentions.as_ref()));
         }
         // An edit or a deletion reaches every reader as a new message does, so it takes the
         // same budget; an edit's new mentions notify like a new message's.
         C::MessageEdit(b) => {
-            bill.messages(me, community, channel, weigh::message(Some(&b.content)));
+            let weight = weigh::message(Some(&b.content));
+            bill.messages(me, community, channel, weight);
+            bill.bot(me, true, K::Messages, weight);
             bill.add(me, K::Mentions, weigh::mentions(b.mentions.as_ref()));
         }
-        C::MessageDelete(_) => bill.messages(me, community, channel, 1),
-        // A pin reaches every reader (`channel.pins_updated`, and its "pinned a message"),
-        // as a message does; unpinning likewise. Listing pins is a history read.
-        C::MessagePin(_) | C::MessageUnpin(_) => bill.messages(me, community, channel, 1),
-        // Clearing reactions reaches every reader as a deletion does; reading one message or
-        // who reacted is a history read.
-        C::ReactionClear(_) => bill.messages(me, community, channel, 1),
+        // A bot's deletions, pins and clears come out of its own message budget too.
+        C::MessageDelete(_) | C::MessagePin(_) | C::MessageUnpin(_) | C::ReactionClear(_) => {
+            bill.messages(me, community, channel, 1);
+            bill.bot(me, false, K::Messages, 1);
+        }
+        // A pin (above) reaches every reader (`channel.pins_updated`, and its "pinned a
+        // message"), as a message does; unpinning likewise. Listing pins is a history read.
+        // Clearing reactions (above) reaches every reader as a deletion does; reading one
+        // message or who reacted is a history read.
         C::ChannelPins(_) | C::MessageGet(_) | C::ReactionList(_) => {
             bill.add(me, K::History, 1);
             bill.aggregate(community, K::History);
         }
         C::ReactionAdd(_) | C::ReactionRemove(_) => {
             bill.add(me, K::Reactions, 1);
+            bill.bot(me, false, K::Reactions, 1);
             bill.channel((community, channel), K::Reactions);
             bill.aggregate(community, K::Reactions);
         }

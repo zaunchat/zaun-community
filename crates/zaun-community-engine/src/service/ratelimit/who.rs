@@ -1,6 +1,6 @@
 //! Who a charge counts against: the scope keys of the layered limiter (specification §12).
 
-use zaun_community_protocol::envelope::RateScope;
+use zaun_community_protocol::envelope::{RateScope, Reason};
 
 use crate::prelude::*;
 
@@ -31,6 +31,14 @@ pub enum Who {
     /// One community's probation members together: a slice of each community aggregate
     /// (`Rules::get` derives it), so a probation raid leaves the rest intact (F6).
     Probation(CommunityId),
+    /// One bot's own budgets beyond its member buckets: what it posts, deletes, pins and
+    /// reacts, and its commands, over an hour (a bot never sleeps).
+    Bot(CommunityId, MemberId),
+    /// One bot's edits, a budget of their own (a bot updates a message as a person types).
+    BotEdits(CommunityId, MemberId),
+    /// Every bot of the host together: a share of each host-wide budget (`bots_host_pct`),
+    /// so bots cannot starve members.
+    Bots,
     /// The whole host.
     Host,
 }
@@ -51,6 +59,9 @@ impl Who {
             Self::Community(_) => "community",
             Self::CommunityBytes(_) => "community_bytes",
             Self::Probation(_) => "probation",
+            Self::Bot(..) => "bot",
+            Self::BotEdits(..) => "bot_edits",
+            Self::Bots => "bots",
             Self::Host => "host",
         }
     }
@@ -64,13 +75,25 @@ impl Who {
             | Self::MemberKeys(..)
             | Self::MemberTarget(..)
             | Self::MemberKeysRequest(..)
-            | Self::MemberBytes(..) => RateScope::Member,
+            | Self::MemberBytes(..)
+            | Self::Bot(..)
+            | Self::BotEdits(..) => RateScope::Member,
             Self::Invite(_) => RateScope::Invite,
             Self::Channel(..) => RateScope::Channel,
             Self::Community(_) | Self::CommunityBytes(_) | Self::Probation(_) => {
                 RateScope::Community
             }
-            Self::Host => RateScope::Host,
+            Self::Bots | Self::Host => RateScope::Host,
+        }
+    }
+
+    /// The `reason` of a refusal by this key's bucket: a bot's own budgets and the bots'
+    /// share of the host say `bot_budget`.
+    #[must_use]
+    pub const fn reason(self) -> Option<Reason> {
+        match self {
+            Self::Bot(..) | Self::BotEdits(..) | Self::Bots => Some(Reason::BotBudget),
+            _ => None,
         }
     }
 
@@ -86,7 +109,11 @@ impl Who {
     pub const fn is_own(self) -> bool {
         matches!(
             self,
-            Self::Connection(_) | Self::Member(..) | Self::MemberBytes(..)
+            Self::Connection(_)
+                | Self::Member(..)
+                | Self::MemberBytes(..)
+                | Self::Bot(..)
+                | Self::BotEdits(..)
         )
     }
 
@@ -99,6 +126,9 @@ impl Who {
         match self {
             Self::Connection(id) => format!("connection {id}"),
             Self::Member(c, m) => format!("member {}/{}", s(c), s(m)),
+            Self::Bot(c, m) | Self::BotEdits(c, m) => {
+                format!("{} {}/{}", self.name(), s(c), s(m))
+            }
             other => other.name().to_owned(),
         }
     }

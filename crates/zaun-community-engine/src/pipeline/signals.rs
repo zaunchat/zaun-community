@@ -39,6 +39,7 @@ impl Engine {
         let sender = Sender {
             conn: conn.conn_id,
             member: Some((c, m)),
+            bot: conn.tref.0.starts_with(crate::bot_policy::BOT_REF_PREFIX),
         };
         let charge = commands(sender, &env.kind);
         if env.community_id != Some(c) {

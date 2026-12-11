@@ -27,6 +27,17 @@ pub struct AbuseConfig {
     pub duplicates: u8,
     /// The duplicate window.
     pub duplicate_window_ms: u64,
+    /// Messages of one shape (digits and short words varying, `dupes.rs`) accepted per
+    /// `duplicate_window_ms`; 0 = off.
+    pub near_duplicates: u8,
+    /// Kept uploads one member may have in progress at once, at standing 100 % (scaled like
+    /// the content budgets, at least one); 0 = off.
+    pub uploads: u8,
+    /// A bot's share of its own budgets when the owner lets it post faster (its role holds
+    /// `BYPASS_SLOWMODE` or `ADMINISTRATOR`), percent; also its share of its member budgets.
+    pub bot_boost_pct: u16,
+    /// All bots together: their share of each host-wide budget, percent (`bots.*` rules).
+    pub bots_host_pct: u16,
     /// Ignored hints (a request well before its `retry_after_ms`) before a cooldown; 0 = off.
     pub strikes: u8,
     /// The first cooldown; each next one is four times longer.
@@ -56,6 +67,10 @@ impl Default for AbuseConfig {
             trusted_after_ms: 30 * DAY,
             duplicates: 4,
             duplicate_window_ms: MINUTE,
+            near_duplicates: 8,
+            uploads: 4,
+            bot_boost_pct: 400,
+            bots_host_pct: 25,
             strikes: 10,
             cooldown_ms: 15_000,
             cooldown_max_ms: 15 * MINUTE,
@@ -99,8 +114,8 @@ impl Preset {
     pub fn scale(self, scope: &str) -> u16 {
         match (self, scope) {
             (Self::Small, "host") => 25,
-            (Self::Large, "channel" | "community" | "probation" | "host") => 400,
-            (Self::Strict, "connection" | "member" | "member_bytes") => 50,
+            (Self::Large, "channel" | "community" | "probation" | "host" | "bots") => 400,
+            (Self::Strict, "connection" | "member" | "member_bytes" | "bot" | "bot_edits") => 50,
             _ => 100,
         }
     }
@@ -113,12 +128,16 @@ impl Preset {
             Self::Small | Self::Default => d,
             Self::Large => AbuseConfig {
                 raid_joins: 120,
+                uploads: 6,
                 ..d
             },
             Self::Strict => AbuseConfig {
                 new_pct: 25,
                 raid_new_pct: 10,
                 duplicates: 2,
+                near_duplicates: 5,
+                uploads: 2,
+                bots_host_pct: 15,
                 strikes: 5,
                 cooldown_ms: 30_000,
                 raid_joins: 15,
