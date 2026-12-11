@@ -46,6 +46,7 @@ impl Session {
         }
         self.transmit.extend(frame(&text, self.config.text_budget)?);
         self.sent_ms = Some(now_ms);
+        self.ack.commanded();
         // A due ack goes with the command, in the same flush (§10.5).
         if self.state == SessionState::Ready
             && !matches!(origin, Origin::Hello(_))

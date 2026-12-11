@@ -74,6 +74,10 @@ impl BotConn {
         config.dialled = Dialled::Local;
         // Nothing is relayed: large frames are fine, and acks can wait for 32 frames.
         config.ack_every_frames = 8;
+        // A local link never goes away unnoticed: no prompt acks for the host to watch.
+        config
+            .capabilities
+            .retain(|c| c != zaun_community_protocol::client::ACK_PROMPT);
         // A bot reacts to events: history read back is never news to it.
         config.live_only = true;
         let mut session = Session::new(config);

@@ -31,6 +31,8 @@ pub struct FakeHost {
     pub attachments: Option<HostAttachments>,
     /// `session.welcome.incarnation`.
     pub incarnation: Incarnation,
+    /// `session.welcome.capabilities`.
+    pub capabilities: Vec<String>,
     reassembler: Reassembler,
 }
 
@@ -49,6 +51,7 @@ impl FakeHost {
             proof_key: None,
             attachments: None,
             incarnation: Incarnation::from_bytes([0x1c; 16]),
+            capabilities: vec!["frag".into()],
             reassembler: Reassembler::new(),
         }
     }
@@ -128,7 +131,7 @@ impl FakeHost {
                 .sign(self.proof_key.as_ref().unwrap_or(&self.key))
                 .unwrap()
                 .to_json(),
-            capabilities: vec!["frag".into()],
+            capabilities: self.capabilities.clone(),
             limits: Map::new(),
             binding,
             descriptor: pair.map(|g| g.descriptor.to_json()),

@@ -40,7 +40,7 @@ pub use budget::{RESEND_BURST, RESEND_REFILL_MS};
 pub use config::{ExpectedHost, SessionConfig};
 pub use cursors::{Cursor, CursorTable, Viewing};
 pub use decode::decode_response;
-pub use defaults::{CLIENT_CAPABILITIES, DEFAULT_TEXT_BUDGET, EVENTS_BATCH_TYPE};
+pub use defaults::{ACK_PROMPT, CLIENT_CAPABILITIES, DEFAULT_TEXT_BUDGET, EVENTS_BATCH_TYPE};
 pub use error::{BuildError, ClientError, WelcomeError};
 pub use event::{ClientEvent, Gap, ProtocolError, ReceivedEvent, Response};
 pub use prepared::Prepared;

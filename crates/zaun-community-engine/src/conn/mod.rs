@@ -14,8 +14,8 @@ mod touched;
 
 pub use digest::{DIGEST_MIN_MS, Digest, Viewing, digest_ms};
 pub use flow::{
-    ACTIVE_MS, Flow, HINT_AGAIN_MS, LOST_MS, PERSIST_ACK_MS, QUEUE_MAX, Queued,
-    SIGNALS_UNACKED_MAX, STALL_MS,
+    ACK_OVERDUE_MS, ACTIVE_MS, Flow, HINT_AGAIN_MS, LOST_MS, OWED_MAX, PERSIST_ACK_MS, QUEUE_MAX,
+    Queued, SIGNALS_UNACKED_MAX, STALL_MS,
 };
 pub use fragments::{UNBOUND_BUFFERED, UNBOUND_FRAME, unbound_reassembler};
 pub use state::{

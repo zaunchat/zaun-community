@@ -29,6 +29,15 @@ pub const SIGNALS_UNACKED_MAX: u32 = 8;
 /// The acknowledged member cursor is written to `delivery_state` at most this often while
 /// the connection lasts, and when it closes.
 pub const PERSIST_ACK_MS: u64 = 30_000;
+/// With `ack.prompt` (§10.5): messages sent past the member's last ack or command, signals
+/// included, at most; more wait in the queue. Twice the client's 4, so a live member's ack
+/// comes before its connection waits; a member that went away finds at most these ahead of
+/// its next welcome, each a relay round trip before it.
+pub const OWED_MAX: u32 = 8;
+/// With `ack.prompt`: a message owed an ack this long stalls the member (§10.5), which then
+/// catches up with `sync.resume`. The client acks within 2 s of an event frame; this leaves
+/// the rest for two relay trips through a slow tunnel and a timer of a hidden page.
+pub const ACK_OVERDUE_MS: u64 = 10_000;
 
 /// One event waiting to be framed for a member.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,6 +96,9 @@ pub struct Flow {
     /// Typing lists that met backpressure, the newest per channel, sent once there is room
     /// (§10.5). Eviction: one per channel, replaced by a newer list; emptied with the session.
     pub typing_held: BTreeMap<ChannelId, String>,
+    /// The welcome listed `ack.prompt`: [`OWED_MAX`] and [`ACK_OVERDUE_MS`] apply. Kept
+    /// across [`Flow::start_session`] (a binding starts one after the hello said it).
+    prompt: bool,
 }
 
 impl Flow {
@@ -110,16 +122,24 @@ impl Flow {
             signals_unacked: 0,
             lost_hinted: false,
             typing_held: BTreeMap::new(),
+            prompt: false,
         }
+    }
+
+    /// Whether the member acks promptly (`ack.prompt`), from its latest welcome.
+    pub const fn set_prompt(&mut self, prompt: bool) {
+        self.prompt = prompt;
     }
 
     /// A new session (`session.hello`): nothing in flight, not stalled, active. The cursor
     /// still to be written survives it.
     pub fn start_session(&mut self, now: u64) {
         let (window, acked, persisted) = (self.window, self.acked_member, self.persisted);
+        let prompt = self.prompt;
         *self = Self::new(window);
         self.acked_member = acked;
         self.persisted = persisted;
+        self.prompt = prompt;
         self.stalled = false;
         self.last_active_ms = now;
         self.last_ack_ms = now;
@@ -143,10 +163,25 @@ impl Flow {
         self.used
     }
 
-    /// Whether a frame of `cost` messages fits in the remaining window.
+    /// Whether a frame of `cost` messages fits in the remaining window and, for a prompt
+    /// member, within [`OWED_MAX`] of its last ack or command (a larger frame goes alone).
     #[must_use]
-    pub const fn fits(&self, cost: u32) -> bool {
+    pub fn fits(&self, cost: u32) -> bool {
+        let owed = self.owed();
         self.used.saturating_add(cost) <= self.window
+            && (!self.prompt || owed == 0 || owed.saturating_add(cost) <= OWED_MAX)
+    }
+
+    /// Messages sent since the member's last ack or command: frames and signals.
+    #[must_use]
+    pub fn owed(&self) -> u32 {
+        let frames: u32 = self
+            .entries
+            .iter()
+            .filter(|f| f.sent_ms > self.last_active_ms)
+            .map(|f| f.msgs)
+            .sum();
+        frames.saturating_add(self.signals_unacked)
     }
 
     /// Records a frame sent at `now`. A full window does not stall: what does not fit waits
@@ -308,11 +343,17 @@ impl Flow {
             .find(|sent| *sent > self.last_active_ms)
     }
 
-    /// When [`Flow::stall_due`] becomes true, if frames are in flight.
+    /// When [`Flow::stall_due`] becomes true, if frames are in flight: [`STALL_MS`] without
+    /// an ack, or for a prompt member, [`ACK_OVERDUE_MS`] after the first message it owes an
+    /// ack for.
     #[must_use]
     pub fn stall_deadline(&self) -> Option<u64> {
         let oldest = self.entries.front().map(|f| f.sent_ms)?;
-        (!self.stalled && self.used > 0)
-            .then(|| oldest.max(self.last_ack_ms).saturating_add(STALL_MS))
+        let overdue = self
+            .owed_since()
+            .filter(|_| self.prompt)
+            .map(|t| t.saturating_add(ACK_OVERDUE_MS));
+        let stall = oldest.max(self.last_ack_ms).saturating_add(STALL_MS);
+        (!self.stalled && self.used > 0).then(|| overdue.map_or(stall, |o| o.min(stall)))
     }
 }

@@ -13,10 +13,20 @@ use super::genesis::{Genesis, genesis, registration};
 impl Client {
     /// `session.hello`; stores the challenge. Returns the welcome body.
     pub fn hello(&mut self, net: &mut Net, community: Option<CommunityId>) -> Value {
+        self.hello_with(net, community, &["frag"])
+    }
+
+    /// [`Client::hello`] offering `capabilities`.
+    pub fn hello_with(
+        &mut self,
+        net: &mut Net,
+        community: Option<CommunityId>,
+        capabilities: &[&str],
+    ) -> Value {
         let body = json!({
             "versions": { "min": 1, "max": 1 },
             "client_nonce": Nonce::random().unwrap(),
-            "capabilities": ["frag"],
+            "capabilities": capabilities,
             "community_id": community,
         });
         let welcome = ok(&self.call_with(

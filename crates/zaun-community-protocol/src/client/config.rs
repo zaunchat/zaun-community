@@ -68,6 +68,12 @@ pub struct SessionConfig {
     pub ack_every_signals: u32,
     /// Ack this long after the first frame not yet acked (§10.5: at most 15 s).
     pub ack_every_ms: u64,
+    /// With `ack.prompt` in the welcome (§10.5): ack after this many received messages,
+    /// frames and signal-only ones together (at most 4, half of what the host sends past an
+    /// ack), …
+    pub ack_prompt_messages: u32,
+    /// … and this long after the first event frame not yet acked (at most 2 s).
+    pub ack_prompt_ms: u64,
     /// Keep receiving live pushes while idle (§10.5): a `sync.ack` after
     /// [`super::KEEP_ALIVE_MS`] without sending anything, and a `sync.resume` after
     /// [`super::RESUME_AFTER_SILENCE_MS`]. A client that only sends now and then and catches
@@ -84,7 +90,8 @@ pub struct SessionConfig {
 
 impl SessionConfig {
     /// Defaults for `host` and `community_id`: version 1, `frag`, the §7.3 schedule, the
-    /// §10.5 ack cadence (16 frames / 15 s, 8 signal-only frames) and the keep-alive.
+    /// §10.5 ack cadence (16 frames / 15 s, 8 signal-only frames; with `ack.prompt`, 4
+    /// messages / 2 s) and the keep-alive.
     #[must_use]
     pub fn new(host: ExpectedHost, community_id: Option<CommunityId>) -> Self {
         Self {
@@ -105,6 +112,8 @@ impl SessionConfig {
             ack_every_frames: 16,
             ack_every_signals: 8,
             ack_every_ms: 15_000,
+            ack_prompt_messages: 4,
+            ack_prompt_ms: 2_000,
             keep_alive: true,
             live_only: false,
         }

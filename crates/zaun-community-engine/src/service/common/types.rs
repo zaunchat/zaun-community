@@ -115,6 +115,8 @@ pub struct SessionChanges {
     pub hello: Option<(u16, Challenge)>,
     /// `session.hello`: the proof its welcome carries.
     pub hello_proof: Option<HelloProof>,
+    /// `session.hello`: the welcome lists `ack.prompt` (§10.5).
+    pub prompt_acks: bool,
     /// The descriptor the client holds from now on: the one `session.hello`'s welcome gave or
     /// confirmed (`None` there clears it), or the one `community.create` sent.
     pub held_pair: Option<DescriptorHash>,

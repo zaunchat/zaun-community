@@ -34,8 +34,20 @@ pub const GENERAL: &str = "general";
 /// keeps message embeds (§8.5); a host without it ignores them, so a client sends embeds only
 /// when the welcome lists it. `members.lazy` (zaun-host 0.11.0): `member.get_many`, paged
 /// `presence.list` with member objects, and `member_count` in the snapshot, so a client of a
-/// large community loads the members it shows instead of every member.
-pub const CAPABILITIES: &[&str] = &["frag", "kind.announcement", "embeds", "members.lazy"];
+/// large community loads the members it shows instead of every member. `ack.prompt` (after
+/// zaun-host 0.11.0): the client acks every 4 messages and 2 s after an event frame, so the
+/// host sends at most a few messages past its last ack and stops pushing to a member whose ack
+/// is overdue (§10.5, `conn/flow.rs`).
+pub const CAPABILITIES: &[&str] = &[
+    "frag",
+    "kind.announcement",
+    "embeds",
+    "members.lazy",
+    ACK_PROMPT,
+];
+
+/// The prompt ack cadence's capability (§10.5).
+pub const ACK_PROMPT: &str = "ack.prompt";
 
 /// The admission policy of a new community: the governance.md preset named by the owner's
 /// descriptor `admission_summary.level`, with approval also required when its mode is

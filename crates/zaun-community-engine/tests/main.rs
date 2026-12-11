@@ -165,6 +165,7 @@ mod scenario_commands;
 mod scenario_flow;
 mod scenario_lifecycle;
 mod scenario_messaging;
+mod scenario_prompt_acks;
 mod scenario_restart;
 mod scenario_session;
 mod scenario_sync;

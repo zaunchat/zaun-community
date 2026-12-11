@@ -49,6 +49,10 @@ impl Session {
         } else if !fragment && signal_only(&envelope) {
             self.ack.signal();
         }
+        // The prompt cadence's timer (§10.5): events the host pushed, whole or reassembled.
+        if self.in_window(&envelope) && matches!(envelope, Envelope::Events(_)) {
+            self.ack.event(now_ms);
+        }
         match envelope {
             Envelope::Response(response) => self.on_response(response, now_ms, &mut out),
             Envelope::Events(events) => {

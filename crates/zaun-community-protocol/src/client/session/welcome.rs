@@ -4,6 +4,8 @@
 use serde_json::value::RawValue;
 
 use super::{Session, SessionState};
+use crate::client::ACK_PROMPT;
+use crate::client::ack::Prompt;
 use crate::client::welcome::{Expectation, verify};
 use crate::client::{ClientEvent, ProtocolError, Response, WelcomeError, decode_response};
 use crate::command::{Body, session};
@@ -37,6 +39,8 @@ impl Session {
                     self.config.held_pair =
                         Some((pair.descriptor().to_json(), pair.delegation().to_json()));
                 }
+                self.ack
+                    .set_prompt(self.prompt_cadence(&verified.capabilities));
                 let (host, incarnation) = (verified.host_id, verified.incarnation);
                 out.push(ClientEvent::Welcome(Box::new(verified.clone())));
                 self.welcome = Some(verified);
@@ -61,6 +65,17 @@ impl Session {
                 }
             }
         }
+    }
+
+    /// The prompt ack cadence when the welcome lists `ack.prompt` (§10.5).
+    fn prompt_cadence(&self, capabilities: &[String]) -> Option<Prompt> {
+        let c = &self.config;
+        (capabilities.iter().any(|x| x == ACK_PROMPT) && c.ack_prompt_messages > 0).then_some(
+            Prompt {
+                messages: c.ack_prompt_messages,
+                ms: c.ack_prompt_ms,
+            },
+        )
     }
 
     fn verify_welcome(

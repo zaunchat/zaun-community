@@ -5,7 +5,7 @@ use crate::client_host as fixture;
 
 use fixture::*;
 use serde_json::json;
-use zaun_community_protocol::client::{ACK_LINGER_MS, ClientEvent, Session};
+use zaun_community_protocol::client::{ACK_LINGER_MS, ACK_PROMPT, ClientEvent, Session};
 use zaun_community_protocol::command::object::{ChannelCursor, Empty};
 use zaun_community_protocol::command::{Command, sync};
 use zaun_community_protocol::envelope::{CommandEnvelope, ErrorBody, RateCategory, RateScope};
@@ -228,4 +228,95 @@ fn a_refused_ack_is_retried_without_new_frames_and_only_one_retry_is_pending() {
     let third = acks(&mut host, &mut s);
     assert_eq!(third.len(), 1);
     assert_eq!(third[0].1.member, 31);
+}
+
+/// A fake host whose welcome lists `ack.prompt`, and a session bound on it whose clock
+/// counts nothing yet: the welcome was acked 15 s after it came (a response starts no prompt
+/// timer).
+fn prompt_setup() -> (FakeHost, Session, CommunityId) {
+    let g = make_genesis();
+    let mut host = FakeHost::new();
+    host.capabilities = vec!["frag".into(), ACK_PROMPT.into()];
+    let mut s = bound_session(&mut host, &g);
+    s.poll_timeouts(NOW + 15_000);
+    s.poll_timeouts(NOW + 15_000 + ACK_LINGER_MS);
+    assert_eq!(acks(&mut host, &mut s).len(), 1);
+    (host, s, g.community_id())
+}
+
+const LATER: u64 = NOW + 60_000;
+
+#[test]
+fn the_hello_offers_the_prompt_ack_cadence() {
+    let mut host = FakeHost::new();
+    let mut s = session(None);
+    s.hello(NOW).unwrap();
+    let hello = hello_body(&host.take(&mut s)[0]);
+    assert!(hello.capabilities.iter().any(|c| c == ACK_PROMPT));
+}
+
+/// With `ack.prompt` (§10.5) the host sends at most 8 messages past an ack: the client acks
+/// every 4, so a live member never waits on it, and a member that went away leaves few stale
+/// messages ahead of its next welcome.
+#[test]
+fn a_prompt_session_acks_every_four_messages() {
+    let (mut host, mut s, c) = prompt_setup();
+    for seq in 1..=3 {
+        feed(&mut s, whole(&member_event(c, seq)), LATER);
+    }
+    s.poll_timeouts(LATER + ACK_LINGER_MS);
+    assert!(acks(&mut host, &mut s).is_empty(), "three messages");
+    feed(&mut s, whole(&member_event(c, 4)), LATER);
+    s.poll_timeouts(LATER + ACK_LINGER_MS);
+    let sent = acks(&mut host, &mut s);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].1.member, 4);
+}
+
+#[test]
+fn a_prompt_session_acks_two_seconds_after_an_event() {
+    let (mut host, mut s, c) = prompt_setup();
+    feed(&mut s, whole(&member_event(c, 1)), LATER);
+    s.poll_timeouts(LATER + 1_999);
+    assert!(acks(&mut host, &mut s).is_empty());
+    s.poll_timeouts(LATER + 2_000);
+    s.poll_timeouts(LATER + 2_000 + ACK_LINGER_MS);
+    let sent = acks(&mut host, &mut s);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].1.member, 1);
+}
+
+/// A command tells the host the member is there: what it sent before is owed no prompt ack,
+/// so a member that acts does not also ack (§10.5).
+#[test]
+fn a_prompt_session_that_sends_a_command_owes_no_ack_for_what_came_before() {
+    let (mut host, mut s, c) = prompt_setup();
+    for seq in 1..=3 {
+        feed(&mut s, whole(&member_event(c, seq)), LATER);
+    }
+    send_message(&mut s, c, LATER);
+    feed(&mut s, whole(&member_event(c, 4)), LATER + 10);
+    s.poll_timeouts(LATER + 1_000);
+    s.poll_timeouts(LATER + 1_000 + ACK_LINGER_MS);
+    assert!(
+        acks(&mut host, &mut s).is_empty(),
+        "one message since the command"
+    );
+    s.poll_timeouts(LATER + 2_010);
+    s.poll_timeouts(LATER + 2_010 + ACK_LINGER_MS);
+    assert_eq!(
+        acks(&mut host, &mut s).len(),
+        1,
+        "2 s after the event behind it"
+    );
+}
+
+#[test]
+fn a_welcome_without_the_capability_keeps_the_usual_cadence() {
+    let (mut host, mut s, c) = bound_setup();
+    for seq in 1..=5 {
+        feed(&mut s, whole(&member_event(c, seq)), NOW);
+    }
+    s.poll_timeouts(NOW + 2_000 + ACK_LINGER_MS);
+    assert!(acks(&mut host, &mut s).is_empty());
 }
