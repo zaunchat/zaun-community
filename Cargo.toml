@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/zaun-community-protocol", "crates/zaun-community-engine", "crates/zaun-host", "crates/zaun-bench", "crates/zaun-bot-runtime", "crates/zaun-voice"]
 
 [workspace.package]
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
 rust-version = "1.97"
 repository = "https://github.com/zaunchat/zaun-community"

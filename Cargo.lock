@@ -3996,7 +3996,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-bench"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4007,7 +4007,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-bot-runtime"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "base64 0.23.1",
  "crossbeam-channel",
@@ -4027,7 +4027,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-community-engine"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "aho-corasick",
  "chacha20poly1305",
@@ -4048,7 +4048,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-community-protocol"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "aes-gcm",
  "base64 0.23.1",
@@ -4070,7 +4070,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-host"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -4125,7 +4125,7 @@ dependencies = [
 
 [[package]]
 name = "zaun-voice"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "crossbeam-channel",
  "rustls",
