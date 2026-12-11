@@ -15,7 +15,7 @@ license = "AGPL-3.0-only"
 base64 = "0.23"
 bitflags = "2.13"
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
-getrandom = "0.3"
+getrandom = "0.4"
 # Hedged signing draws its 32 random bytes from `getrandom` 0.3 and calls `sign_internal`
 # (FIPS 204 Algorithm 2 with the context prefix built by us), so the `rand_core` feature and
 # a second `getrandom` are not needed.
@@ -27,7 +27,7 @@ sha3 = "0.12.0"
 thiserror = "2.0"
 # Voice media encryption (ADR-0018): HPKE (RFC 9180) with the X-Wing hybrid KEM wraps SFrame
 # sender keys; SFrame (RFC 9605) AES_256_GCM_SHA512_128 seals frames.
-hpke = { version = "=0.15.1", default-features = false, features = ["alloc", "mlkem", "x25519", "aes", "hkdfsha2"] }
+hpke = { version = "=0.15.2", default-features = false, features = ["alloc", "mlkem", "x25519", "aes", "hkdfsha2"] }
 # Only for the draft-connolly-cfrg-xwing-kem known-answer tests; hpke wraps it for real use.
 x-wing = { version = "=0.1.1", features = ["zeroize"] }
 aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
@@ -58,7 +58,7 @@ zaun-voice = { path = "crates/zaun-voice" }
 # break the host build. For local co-development, override with
 # `[patch."https://github.com/zaunchat/zaun-client"]`.
 simplex-client = { git = "https://github.com/zaunchat/zaun-client", rev = "34d3f02c6ee7fdae3faa891f76ce6e0ad8bceefb", default-features = false, features = ["native"] }
-toml = "0.9"
+toml = "1.2"
 # Bundle encryption at rest (ADR-0013): the versions and features simplex-client already
 # builds, so no crate is compiled twice.
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
