@@ -160,3 +160,67 @@ fn a_changed_type_never_links() {
         .unwrap_err();
     assert!(format!("{e:#}").contains("get"), "{e:#}");
 }
+
+/// A component built against `zaun:x@<version>` that exports interface `ext` with `ping`
+/// (answering 7), as a bot exports zaun:bot 1.2's `event-members`.
+fn exporter(version: &str) -> Vec<u8> {
+    let wit = format!(
+        "package zaun:x@{version};\ninterface ext {{\nping: func() -> u32;\n}}\nworld bot {{\nexport ext;\n}}\n"
+    );
+    let mut resolve = Resolve::default();
+    let pkg = resolve.push_str("bot.wit", &wit).unwrap();
+    let world = resolve.select_world(&[pkg], Some("bot")).unwrap();
+    let mut module = Module::new();
+    let mut types = TypeSection::new();
+    types.ty().function([], [ValType::I32]);
+    module.section(&types);
+    let mut functions = FunctionSection::new();
+    functions.function(0);
+    module.section(&functions);
+    let mut exports = ExportSection::new();
+    exports.export(&format!("zaun:x/ext@{version}#ping"), ExportKind::Func, 0);
+    module.section(&exports);
+    let mut code = CodeSection::new();
+    let mut body = Function::new([]);
+    body.instruction(&Instruction::I32Const(7));
+    body.instruction(&Instruction::End);
+    code.function(&body);
+    module.section(&code);
+    let mut bytes = module.finish();
+    embed_component_metadata(&mut bytes, &resolve, world, StringEncoding::UTF8, false).unwrap();
+    ComponentEncoder::default()
+        .module(&bytes)
+        .unwrap()
+        .validate(true)
+        .encode()
+        .unwrap()
+}
+
+/// What a host that looks for `zaun:x/ext@<looked_up>` finds in `component`: `ping`'s answer.
+fn lookup(component: &[u8], looked_up: &str) -> Option<u32> {
+    let mut config = Config::new();
+    config.wasm_component_model(true);
+    let engine = Engine::new(&config).unwrap();
+    let component = Component::new(&engine, component).unwrap();
+    let mut store = Store::new(&engine, ());
+    let instance = Linker::<()>::new(&engine)
+        .instantiate(&mut store, &component)
+        .unwrap();
+    let ext = instance.get_export_index(&mut store, None, &format!("zaun:x/ext@{looked_up}"))?;
+    let ping = instance.get_export_index(&mut store, Some(&ext), "ping")?;
+    let f = instance
+        .get_typed_func::<(), (u32,)>(&mut store, ping)
+        .ok()?;
+    Some(f.call(&mut store, ()).unwrap().0)
+}
+
+/// zaun:bot 1.2's `event-members`: a host finds a bot's exported interface by its line, built
+/// against an older or newer minor, and never across 0.x minors or majors.
+#[test]
+fn an_exported_interface_is_found_by_its_line() {
+    assert_eq!(lookup(&exporter("1.2.0"), "1.2.0"), Some(7));
+    assert_eq!(lookup(&exporter("1.3.0"), "1.2.0"), Some(7));
+    assert_eq!(lookup(&exporter("1.2.0"), "1.5.0"), Some(7));
+    assert_eq!(lookup(&exporter("2.0.0"), "1.2.0"), None);
+    assert_eq!(lookup(&exporter("0.6.0"), "0.5.0"), None);
+}

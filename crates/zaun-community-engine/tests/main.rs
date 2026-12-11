@@ -49,6 +49,7 @@ mod bot11_message_get;
 mod bot11_permissions;
 mod bot11_reactions;
 mod bot11_strip;
+mod bot12_event_members;
 mod bot_logs;
 mod bots_at_rest;
 mod bots_ceiling;

@@ -31,8 +31,15 @@ one directory per contract version the host runs:
   `search`, `community-settings`, `access`, `presences` and `expressions`. Every 1.x bot links
   to these definitions (wasmtime matches `1.m` imports to them by line).
 
+- 1.2.0/: zaun:bot@1.2.0 (zaun-bot main, ebd9d2a "feat: zaun:bot 1.2.0 event-members export
+  and a built-in member cache"), the bindings in src/bindings.rs (world `bot`): 1.1.0 with no
+  import added and no type changed, plus the exported interface `event-members` and the world
+  `bot-sdk` (`bot` plus that export) the SDKs build. The host looks the export up per instance
+  (src/event_members.rs) and calls it instead of `on-event` when a bot has it; bots without it
+  run as before. SUPPORTED_WORLDS stays at 1.1.0: no import needs 1.2.0, so no header names it.
+
 A new contract version is a new directory next to these, never an edit of an old one. After
 copying, rebuild this crate and run `cargo test -p zaun-bot-runtime`, with
 ZAUN_BOT_GUEST_TESTS=1 for the guest tests (guests echo, echo2, echo3, review, echo5, echo6,
-channels and admin11 cover 0.1.0, 0.2.0, 0.3.0, 0.4.0, 0.5.0, 0.6.0, 1.0.0 and 1.1.0). They
+channels, admin11 and members12 cover 0.1.0, 0.2.0, 0.3.0, 0.4.0, 0.5.0, 0.6.0, 1.0.0, 1.1.0 and 1.2.0). They
 are copied rather than referenced so this repository builds on its own (CI, Docker).

@@ -199,7 +199,7 @@ impl Supervisor {
             return true;
         };
         let e = event(ready, &self.dms, self.parts.world.is_newest());
-        match i.on_event(&e) {
+        match i.on_event(&e, &[]) {
             Ok(()) => {
                 self.collect_timers();
                 true
@@ -273,8 +273,9 @@ impl Supervisor {
         match input {
             BotInput::Event(_) => {
                 self.track_dms(&v);
+                let members = crate::event_members::of(&v);
                 for e in events(&v, &self.dms, self.parts.world.is_newest()) {
-                    self.with(|i| i.on_event(&e));
+                    self.with(|i| i.on_event(&e, &members));
                 }
                 // Kept after it was handled, so a start inside `with` does not replay it too.
                 if v.get("type").and_then(Value::as_str) == Some("bot.ready") {

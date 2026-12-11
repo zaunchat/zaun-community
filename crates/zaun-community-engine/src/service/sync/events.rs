@@ -6,6 +6,7 @@ use zaun_community_protocol::command::object::Stream;
 use zaun_community_protocol::command::sync::{Events, EventsPage};
 use zaun_community_protocol::limits::PAGE_BYTES;
 
+use crate::distrib::named;
 use crate::distrib::strip::{for_bot, needs_stripping};
 use crate::prelude::*;
 use crate::repo::events::StreamEvent;
@@ -43,12 +44,19 @@ fn rendered(
     budget: &mut Budget,
 ) -> Result<StreamPage, ServiceError> {
     let strip = needs_stripping(ctx.tx, actor.community, actor.id())?;
+    let bot = actor.member.bot_id.is_some();
     let mut more = rows.len() > limit;
     let mut out = Vec::with_capacity(rows.len().min(limit));
     for row in rows.into_iter().take(limit) {
         let mut json = render_event(&row.payload, Some(row.seq))?;
         if strip {
             json = for_bot(ctx.tx, actor.community, actor.id(), &json)?;
+        }
+        if bot {
+            let env: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
+            if let Some(s) = named::load(ctx.tx, actor.community, &env, ctx.now_ms)? {
+                json = named::with_member(&json, &s);
+            }
         }
         if !budget.take(json.len()) {
             more = true;

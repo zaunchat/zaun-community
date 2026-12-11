@@ -10,8 +10,8 @@ use zaun_community_protocol::permissions::Resolved;
 use crate::Engine;
 use crate::conn::Queued;
 use crate::distrib::cache::Cache;
-use crate::distrib::strip;
 use crate::distrib::tier::{Push, mentions_of, push_for};
+use crate::distrib::{named, strip};
 use crate::prelude::*;
 use crate::repo::events::{self, Pending};
 use crate::service::render_event;
@@ -92,6 +92,19 @@ impl Engine {
         // `message_content` gets it stripped, and an edit's text before it goes to bots only.
         let json: Arc<str> = render_event(&p.payload, Some(seq))?.into();
         let mentions = mentions_of(&p.payload);
+        // Bots' copies name the member the event is about (zaun:bot 1.2), read once.
+        let bot_viewer = viewers.iter().any(|(m, _)| {
+            cache
+                .actors
+                .get(&(c, *m))
+                .and_then(Option::as_ref)
+                .is_some_and(|a| a.member.bot_id.is_some())
+        });
+        let about = if bot_viewer {
+            self.named(&json, c, now, cache)?
+        } else {
+            None
+        };
         for ((m, perms), floor) in viewers.into_iter().zip(floors) {
             let (Some(Some(actor)), Some(Some(view))) =
                 (cache.actors.get(&(c, m)), cache.channels.get(&(c, ch)))
@@ -113,6 +126,10 @@ impl Engine {
                 (false, Some(before)) => strip::with_before(&json, before).into(),
                 (false, None) => Arc::clone(&json),
             };
+            let json = match about.as_ref().filter(|_| actor.member.bot_id.is_some()) {
+                Some(s) => named::with_member(&json, s).into(),
+                None => json,
+            };
             let push = push_for(actor, view, &perms, mentions.as_ref());
             let item = Queued {
                 json,
@@ -122,5 +139,26 @@ impl Engine {
             out.push((c, m, item, push));
         }
         Ok(out)
+    }
+
+    /// The summary of the member the rendered envelope `json` names, if any, from the batch's
+    /// member rows.
+    fn named(
+        &self,
+        json: &str,
+        c: CommunityId,
+        now: u64,
+        cache: &mut Cache,
+    ) -> Result<Option<serde_json::Value>, ServiceError> {
+        let env: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+        let Some(m) = named::subject(&env) else {
+            return Ok(None);
+        };
+        cache.load_actors(self.db.conn(), c, &[m], now)?;
+        Ok(cache
+            .actors
+            .get(&(c, m))
+            .and_then(Option::as_ref)
+            .and_then(named::summary))
     }
 }

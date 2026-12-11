@@ -90,6 +90,8 @@ enum Exports {
 pub(crate) struct Instance {
     store: Store<State>,
     bot: Exports,
+    /// zaun:bot 1.2.0's `event-members.on-event`, when the bot exports it.
+    event_members: Option<crate::event_members::OnEvent>,
     ticks: u64,
     stderr: MemoryOutputPipe,
     stderr_seen: usize,
@@ -157,12 +159,13 @@ impl Instance {
             }
             Ok(UpdateDeadline::Continue(ticks_for(left.min(wall_left))))
         });
+        let mut event_members = None;
         let bot = match parts.world {
-            World::One | World::V6 | World::V5 => Exports::Current(Bot::instantiate(
-                &mut store,
-                &parts.component,
-                &parts.linker,
-            )?),
+            World::One | World::V6 | World::V5 => {
+                let instance = parts.linker.instantiate(&mut store, &parts.component)?;
+                event_members = crate::event_members::lookup(&mut store, &instance);
+                Exports::Current(Bot::new(&mut store, &instance)?)
+            }
             World::V4 | World::V3 => Exports::V4(crate::v4::Exports::instantiate(
                 &mut store,
                 &parts.component,
@@ -183,6 +186,7 @@ impl Instance {
         let mut me = Self {
             store,
             bot,
+            event_members,
             ticks,
             stderr,
             stderr_seen: 0,
@@ -239,7 +243,15 @@ impl Instance {
         }
     }
 
-    pub(crate) fn on_event(&mut self, e: &Event) -> wasmtime::Result<()> {
+    /// Delivers `e`, with the members it names to a bot that exports `event-members`.
+    pub(crate) fn on_event(
+        &mut self,
+        e: &Event,
+        members: &[crate::event_members::MemberSummary],
+    ) -> wasmtime::Result<()> {
+        if let Some(f) = self.event_members {
+            return self.call(|_, store| f.call(store, (e.clone(), members.to_vec())));
+        }
         self.call(|bot, store| match bot {
             Exports::Current(b) => b.call_on_event(store, e),
             Exports::V4(b) => b.on_event(store, e),

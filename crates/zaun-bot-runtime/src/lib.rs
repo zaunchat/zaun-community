@@ -21,6 +21,7 @@ pub mod bindings;
 mod clock;
 mod convert;
 mod engine;
+mod event_members;
 pub mod grants;
 pub mod http;
 mod imports;

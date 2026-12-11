@@ -13,6 +13,7 @@
 mod cache;
 mod flush;
 mod members;
+pub(crate) mod named;
 mod outbox;
 mod recipients;
 pub(crate) mod strip;

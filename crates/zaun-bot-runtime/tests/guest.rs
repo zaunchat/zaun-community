@@ -1,6 +1,6 @@
 //! End-to-end tests with a real guest component (`tests/guests/echo`, and one per newer
 //! contract; `guest_v5` for 0.5.0, `guest_v6` for 0.6.0, `guest_channels` for 1.0.0,
-//! `guest_admin11` for 1.1.0).
+//! `guest_admin11` for 1.1.0, `guest_members12` for 1.2.0's `event-members` export).
 //! Building the guest needs the `wasm32-wasip2` target, so they run only with
 //! `ZAUN_BOT_GUEST_TESTS=1`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -20,6 +20,8 @@ use zaun_bot_runtime::{
 mod guest_admin11;
 #[path = "guest_channels/mod.rs"]
 mod guest_channels;
+#[path = "guest_members12/mod.rs"]
+mod guest_members12;
 #[path = "guest_v5/mod.rs"]
 mod guest_v5;
 #[path = "guest_v6/mod.rs"]

@@ -1,0 +1,998 @@
+package zaun:bot@1.2.0;
+
+/// Messages and reactions. Every call is an ordinary command on the bot's member, checked
+/// by the host's permission engine exactly as for any member.
+@since(version = 1.0.0)
+interface messages {
+    use types.{id, host-error, message, message-body, pinned-message, timestamp};
+
+    /// `message.send`. Returns the new message id.
+    send: func(channel-id: id, body: message-body, reply-to: option<id>) -> result<id, host-error>;
+    /// `message.edit` of one of the bot's messages.
+    edit: func(channel-id: id, message-id: id, body: message-body) -> result<_, host-error>;
+    /// `message.delete`.
+    delete: func(channel-id: id, message-id: id) -> result<_, host-error>;
+    /// `reaction.add`.
+    react: func(channel-id: id, message-id: id, emoji: string) -> result<_, host-error>;
+    /// `reaction.remove` of the bot's own reaction.
+    unreact: func(channel-id: id, message-id: id, emoji: string) -> result<_, host-error>;
+    /// `message.history`: up to `limit` (1-100) messages before `before`.
+    history: func(channel-id: id, before: option<u64>, limit: u32) -> result<list<message>, host-error>;
+    /// `message.bulk_delete`: up to 100 messages of `channel-id` at once (`MANAGE_MESSAGES`,
+    /// and above each author in the hierarchy; one `messages-bulk-deleted` event). Ids that
+    /// name no live message of the channel are skipped. Returns the ids deleted.
+    bulk-delete: func(channel-id: id, message-ids: list<id>) -> result<list<id>, host-error>;
+    /// `message.pin` (`VIEW_CHANNEL` + `PIN_MESSAGES` in the channel): pins a live message of
+    /// `channel-id` that the bot may read under the `message.history` rules (`NOT_FOUND`
+    /// otherwise). At most 250 pins per channel (`CONFLICT`, detail `limit_reached`); a system
+    /// message cannot be pinned (`CONFLICT`, detail `invalid_state`). Pinning a pinned message
+    /// changes nothing. The host posts the "pinned a message" notice for the bot.
+    pin: func(channel-id: id, message-id: id) -> result<_, host-error>;
+    /// `message.unpin`, as `pin`. Unpinning a message that is not pinned changes nothing.
+    unpin: func(channel-id: id, message-id: id) -> result<_, host-error>;
+    /// `channel.pins` (`VIEW_CHANNEL` + `READ_MESSAGE_HISTORY`): up to `limit` (1-50) pins of
+    /// `channel-id`, newest pin first, pinned before `before` (a `pinned-at`). The next page is
+    /// `before` the last one's `pinned-at`; an empty page is the end. Messages the bot may no
+    /// longer read are left out, and without `message_content` their content is empty as in
+    /// `history`.
+    pins: func(channel-id: id, before: option<timestamp>, limit: u32) -> result<list<pinned-message>, host-error>;
+    /// Uploads a file for the bot's next message (capability `attachments`). Returns the
+    /// attachment id to put in `message-body.attachments`.
+    upload: func(channel-id: id, name: string, mime: string, bytes: list<u8>) -> result<id, host-error>;
+    /// A direct message to member `member-id` (capability `dms`): opens the DM when needed,
+    /// then sends. Returns the DM's channel id and the message id.
+    dm: func(member-id: id, body: message-body) -> result<tuple<id, id>, host-error>;
+    /// `message.get` (`VIEW_CHANNEL` + `READ_MESSAGE_HISTORY`): one live message of
+    /// `channel-id`, as `history` would return it (`NOT_FOUND` for a message the bot may not
+    /// read under the history rules, deleted, or in another channel). Without
+    /// `message_content` its content is empty unless it concerns the bot, as in `history`.
+    @since(version = 1.1.0)
+    get: func(channel-id: id, message-id: id) -> result<message, host-error>;
+}
+
+/// Direct-message channels with members (capability `dms`, specification §8.15). The member
+/// decides: `FORBIDDEN` (`dms_closed`) when they turned DMs from bots off or closed this one.
+@since(version = 1.0.0)
+interface dms {
+    use types.{id, host-error, channel};
+
+    /// `dm.open`: the DM with `member-id`, created when there is none.
+    open: func(member-id: id) -> result<channel, host-error>;
+    /// `dm.close`: hides it from the bot's list.
+    close: func(channel-id: id) -> result<_, host-error>;
+    /// `dm.list`: the DMs the bot has open.
+    list-open: func() -> result<list<channel>, host-error>;
+}
+
+/// Answers to interactions (§8.14). Only the bot that received an interaction may answer it.
+@since(version = 1.0.0)
+interface interactions {
+    use types.{id, host-error, message-body, response};
+
+    /// The initial response, within 3 s (the runtime defers automatically at 2.5 s).
+    /// Returns the message id when the response created a channel message.
+    respond: func(interaction-id: id, response: response) -> result<option<id>, host-error>;
+    /// A follow-up message, within 15 minutes; at most 10.
+    followup: func(interaction-id: id, body: message-body) -> result<option<id>, host-error>;
+    /// Edits the original response (ends a deferred "thinking" state).
+    edit-original: func(interaction-id: id, body: message-body) -> result<_, host-error>;
+    /// Deletes the original response.
+    delete-original: func(interaction-id: id) -> result<_, host-error>;
+}
+
+/// The bot's application commands. `init`'s registration is applied at start; this replaces
+/// them at run time (`command.set`, bulk overwrite).
+@since(version = 1.0.0)
+interface commands {
+    use types.{host-error, application-command, registered-command};
+
+    set: func(commands: list<application-command>) -> result<list<registered-command>, host-error>;
+}
+
+/// Reads and moderation, all checked by the host against the bot's grants and permissions.
+@since(version = 1.0.0)
+interface community {
+    use types.{id, host-error, member, channel, role, timestamp};
+
+    /// Needs capability `members` for members the bot has not seen.
+    get-member: func(member-id: id) -> result<member, host-error>;
+    list-members: func(after: option<id>, limit: u32) -> result<list<member>, host-error>;
+    /// Channels and roles come from `sync.snapshot` (the channels the bot can see).
+    get-channel: func(channel-id: id) -> result<channel, host-error>;
+    list-channels: func() -> result<list<channel>, host-error>;
+    get-role: func(role-id: id) -> result<role, host-error>;
+    list-roles: func() -> result<list<role>, host-error>;
+    /// `member.roles.update`.
+    add-role: func(member-id: id, role-id: id) -> result<_, host-error>;
+    remove-role: func(member-id: id, role-id: id) -> result<_, host-error>;
+    /// `member.timeout`; `none` clears.
+    timeout: func(member-id: id, until: option<timestamp>, reason: option<string>) -> result<_, host-error>;
+    /// `member.update` of another member's display name (`MANAGE_NICKNAMES`, and above the
+    /// member in the hierarchy): 1-32 characters.
+    set-display-name: func(member-id: id, display-name: string) -> result<_, host-error>;
+    /// `member.kick`.
+    kick: func(member-id: id, reason: option<string>) -> result<_, host-error>;
+    /// `member.ban` (`BAN_MEMBERS`, and above the member in the hierarchy). The member's
+    /// messages from the last `delete-message-seconds` (at most 604 800, seven days) are
+    /// deleted too; `none` deletes none.
+    ban: func(member-id: id, reason: option<string>, delete-message-seconds: option<u32>) -> result<_, host-error>;
+    /// `member.unban` of the member's ban (`BAN_MEMBERS`, and above whoever banned them: a
+    /// bot cannot lift a ban made at its own position, its own bans included).
+    unban: func(member-id: id, reason: option<string>) -> result<_, host-error>;
+    /// `member.list` with `query`: members whose display name starts with `prefix` (1-32
+    /// characters, case-insensitive), up to `limit` (1-100), in id order. Capability
+    /// `members`.
+    @since(version = 1.1.0)
+    search-members: func(prefix: string, limit: u32) -> result<list<member>, host-error>;
+    /// `member.list` with `role_id`: members holding `role-id`, in id order after `after`, up
+    /// to `limit` (1-100). Capability `members`.
+    @since(version = 1.1.0)
+    members-with-role: func(role-id: id, after: option<id>, limit: u32) -> result<list<member>, host-error>;
+}
+
+/// Channels: creating, renaming, moving, deleting and their permission overrides
+/// (specification §8.2). Each call is the protocol command on the bot's member, so its
+/// granted bits decide: `MANAGE_CHANNELS` (in the category too, for a channel in one), and
+/// `MANAGE_ROLES` in the channel for overrides. An override may change only bits the bot
+/// holds there, and only for roles below its own top role and members below it (or itself).
+@since(version = 1.0.0)
+interface channels {
+    use types.{id, host-error, channel, permission-override, override-target, new-channel, channel-edit};
+
+    /// `channel.create`; the new channel.
+    create: func(channel: new-channel) -> result<channel, host-error>;
+    /// `channel.update`; the channel as it is now.
+    edit: func(channel-id: id, edit: channel-edit) -> result<channel, host-error>;
+    /// `channel.delete`, with its messages.
+    delete: func(channel-id: id) -> result<_, host-error>;
+    /// The channel's own overrides, as stored. A channel that follows its category has
+    /// none of its own: the category's apply.
+    overrides: func(channel-id: id) -> result<list<permission-override>, host-error>;
+    /// `channel.permissions.update`: sets each of `set` (replacing its target's override) and
+    /// removes the overrides of `remove`; up to 100 each, no target twice. A channel that
+    /// followed its category stops following it.
+    set-overrides: func(channel-id: id, set: list<permission-override>, remove: list<override-target>) -> result<_, host-error>;
+}
+
+/// The community's audit log (`audit.list`, specification §8.8). Needs the permission
+/// `VIEW_AUDIT_LOG`; entries about channels the bot cannot see are left out.
+@since(version = 1.0.0)
+interface audit {
+    use types.{id, host-error, audit-entry};
+
+    /// Up to `limit` (1-100) entries, newest first, older than `before`; only `action` (an
+    /// audit action such as `member.ban`) and only `actor` (a member id) when given.
+    %list: func(before: option<id>, limit: u32, action: option<string>, actor: option<id>) -> result<list<audit-entry>, host-error>;
+
+    /// What `query` keeps; `none` leaves a filter out.
+    @since(version = 1.1.0)
+    record audit-query {
+        /// Entries older than this one.
+        before: option<id>,
+        /// 1-100.
+        limit: u32,
+        /// One audit action, such as `role.update`.
+        action: option<string>,
+        /// One member who acted.
+        actor: option<id>,
+        /// One target: its id as `audit-entry.target-id` gives it.
+        target: option<string>,
+    }
+
+    /// `audit.list` with every filter, `target_id` included.
+    @since(version = 1.1.0)
+    query: func(query: audit-query) -> result<list<audit-entry>, host-error>;
+}
+
+/// Per-bot key-value storage, limited by the `storage_bytes` grant.
+@since(version = 1.0.0)
+interface storage {
+    use types.{host-error};
+
+    get: func(key: string) -> result<option<list<u8>>, host-error>;
+    /// `QUOTA_EXCEEDED` when the grant is used up.
+    set: func(key: string, value: list<u8>) -> result<_, host-error>;
+    delete: func(key: string) -> result<_, host-error>;
+    /// Keys starting with `prefix`, in order, after `after`, at most `limit` (≤ 1000).
+    list-keys: func(prefix: string, after: option<string>, limit: u32) -> result<list<string>, host-error>;
+    /// Adds `by` to the signed 64-bit number stored at `key` (as decimal text, the way `get`
+    /// returns it; a missing or expired key counts as 0) and returns the sum, in one step.
+    /// `BAD_REQUEST` when the value is not such a number, or the sum overflows.
+    @since(version = 1.1.0)
+    increment: func(key: string, by: s64) -> result<s64, host-error>;
+    /// Sets `key` to `new` (`none` deletes it) only when its value is `expected` now (`none`:
+    /// the key is absent or expired). Returns whether it was set. One step: no other call of
+    /// the bot runs between the read and the write.
+    @since(version = 1.1.0)
+    compare-and-set: func(key: string, expected: option<list<u8>>, new: option<list<u8>>) -> result<bool, host-error>;
+    /// `set`, and the key expires `ttl-ms` (1 ms to 365 days) from now: `get` no longer sees it
+    /// and the host deletes it within a minute or so. A later `set` keeps it for good.
+    @since(version = 1.1.0)
+    set-expiring: func(key: string, value: list<u8>, ttl-ms: u64) -> result<_, host-error>;
+}
+
+/// Outbound HTTPS to hosts in the bot's `network` grant. The request leaves from the host,
+/// so the remote server learns the host's address.
+///
+/// The `local_network` grant adds exact `host:port` addresses next to the host (a media
+/// server on the same machine, say), reached over `http://` or `https://`. Only those
+/// addresses skip the private-address refusal; the operator's ceiling decides whether any
+/// may be granted.
+@since(version = 1.0.0)
+interface http {
+    record request {
+        method: string,
+        url: string,
+        headers: list<tuple<string, string>>,
+        body: option<list<u8>>,
+        timeout-ms: option<u32>,
+    }
+
+    record response { status: u16, headers: list<tuple<string, string>>, body: list<u8> }
+
+    variant http-error {
+        /// The host (or `host:port`) is not in the bot's `network` or `local_network` grant,
+        /// or not in the operator's ceiling.
+        not-granted(string),
+        /// The name resolved to a loopback, private, link-local or reserved address, and the
+        /// address is not a `local_network` grant.
+        refused-address,
+        /// Malformed, or not `https://` (`http://` only for `local_network` addresses).
+        invalid-url,
+        timeout,
+        too-large,
+        transport(string),
+    }
+
+    fetch: func(req: request) -> result<response, http-error>;
+
+    /// A streamed response's status and headers; the body is read with `read-stream`.
+    @since(version = 1.1.0)
+    record response-head { stream-id: u32, status: u16, headers: list<tuple<string, string>> }
+
+    /// `fetch`, without waiting for the body: for server-sent events, long polls, and bodies
+    /// larger than `fetch` takes. The same grants, address rules and redirects as `fetch`.
+    /// At most 4 streams open at once (`transport("too many streams")` past that); a stream
+    /// not read for 60 s is closed by the host. Each stream may carry at most 256 MiB and
+    /// last at most an hour.
+    @since(version = 1.1.0)
+    fetch-stream: func(req: request) -> result<response-head, http-error>;
+    /// Up to `max-bytes` (1 to 1 MiB) of the body of `stream-id`. Waits at most `wait-ms` (up to
+    /// 10 000) for bytes: an empty list means none arrived in that time; `none` means the
+    /// body ended (the stream is closed). `transport("unknown stream")` for a closed stream.
+    @since(version = 1.1.0)
+    read-stream: func(stream-id: u32, max-bytes: u32, wait-ms: u32) -> result<option<list<u8>>, http-error>;
+    /// Closes `stream-id` before its end. Closing a closed stream does nothing.
+    @since(version = 1.1.0)
+    close-stream: func(stream-id: u32);
+}
+
+/// Timers (capability `timers`). Each fires `on-timer` with its id and tag.
+@since(version = 1.0.0)
+interface timers {
+    use types.{host-error};
+
+    /// Fires once after `ms`.
+    after: func(ms: u64, tag: string) -> result<u64, host-error>;
+    /// Fires every `ms` (≥ 1000).
+    every: func(ms: u64, tag: string) -> result<u64, host-error>;
+    cancel: func(id: u64);
+}
+
+/// Voice channels (capability `voice`, ADR-0020). The host joins as the bot, end-to-end
+/// encrypted like any member, and plays audio for it in real time: the bot only says what to
+/// play. One stay per bot; `CONNECT` and `SPEAK` apply as for members. Nothing is transcoded,
+/// so audio is Opus: Ogg Opus files and streams (`.opus`, `.ogg` holding Opus), WebM Opus
+/// (`audio/webm`, YouTube's itag 251) on hosts that demux it, or Opus packets the bot makes.
+@since(version = 1.0.0)
+interface voice {
+    use types.{id, host-error};
+
+    /// Where a track's audio comes from.
+    variant source {
+        /// An `https://` Ogg Opus or WebM Opus file or stream (WebM where the host demuxes it;
+        /// elsewhere a `track-error`), fetched by the host under the bot's
+        /// `network` grant (the server learns the host's address) and played as it arrives.
+        /// `http://` and `https://` URLs to a `local_network` address are fetched the same
+        /// way, without leaving the host's machine or network.
+        url(string),
+        /// Ogg Opus bytes the bot already holds (≤ 16 MiB).
+        ogg(list<u8>),
+        /// Opus packets the bot pushes with `push`, until `end-stream`.
+        pushed,
+    }
+
+    /// Something to play.
+    record track {
+        source: source,
+        /// Shown in events and `state`.
+        title: option<string>,
+    }
+
+    enum player-status { idle, playing, paused, auto-paused }
+
+    /// What happens when a track ends: go on (`off`), play it again (`track`), or put it at
+    /// the end of the queue (`queue`).
+    enum loop-mode { off, track, queue }
+
+    record voice-state {
+        /// The voice channel the bot is in.
+        channel: option<id>,
+        status: player-status,
+        /// The current track's title.
+        current: option<string>,
+        /// The queued tracks' titles, in order (index 0 plays next).
+        queued: list<option<string>>,
+        /// What happens when a track ends.
+        loop-mode: loop-mode,
+        /// How far into the current track playback is, in ms (0 when idle). Paused time does
+        /// not count.
+        position-ms: u64,
+        /// The current track's length in ms, when known: `none` for live streams, pushed
+        /// audio, and files whose length the host cannot tell yet.
+        duration-ms: option<u64>,
+        /// The members in the bot's voice channel, the bot itself left out (empty when it is in
+        /// none). Empty means the bot is alone.
+        participants: list<id>,
+    }
+
+    /// What happened, for `on-voice-event`.
+    variant voice-event {
+        /// A track started (its title).
+        track-start(option<string>),
+        /// A track ended: played out, skipped, stopped or failed.
+        track-end(option<string>),
+        /// A track could not be read (the text names no URL).
+        track-error(string),
+        /// A member joined the bot's voice channel.
+        member-joined(id),
+        /// A member left it.
+        member-left(id),
+        /// The bot's stay ended (left, moved, disconnected, the host or relay went away).
+        ended(option<string>),
+        /// The last track played out with nothing queued (and no loop): the player is idle.
+        /// Not sent after `stop` or `leave`.
+        queue-ended,
+        /// The `audio` stream's buffer fell below its low-water mark: write more. The audio
+        /// still buffered, in ms. Sent again only after a write.
+        audio-low(u32),
+        /// The `audio` stream closed: drained after `close`, closed at once, or the stay ended.
+        audio-closed,
+    }
+
+    /// Joins voice channel `channel` (leaving another one first). Returns once media can
+    /// flow (at most about 10 s). `FORBIDDEN` without `voice`, `CONNECT` or `SPEAK`.
+    join: func(channel: id) -> result<_, host-error>;
+    /// Leaves; playback stops and the queue is cleared.
+    leave: func();
+    /// Plays `track` now, replacing the current one; the queue stays.
+    play: func(track: track) -> result<_, host-error>;
+    /// Adds `track` to the queue (≤ 100); returns the queue's length.
+    enqueue: func(track: track) -> result<u32, host-error>;
+    /// Ends the current track; the next one starts.
+    skip: func();
+    /// Ends the current track and clears the queue.
+    stop: func();
+    /// Removes the queued track at `index` (0 plays next); returns its title. `NOT_FOUND`
+    /// past the end.
+    remove: func(index: u32) -> result<option<string>, host-error>;
+    /// Moves the queued track at `from` to `to` (both 0-based); the tracks between shift.
+    /// `NOT_FOUND` past the end.
+    move: func(%from: u32, to: u32) -> result<_, host-error>;
+    /// Puts the queue in a random order (the current track keeps playing).
+    shuffle: func() -> result<_, host-error>;
+    /// Empties the queue; the current track keeps playing.
+    clear-queue: func() -> result<_, host-error>;
+    /// Sets what happens when a track ends (`off` when the bot joins).
+    set-loop: func(mode: loop-mode) -> result<_, host-error>;
+    /// Jumps to `ms` into the current track (past the end: the track ends). `UNSUPPORTED`
+    /// for live streams and pushed audio, and on hosts that cannot seek; `CONFLICT` when
+    /// nothing plays.
+    seek: func(ms: u64) -> result<_, host-error>;
+    /// Sets the playback volume, 0-200 % (100 when the bot joins; `BAD_REQUEST` above 200).
+    /// Changing it means decoding and re-encoding the Opus audio, so hosts without an Opus
+    /// encoder answer `UNSUPPORTED`: call it anyway and tell the member.
+    set-volume: func(percent: u16) -> result<_, host-error>;
+    pause: func();
+    resume: func();
+    /// Opus packets (2.5 to 120 ms each, ≤ 1000 bytes) for the current `pushed` track.
+    /// Returns the audio buffered, in ms; `BUSY` past 3 s, so push about as fast as it plays.
+    push: func(packets: list<list<u8>>) -> result<u32, host-error>;
+    /// The `pushed` track ends once its buffered packets have played.
+    end-stream: func();
+    /// Where the bot is and what it plays.
+    state: func() -> voice-state;
+}
+
+/// Low-level audio output (capability `voice`): the bot writes the audio itself, packet by
+/// packet or sample by sample, instead of naming tracks for the player. For synthesisers, text
+/// to speech, mixers, and bots that decode formats of their own. Output only: members' audio is
+/// never delivered to a bot.
+///
+/// One stream at a time, in the bot's voice channel. Opening it pauses the player (`voice`);
+/// closing it resumes the player. `voice-event.audio-low` asks for more, so a bot can write as
+/// it plays without timers.
+@since(version = 1.0.0)
+interface audio {
+    use types.{host-error};
+
+    /// PCM the host encodes to Opus.
+    record pcm-format {
+        /// 8000, 12000, 16000, 24000 or 48000 Hz (Opus's own rates; nothing is resampled).
+        sample-rate: u32,
+        /// 1 (mono) or 2 (stereo, interleaved left-right).
+        channels: u8,
+    }
+
+    /// How the bot's audio is encoded.
+    variant audio-format {
+        /// Opus packets (2.5-120 ms each, at most 1000 bytes), sent as they are.
+        opus,
+        /// Signed 16-bit PCM, encoded to Opus by the host: `UNSUPPORTED` on hosts without an
+        /// Opus encoder.
+        pcm(pcm-format),
+    }
+
+    record stream-options {
+        format: audio-format,
+        /// Send `audio-low` when less than this is buffered, in ms (20-2000; default 200).
+        low-water-ms: option<u32>,
+        /// Shown as the current title in `voice-state` while the stream plays.
+        title: option<string>,
+    }
+
+    /// Opens the stream in the bot's voice channel, pausing the player. `CONFLICT` when the
+    /// bot is in no voice channel or a stream is open; `UNSUPPORTED` for a format the host
+    /// cannot take; `BAD_REQUEST` for a rate, channel count or low-water mark out of range.
+    open: func(options: stream-options) -> result<_, host-error>;
+    /// Opus packets, for an `opus` stream. Returns the audio buffered, in ms; `BUSY` past 3 s.
+    write-opus: func(packets: list<list<u8>>) -> result<u32, host-error>;
+    /// Interleaved samples, for a `pcm` stream; any count (the host frames them). Returns the
+    /// audio buffered, in ms; `BUSY` past 3 s.
+    write-pcm: func(samples: list<s16>) -> result<u32, host-error>;
+    /// The audio written and not yet played, in ms (0 without a stream).
+    buffered-ms: func() -> u32;
+    /// Drops everything buffered at once, keeping the stream open (to interrupt speech).
+    clear: func() -> result<_, host-error>;
+    /// Closes the stream: once the buffer has played (`drain`), or at once. The player
+    /// resumes. Nothing happens without a stream.
+    close: func(drain: bool);
+}
+
+/// Bot output for the operator (`zaun-host bot logs`); rate-limited.
+@since(version = 1.0.0)
+interface log {
+    enum level { trace, debug, info, warn, error }
+
+    write: func(level: level, message: string);
+}
+
+/// The bot's own presence (specification §10.5) and custom status (§8.3), shown to every
+/// member next to its name: "Listening to lofi radio", "🎵 Type /play".
+@since(version = 1.0.0)
+interface presence {
+    use types.{host-error, timestamp, activity};
+
+    /// `invisible` looks offline to everyone.
+    enum status { online, idle, dnd, invisible }
+
+    /// Sets the bot's status and activity (`signal.presence`). The host shows changes at most
+    /// every 3 s: a later call within that time replaces an earlier one that has not gone out.
+    /// The bot is `online` without an activity when it starts.
+    set: func(status: status, activity: option<activity>);
+    /// Sets the custom status text and emoji (`member.status.set`), kept until `expires-at`
+    /// (or changed); `none` for both clears it.
+    set-status-text: func(text: option<string>, emoji: option<string>, expires-at: option<timestamp>) -> result<_, host-error>;
+}
+
+/// Roles (specification §8.4): `MANAGE_ROLES`, and only roles below the bot's top role. A
+/// role's permissions may hold only bits the bot holds itself, and never `MANAGE_BOTS` (only
+/// the owner gives it). Audited as the member's commands are.
+@since(version = 1.1.0)
+interface roles {
+    use types.{id, host-error, role, permissions};
+
+    /// A role to create (`role.create`).
+    record new-role {
+        /// 1-100 characters.
+        name: string,
+        /// `0x000000`-`0xFFFFFF`.
+        color: option<u32>,
+        /// Shown separately in the member list.
+        hoist: bool,
+        /// Anyone may mention it.
+        mentionable: bool,
+        permissions: permissions,
+    }
+
+    /// What `role.update` changes; `none` leaves a field as it is. `@everyone` takes only
+    /// `permissions`.
+    record role-edit {
+        name: option<string>,
+        /// `some(none)` clears it.
+        color: option<option<u32>>,
+        hoist: option<bool>,
+        mentionable: option<bool>,
+        permissions: option<permissions>,
+    }
+
+    /// A role's new position (1 and up; 0 is `@everyone`'s).
+    record role-position { role-id: id, position: u32 }
+
+    /// `role.create`: the new role, placed just above `@everyone`.
+    create: func(role: new-role) -> result<role, host-error>;
+    /// `role.update`; the role as it is now.
+    edit: func(role-id: id, edit: role-edit) -> result<role, host-error>;
+    /// `role.delete`: taken from every member holding it.
+    delete: func(role-id: id) -> result<_, host-error>;
+    /// `role.reorder`: only roles below the bot's top role move, and only to positions below
+    /// it (`FORBIDDEN`, detail `hierarchy`, otherwise).
+    reorder: func(positions: list<role-position>) -> result<_, host-error>;
+}
+
+/// Voice moderation (`voice.moderate`, specification §8.12): `MUTE_MEMBERS`,
+/// `DEAFEN_MEMBERS` or `MOVE_MEMBERS` in the member's voice channel, and above the member in
+/// the hierarchy. `NOT_FOUND` when the member is in no voice channel.
+@since(version = 1.1.0)
+interface voice-moderation {
+    use types.{id, host-error};
+
+    /// Server-mutes (`true`) or unmutes the member (`MUTE_MEMBERS`).
+    mute: func(member-id: id, muted: bool) -> result<_, host-error>;
+    /// Server-deafens (`true`) or undeafens the member (`DEAFEN_MEMBERS`).
+    deafen: func(member-id: id, deafened: bool) -> result<_, host-error>;
+    /// Moves the member to voice channel `channel-id` (`MOVE_MEMBERS` in both channels; the
+    /// member needs `CONNECT` there).
+    move: func(member-id: id, channel-id: id) -> result<_, host-error>;
+    /// Disconnects the member from voice (`MOVE_MEMBERS`).
+    disconnect: func(member-id: id) -> result<_, host-error>;
+}
+
+/// AutoMod rules (specification §8.17): `MANAGE_COMMUNITY`. At most 10 rules. Alerts reach
+/// bots as the event `other("automod.alert", json)` (group `automod`); without
+/// `message_content` its `matched` text is empty.
+@since(version = 1.1.0)
+interface automod {
+    use types.{id, host-error, timestamp};
+
+    /// Words in a text: `word`, `word*`, `*word`, `*word*`; regular
+    /// expressions in the host's linear-time dialect; `allow` excuses a match.
+    record keyword-trigger { keywords: list<string>, regex: list<string>, allow: list<string> }
+    /// Links: every link when `domains` is empty, else links to these domains and their
+    /// subdomains; never those to an `allow` domain. Lower-case names.
+    record links-trigger { domains: list<string>, allow: list<string> }
+
+    /// What a rule looks for.
+    variant automod-trigger {
+        /// Words in a message's text.
+        keyword(keyword-trigger),
+        /// More than this many (1-50) unique members and roles mentioned in one message.
+        mention-spam(u32),
+        /// Links in a message.
+        links(links-trigger),
+        /// A member's display name or custom status text.
+        member-profile(keyword-trigger),
+    }
+
+    /// What the host does on a match: 1-3, each kind at most once.
+    variant automod-action {
+        /// Refuses the message (or the name or status change), telling the member this text
+        /// (at most 150 characters; `none`: a generic one).
+        block(option<string>),
+        /// Posts `automod.alert` in this text channel.
+        alert(id),
+        /// Times the member out for this many seconds (1 s to 28 days).
+        timeout(u64),
+    }
+
+    record automod-rule {
+        rule-id: id,
+        /// 1-100 characters.
+        name: string,
+        /// A disabled rule is kept but never checked.
+        enabled: bool,
+        trigger: automod-trigger,
+        actions: list<automod-action>,
+        /// Members holding any of these roles are not checked.
+        exempt-roles: list<id>,
+        /// Messages in these channels, or channels of these categories, are not checked.
+        exempt-channels: list<id>,
+        creator-id: id,
+        created-at: timestamp,
+        updated-at: timestamp,
+    }
+
+    record new-automod-rule {
+        name: string,
+        enabled: bool,
+        trigger: automod-trigger,
+        actions: list<automod-action>,
+        exempt-roles: list<id>,
+        exempt-channels: list<id>,
+    }
+
+    /// What `automod.rules.update` changes; `none` leaves a field as it is. The trigger keeps
+    /// its kind.
+    record automod-rule-edit {
+        name: option<string>,
+        enabled: option<bool>,
+        trigger: option<automod-trigger>,
+        actions: option<list<automod-action>>,
+        exempt-roles: option<list<id>>,
+        exempt-channels: option<list<id>>,
+    }
+
+    /// `automod.rules.list`.
+    %list: func() -> result<list<automod-rule>, host-error>;
+    /// `automod.rules.create`.
+    create: func(rule: new-automod-rule) -> result<automod-rule, host-error>;
+    /// `automod.rules.update`.
+    edit: func(rule-id: id, edit: automod-rule-edit) -> result<automod-rule, host-error>;
+    /// `automod.rules.delete`.
+    delete: func(rule-id: id) -> result<_, host-error>;
+}
+
+/// Invitations (specification §8.6): `CREATE_INVITES` to create; `MANAGE_INVITES` to list
+/// every invitation, read its uses, or revoke another member's. The `invite-used` event
+/// says which invitation a new member came through (group `invites`).
+@since(version = 1.1.0)
+interface invites {
+    use types.{id, host-error, timestamp};
+
+    record new-invite {
+        /// The channel it opens on.
+        channel-id: option<id>,
+        /// `none`: unlimited.
+        max-uses: option<u32>,
+        /// Seconds until it expires; `none`: never.
+        max-age-s: option<u64>,
+    }
+
+    /// A new invitation. `link` is the credential that lets people join: post it only where
+    /// the bot means to, never in logs.
+    record created-invite {
+        invite-id: id,
+        link: string,
+        max-uses: option<u32>,
+        expires-at: option<timestamp>,
+    }
+
+    record invite-details {
+        invite-id: id,
+        creator-id: id,
+        /// Redemptions so far (pending requests count).
+        uses: u32,
+        /// `none`: unlimited.
+        max-uses: option<u32>,
+        expires-at: option<timestamp>,
+        channel-id: option<id>,
+        /// Joins through it wait for approval.
+        requires-approval: bool,
+    }
+
+    /// A member admitted through an invitation.
+    record invite-member {
+        member-id: id,
+        joined-at: timestamp,
+        /// `pending`, `active`, `suspended`, ...
+        state: string,
+    }
+
+    /// `invite.create`.
+    create: func(invite: new-invite) -> result<created-invite, host-error>;
+    /// `invite.list`: up to `limit` (1-100) after `after`, in id order (no links).
+    %list: func(after: option<id>, limit: u32) -> result<list<invite-details>, host-error>;
+    /// `invite.revoke`.
+    revoke: func(invite-id: id) -> result<_, host-error>;
+    /// `invite.uses`: who joined through `invite-id`, up to `limit` (1-100) after `after`.
+    uses: func(invite-id: id, after: option<id>, limit: u32) -> result<list<invite-member>, host-error>;
+}
+
+/// Attachment bytes (`attachment.download`, specification §8.5): only of a message the bot
+/// may read under the history rules, and, without `message_content`, only of one that
+/// concerns it (its own, one naming it or replying to it, or in a DM with it); `NOT_FOUND`
+/// otherwise. The host serves the copy it keeps; a relay-only file it does not keep is
+/// `UNSUPPORTED` (detail `relay_only`). The copy is the one the host checked against the
+/// attachment's size and SHA3-256 when it received it.
+@since(version = 1.1.0)
+interface attachments {
+    use types.{id, host-error};
+
+    /// The whole file, up to 16 MiB (`PAYLOAD_TOO_LARGE` beyond: use `read`).
+    download: func(channel-id: id, attachment-id: id) -> result<list<u8>, host-error>;
+    /// `length` (1 to 4 MiB) bytes from `offset`; fewer at the end, none past it.
+    read: func(channel-id: id, attachment-id: id, offset: u64, length: u32) -> result<list<u8>, host-error>;
+}
+
+/// Reactions of others (specification §8.5).
+@since(version = 1.1.0)
+interface reactions {
+    use types.{id, host-error};
+
+    /// `reaction.list` (`VIEW_CHANNEL` + `READ_MESSAGE_HISTORY`): the members who reacted with
+    /// `emoji`, in id order after `after`, up to `limit` (1-100).
+    %list: func(channel-id: id, message-id: id, emoji: string, after: option<id>, limit: u32) -> result<list<id>, host-error>;
+    /// `reaction.remove` of member `member-id`'s reaction (`MANAGE_MESSAGES`, never the
+    /// owner's).
+    remove: func(channel-id: id, message-id: id, emoji: string, member-id: id) -> result<_, host-error>;
+    /// `reaction.clear` (`MANAGE_MESSAGES`): every reaction on the message, or every one with
+    /// `emoji`. Each goes as a `reaction-removed` event.
+    clear: func(channel-id: id, message-id: id, emoji: option<string>) -> result<_, host-error>;
+}
+
+/// Message search (`message.search`, specification §8.5), with a member's visibility rules:
+/// only channels the bot may read, under their history rules. Needs `message_content`
+/// (`NOT_GRANTED` otherwise): a match reveals text.
+@since(version = 1.1.0)
+interface search {
+    use types.{id, host-error, message, timestamp};
+
+    record search-query {
+        /// Up to 256 characters: words, `"phrases"` and `prefix*`.
+        content: option<string>,
+        /// Written by one of these members.
+        author-ids: list<id>,
+        /// Naming one of these members.
+        mentions: list<id>,
+        /// Carrying every one of: `link`, `embed`, `file`, `image`, `video`, `sound`,
+        /// `sticker`.
+        has: list<string>,
+        /// In one of these channels; empty: every channel the bot may read.
+        channel-ids: list<id>,
+        /// `member` (a person) or `bot`.
+        author-type: option<string>,
+        /// Sent before this time (exclusive).
+        before: option<timestamp>,
+        /// Sent after this time (exclusive).
+        after: option<timestamp>,
+        /// `newest` (the default), `oldest` or `relevance`.
+        sort: option<string>,
+        /// 1-25; `none`: 25.
+        limit: option<u32>,
+        /// A previous page's `next`, with the same query.
+        cursor: option<string>,
+    }
+
+    record search-page {
+        messages: list<message>,
+        /// Matches in all (counted up to the host's cap).
+        total: u32,
+        /// `total` stopped at the cap.
+        total-capped: bool,
+        /// The cursor of the next page; `none` at the end.
+        next: option<string>,
+    }
+
+    /// `message.search`.
+    messages: func(query: search-query) -> result<search-page, host-error>;
+}
+
+/// The community itself (specification §8.1).
+@since(version = 1.1.0)
+interface community-settings {
+    use types.{id, host-error};
+
+    record community-info {
+        community-id: id,
+        /// From the community's signed descriptor.
+        name: string,
+        description: option<string>,
+        /// The icon's SHA3-256 (base64url), when it has one.
+        icon: option<string>,
+        languages: list<string>,
+        categories: list<string>,
+        rules: list<string>,
+        owner-id: id,
+        /// Admitted members.
+        member-count: u32,
+        system-channel-id: option<id>,
+        default-slowmode-s: u32,
+        /// What happens to a post when a review bot fails: `open` (published) or `closed`
+        /// (refused).
+        review-failure: string,
+    }
+
+    /// What `community.update` changes; `none` leaves a field as it is. The name,
+    /// description and icon are the owner's signed descriptor, and `review-failure` is the
+    /// owner's alone: no bot changes them.
+    record community-edit {
+        /// `some(none)` clears it.
+        system-channel-id: option<option<id>>,
+        /// 0-21 600.
+        default-slowmode-s: option<u32>,
+    }
+
+    /// `community.get`.
+    get: func() -> result<community-info, host-error>;
+    /// `community.update` (`MANAGE_COMMUNITY`); the community as it is now.
+    edit: func(edit: community-edit) -> result<community-info, host-error>;
+}
+
+/// Effective permissions (`member.permissions`, permissions §3), computed by the host with
+/// roles, overrides, timeouts and lockdowns, as the permission engine checks them.
+@since(version = 1.1.0)
+interface access {
+    use types.{id, host-error, permissions};
+
+    /// Member `member-id`'s permissions in channel `channel-id` (a channel the bot can see,
+    /// `NOT_FOUND` otherwise), or community-wide with `none`. Capability `members`.
+    permissions-of: func(member-id: id, channel-id: option<id>) -> result<permissions, host-error>;
+    /// The bot's own.
+    my-permissions: func(channel-id: option<id>) -> result<permissions, host-error>;
+}
+
+/// Members' presence (`presence.list`, specification §10.5). Capability `presence`.
+/// Changes arrive as `presence-updated` events.
+@since(version = 1.1.0)
+interface presences {
+    use types.{id, host-error, presence};
+
+    /// Member `member-id`'s presence (`offline` when the host has none).
+    get: func(member-id: id) -> result<presence, host-error>;
+    /// Every member's presence the host has, offline members left out.
+    %list: func() -> result<list<presence>, host-error>;
+}
+
+/// Custom emoji and stickers (specification §8.16): `MANAGE_EXPRESSIONS` to change them.
+@since(version = 1.1.0)
+interface expressions {
+    use types.{id, host-error, timestamp};
+
+    enum expression-kind { emoji, sticker }
+
+    record expression {
+        expression-id: id,
+        kind: expression-kind,
+        /// An emoji's `[a-z0-9_]` name, or a sticker's.
+        name: string,
+        animated: bool,
+        /// `image/png`, `image/gif` or `image/webp`.
+        mime: string,
+        size: u64,
+        width: u32,
+        height: u32,
+        /// Stickers only.
+        description: option<string>,
+        /// Stickers only: a related Unicode emoji.
+        tag: option<string>,
+        created-at: timestamp,
+    }
+
+    record new-expression {
+        kind: expression-kind,
+        /// An emoji: `[a-z0-9_]`, 2-32. A sticker: 2-32 characters.
+        name: string,
+        /// `image/png` (APNG included), `image/gif` or `image/webp`; the bytes must be that.
+        mime: string,
+        /// The image, within the host's size cap for the kind.
+        image: list<u8>,
+        /// Stickers only: 1-100 characters.
+        description: option<string>,
+        /// Stickers only: one Unicode emoji.
+        tag: option<string>,
+    }
+
+    /// What `expression.update` changes; `none` leaves a field as it is.
+    record expression-edit {
+        name: option<string>,
+        /// A sticker's; `some(none)` removes it.
+        description: option<option<string>>,
+        /// A sticker's; `some(none)` removes it.
+        tag: option<option<string>>,
+    }
+
+    /// The community's emoji and stickers.
+    %list: func() -> result<list<expression>, host-error>;
+    /// `expression.upload` of the image, then `expression.create`.
+    create: func(expression: new-expression) -> result<expression, host-error>;
+    /// `expression.update`.
+    edit: func(expression-id: id, edit: expression-edit) -> result<expression, host-error>;
+    /// `expression.delete`.
+    delete: func(expression-id: id) -> result<_, host-error>;
+}
+
+/// The members an event names, as the host knew them when it handed the event over: a
+/// message's author (`message-created`, `message-updated`) and a reaction's member
+/// (`reaction-added`, `reaction-removed`). The SDKs keep them in their member cache, so a bot
+/// tells people from bots, shows names and checks roles without asking the host. A summary is
+/// what every member sees beside a message, so it needs no capability.
+///
+/// An export, not an import, and only in the world `bot-sdk`: a host that knows it (1.2.0 and
+/// newer) calls this `on-event` instead of the world's when the bot exports it, for every
+/// event (most name no member: the list is empty); an older host never looks for it and calls
+/// the world's. Exporting it changes no bot's minimum world, which comes from its imports.
+@since(version = 1.2.0)
+interface event-members {
+    use types.{event, id};
+
+    /// A member as an event names it.
+    record member-summary {
+        member-id: id,
+        /// Present only for bots.
+        bot-id: option<id>,
+        display-name: string,
+        /// The roles it holds (`@everyone` left out).
+        role-ids: list<id>,
+    }
+
+    /// A subscribed event, as the world's `on-event`, with the members it names.
+    on-event: func(event: event, members: list<member-summary>);
+}
+
+/// A Zaun bot. The host calls one export at a time.
+@since(version = 1.0.0)
+world bot {
+    import messages;
+    import interactions;
+    import commands;
+    import dms;
+    import community;
+    import channels;
+    import storage;
+    import http;
+    import timers;
+    import voice;
+    import audio;
+    import log;
+    import presence;
+    import audit;
+    @since(version = 1.1.0)
+    import roles;
+    @since(version = 1.1.0)
+    import voice-moderation;
+    @since(version = 1.1.0)
+    import automod;
+    @since(version = 1.1.0)
+    import invites;
+    @since(version = 1.1.0)
+    import attachments;
+    @since(version = 1.1.0)
+    import reactions;
+    @since(version = 1.1.0)
+    import search;
+    @since(version = 1.1.0)
+    import community-settings;
+    @since(version = 1.1.0)
+    import access;
+    @since(version = 1.1.0)
+    import presences;
+    @since(version = 1.1.0)
+    import expressions;
+
+    use types.{event, interaction, choice, registration, review-item, verdict};
+    use voice.{voice-event};
+
+    /// Called once per instance start with the bot's configuration: the keys its manifest
+    /// declares in `[config]`, each with the owner's value or else the declared default (keys
+    /// with neither are left out). Secret values are passed like any other.
+    export init: func(config: list<tuple<string, string>>) -> registration;
+    /// The owner changed the configuration while the bot runs: every value again, as for
+    /// `init`. The instance is not restarted and its commands stay registered.
+    export on-config-change: func(config: list<tuple<string, string>>);
+    /// A subscribed event (§9.2).
+    export on-event: func(event: event);
+    /// An application command, component click or modal submit.
+    export on-interaction: func(interaction: interaction);
+    /// Autocomplete: return up to 25 choices for the focused option.
+    export on-autocomplete: func(interaction: interaction) -> list<choice>;
+    /// A timer fired.
+    export on-timer: func(id: u64, tag: string);
+    /// Something happened in the bot's voice stay or player.
+    export on-voice-event: func(event: voice-event);
+    /// A member's post or edit, held until this bot (and every other review bot, in install
+    /// order) decides. Called only for a bot granted the `review` capability, for messages
+    /// in channels it can view; not for bots' messages or direct messages. Answer quickly:
+    /// the sender waits, and a bot that runs past the host's review timeout (3 s by
+    /// default) is skipped or blocks, as the community's `review_failure` says. Bots built
+    /// without this export (0.1.0-0.3.0) cannot hold `review`.
+    export on-review: func(item: review-item) -> verdict;
+}
+
+/// The world the SDKs build: `bot`, and the exports a host calls only when a bot has them
+/// (an older host ignores them). Hosts bind `bot`, whose exports every 1.x bot has.
+@since(version = 1.2.0)
+world bot-sdk {
+    include bot;
+    @since(version = 1.2.0)
+    export event-members;
+}
