@@ -78,7 +78,8 @@ impl Sim {
         };
         let budget = config.text_budget;
         let clock = Arc::new(ManualClock::new(T0));
-        let engine = Engine::open(&db_path, key.clone(), config.clone(), clock.clone())?;
+        let mut engine = Engine::open(&db_path, key.clone(), config.clone(), clock.clone())?;
+        bench_standing(&mut engine);
         Ok(Self {
             engine,
             clock,
@@ -150,6 +151,7 @@ impl Sim {
         )?;
         let ns = sw.ns();
         self.engine = reopened;
+        bench_standing(&mut self.engine);
         Ok(ns)
     }
 
@@ -201,4 +203,20 @@ impl Sim {
 fn size(effects: &Effects) -> (u64, u64) {
     let bytes = effects.send.iter().map(|o| o.text.len() as u64).sum();
     (effects.send.len() as u64, bytes)
+}
+
+/// Every member's budgets at their plain size and raids off: the simulation admits a thousand
+/// members in seconds (a raid, to the host) and posts from one of them every second. The
+/// benchmark measures the engine's speed under the default budgets, not the abuse policy
+/// (the engine's `ratelimit_*` tests cover that).
+fn bench_standing(engine: &mut Engine) {
+    let cfg = engine.abuse_config();
+    engine.set_abuse_config(zaun_community_engine::AbuseConfig {
+        new_pct: 100,
+        raid_new_pct: 100,
+        trusted_pct: 100,
+        owner_pct: 100,
+        raid_joins: 0,
+        ..cfg
+    });
 }
