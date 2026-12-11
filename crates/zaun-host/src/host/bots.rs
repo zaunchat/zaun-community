@@ -47,6 +47,11 @@ pub(super) fn start_bots(
         review_timeout_ms: config.bots.review_timeout_ms,
         crashed: Box::new(move |bot| drop(crash_tx.send(AdminJob::Crashed(bot)))),
         log_entries: crate::bots::log_sender(logs_tx),
+        budgets: crate::bots::convert::BotBudgets {
+            http_per_minute: config.bots.http_requests_per_minute,
+            storage_writes_per_minute: config.bots.storage_writes_per_minute,
+            boost_pct: config.limits.abuse.bot_boost_pct,
+        },
     };
     let bots = crate::bots::Bots::start(setup, log)?;
     drop(admin.send(AdminJob::LoadHosted));

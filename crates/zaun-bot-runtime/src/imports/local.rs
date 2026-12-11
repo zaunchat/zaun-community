@@ -11,6 +11,7 @@ use crate::bindings::zaun::bot::{storage, timers};
 use crate::http::{HttpError as E, Request as Req, fetch};
 use crate::kv::{KvError, LIST_MAX};
 use crate::link::{host_error, not_granted};
+use crate::pace::wait_ms;
 use crate::report::LogLevel;
 use crate::state::TimerCmd;
 
@@ -26,12 +27,58 @@ fn kv_error(e: KvError) -> HostError {
     }
 }
 
+/// The `reason` a spent runtime budget gives the bot (as the engine's per-bot budgets do).
+const BOT_BUDGET: &str = "bot_budget";
+
 impl State {
     fn kv(&mut self) -> Result<&mut crate::kv::Kv, HostError> {
         if self.kv.is_none() {
             return Err(self.refuse("storage"));
         }
         self.kv.as_mut().ok_or_else(|| not_granted("storage"))
+    }
+
+    /// A storage write: the store, once one token of the write budget is taken.
+    fn kv_write(&mut self) -> Result<&mut crate::kv::Kv, HostError> {
+        self.kv()?;
+        let per = self.pace_limits.1;
+        if let Err(wait) = self.pace(|p| &mut p.writes, per) {
+            let ms = wait_ms(wait);
+            self.log.limited(&format!(
+                "storage writes: more than {per} a minute; retry after {ms} ms"
+            ));
+            return Err(HostError {
+                code: "RATE_LIMITED".to_owned(),
+                detail: Some(BOT_BUDGET.to_owned()),
+                retry_after_ms: Some(ms),
+            });
+        }
+        self.kv()
+    }
+
+    /// One token of the budget `which` picks, at `per` a minute.
+    fn pace(
+        &self,
+        which: impl FnOnce(&mut crate::pace::Paces) -> &mut crate::pace::Pace,
+        per: u32,
+    ) -> Result<(), Duration> {
+        let now = crate::clock::now();
+        match self.paces.lock() {
+            Ok(mut p) => which(&mut p).take(per, now),
+            Err(_) => Ok(()),
+        }
+    }
+
+    /// One HTTP request from the bot's budget; past it, a `transport` error naming the wait
+    /// (the `http-error` variant has no rate case).
+    fn http_budget(&self) -> Result<(), HttpError> {
+        let per = self.pace_limits.0;
+        self.pace(|p| &mut p.http, per).map_err(|wait| {
+            let ms = wait_ms(wait);
+            let what = format!("http: more than {per} requests a minute; retry after {ms} ms");
+            self.log.limited(&what);
+            HttpError::Transport(format!("rate limited ({BOT_BUDGET}): retry after {ms} ms"))
+        })
     }
 }
 
@@ -41,11 +88,11 @@ impl storage::Host for State {
     }
 
     fn set(&mut self, key: String, value: Vec<u8>) -> Result<(), HostError> {
-        self.kv()?.set(&key, &value).map_err(kv_error)
+        self.kv_write()?.set(&key, &value).map_err(kv_error)
     }
 
     fn delete(&mut self, key: String) -> Result<(), HostError> {
-        self.kv()?.delete(&key).map_err(kv_error)
+        self.kv_write()?.delete(&key).map_err(kv_error)
     }
 
     fn list_keys(
@@ -60,7 +107,7 @@ impl storage::Host for State {
     }
 
     fn increment(&mut self, key: String, by: i64) -> Result<i64, HostError> {
-        self.kv()?.increment(&key, by).map_err(kv_error)
+        self.kv_write()?.increment(&key, by).map_err(kv_error)
     }
 
     fn compare_and_set(
@@ -69,13 +116,13 @@ impl storage::Host for State {
         expected: Option<Vec<u8>>,
         new: Option<Vec<u8>>,
     ) -> Result<bool, HostError> {
-        self.kv()?
+        self.kv_write()?
             .compare_and_set(&key, expected.as_deref(), new.as_deref())
             .map_err(kv_error)
     }
 
     fn set_expiring(&mut self, key: String, value: Vec<u8>, ttl_ms: u64) -> Result<(), HostError> {
-        self.kv()?
+        self.kv_write()?
             .set_expiring(&key, &value, ttl_ms)
             .map_err(kv_error)
     }
@@ -112,6 +159,7 @@ impl State {
 
 impl http::Host for State {
     fn fetch(&mut self, req: Request) -> Result<Response, HttpError> {
+        self.http_budget()?;
         let config = Arc::clone(&self.http);
         let start = crate::clock::now();
         let answer = fetch(&config, &self.grants.capabilities, request(req));
@@ -127,6 +175,7 @@ impl http::Host for State {
     }
 
     fn fetch_stream(&mut self, req: Request) -> Result<ResponseHead, HttpError> {
+        self.http_budget()?;
         let config = Arc::clone(&self.http);
         let grants = Arc::clone(&self.grants);
         let start = crate::clock::now();

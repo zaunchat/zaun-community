@@ -55,6 +55,8 @@ pub(crate) struct Parts {
     pub(crate) world: World,
     /// When the export call (or the start) running now began; `None` while idle.
     pub(crate) busy: Busy,
+    /// The bot's HTTP and storage-write budgets, kept across restarts.
+    pub(crate) paces: crate::pace::SharedPaces,
 }
 
 /// When the bot's thread entered the call it is in, for [`Runtime::status`](crate::Runtime::status).
@@ -124,6 +126,11 @@ impl Instance {
             call_started: crate::clock::now(),
             waited: std::cell::Cell::default(),
             budget: None,
+            paces: Arc::clone(&parts.paces),
+            pace_limits: (
+                parts.limits.http_per_minute,
+                parts.limits.storage_writes_per_minute,
+            ),
         };
         let mut store = Store::new(parts.component.engine(), state);
         store.limiter(|s| &mut s.limits);

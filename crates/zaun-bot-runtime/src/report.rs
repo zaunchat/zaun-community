@@ -114,6 +114,14 @@ pub enum RuntimeReport {
         /// What it asked for, without guest data beyond the host name.
         what: String,
     },
+    /// The bot spent one of its runtime budgets (HTTP requests, storage writes per minute):
+    /// the call failed with a wait. Sent at most once per 10 s.
+    Limited {
+        /// The bot.
+        bot_id: String,
+        /// Which budget, and the wait the bot was given.
+        what: String,
+    },
     /// The bot spent its log budget (200 lines per 10 s); its lines are dropped until the
     /// window ends. Sent once per window.
     LogsDropped {

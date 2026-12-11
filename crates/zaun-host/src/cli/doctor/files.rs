@@ -40,20 +40,37 @@ pub(super) fn config(path: &Path, report: &mut Report) -> Option<FileConfig> {
     report.ok(
         "limits",
         format!(
-            "preset {}, {} rule(s) set by hand; duplicates {}, strikes {}, raid at {} joins",
+            "preset {}, {} rule(s) set by hand; duplicates {}, near duplicates {}, strikes {}, \
+             raid at {} joins, uploads in progress {}; bots {} % of the host, boosted {} %",
             l.preset,
             l.rules.len(),
             l.abuse.duplicates,
+            l.abuse.near_duplicates,
             l.abuse.strikes,
-            l.abuse.raid_joins
+            l.abuse.raid_joins,
+            l.abuse.uploads,
+            l.abuse.bots_host_pct,
+            l.abuse.bot_boost_pct,
         ),
     );
-    if l.abuse.duplicates == 0 || l.abuse.strikes == 0 || l.abuse.raid_joins == 0 {
+    let a = &l.abuse;
+    if a.duplicates == 0
+        || a.near_duplicates == 0
+        || a.strikes == 0
+        || a.raid_joins == 0
+        || a.uploads == 0
+    {
         report.warn(
             "limits",
-            "a defence is off (duplicates, strikes or raid_joins = 0): floods meet only the \
-             plain budgets"
+            "a defence is off (duplicates, near_duplicates, strikes, raid_joins or \
+             uploads_in_progress = 0): floods meet only the plain budgets"
                 .to_owned(),
+        );
+    }
+    if a.bots_host_pct == 100 {
+        report.warn(
+            "limits",
+            "bots_host_pct = 100: bots together may take the whole host".to_owned(),
         );
     }
     if let Some(m) = std::fs::metadata(path).ok().as_ref().and_then(mode)

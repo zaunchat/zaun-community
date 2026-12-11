@@ -32,6 +32,8 @@ pub(in crate::config) struct RawBots {
     http_proxy: Option<String>,
     http_timeout_secs: u64,
     media_open_timeout_secs: u64,
+    http_requests_per_minute: u32,
+    storage_writes_per_minute: u32,
     install_policy: InstallPolicyName,
     trusted_publishers: Vec<String>,
     auto_update: AutoUpdate,
@@ -61,6 +63,8 @@ impl Default for RawBots {
             http_proxy: d.http_proxy,
             http_timeout_secs: d.http_timeout_secs,
             media_open_timeout_secs: d.media_open_timeout_secs,
+            http_requests_per_minute: d.http_requests_per_minute,
+            storage_writes_per_minute: d.storage_writes_per_minute,
             install_policy: d.install_policy,
             trusted_publishers: Vec::new(),
             auto_update: d.auto_update,
@@ -94,6 +98,18 @@ impl RawBots {
         }
         if !(1..=60).contains(&self.media_open_timeout_secs) {
             return Err(ConfigError::Range("bots.media_open_timeout_secs", "1..=60"));
+        }
+        if !(1..=6_000).contains(&self.http_requests_per_minute) {
+            return Err(ConfigError::Range(
+                "bots.http_requests_per_minute",
+                "1..=6000",
+            ));
+        }
+        if !(1..=60_000).contains(&self.storage_writes_per_minute) {
+            return Err(ConfigError::Range(
+                "bots.storage_writes_per_minute",
+                "1..=60000",
+            ));
         }
         if self.network_allow_list.len() > 256 {
             return Err(ConfigError::Range(
@@ -151,6 +167,8 @@ impl RawBots {
             http_proxy: self.http_proxy,
             http_timeout_secs: self.http_timeout_secs,
             media_open_timeout_secs: self.media_open_timeout_secs,
+            http_requests_per_minute: self.http_requests_per_minute,
+            storage_writes_per_minute: self.storage_writes_per_minute,
             install_policy: self.install_policy,
             trusted_publishers,
             auto_update: self.auto_update,

@@ -17,6 +17,10 @@ const HOUR_MS: u64 = 3_600_000;
 pub(super) struct RawLimits {
     preset: Option<String>,
     duplicates: Option<u8>,
+    near_duplicates: Option<u8>,
+    uploads_in_progress: Option<u8>,
+    bot_boost_pct: Option<u16>,
+    bots_host_pct: Option<u16>,
     strikes: Option<u8>,
     cooldown_s: Option<u64>,
     cooldown_max_s: Option<u64>,
@@ -85,6 +89,42 @@ impl RawLimits {
         let mut a = preset.abuse();
         if let Some(v) = range(self.duplicates, 0, 8, "limits.duplicates", "0..=8")? {
             a.duplicates = v;
+        }
+        if let Some(v) = range(
+            self.near_duplicates,
+            0,
+            16,
+            "limits.near_duplicates",
+            "0..=16",
+        )? {
+            a.near_duplicates = v;
+        }
+        if let Some(v) = range(
+            self.uploads_in_progress,
+            0,
+            64,
+            "limits.uploads_in_progress",
+            "0..=64",
+        )? {
+            a.uploads = v;
+        }
+        if let Some(v) = range(
+            self.bot_boost_pct,
+            100,
+            1_000,
+            "limits.bot_boost_pct",
+            "100..=1000",
+        )? {
+            a.bot_boost_pct = v;
+        }
+        if let Some(v) = range(
+            self.bots_host_pct,
+            5,
+            100,
+            "limits.bots_host_pct",
+            "5..=100",
+        )? {
+            a.bots_host_pct = v;
         }
         if let Some(v) = range(self.strikes, 0, 100, "limits.strikes", "0..=100")? {
             a.strikes = v;
@@ -185,7 +225,10 @@ mod tests {
         );
         let text = format!(
             "{base}[limits]\npreset = \"large\"\nduplicates = 2\nshed_at_pct = 90\n\
-             [limits.rules]\n\"member.messages\" = [60, 60]\n\"host.connections\" = [100, 2]\n"
+             near_duplicates = 6\nuploads_in_progress = 2\nbot_boost_pct = 300\n\
+             bots_host_pct = 40\n\
+             [limits.rules]\n\"member.messages\" = [60, 60]\n\"host.connections\" = [100, 2]\n\
+             \"bot.messages\" = [60, 3600]\n\"bots.commands\" = [500, 1]\n"
         );
         let l = FileConfig::parse(&text).unwrap().limits;
         assert_eq!(l.preset, "large");
@@ -194,8 +237,19 @@ mod tests {
             (2, 900, 120)
         );
         assert_eq!(
+            (
+                l.abuse.near_duplicates,
+                l.abuse.uploads,
+                l.abuse.bot_boost_pct,
+                l.abuse.bots_host_pct
+            ),
+            (6, 2, 300, 40)
+        );
+        assert_eq!(
             l.rules,
             vec![
+                ("bot.messages".into(), 60, 3_600_000),
+                ("bots.commands".into(), 500, 1_000),
                 ("host.connections".into(), 100, 2_000),
                 ("member.messages".into(), 60, 60_000)
             ]
@@ -208,6 +262,10 @@ mod tests {
         for bad in [
             "preset = \"huge\"",
             "duplicates = 9",
+            "near_duplicates = 17",
+            "uploads_in_progress = 65",
+            "bot_boost_pct = 50",
+            "bots_host_pct = 1",
             "new_member_pct = 5",
             "shed_at_pct = 20",
             "cooldown_s = 60\ncooldown_max_s = 30",
@@ -215,6 +273,7 @@ mod tests {
             "[limits.rules]\n\"member.nonsense\" = [1, 1]",
             "[limits.rules]\n\"member.messages\" = [0, 60]",
             "[limits.rules]\n\"member.messages\" = [10, 0]",
+            "[limits.rules]\n\"bot.nonsense\" = [1, 1]",
         ] {
             let e = FileConfig::parse(&format!("{base}{bad}\n"));
             assert!(e.is_err(), "{bad}");

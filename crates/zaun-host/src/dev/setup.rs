@@ -81,6 +81,7 @@ pub fn start<'a>(
         review_timeout_ms: zaun_community_protocol::limits::REVIEW_TIMEOUT_DEFAULT_MS,
         crashed: Box::new(move |bot| drop(crash_tx.send(AdminJob::Crashed(bot)))),
         log_entries: crate::bots::log_sender(admin.clone()),
+        budgets: crate::bots::convert::BotBudgets::default(),
     };
     let bots = Bots::start(setup, log)?;
     drop(admin.send(AdminJob::LoadHosted));

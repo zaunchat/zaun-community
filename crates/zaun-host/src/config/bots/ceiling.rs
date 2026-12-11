@@ -54,6 +54,12 @@ pub struct BotsConfig {
     /// headers, seconds (1-60, default 10), for the first request and every range re-open.
     /// The audio itself then flows at the server's pace.
     pub media_open_timeout_secs: u64,
+    /// HTTP requests one bot may make per minute, refilled evenly (1-6 000, default 120); a
+    /// bot the owner lets post faster (`BYPASS_SLOWMODE`) gets `[limits] bot_boost_pct` of it.
+    pub http_requests_per_minute: u32,
+    /// Storage writes one bot may make per minute, refilled evenly (1-60 000, default 600),
+    /// scaled alike.
+    pub storage_writes_per_minute: u32,
     /// Which packages may be installed and updated to.
     pub install_policy: InstallPolicyName,
     /// Publisher key ids `install_policy = "publishers"` lets in.
@@ -87,6 +93,8 @@ impl Default for BotsConfig {
             http_proxy: None,
             http_timeout_secs: 10,
             media_open_timeout_secs: 10,
+            http_requests_per_minute: zaun_bot_runtime::limits::HTTP_PER_MINUTE,
+            storage_writes_per_minute: zaun_bot_runtime::limits::STORAGE_WRITES_PER_MINUTE,
             install_policy: InstallPolicyName::Any,
             trusted_publishers: Vec::new(),
             auto_update: AutoUpdate::Off,

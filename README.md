@@ -229,15 +229,23 @@ links or mentions and more at the host when many members are online; uploads als
   opening history or uploading a few files stay far below every limit. New members (a day, no
   role) get half the message and reaction budget; members of a month, moderators and bots twice
   it; the owner four times, and nothing locks the owner out of moderation.
-- **Abuse slows down by itself:** the fifth copy of a message in a minute waits; a client that
+- **Abuse slows down by itself:** the fifth copy of a message in a minute waits, and so does
+  the ninth message of one shape ("spam 1", "spam 2", "buy now 37"; never plain numbers, long
+  messages or code); a member has at most a few kept uploads in progress at once; a client that
   keeps sending before its `retry_after_ms` cools down (15 s, then 1 min, 4 min, 15 min); a
   join flood tells the moderators (`safety.alert`, suggesting a lockdown) and slows the new
   arrivals; guessing invitations, churning connections and hello floods are paced before
   anything is stored.
+- **Bots have budgets of their own:** beyond its member budget, each bot gets about one post,
+  one edit and one reaction a second over an hour, 120 HTTP requests and 600 storage writes a
+  minute, and all bots together a quarter of the host, so a looping bot never starves members.
+  Giving a bot's role Bypass slowmode lets it go four times faster. Refusals tell the bot how
+  long to wait and land in its log.
 - **Under load** the host drops typing and presence first, then makes bulk reads (history,
   search, sync) from non-moderators wait, so messages and moderation keep flowing.
 - **Every refusal says how long to wait** (`RATE_LIMITED` with `retry_after_ms`, `scope` and,
-  when it applies, `reason`: `duplicate`, `cooldown` or `overload`). Clients wait and send
+  when it applies, `reason`: `duplicate`, `cooldown`, `overload`, `concurrent` or
+  `bot_budget`). Clients wait and send
   what was queued; nothing is dropped silently.
 - **Tuning:** `[limits]` in `zaun-host.toml` picks a preset (`small`, `default`, `large`,
   `strict`), the abuse settings and single rules (see `deploy/zaun-host.example.toml`);

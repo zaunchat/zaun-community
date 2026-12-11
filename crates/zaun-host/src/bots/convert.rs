@@ -29,10 +29,55 @@ pub(super) fn grants(load: &BotLoad) -> Grants {
 /// 10 s ceiling, the runtime's own 30 s.
 const WALL_PAST_FETCH_MS: u64 = 20_000;
 
+/// A bot's runtime budgets (`[bots] http_requests_per_minute`, `storage_writes_per_minute`)
+/// and the share a bot the owner lets post faster gets of them (`[limits] bot_boost_pct`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BotBudgets {
+    /// HTTP requests per minute.
+    pub http_per_minute: u32,
+    /// Storage writes per minute.
+    pub storage_writes_per_minute: u32,
+    /// Percent of both for a bot whose role holds `BYPASS_SLOWMODE` (or `ADMINISTRATOR`).
+    pub boost_pct: u16,
+}
+
+impl Default for BotBudgets {
+    fn default() -> Self {
+        Self {
+            http_per_minute: zaun_bot_runtime::limits::HTTP_PER_MINUTE,
+            storage_writes_per_minute: zaun_bot_runtime::limits::STORAGE_WRITES_PER_MINUTE,
+            boost_pct: zaun_community_engine::AbuseConfig::default().bot_boost_pct,
+        }
+    }
+}
+
+/// Whether the owner (or a bot manager) let the bot of `load` post faster: its managed role
+/// holds `BYPASS_SLOWMODE`, or `ADMINISTRATOR`. The engine scales its per-bot budgets alike.
+fn boosted(load: &BotLoad) -> bool {
+    use zaun_community_protocol::bits::Permissions as P;
+    load.grants
+        .permissions
+        .intersects(P::BYPASS_SLOWMODE | P::ADMINISTRATOR)
+}
+
+/// `n` scaled to `pct` percent, at least 1.
+fn scaled(n: u32, pct: u16) -> u32 {
+    let v = u64::from(n) * u64::from(pct) / 100;
+    u32::try_from(v).unwrap_or(u32::MAX).max(1)
+}
+
 /// The runtime's limits for `load`. A call's wall time covers at least one fetch that takes
-/// the whole `http_timeout` (`[bots] http_timeout_secs`), and 20 s besides.
-pub(super) fn limits(load: &BotLoad, http_timeout: Duration) -> Limits {
+/// the whole `http_timeout` (`[bots] http_timeout_secs`), and 20 s besides. Its HTTP and
+/// storage-write budgets are `budgets`, scaled up for a bot the owner lets post faster.
+pub(super) fn limits(load: &BotLoad, http_timeout: Duration, budgets: BotBudgets) -> Limits {
     let mut limits = Limits::default();
+    let pct = if boosted(load) {
+        budgets.boost_pct
+    } else {
+        100
+    };
+    limits.http_per_minute = scaled(budgets.http_per_minute, pct);
+    limits.storage_writes_per_minute = scaled(budgets.storage_writes_per_minute, pct);
     limits.wall_ms_per_call = wall_ms(limits.wall_ms_per_call, http_timeout);
     if let Some(m) = load.limits.memory_bytes {
         limits.memory_bytes = usize::try_from(m).unwrap_or(limits.memory_bytes);
@@ -125,7 +170,7 @@ mod tests {
 
     use zaun_bot_runtime::Limits;
 
-    use super::wall_ms;
+    use super::{BotBudgets, scaled, wall_ms};
 
     #[test]
     fn a_raised_fetch_ceiling_raises_the_wall_time_and_the_default_keeps_it() {
@@ -134,5 +179,14 @@ mod tests {
         assert_eq!(d, 30_000);
         assert_eq!(wall_ms(d, Duration::from_secs(1)), d);
         assert_eq!(wall_ms(d, Duration::from_secs(120)), 140_000);
+    }
+
+    #[test]
+    fn budgets_default_to_the_runtimes_and_scale_up_never_to_zero() {
+        let b = BotBudgets::default();
+        assert_eq!((b.http_per_minute, b.storage_writes_per_minute), (120, 600));
+        assert_eq!(b.boost_pct, 400);
+        assert_eq!(scaled(120, 400), 480);
+        assert_eq!(scaled(1, 10), 1);
     }
 }

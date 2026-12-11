@@ -445,6 +445,7 @@ impl Start {
             config: self.config,
             world,
             busy: self.busy,
+            paces: crate::pace::SharedPaces::default(),
         })
     }
 }

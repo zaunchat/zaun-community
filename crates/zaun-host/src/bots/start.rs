@@ -64,6 +64,8 @@ pub struct BotsSetup {
     /// Where log entries go for `bot.logs`: the engine's admin queue, never waiting. A full
     /// queue hands them back, and the bridge tries again on its next timer.
     pub log_entries: LogSender,
+    /// Each bot's HTTP and storage-write budgets.
+    pub budgets: crate::bots::convert::BotBudgets,
 }
 
 impl Bots {

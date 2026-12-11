@@ -65,6 +65,12 @@ fn log_line(report: &RuntimeReport, now: u64) -> Option<LogLine> {
             Some(LogKind::Refused),
             format!("refused: {what}"),
         ),
+        RuntimeReport::Limited { bot_id, what } => (
+            bot_id,
+            LogLevel::Warn,
+            Some(LogKind::RateLimited),
+            format!("rate limited: {what}"),
+        ),
         RuntimeReport::Note { bot_id, line } => {
             (bot_id, LogLevel::Warn, Some(LogKind::Note), line.clone())
         }
@@ -241,6 +247,13 @@ mod tests {
         );
         assert_eq!(
             kind(RuntimeReport::LogsDropped { bot_id: id.clone() }),
+            Some(LogKind::RateLimited)
+        );
+        assert_eq!(
+            kind(RuntimeReport::Limited {
+                bot_id: id.clone(),
+                what: "http: more than 120 requests a minute; retry after 500 ms".into()
+            }),
             Some(LogKind::RateLimited)
         );
         assert_eq!(

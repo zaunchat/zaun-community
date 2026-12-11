@@ -106,6 +106,7 @@ fn start_bots(
         crashed: Box::new(|_| {}),
         // As `host/bots.rs` wires it: entries reach the engine for `bot.logs`.
         log_entries: crate::bots::log_sender(logs_tx),
+        budgets: crate::bots::convert::BotBudgets::default(),
     };
     let bots = Bots::start(setup, Logger::new(Level::Off)).unwrap();
     pipeline

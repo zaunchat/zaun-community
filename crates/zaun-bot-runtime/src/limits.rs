@@ -23,6 +23,12 @@ pub struct Limits {
     pub storage_bytes: u64,
     /// Inputs waiting for the bot; beyond it `deliver` reports the bot busy.
     pub queue_len: usize,
+    /// HTTP requests (`fetch`, `fetch-stream`) per minute, refilled evenly (default 120);
+    /// past it a request fails at once with a `transport` error that says how long to wait.
+    pub http_per_minute: u32,
+    /// Storage writes per minute, refilled evenly (default 600); past it a write fails with
+    /// `RATE_LIMITED` and `retry-after-ms`.
+    pub storage_writes_per_minute: u32,
 }
 
 impl Default for Limits {
@@ -33,9 +39,16 @@ impl Default for Limits {
             wall_ms_per_call: 30_000,
             storage_bytes: 0,
             queue_len: 256,
+            http_per_minute: HTTP_PER_MINUTE,
+            storage_writes_per_minute: STORAGE_WRITES_PER_MINUTE,
         }
     }
 }
+
+/// HTTP requests per minute a bot gets unless the host says otherwise.
+pub const HTTP_PER_MINUTE: u32 = 120;
+/// Storage writes per minute a bot gets unless the host says otherwise.
+pub const STORAGE_WRITES_PER_MINUTE: u32 = 600;
 
 /// Linear memories per bot: one, so `memory_bytes` bounds the bot's whole memory.
 pub const MEMORIES: usize = 1;
@@ -54,6 +67,10 @@ impl Limits {
             wall_ms_per_call: self.wall_ms_per_call.min(ceiling.wall_ms_per_call),
             storage_bytes: self.storage_bytes.min(ceiling.storage_bytes),
             queue_len: self.queue_len.min(ceiling.queue_len),
+            http_per_minute: self.http_per_minute.min(ceiling.http_per_minute),
+            storage_writes_per_minute: self
+                .storage_writes_per_minute
+                .min(ceiling.storage_writes_per_minute),
         }
     }
 
@@ -95,6 +112,8 @@ mod tests {
             wall_ms_per_call: 5,
             storage_bytes: 5,
             queue_len: 3,
+            http_per_minute: 7,
+            storage_writes_per_minute: 70,
         };
         let b = Limits {
             memory_bytes: 20,
@@ -102,6 +121,8 @@ mod tests {
             wall_ms_per_call: 9,
             storage_bytes: 1,
             queue_len: 9,
+            http_per_minute: 9,
+            storage_writes_per_minute: 50,
         };
         assert_eq!(
             a.min(b),
@@ -110,7 +131,9 @@ mod tests {
                 cpu_ms_per_call: 100,
                 wall_ms_per_call: 5,
                 storage_bytes: 1,
-                queue_len: 3
+                queue_len: 3,
+                http_per_minute: 7,
+                storage_writes_per_minute: 50,
             }
         );
     }

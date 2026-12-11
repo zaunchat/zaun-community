@@ -62,6 +62,14 @@ health_secs = 120           # auto: how long the new version has to come up (30-
 [limits]
 preset = "default"         # small (a small machine), default, large (big communities), strict
 # duplicates = 4           # copies of one message a member may post per minute, 0..=8 (0 = off)
+# near_duplicates = 8      # messages of one shape ("spam 1", "spam 2", "buy now 37") a member
+#                          # may post per minute, 0..=16 (0 = off); plain numbers (counting
+#                          # games), long messages, code blocks, moderators and bots never count
+# uploads_in_progress = 4  # kept uploads a member may have in progress at once, scaled by its
+#                          # standing (new 2, member 4, moderator or bot 8, owner 16), 0..=64
+# bot_boost_pct = 400      # a bot whose role holds BYPASS_SLOWMODE (the owner's say-so) gets
+#                          # this much of its own budgets, 100..=1000
+# bots_host_pct = 25       # all bots together: this share of each host-wide budget, 5..=100
 # strikes = 10             # requests sent before their retry_after_ms ran out, before a
 #                          # cooldown, 0..=100 (0 = off); clients that wait as told never get one
 # cooldown_s = 15          # the first cooldown; each next one is 4 times longer
@@ -76,6 +84,11 @@ preset = "default"         # small (a small machine), default, large (big commun
 # "member.messages" = [120, 60]
 # "member_bytes.attachments" = [4096, 3600]   # MiB a member may upload per hour
 # "host.connections" = [200, 4]               # new connections host-wide
+# "bot.messages" = [3600, 3600]               # one bot's posts, deletions and pins an hour
+# "bot_edits.messages" = [3600, 3600]         # one bot's edits an hour
+# "bot.reactions" = [3600, 3600]              # one bot's reactions an hour
+# "bot.commands" = [36000, 3600]              # one bot's commands an hour (acks are free)
+# "bots.messages" = [500, 1]                  # all bots together (default: bots_host_pct of host.*)
 
 [attachments]
 enabled = true
@@ -154,6 +167,11 @@ http_timeout_secs = 10      # longest one bot http.fetch may take (1-120); a bot
                             # slow proxy); a handler call then gets this plus 20 s
 media_open_timeout_secs = 10 # how long voice playback waits for a media URL's first response,
                             # and each range re-open on a seek (1-60); the audio then streams
+http_requests_per_minute = 120 # HTTP requests one bot may make a minute (1-6000); past it a
+                            # request fails at once saying how long to wait
+storage_writes_per_minute = 600 # storage writes one bot may make a minute (1-60000); past it
+                            # RATE_LIMITED with retry-after-ms. Both × [limits] bot_boost_pct
+                            # for a bot whose role holds BYPASS_SLOWMODE
 # Bot registries: signed catalogs to search, install and update from (`zaun-host bot search`,
 # `bot install APP_ID`). The host checks each catalog's signature with the key pinned here,
 # refuses an older or expired catalog, and checks every package's SHA3-256 and signature.

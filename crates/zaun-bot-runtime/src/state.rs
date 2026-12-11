@@ -31,6 +31,8 @@ pub(crate) struct LogSink {
     window: Option<(Instant, u32)>,
     /// When a refusal was last reported.
     refused_at: std::cell::Cell<Option<Instant>>,
+    /// When a spent runtime budget was last reported.
+    limited_at: std::cell::Cell<Option<Instant>>,
 }
 
 impl LogSink {
@@ -40,7 +42,25 @@ impl LogSink {
             reports,
             window: None,
             refused_at: std::cell::Cell::new(None),
+            limited_at: std::cell::Cell::new(None),
         }
+    }
+
+    /// Reports a spent runtime budget, at most once per [`REFUSAL_EVERY`].
+    pub(crate) fn limited(&self, what: &str) {
+        let now = crate::clock::now();
+        if self
+            .limited_at
+            .get()
+            .is_some_and(|at| now.duration_since(at) < REFUSAL_EVERY)
+        {
+            return;
+        }
+        self.limited_at.set(Some(now));
+        let _ = self.reports.try_send(RuntimeReport::Limited {
+            bot_id: self.bot_id.clone(),
+            what: what.to_owned(),
+        });
     }
 
     /// Reports a refused grant, at most once per [`REFUSAL_EVERY`].
@@ -156,6 +176,9 @@ pub(crate) struct State {
     pub(crate) waited: std::cell::Cell<Duration>,
     /// The current call's own time budget (`on-review`), within the bot's limits.
     pub(crate) budget: Option<Duration>,
+    /// The bot's HTTP and storage-write budgets (`pace.rs`), and their sizes per minute.
+    pub(crate) paces: crate::pace::SharedPaces,
+    pub(crate) pace_limits: (u32, u32),
 }
 
 impl State {

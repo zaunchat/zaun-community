@@ -28,6 +28,7 @@ mod instance;
 pub mod kv;
 pub mod limits;
 pub mod link;
+mod pace;
 mod prelude;
 mod report;
 mod runtime;
