@@ -38,6 +38,14 @@ pub const OWED_MAX: u32 = 8;
 /// catches up with `sync.resume`. The client acks within 2 s of an event frame; this leaves
 /// the rest for two relay trips through a slow tunnel and a timer of a hidden page.
 pub const ACK_OVERDUE_MS: u64 = 10_000;
+/// With `push.hold` (§10.5 "Holding pushes"): a push less than this long after the previous
+/// one finds the connection busy, and waits to go with what follows it.
+pub const BUSY_GAP_MS: u64 = 1_000;
+/// With `push.hold`: the first hold of a busy spell, ms; each further push in the spell holds
+/// this much longer, up to [`HOLD_MAX_MS`].
+pub const HOLD_MIN_MS: u64 = 200;
+/// With `push.hold`: the longest a push is held, ms.
+pub const HOLD_MAX_MS: u64 = 1_000;
 
 /// One event waiting to be framed for a member.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +56,9 @@ pub struct Queued {
     pub member_seq: Option<u64>,
     /// Its channel and `channel_seq`, for a channel-stream event.
     pub channel: Option<(ChannelId, u64)>,
+    /// Never held (`push.hold`, §10.5): voice, interactions and the end of a membership go
+    /// at once, and take what waits ahead of them along.
+    pub urgent: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -99,6 +110,16 @@ pub struct Flow {
     /// The welcome listed `ack.prompt`: [`OWED_MAX`] and [`ACK_OVERDUE_MS`] apply. Kept
     /// across [`Flow::start_session`] (a binding starts one after the hello said it).
     prompt: bool,
+    /// The welcome listed `push.hold`: a busy connection's pushes wait a moment to go
+    /// together ([`Flow::hold_until`]). Kept across [`Flow::start_session`].
+    hold: bool,
+    /// When the queued pushes go at the latest, while they are held.
+    held_until: Option<u64>,
+    /// When the last push frame went, and how many in a row went less than
+    /// [`BUSY_GAP_MS`] after the one before.
+    last_push: Option<(u64, u32)>,
+    /// When the member's last command came: its own events leave with the answer.
+    commanded_ms: Option<u64>,
 }
 
 impl Flow {
@@ -123,6 +144,10 @@ impl Flow {
             lost_hinted: false,
             typing_held: BTreeMap::new(),
             prompt: false,
+            hold: false,
+            held_until: None,
+            last_push: None,
+            commanded_ms: None,
         }
     }
 
@@ -131,15 +156,22 @@ impl Flow {
         self.prompt = prompt;
     }
 
+    /// Whether a busy connection's pushes may be held (`push.hold`), from its latest welcome.
+    pub const fn set_hold(&mut self, hold: bool) {
+        self.hold = hold;
+    }
+
     /// A new session (`session.hello`): nothing in flight, not stalled, active. The cursor
     /// still to be written survives it.
     pub fn start_session(&mut self, now: u64) {
         let (window, acked, persisted) = (self.window, self.acked_member, self.persisted);
-        let prompt = self.prompt;
+        let (prompt, hold, counts) = (self.prompt, self.hold, self.digest.counts);
         *self = Self::new(window);
         self.acked_member = acked;
         self.persisted = persisted;
         self.prompt = prompt;
+        self.hold = hold;
+        self.digest.counts = counts;
         self.stalled = false;
         self.last_active_ms = now;
         self.last_ack_ms = now;
@@ -149,6 +181,78 @@ impl Flow {
     pub const fn commanded(&mut self, now: u64) {
         self.last_active_ms = now;
         self.signals_unacked = 0;
+    }
+
+    /// A command other than an ack arrived at `now`: what is held for the member goes with
+    /// its answer (`push.hold`).
+    pub const fn asked(&mut self, now: u64) {
+        self.commanded_ms = Some(now);
+    }
+
+    /// With `push.hold` (§10.5 "Holding pushes"): until when the queued pushes wait at `now`,
+    /// or `None` when they go now. `full`: what is queued already fills a transport message.
+    ///
+    /// They go at once when the connection is quiet (nothing pushed in the last
+    /// [`BUSY_GAP_MS`]), when one of them is urgent, when they fill a message, and when the
+    /// member just sent a command (its own events leave with the answer). Otherwise the first
+    /// of them waits [`HOLD_MIN_MS`], longer the longer the connection stays busy, up to
+    /// [`HOLD_MAX_MS`].
+    pub fn hold_until(&mut self, now: u64, full: bool) -> Option<u64> {
+        let go = !self.hold
+            || self.queue.is_empty()
+            || full
+            || self.commanded_ms == Some(now)
+            || self.queue.iter().any(|q| q.urgent);
+        if go {
+            self.held_until = None;
+            return None;
+        }
+        let busy = self
+            .last_push
+            .filter(|(at, _)| now.saturating_sub(*at) < BUSY_GAP_MS);
+        let until = match (self.held_until, busy) {
+            (Some(until), _) => until,
+            (None, None) => return None,
+            (None, Some((_, streak))) => {
+                let steps = u64::from(streak).saturating_add(1);
+                let wait = HOLD_MIN_MS.saturating_mul(steps).min(HOLD_MAX_MS);
+                *self.held_until.insert(now.saturating_add(wait))
+            }
+        };
+        // Past its deadline the hold stays noted until the push goes ([`Flow::pushed`]), which
+        // then carries the busy spell on.
+        (until > now).then_some(until)
+    }
+
+    /// When held pushes are due to go, if later than `now`: a timer of the connection.
+    #[must_use]
+    pub fn held_until(&self, now: u64) -> Option<u64> {
+        self.held_until.filter(|t| *t > now)
+    }
+
+    /// Whether pushes are being held (`push.hold`): a signal then rides with them instead
+    /// of going alone or being dropped.
+    #[must_use]
+    pub const fn holding(&self) -> bool {
+        self.held_until.is_some()
+    }
+
+    /// A push frame went at `now`: a busy spell goes on (it ends a hold, or came soon after
+    /// the previous push), or a quiet connection starts one.
+    pub fn pushed(&mut self, now: u64) {
+        let held = self.held_until.is_some();
+        let streak = match self.last_push {
+            Some((at, n)) if held || now.saturating_sub(at) < BUSY_GAP_MS => n.saturating_add(1),
+            _ => 0,
+        };
+        self.last_push = Some((now, streak));
+        self.held_until = None;
+    }
+
+    /// Sends whatever is held at the next flush (a host shutting down).
+    pub const fn release_held(&mut self) {
+        self.hold = false;
+        self.held_until = None;
     }
 
     /// Whether the member sent a command or ack within [`ACTIVE_MS`].
@@ -213,6 +317,7 @@ impl Flow {
         self.stalled = true;
         self.missed = true;
         self.queue.clear();
+        self.held_until = None;
     }
 
     /// Whether the member is owed a `sync.resume_hint` at `now`; marks it sent.
@@ -355,5 +460,85 @@ impl Flow {
             .map(|t| t.saturating_add(ACK_OVERDUE_MS));
         let stall = oldest.max(self.last_ack_ms).saturating_add(STALL_MS);
         (!self.stalled && self.used > 0).then(|| overdue.map_or(stall, |o| o.min(stall)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn queued(urgent: bool) -> Queued {
+        Queued {
+            json: "{}".into(),
+            member_seq: None,
+            channel: None,
+            urgent,
+        }
+    }
+
+    fn holding_flow() -> Flow {
+        let mut f = Flow::new(48);
+        f.start_session(0);
+        f.set_hold(true);
+        f.pushed(1_000);
+        f
+    }
+
+    #[test]
+    fn a_push_soon_after_another_waits_and_an_urgent_one_takes_it_along() {
+        let mut f = holding_flow();
+        f.queue.push_back(queued(false));
+        assert_eq!(f.hold_until(1_100, false), Some(1_100 + HOLD_MIN_MS));
+        assert!(f.holding());
+        // Asking again keeps the first deadline.
+        assert_eq!(f.hold_until(1_200, false), Some(1_100 + HOLD_MIN_MS));
+        f.queue.push_back(queued(true));
+        assert_eq!(f.hold_until(1_200, false), None, "urgent: everything goes");
+        assert!(!f.holding());
+    }
+
+    #[test]
+    fn a_full_message_or_the_member_s_own_command_goes_at_once() {
+        let mut f = holding_flow();
+        f.queue.push_back(queued(false));
+        assert_eq!(f.hold_until(1_100, true), None, "fills a message");
+        f.asked(1_150);
+        assert_eq!(f.hold_until(1_150, false), None, "with the answer");
+        // An ack is no command whose answer could take them.
+        f.commanded(1_160);
+        assert!(f.hold_until(1_160, false).is_some());
+    }
+
+    #[test]
+    fn a_quiet_connection_or_one_without_the_capability_never_waits() {
+        let mut f = holding_flow();
+        f.queue.push_back(queued(false));
+        assert_eq!(f.hold_until(1_000 + BUSY_GAP_MS, false), None, "quiet");
+        let mut plain = Flow::new(48);
+        plain.start_session(0);
+        plain.pushed(1_000);
+        plain.queue.push_back(queued(false));
+        assert_eq!(plain.hold_until(1_100, false), None);
+    }
+
+    #[test]
+    fn the_hold_grows_through_a_busy_spell_up_to_its_cap_and_survives_a_new_session() {
+        let mut f = holding_flow();
+        let mut now = 1_000;
+        let mut waits = Vec::new();
+        for _ in 0..8 {
+            now += 100;
+            f.queue.push_back(queued(false));
+            let until = f.hold_until(now, false).unwrap();
+            waits.push(until - now);
+            f.queue.clear();
+            now = until;
+            f.pushed(now);
+        }
+        assert_eq!(waits, [200, 400, 600, 800, 1_000, 1_000, 1_000, 1_000]);
+        f.start_session(now);
+        f.pushed(now);
+        f.queue.push_back(queued(false));
+        assert_eq!(f.hold_until(now + 10, false), Some(now + 10 + HOLD_MIN_MS));
     }
 }

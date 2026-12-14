@@ -10,14 +10,15 @@ use zaun_community_protocol::permissions::Resolved;
 use crate::Engine;
 use crate::conn::Queued;
 use crate::distrib::cache::Cache;
-use crate::distrib::tier::{Push, mentions_of, push_for};
+use crate::distrib::tier::{Push, facts_of, push_for};
 use crate::distrib::{named, strip};
 use crate::prelude::*;
 use crate::repo::events::{self, Pending};
 use crate::service::render_event;
 
-/// One delivery: the member of a community, the queued item and how it is pushed.
-pub(super) type Delivery = (CommunityId, MemberId, Queued, Push);
+/// One delivery: the member of a community, the queued item, how it is pushed, and the
+/// author of a new message (a post, for the digests' counts).
+pub(super) type Delivery = (CommunityId, MemberId, Queued, Push, Option<MemberId>);
 
 impl Engine {
     /// Who gets `p` now, with the rendered envelope and how (§10.5 tiers).
@@ -52,8 +53,9 @@ impl Engine {
                     json: render_event(&p.payload, Some(mseq))?.into(),
                     member_seq: Some(mseq),
                     channel: None,
+                    urgent: false,
                 };
-                out.push((c, m, item, Push::Full));
+                out.push((c, m, item, Push::Full, None));
             }
             return Ok(out);
         };
@@ -91,7 +93,7 @@ impl Engine {
         // Rendered once; every recipient but a bot shares it: one without
         // `message_content` gets it stripped, and an edit's text before it goes to bots only.
         let json: Arc<str> = render_event(&p.payload, Some(seq))?.into();
-        let mentions = mentions_of(&p.payload);
+        let facts = facts_of(&p.payload);
         // Bots' copies name the member the event is about (zaun:bot 1.2), read once.
         let bot_viewer = viewers.iter().any(|(m, _)| {
             cache
@@ -130,13 +132,14 @@ impl Engine {
                 Some(s) => named::with_member(&json, s).into(),
                 None => json,
             };
-            let push = push_for(actor, view, &perms, mentions.as_ref());
+            let push = push_for(actor, view, &perms, facts.mentions.as_ref());
             let item = Queued {
                 json,
                 member_seq: None,
                 channel: Some((ch, seq)),
+                urgent: false,
             };
-            out.push((c, m, item, push));
+            out.push((c, m, item, push, facts.author));
         }
         Ok(out)
     }

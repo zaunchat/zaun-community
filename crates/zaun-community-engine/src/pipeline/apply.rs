@@ -139,6 +139,9 @@ impl Engine {
                 // A hosted bot's local connection never goes away unnoticed: no owed cap.
                 let local = conn.tref.0.starts_with(crate::bot_policy::BOT_REF_PREFIX);
                 conn.flow.set_prompt(ch.prompt_acks && !local);
+                // Nor is anything relayed to it: nothing to save by holding its pushes.
+                conn.flow.set_hold(ch.push_hold && !local);
+                conn.flow.digest.counts = ch.activity_counts;
                 conn.flow.start_session(now);
                 conn.held_pair = ch.held_pair;
             } else if ch.held_pair.is_some() {

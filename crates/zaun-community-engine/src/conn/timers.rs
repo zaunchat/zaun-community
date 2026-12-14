@@ -1,6 +1,6 @@
 //! When each connection next needs the engine's timers: its unbound or closing deadline, its
-//! stall deadline, its open fragment reassemblies, its acknowledged cursor to write, and the
-//! moment its live session turns inactive (presence, §10.5).
+//! stall deadline, its open fragment reassemblies, its acknowledged cursor to write, its held
+//! pushes (`push.hold`), and the moment its live session turns inactive (presence, §10.5).
 //!
 //! One min-heap entry per connection, so a tick visits only the connections that are due.
 //! Eviction: an entry leaves the heap when its time comes; one superseded by an earlier
@@ -39,6 +39,7 @@ impl ConnState {
             self.deadline,
             self.flow.stall_deadline(),
             self.flow.persist_due(),
+            self.flow.held_until(now),
             poll,
             inactive,
         ]

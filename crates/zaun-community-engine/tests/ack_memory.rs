@@ -101,6 +101,7 @@ fn an_event_the_member_read_past_while_it_was_queued_is_covered() {
         json: "{}".into(),
         member_seq: None,
         channel: Some((ch, 45)),
+        urgent: false,
     });
     // The member read the channel to 50 with `sync.events` and acks it; 45 is still queued.
     flow.ack(0, &[(ch, 50)], 1);

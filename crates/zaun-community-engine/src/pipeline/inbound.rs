@@ -168,6 +168,9 @@ impl Engine {
         };
         if conn.binding.is_some() {
             conn.flow.commanded(now);
+            if env.kind != "sync.ack" {
+                conn.flow.asked(now);
+            }
         }
         // §7.3: a resend whose answer is still on its way is neither answered nor charged
         // again; the answer it would get queues behind the first one anyway.

@@ -125,6 +125,7 @@ impl Engine {
                         json,
                         member_seq: None,
                         channel: None,
+                        urgent: false,
                     };
                     self.enqueue(c, m, now, item);
                 }

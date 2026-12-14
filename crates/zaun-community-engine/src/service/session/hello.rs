@@ -70,6 +70,8 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
         .cloned()
         .collect();
     let prompt_acks = capabilities.iter().any(|c| c == defaults::ACK_PROMPT);
+    let push_hold = capabilities.iter().any(|c| c == defaults::PUSH_HOLD);
+    let activity_counts = capabilities.iter().any(|c| c == defaults::ACTIVITY_COUNTS);
     // §6.2: the client holds the pair the welcome gives, or the one its hello names when that
     // is the current one, which the welcome then leaves out. Later responses leave it out too.
     let held = hosted.as_ref().map(|(_, r)| views::descriptor_hash(r));
@@ -122,6 +124,8 @@ pub fn hello(ctx: &mut Ctx<'_>, body: &Hello) -> Handled {
     connections::touch(ctx.tx, ctx.session.conn_id, ctx.now_ms)?;
     ctx.changes.hello = Some((version, challenge));
     ctx.changes.prompt_acks = prompt_acks;
+    ctx.changes.push_hold = push_hold;
+    ctx.changes.activity_counts = activity_counts;
     ctx.changes.hello_proof = Some(HelloProof {
         community_id,
         delegation_epoch,

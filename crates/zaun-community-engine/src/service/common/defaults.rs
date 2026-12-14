@@ -37,17 +37,28 @@ pub const GENERAL: &str = "general";
 /// large community loads the members it shows instead of every member. `ack.prompt` (after
 /// zaun-host 0.11.0): the client acks every 4 messages and 2 s after an event frame, so the
 /// host sends at most a few messages past its last ack and stops pushing to a member whose ack
-/// is overdue (§10.5, `conn/flow.rs`).
+/// is overdue (§10.5, `conn/flow.rs`). `push.hold` (after zaun-host 0.11.0): a busy
+/// connection's pushes wait up to a second to go together in one SimpleX message (§10.5
+/// "Holding pushes"). `activity.counts` (after zaun-host 0.11.0): `channel.activity` entries
+/// carry the posts and mentions not sent (§10.5 "Tiered push").
 pub const CAPABILITIES: &[&str] = &[
     "frag",
     "kind.announcement",
     "embeds",
     "members.lazy",
     ACK_PROMPT,
+    PUSH_HOLD,
+    ACTIVITY_COUNTS,
 ];
 
 /// The prompt ack cadence's capability (§10.5).
 pub const ACK_PROMPT: &str = "ack.prompt";
+
+/// Held pushes' capability (§10.5 "Holding pushes").
+pub const PUSH_HOLD: &str = "push.hold";
+
+/// Counted digests' capability (§10.5 "Tiered push").
+pub const ACTIVITY_COUNTS: &str = "activity.counts";
 
 /// The admission policy of a new community: the governance.md preset named by the owner's
 /// descriptor `admission_summary.level`, with approval also required when its mode is

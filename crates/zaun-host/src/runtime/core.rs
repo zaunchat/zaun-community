@@ -16,6 +16,10 @@ pub trait Core {
     fn tick(&mut self) -> Effects;
     /// When `tick` should next run, in clock milliseconds.
     fn next_deadline_ms(&self) -> Option<u64>;
+    /// The pushes held for busy connections, now: the host is stopping.
+    fn flush_held(&mut self) -> Effects {
+        Effects::default()
+    }
     /// Notes of internal failures since the last call, for the host's log (never sent to
     /// members, specification §11).
     fn take_diagnostics(&mut self) -> Vec<String> {
@@ -70,6 +74,10 @@ impl Core for Engine {
 
     fn next_deadline_ms(&self) -> Option<u64> {
         Engine::next_deadline_ms(self)
+    }
+
+    fn flush_held(&mut self) -> Effects {
+        Engine::flush_held(self)
     }
 
     fn take_diagnostics(&mut self) -> Vec<String> {

@@ -16,7 +16,7 @@ use zaun_community_protocol::model::TypingMode;
 
 use crate::Engine;
 use crate::bot_policy::BOT_REF_PREFIX;
-use crate::conn::{ConnState, SIGNALS_UNACKED_MAX};
+use crate::conn::{ConnState, Queued, SIGNALS_UNACKED_MAX};
 use crate::pipeline::apply::frame;
 use crate::repo::members::state as member_state;
 use crate::service::presence::state::presence_ms;
@@ -172,14 +172,25 @@ impl Engine {
 
     /// Sends a signal outside the in-flight window; dropped under backpressure, and once
     /// [`SIGNALS_UNACKED_MAX`] signal-only messages went since the member's last ack or
-    /// command (§10.5): a member that went away is not sent past its SMP queue. Returns
-    /// whether it went.
+    /// command (§10.5): a member that went away is not sent past its SMP queue. With
+    /// `push.hold`, joins the pushes held for the connection. Returns whether it went.
     fn send_signal(&mut self, tref: &TransportRef, json: &str, out: &mut Effects) -> bool {
         let messages = frame(json, self.host.text_budget);
         let cost = u32::try_from(messages.len()).unwrap_or(u32::MAX);
         let Some(conn) = self.conns.get_mut(tref) else {
             return false;
         };
+        // Pushes held for a busy connection (`push.hold`): the signal rides with them, in
+        // one message, instead of a message of its own or none.
+        if conn.flow.holding() && conn.quantum_safe() {
+            conn.flow.queue.push_back(Queued {
+                json: json.into(),
+                member_seq: None,
+                channel: None,
+                urgent: false,
+            });
+            return true;
+        }
         let capped = conn.flow.signals_unacked.saturating_add(cost) > SIGNALS_UNACKED_MAX;
         let held = !conn.flow.queue.is_empty() || !conn.flow.fits(cost) || !conn.quantum_safe();
         if capped || held {

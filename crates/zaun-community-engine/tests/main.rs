@@ -19,6 +19,7 @@ mod support;
 
 mod abuse_kit;
 mod ack_memory;
+mod activity_counts;
 mod actor_scope;
 mod admin_chan_order;
 mod admin_chan_update;
@@ -132,6 +133,7 @@ mod presence_bots;
 mod presence_status;
 mod presence_window;
 mod purge;
+mod push_hold;
 mod ratelimit_abuse;
 mod ratelimit_admission;
 mod ratelimit_bots;

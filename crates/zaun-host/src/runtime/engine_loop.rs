@@ -95,7 +95,14 @@ pub fn run<C: Core>(
             core.tick()
         } else {
             select! {
-                recv(stop) -> _ => return,
+                recv(stop) -> _ => {
+                    // Pushes held for busy members go with the effects already made.
+                    let held = core.flush_held();
+                    if !held.is_empty() {
+                        let _ = effects.send(Burst { effects: held, more: false });
+                    }
+                    return;
+                }
                 recv(inbound) -> msg => match msg {
                     Ok(input) => {
                         core.set_backlog(backlog(inbound.len()));

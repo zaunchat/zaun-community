@@ -106,6 +106,7 @@ impl Engine {
             Ok(members) => {
                 // One copy of the text for every recipient.
                 let json: Arc<str> = Arc::from(live.json.as_str());
+                let urgent = urgent(&live.json);
                 for m in members {
                     self.enqueue(
                         live.community,
@@ -115,6 +116,7 @@ impl Engine {
                             json: Arc::clone(&json),
                             member_seq: None,
                             channel: None,
+                            urgent,
                         },
                     );
                 }
@@ -164,8 +166,10 @@ impl Engine {
             let before = p
                 .channel
                 .and_then(|(ch, seq)| self.pushes.befores.take(p.community, ch, seq));
-            for (c, m, item, push) in self.recipients(p, now, &mut cache, before.as_deref())? {
-                self.deliver(c, m, now, item, push);
+            for (c, m, item, push, author) in
+                self.recipients(p, now, &mut cache, before.as_deref())?
+            {
+                self.deliver((c, m), now, item, push, author);
             }
         }
         Ok(pending.iter().map(|p| p.event_id).collect())
@@ -188,5 +192,59 @@ impl Engine {
                 conn.flow.missed = true;
             }
         }
+    }
+}
+
+/// Whether the live event `json` must never be held (`push.hold`, §10.5 "Holding pushes"):
+/// voice (joins, leaves, signalling, keys), the answers to interactions (a command's reply,
+/// modal, autocomplete, failure) and the end of a membership wait for nothing.
+fn urgent(json: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Kind<'a> {
+        #[serde(borrow, rename = "type")]
+        kind: std::borrow::Cow<'a, str>,
+    }
+    serde_json::from_str::<Kind<'_>>(json).is_ok_and(|k| {
+        k.kind.starts_with("voice.")
+            || k.kind.starts_with("interaction.")
+            || k.kind == "member.removed"
+            || k.kind == "sync.resume_hint"
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::urgent;
+
+    #[test]
+    fn voice_interactions_and_the_end_of_a_membership_are_never_held() {
+        for kind in [
+            "voice.signal",
+            "voice.joined",
+            "interaction.message",
+            "interaction.autocomplete",
+            "member.removed",
+            "sync.resume_hint",
+        ] {
+            assert!(
+                urgent(&format!(r#"{{"v":1,"type":"{kind}","body":{{}}}}"#)),
+                "{kind}"
+            );
+        }
+        for kind in [
+            "member.updated",
+            "signal.typing",
+            "channel.activity",
+            "role.updated",
+        ] {
+            assert!(
+                !urgent(&format!(r#"{{"v":1,"type":"{kind}","body":{{}}}}"#)),
+                "{kind}"
+            );
+        }
+        // A nested `type` is not the event's.
+        assert!(!urgent(
+            r#"{"v":1,"body":{"activity":{"type":"voice.x"}},"type":"member.updated"}"#
+        ));
     }
 }

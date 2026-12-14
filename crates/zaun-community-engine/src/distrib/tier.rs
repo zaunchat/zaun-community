@@ -18,11 +18,12 @@ use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId};
 use zaun_community_protocol::permissions::Resolved;
 
 use crate::Engine;
-use crate::conn::{DIGEST_MIN_MS, QUEUE_MAX, Queued, digest_ms};
+use crate::conn::{DIGEST_MIN_MS, Mark, Marked, QUEUE_MAX, Queued, digest_ms};
 use crate::service::{Actor, ChannelView, event_envelope};
 
-/// A digest's channels and their heads, sorted by channel id.
-type Heads = Vec<(ChannelId, u64)>;
+/// A digest's channels with their heads and counts, sorted by channel id, and whether the
+/// recipient takes the counts (`activity.counts`).
+type Heads = (Vec<(ChannelId, Marked)>, bool);
 
 /// How a channel event reaches one recipient.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +38,7 @@ pub(super) enum Push {
     Viewers,
 }
 
-/// The mentions of a stored `message.created` or `message.updated` envelope.
+/// The mentions and author of a stored `message.created` or `message.updated` envelope.
 #[derive(Deserialize)]
 struct Stored {
     body: StoredBody,
@@ -47,16 +48,34 @@ struct Stored {
 struct StoredBody {
     #[serde(default)]
     mentions: Option<Mentions>,
+    #[serde(default)]
+    author_id: Option<MemberId>,
 }
 
-/// The mentions an event's payload carries, if it is a message event with any.
-pub(super) fn mentions_of(payload: &str) -> Option<Mentions> {
-    let message = payload.contains(r#""type":"message.created""#)
-        || payload.contains(r#""type":"message.updated""#);
+/// What tiering needs of one channel event: whom it mentions, and who posted it when it is a
+/// new message (a post, counted in digests).
+#[derive(Debug, Default)]
+pub(super) struct Facts {
+    /// The mentions of a message event with any.
+    pub(super) mentions: Option<Mentions>,
+    /// The author of a `message.created`.
+    pub(super) author: Option<MemberId>,
+}
+
+/// The [`Facts`] of an event's payload.
+pub(super) fn facts_of(payload: &str) -> Facts {
+    let created = payload.contains(r#""type":"message.created""#);
+    let message = created || payload.contains(r#""type":"message.updated""#);
     if !message {
-        return None;
+        return Facts::default();
     }
-    serde_json::from_str::<Stored>(payload).ok()?.body.mentions
+    let Ok(stored) = serde_json::from_str::<Stored>(payload) else {
+        return Facts::default();
+    };
+    Facts {
+        mentions: stored.body.mentions,
+        author: stored.body.author_id.filter(|_| created),
+    }
 }
 
 /// How `actor`, with `perms` in the channel of `view`, gets an event of it that carries
@@ -84,18 +103,22 @@ pub(super) fn push_for(
 }
 
 impl Engine {
-    /// Hands `item`, an event of channel `ch` at `seq`, to `m`'s connection as `push` says:
-    /// queued in full, or marked for its digest.
+    /// Hands `item`, an event of channel `ch` at `seq` posted by `author` (a new message),
+    /// to `m`'s connection as `push` says: queued in full, or marked for its digest.
     pub(super) fn deliver(
         &mut self,
-        c: CommunityId,
-        m: MemberId,
+        (c, m): (CommunityId, MemberId),
         now: u64,
         mut item: Queued,
         push: Push,
+        author: Option<MemberId>,
     ) {
         let Some(conn) = self.conns.of_member(c, m).filter(|s| s.pushable(now)) else {
             return;
+        };
+        let mark = Mark {
+            post: author.is_some_and(|a| a != m),
+            mention: push == Push::Mention,
         };
         if let Some((ch, seq)) = item.channel {
             let viewing = conn.flow.digest.wants(ch);
@@ -109,7 +132,7 @@ impl Engine {
                 Push::Viewers => true,
             };
             if marked {
-                conn.flow.digest.mark(ch, seq, now);
+                conn.flow.digest.mark(ch, seq, mark, now);
                 let due = conn.flow.digest.due(DIGEST_MIN_MS);
                 self.pushes.digest_at = earliest(self.pushes.digest_at, due);
                 if push == Push::Viewers {
@@ -153,11 +176,12 @@ impl Engine {
                 }
                 Some(_) => {}
             }
-            let heads = conn.flow.digest.take(now);
+            let heads = (conn.flow.digest.take(now), conn.flow.digest.counts);
             let json = match texts.entry((c, heads)) {
                 std::collections::hash_map::Entry::Occupied(e) => Arc::clone(e.get()),
                 std::collections::hash_map::Entry::Vacant(e) => {
-                    match activity_json(c, &e.key().1, now) {
+                    let (heads, counts) = &e.key().1;
+                    match activity_json(c, heads, *counts, now) {
                         Ok(json) => Arc::clone(e.insert(json.into())),
                         Err(err) => {
                             failed = Some(err);
@@ -170,6 +194,7 @@ impl Engine {
                 json,
                 member_seq: None,
                 channel: None,
+                urgent: false,
             });
             queued.push(conn.tref.clone());
         }
@@ -202,20 +227,21 @@ fn earliest(a: Option<u64>, b: Option<u64>) -> Option<u64> {
     }
 }
 
-/// The live `channel.activity` envelope for `heads`.
+/// The live `channel.activity` envelope for `heads`, with their counts when `counts`.
 fn activity_json(
     c: CommunityId,
-    heads: &[(ChannelId, u64)],
+    heads: &[(ChannelId, Marked)],
+    counts: bool,
     now: u64,
 ) -> serde_json::Result<String> {
     let event = Event::ChannelActivity(ChannelActivity {
         channels: heads
             .iter()
-            .map(|(channel_id, head_seq)| ActivityEntry {
+            .map(|(channel_id, m)| ActivityEntry {
                 channel_id: *channel_id,
-                head_seq: *head_seq,
-                messages: None,
-                mentions: None,
+                head_seq: m.head,
+                messages: counts.then_some(m.posts),
+                mentions: counts.then_some(m.mentions),
             })
             .collect(),
     });

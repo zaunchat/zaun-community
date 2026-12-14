@@ -239,6 +239,27 @@ impl Engine {
         out
     }
 
+    /// Sends every push held for a busy connection (`push.hold`, §10.5) now, for a host that
+    /// stops: what the engine queued goes out with the effects already made.
+    pub fn flush_held(&mut self) -> Effects {
+        let now = self.clock.now_ms();
+        let mut out = Effects::default();
+        let held: Vec<_> = self
+            .conns
+            .iter_mut_unmarked()
+            .filter(|c| c.flow.holding())
+            .map(|c| {
+                c.flow.release_held();
+                c.tref.clone()
+            })
+            .collect();
+        for tref in &held {
+            self.conns.touch(tref);
+        }
+        self.settle(now, &mut out);
+        out
+    }
+
     /// When [`Engine::tick`] should next run, in clock milliseconds, if earlier than 1 s.
     #[must_use]
     pub fn next_deadline_ms(&self) -> Option<u64> {
