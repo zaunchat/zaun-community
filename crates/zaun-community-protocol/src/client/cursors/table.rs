@@ -40,6 +40,9 @@ pub struct CursorTable {
     pub(super) dirty: BTreeSet<ChannelId>,
     /// Heads the host reported above the cursors (`channel.activity`, §10.5).
     pub(super) remote: BTreeMap<ChannelId, u64>,
+    /// Posts and mentions the host counted above the cursors (`activity.counts`, §10.5).
+    /// Eviction: as `remote`; a count restarts once the cursor reached the head it was for.
+    pub(super) posts: BTreeMap<ChannelId, (u64, u64)>,
     /// What the client last said it views.
     pub(super) viewing: Viewing,
 }
@@ -80,6 +83,7 @@ impl CursorTable {
         self.channels.remove(id);
         self.dirty.remove(id);
         self.remote.remove(id);
+        self.posts.remove(id);
     }
 
     /// Raises cursors to the given ones (binding responses); never lowers them.

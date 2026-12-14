@@ -42,11 +42,19 @@ impl Session {
         Ok(())
     }
 
-    /// `channel.activity`: records each channel's head (unread state) and fetches the
+    /// `channel.activity`: records each channel's head (unread state) and, from a host that
+    /// counts (`activity.counts`), its unread posts and mentions; fetches the
     /// viewed channel if it is ahead of the cursor (the digest may have been made before
     /// the host learnt of the view).
     pub(super) fn on_activity(&mut self, activity: &ChannelActivity) {
         for entry in &activity.channels {
+            let applied = self.cursors.channel(&entry.channel_id).unwrap_or(0);
+            if let Some(posts) = entry.messages
+                && entry.head_seq > applied
+            {
+                let mentions = entry.mentions.unwrap_or(0);
+                self.cursors.note_counts(entry.channel_id, posts, mentions);
+            }
             self.cursors.note_head(entry.channel_id, entry.head_seq);
         }
         if let Viewing::Channel(id) = self.cursors.viewing()

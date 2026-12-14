@@ -4,7 +4,8 @@
 
 use crate::prelude::*;
 
-/// `channel.activity`: `{channels: [{channel_id, head_seq}]}`, sorted by channel id.
+/// `channel.activity`: `{channels: [{channel_id, head_seq, messages?, mentions?}]}`, sorted
+/// by channel id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChannelActivity {
     /// The channels with events the member was not sent, each with its head.
@@ -18,4 +19,12 @@ pub struct ActivityEntry {
     pub channel_id: ChannelId,
     /// Its latest `channel_seq` when the digest was made.
     pub head_seq: u64,
+    /// With `activity.counts` (§10.5): the posts (`message.created` by another member) among
+    /// the events the member was not sent since the previous digest. Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub messages: Option<u32>,
+    /// With `activity.counts`: how many of those posts mention the member (each was also
+    /// pushed in full). Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<u32>,
 }

@@ -214,6 +214,8 @@ fn activity_json(
             .map(|(channel_id, head_seq)| ActivityEntry {
                 channel_id: *channel_id,
                 head_seq: *head_seq,
+                messages: None,
+                mentions: None,
             })
             .collect(),
     });

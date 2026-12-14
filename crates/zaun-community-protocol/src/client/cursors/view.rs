@@ -54,6 +54,41 @@ impl CursorTable {
         self.remote_head(id) - self.channel(id).unwrap_or(0)
     }
 
+    /// Posts (`message.created` by other members) of channel `id` above the cursor, as the
+    /// host counted them in its digests (`activity.counts`, §10.5); 0 once the cursor
+    /// reached the reported head, or from a host that does not count. A hint: a lost digest
+    /// loses its count, and an early mention the client was also sent is in it.
+    #[must_use]
+    pub fn unread_posts(&self, id: &ChannelId) -> u64 {
+        self.counted(id).0
+    }
+
+    /// Of [`CursorTable::unread_posts`], those that mention the member.
+    #[must_use]
+    pub fn unread_mentions(&self, id: &ChannelId) -> u64 {
+        self.counted(id).1
+    }
+
+    fn counted(&self, id: &ChannelId) -> (u64, u64) {
+        if self.behind(id) {
+            self.posts.get(id).copied().unwrap_or_default()
+        } else {
+            (0, 0)
+        }
+    }
+
+    /// Adds a digest's counts for `id` (its posts and mentions since the previous digest),
+    /// before its head is noted: a channel already read up to its known head starts over.
+    pub(in crate::client) fn note_counts(&mut self, id: ChannelId, posts: u32, mentions: u32) {
+        let read = !self.behind(&id);
+        let entry = self.posts.entry(id).or_default();
+        if read {
+            *entry = (0, 0);
+        }
+        entry.0 = entry.0.saturating_add(u64::from(posts));
+        entry.1 = entry.1.saturating_add(u64::from(mentions));
+    }
+
     /// Records what the client now views.
     pub(in crate::client) const fn set_viewing(&mut self, viewing: Viewing) {
         self.viewing = viewing;

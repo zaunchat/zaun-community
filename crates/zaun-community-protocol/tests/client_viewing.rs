@@ -128,3 +128,42 @@ fn before_viewing_is_said_a_skip_ahead_is_still_a_gap() {
         "{out:?}"
     );
 }
+
+fn counted(c: CommunityId, head: u64, messages: u32, mentions: u32) -> Value {
+    let body = json!({ "channels": [{ "channel_id": CH, "head_seq": head,
+        "messages": messages, "mentions": mentions }] });
+    event_value(c, "live", None, None, "channel.activity", body)
+}
+
+#[test]
+fn counted_digests_add_up_unread_posts_and_mentions_until_the_channel_is_read() {
+    let (_host, mut s, c) = bound_setup();
+    s.cursors_mut().set_channel(ch(), 4);
+    s.set_viewing(None, NOW).unwrap();
+    feed(&mut s, whole(&counted(c, 9, 3, 1)), NOW);
+    feed(&mut s, whole(&counted(c, 12, 2, 0)), NOW + 1);
+    let cursors = s.cursors();
+    assert_eq!(cursors.unread(&ch()), 8, "events, edits and reactions too");
+    assert_eq!(cursors.unread_posts(&ch()), 5);
+    assert_eq!(cursors.unread_mentions(&ch()), 1);
+    // Read up to the head: nothing counted is unread any more.
+    s.cursors_mut().set_channel(ch(), 12);
+    assert_eq!(s.cursors().unread_posts(&ch()), 0);
+    assert_eq!(s.cursors().unread_mentions(&ch()), 0);
+    // The next digest starts over rather than adding to what was read.
+    feed(&mut s, whole(&counted(c, 14, 1, 0)), NOW + 2);
+    assert_eq!(s.cursors().unread_posts(&ch()), 1);
+    // A digest at or below the cursor counts nothing.
+    feed(&mut s, whole(&counted(c, 12, 4, 4)), NOW + 3);
+    assert_eq!(s.cursors().unread_posts(&ch()), 1);
+}
+
+#[test]
+fn a_host_that_does_not_count_leaves_unread_posts_at_zero() {
+    let (_host, mut s, c) = bound_setup();
+    s.cursors_mut().set_channel(ch(), 4);
+    s.set_viewing(None, NOW).unwrap();
+    feed(&mut s, whole(&activity(c, 9)), NOW);
+    assert_eq!(s.cursors().unread(&ch()), 5);
+    assert_eq!(s.cursors().unread_posts(&ch()), 0);
+}
