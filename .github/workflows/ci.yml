@@ -145,7 +145,7 @@ jobs:
           persist-credentials: false
       - if: matrix.arch == 'x86_64'
         run: rustup target add wasm32-wasip2
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: cargo-nextest@0.9.149
       - uses: zaunchat/.github/actions/rust-cache-r2@d5dd50b80fdd0693169a4992f44b0ee3dc92e14b # master
