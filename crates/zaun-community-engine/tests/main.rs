@@ -133,6 +133,7 @@ mod presence_bots;
 mod presence_status;
 mod presence_window;
 mod purge;
+mod push_blocks;
 mod push_hold;
 mod ratelimit_abuse;
 mod ratelimit_admission;
