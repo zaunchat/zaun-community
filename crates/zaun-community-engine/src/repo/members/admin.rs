@@ -92,8 +92,9 @@ pub fn remove(
             params![c.as_bytes(), m.as_bytes()],
         )?;
     }
-    // A banned member keeps its name for the ban list, but not its avatar (§8.3).
+    // A banned member keeps its name for the ban list, but not its avatar, bio or banner (§8.3).
     crate::repo::members::avatar::forget(conn, c, m)?;
+    crate::repo::members::profile::forget(conn, c, m)?;
     if !banned {
         crate::repo::members::state::forget(conn, c, m)?;
     }

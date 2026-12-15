@@ -8,7 +8,7 @@ use zaun_community_protocol::avatar::{Refusal, check};
 use zaun_community_protocol::command::expression::Uploaded;
 use zaun_community_protocol::command::member::{AvatarImage, AvatarReset, AvatarSet, AvatarUpload};
 use zaun_community_protocol::command::object::Avatar;
-use zaun_community_protocol::expression::ImageError;
+use zaun_community_protocol::expression::{ImageError, ImageInfo};
 use zaun_community_protocol::permissions::members as checks;
 
 use crate::prelude::*;
@@ -32,8 +32,8 @@ pub(crate) fn upload(ctx: &mut Ctx<'_>, body: &AvatarUpload) -> Handled {
     })
 }
 
-/// The error for an image the avatar does not take.
-fn refused(r: Refusal) -> ServiceError {
+/// The error for an image the avatar (or a banner, or a community picture) does not take.
+pub(crate) fn refused(r: Refusal) -> ServiceError {
     match r {
         Refusal::TooLarge(limit) => ErrorBody::payload_too_large(limit).into(),
         Refusal::Image(ImageError::Mismatch | ImageError::Unsupported) => {
@@ -45,13 +45,19 @@ fn refused(r: Refusal) -> ServiceError {
 }
 
 /// The bytes `image` names: an image this community already keeps under that hash (another
-/// avatar's, or an expression's), or the actor's whole staged avatar upload. `true` when it is
-/// the staged one, which the caller stores.
-fn bytes(ctx: &Ctx<'_>, image: &AvatarImage) -> Result<(Vec<u8>, bool), ServiceError> {
+/// avatar's, a banner's, a community picture's or an expression's), or the actor's whole
+/// staged upload in `staging`. `true` when it is the staged one, which the caller stores
+/// ([`keep_staged`]).
+pub(crate) fn bytes(
+    ctx: &Ctx<'_>,
+    staging: Staging,
+    image: &AvatarImage,
+) -> Result<(Vec<u8>, bool), ServiceError> {
     let actor = ctx.actor()?;
     let (c, m) = (actor.community, actor.id());
     let hash: [u8; 32] = image.sha3_256.as_slice().try_into().unwrap_or([0; 32]);
     if crate::repo::expressions::image(ctx.tx, c, &hash)?.is_some() {
+        // Every picture's cap is at most an animated avatar's.
         let max = usize::try_from(zaun_community_protocol::avatar::ANIMATED_BYTES_MAX)
             .unwrap_or(usize::MAX);
         let store = &ctx.host.expression_store.0;
@@ -63,7 +69,7 @@ fn bytes(ctx: &Ctx<'_>, image: &AvatarImage) -> Result<(Vec<u8>, bool), ServiceE
             return Ok((b, false));
         }
     }
-    match uploads::get(ctx.tx, Staging::Avatar, c, m)? {
+    match uploads::get(ctx.tx, staging, c, m)? {
         Some(s) if s.sha3_256 == image.sha3_256 && s.data.len() as u64 == s.size => {
             Ok((s.data, true))
         }
@@ -71,8 +77,40 @@ fn bytes(ctx: &Ctx<'_>, image: &AvatarImage) -> Result<(Vec<u8>, bool), ServiceE
     }
 }
 
+/// The wire object of a checked picture.
+pub(crate) fn described(image: &AvatarImage, info: &ImageInfo, bytes: &[u8]) -> Avatar {
+    Avatar {
+        hash: image.sha3_256.clone(),
+        mime: info.format.mime().to_owned(),
+        animated: info.animated,
+        width: info.width,
+        height: info.height,
+        size: bytes.len() as u64,
+    }
+}
+
+/// Stores a checked staged picture in the expression store and drops its staging row.
+///
+/// # Errors
+/// `INTERNAL`.
+pub(crate) fn keep_staged(
+    ctx: &mut Ctx<'_>,
+    staging: Staging,
+    image: &AvatarImage,
+    bytes: &[u8],
+) -> Result<(), ServiceError> {
+    let actor = ctx.actor()?;
+    let (c, m) = (actor.community, actor.id());
+    // Written before the commit: a crash between leaves a file the sweep removes.
+    let hash: [u8; 32] = image.sha3_256.as_slice().try_into().unwrap_or([0; 32]);
+    let store = &ctx.host.expression_store.0;
+    store.put(c, &hash, bytes).map_err(|e| store_error(&e))?;
+    uploads::delete(ctx.tx, staging, c, m)?;
+    Ok(())
+}
+
 /// Tells every other admitted member (live) and answers with the member as the actor sees it.
-fn announce(ctx: &mut Ctx<'_>, m: MemberId) -> Handled {
+pub(crate) fn announce(ctx: &mut Ctx<'_>, m: MemberId) -> Handled {
     let c = ctx.community()?;
     let rec = members::get(ctx.tx, c, m)?
         .ok_or_else(|| ServiceError::Internal("member vanished".into()))?;
@@ -107,22 +145,11 @@ pub(crate) fn set(ctx: &mut Ctx<'_>, body: &AvatarSet) -> Handled {
         }
         return announce(ctx, m);
     };
-    let (bytes, staged) = bytes(ctx, image)?;
+    let (bytes, staged) = bytes(ctx, Staging::Avatar, image)?;
     let info = check(&bytes, image.declared()).map_err(refused)?;
-    let new = Avatar {
-        hash: image.sha3_256.clone(),
-        mime: info.format.mime().to_owned(),
-        animated: info.animated,
-        width: info.width,
-        height: info.height,
-        size: bytes.len() as u64,
-    };
+    let new = described(image, &info, &bytes);
     if staged {
-        // Written before the commit: a crash between leaves a file the sweep removes.
-        let hash: [u8; 32] = image.sha3_256.as_slice().try_into().unwrap_or([0; 32]);
-        let store = &ctx.host.expression_store.0;
-        store.put(c, &hash, &bytes).map_err(|e| store_error(&e))?;
-        uploads::delete(ctx.tx, Staging::Avatar, c, m)?;
+        keep_staged(ctx, Staging::Avatar, image, &bytes)?;
     }
     if avatar::get(ctx.tx, c, m)?.as_ref() == Some(&new) {
         let viewer = Viewer::of(ctx)?;

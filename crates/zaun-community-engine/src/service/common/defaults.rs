@@ -40,7 +40,9 @@ pub const GENERAL: &str = "general";
 /// is overdue (§10.5, `conn/flow.rs`). `push.hold` (after zaun-host 0.11.0): a busy
 /// connection's pushes wait up to a second to go together in one SimpleX message (§10.5
 /// "Holding pushes"). `activity.counts` (after zaun-host 0.11.0): `channel.activity` entries
-/// carry the posts and mentions not sent (§10.5 "Tiered push").
+/// carry the posts and mentions not sent (§10.5 "Tiered push"). `profiles.extended` and
+/// `interaction.options` (zaun-host 0.13.0): bios, banners and community pictures, and the
+/// options of a command in its answers' metadata.
 pub const CAPABILITIES: &[&str] = &[
     "frag",
     "kind.announcement",
@@ -49,6 +51,8 @@ pub const CAPABILITIES: &[&str] = &[
     ACK_PROMPT,
     PUSH_HOLD,
     ACTIVITY_COUNTS,
+    PROFILES_EXTENDED,
+    INTERACTION_OPTIONS,
 ];
 
 /// The prompt ack cadence's capability (§10.5).
@@ -59,6 +63,13 @@ pub const PUSH_HOLD: &str = "push.hold";
 
 /// Counted digests' capability (§10.5 "Tiered push").
 pub const ACTIVITY_COUNTS: &str = "activity.counts";
+
+/// Extended profiles' capability (zaun-host 0.13.0): member bios and banners, and the
+/// community's own icon and banner (§8.3 "Profiles", §8.1 "Community pictures").
+pub const PROFILES_EXTENDED: &str = "profiles.extended";
+
+/// Interaction options' capability (zaun-host 0.13.0): `interaction_metadata.options` (§8.14).
+pub const INTERACTION_OPTIONS: &str = "interaction.options";
 
 /// The admission policy of a new community: the governance.md preset named by the owner's
 /// descriptor `admission_summary.level`, with approval also required when its mode is

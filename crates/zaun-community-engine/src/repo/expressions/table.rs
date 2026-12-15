@@ -135,8 +135,8 @@ pub fn has_hash(
     .optional()
 }
 
-/// The size and media type of image `sha3` when an expression or a member avatar of the
-/// community uses it: the images `expression.fetch` serves and the sweep keeps.
+/// The size and media type of image `sha3` when an expression, a member avatar or banner, or
+/// a community picture of the community uses it: the images `expression.fetch` serves and the sweep keeps.
 ///
 /// # Errors
 /// SQLite errors.
@@ -145,8 +145,14 @@ pub fn image(
     c: CommunityId,
     sha3: &[u8],
 ) -> rusqlite::Result<Option<(u64, String)>> {
-    match has_hash(conn, c, sha3)? {
-        Some(found) => Ok(Some(found)),
-        None => crate::repo::members::avatar::image(conn, c, sha3),
+    if let Some(found) = has_hash(conn, c, sha3)? {
+        return Ok(Some(found));
     }
+    if let Some(found) = crate::repo::members::avatar::image(conn, c, sha3)? {
+        return Ok(Some(found));
+    }
+    if let Some(found) = crate::repo::members::profile::image(conn, c, sha3)? {
+        return Ok(Some(found));
+    }
+    crate::repo::communities::pictures::image(conn, c, sha3)
 }

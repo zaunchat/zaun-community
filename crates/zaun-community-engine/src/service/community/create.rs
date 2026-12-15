@@ -75,6 +75,8 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
         system_channel_id: Some(general),
         default_slowmode_s: 0,
         review_failure: ReviewFailure::Open,
+        icon: None,
+        banner: None,
     };
     let rec = CommunityRecord {
         descriptor: pair.descriptor().bytes().to_vec(),

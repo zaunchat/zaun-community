@@ -481,9 +481,7 @@ fn profiles_refuse_bad_bios_banners_and_empty_bodies() {
             .map(str::to_owned)
     };
     let id32 = b64::encode(&[7u8; 32]);
-    let banner = |w: u32, h: u32| {
-        json!({"mime": "image/png", "sha3_256": id32, "width": w, "height": h, "animated": false})
-    };
+    let banner = |w: u32, h: u32| json!({"mime": "image/png", "sha3_256": id32, "width": w, "height": h, "animated": false});
     assert_eq!(field("member.profile.set", json!({})), Some("body".into()));
     assert_eq!(
         field("member.profile.set", json!({"bio": " padded "})),

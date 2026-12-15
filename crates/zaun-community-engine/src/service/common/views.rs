@@ -120,6 +120,8 @@ pub fn member(
         status_emoji,
         status_expires_at,
         avatar: crate::repo::members::avatar::get(conn, c, r.member_id)?,
+        bio: crate::repo::members::profile::bio(conn, c, r.member_id)?,
+        banner: crate::repo::members::profile::banner(conn, c, r.member_id)?,
         voice_channel_id: None,
     })
 }
@@ -148,13 +150,38 @@ pub fn with_voice(
     Ok(())
 }
 
-/// The host-managed profile stored in `communities.settings`.
+/// The host-managed profile stored in `communities.settings`, without the pictures (see
+/// [`profile_with_pictures`]).
 #[must_use]
 pub fn profile(rec: &CommunityRecord) -> CommunityProfile {
-    serde_json::from_str(&rec.settings).unwrap_or(CommunityProfile {
+    let mut p = serde_json::from_str(&rec.settings).unwrap_or(CommunityProfile {
         system_channel_id: None,
         default_slowmode_s: 0,
         review_failure: ReviewFailure::Open,
+        icon: None,
+        banner: None,
+    });
+    // The pictures live in `community_pictures`, never in the settings.
+    p.icon = None;
+    p.banner = None;
+    p
+}
+
+/// The host-managed profile as members see it: [`profile`] with the community's icon and
+/// banner (§8.1 "Community pictures").
+///
+/// # Errors
+/// SQLite errors.
+pub fn profile_with_pictures(
+    conn: &Connection,
+    c: CommunityId,
+    rec: &CommunityRecord,
+) -> rusqlite::Result<CommunityProfile> {
+    use zaun_community_protocol::command::community::PictureSlot;
+    Ok(CommunityProfile {
+        icon: crate::repo::communities::pictures::get(conn, c, PictureSlot::Icon)?,
+        banner: crate::repo::communities::pictures::get(conn, c, PictureSlot::Banner)?,
+        ..profile(rec)
     })
 }
 

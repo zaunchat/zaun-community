@@ -1,10 +1,14 @@
 //! Storing an interaction and handing it to its bot (`interaction.created`, live), or
 //! failing it at once when the bot cannot answer (§8.14).
 
-use zaun_community_protocol::command::object::{Interaction, InteractionData, InteractionType};
+use zaun_community_protocol::command::object::{
+    CommandType, Interaction, InteractionData, InteractionType, OptionValue,
+};
 use zaun_community_protocol::event::{FailReason, InteractionFailed};
 use zaun_community_protocol::ids::InteractionId;
-use zaun_community_protocol::limits::{INTERACTION_ANSWER_MS, INTERACTION_LIFETIME_MS};
+use zaun_community_protocol::limits::{
+    INTERACTION_ANSWER_MS, INTERACTION_LIFETIME_MS, INTERACTION_OPTIONS_MAX,
+};
 
 use crate::prelude::*;
 use crate::repo::interactions;
@@ -25,6 +29,7 @@ pub(crate) fn deliver(
     let c = invoker.community;
     let now = ctx.now_ms;
     let available = p.bot.enabled() && interactions::connected(ctx.tx, c, p.bot.member_id)?;
+    let options = shared_options(kind, &p.data);
     let row = InteractionRow {
         id,
         bot_id: p.bot.bot_id,
@@ -41,6 +46,7 @@ pub(crate) fn deliver(
         followups: 0,
         modal: None,
         ephemeral_message: None,
+        options,
     };
     interactions::save(ctx.tx, c, &row)?;
     if !available {
@@ -98,4 +104,28 @@ pub(crate) fn fail(
         Some(row.channel_id),
         &event,
     )
+}
+
+/// The options of a slash command as every reader of its answers sees them
+/// (`interaction_metadata.options`, §8.14): [`OptionValue::shareable`] as JSON, or `None` when
+/// there are none or they take more than `INTERACTION_OPTIONS_MAX` bytes.
+fn shared_options(kind: InteractionType, data: &InteractionData) -> Option<String> {
+    let InteractionData::Command {
+        options,
+        kind: CommandType::ChatInput,
+        ..
+    } = data
+    else {
+        return None;
+    };
+    if kind != InteractionType::ApplicationCommand {
+        return None;
+    }
+    let shared = OptionValue::shareable(options);
+    if shared.is_empty() {
+        return None;
+    }
+    serde_json::to_string(&shared)
+        .ok()
+        .filter(|json| json.len() <= INTERACTION_OPTIONS_MAX)
 }

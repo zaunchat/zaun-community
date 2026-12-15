@@ -44,7 +44,7 @@ pub fn snapshot(ctx: &mut Ctx<'_>, body: &Snapshot) -> Handled {
             let rec = communities::get(ctx.tx, c)?.ok_or_else(ErrorBody::not_found)?;
             let (descriptor, delegation) = views::pair_unless_held(&rec, ctx.session.held_pair);
             let item = CommunitySnapshot {
-                profile: views::profile(&rec),
+                profile: views::profile_with_pictures(ctx.tx, c, &rec)?,
                 descriptor,
                 delegation,
                 member: views::member(ctx.tx, c, &actor.member, true)?,

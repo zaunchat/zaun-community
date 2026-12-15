@@ -39,6 +39,11 @@ pub(crate) fn metadata(row: &InteractionRow) -> Result<InteractionMetadata, Serv
         kind,
         name: row.name.clone(),
         member_id: row.invoker,
+        options: row
+            .options
+            .as_deref()
+            .and_then(|json| serde_json::from_str(json).ok())
+            .unwrap_or_default(),
     })
 }
 

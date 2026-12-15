@@ -13,6 +13,7 @@ mod get_many;
 pub(crate) mod kick;
 pub(crate) mod list;
 pub(crate) mod permissions;
+pub(crate) mod profile;
 pub(crate) mod roles;
 pub(crate) mod timeout;
 pub(crate) mod unban;
@@ -52,6 +53,9 @@ pub(crate) fn route(ctx: &mut Ctx<'_>, command: &Command) -> Handled {
         Command::MemberAvatarUpload(b) => avatar::upload(ctx, b),
         Command::MemberAvatarSet(b) => avatar::set(ctx, b),
         Command::MemberAvatarReset(b) => avatar::reset(ctx, b),
+        Command::MemberBannerUpload(b) => profile::upload(ctx, b),
+        Command::MemberProfileSet(b) => profile::set(ctx, b),
+        Command::MemberProfileReset(b) => profile::reset(ctx, b),
         _ => not_yet(),
     }
 }

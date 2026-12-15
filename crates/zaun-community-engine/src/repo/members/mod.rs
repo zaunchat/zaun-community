@@ -3,6 +3,7 @@
 pub(crate) mod admin;
 pub mod avatar;
 pub(crate) mod pages;
+pub mod profile;
 pub(crate) mod record;
 pub mod roles;
 pub mod state;

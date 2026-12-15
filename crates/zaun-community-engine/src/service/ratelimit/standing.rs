@@ -148,6 +148,7 @@ pub fn is_moderation(cmd: &C, standing: Standing) -> bool {
         | C::MembershipApprove(_)
         | C::MembershipReject(_)
         | C::MemberAvatarReset(_)
+        | C::MemberProfileReset(_)
         | C::AutomodRulesList(_)
         | C::AutomodRulesCreate(_)
         | C::AutomodRulesUpdate(_)

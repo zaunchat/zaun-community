@@ -82,6 +82,11 @@ pub const TABLES: &[(&str, Kind)] = &[
     ("message_stickers", Kind::Plain),
     // Member avatars (§8.3), each with its image as an expression row carries its own.
     ("member_avatars", Kind::Expressions),
+    // Bios, banners and the community's pictures (§8.3 "Profiles", §8.1), the pictures with
+    // their images.
+    ("member_bios", Kind::Plain),
+    ("member_banners", Kind::Expressions),
+    ("community_pictures", Kind::Expressions),
     // AutoMod rules (§8.17); their revision counter is host-local.
     ("automod_rules", Kind::Plain),
 ];
@@ -100,6 +105,9 @@ pub const HOST_LOCAL: &[&str] = &[
     "expression_uploads",
     "expression_trash",
     "avatar_uploads",
+    "banner_uploads",
+    "community_icon_uploads",
+    "community_banner_uploads",
     "attachment_sends",
     // Stays in voice channels end with the connection (and on every restart).
     "voice_participants",
@@ -140,7 +148,10 @@ fn exported(table: &str, column: &str) -> String {
             "CAST(zaun_unseal('attachment_sender', community_id, attachment_id, '', \
              relay_sender_sealed) AS TEXT)"
         }
-        ("expressions" | "member_avatars", super::expressions::IMAGE) => {
+        (
+            "expressions" | "member_avatars" | "member_banners" | "community_pictures",
+            super::expressions::IMAGE,
+        ) => {
             return "X'' AS image".to_owned();
         }
         ("bots", "member_secret") => {

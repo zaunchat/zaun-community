@@ -1,6 +1,7 @@
 //! What a command costs (specification §11 categories, §12 layering): the member or
 //! connection scope plus the invitation, channel, community and host aggregates.
 
+use zaun_community_protocol::command::member::{AvatarUpload, BannerUpload};
 use zaun_community_protocol::command::{Body, Command as C, sync};
 use zaun_community_protocol::crypto::content_hash;
 use zaun_community_protocol::envelope::RateCategory as K;
@@ -140,6 +141,11 @@ pub fn charges(
             bill.add(me, K::Attachments, 1);
             bill.aggregate(community, K::Attachments);
         }
+        // A new community picture (its first piece) is paced as an expression's image.
+        C::CommunityPictureUpload(b) if b.upload.offset == 0 => {
+            bill.add(me, K::Attachments, 1);
+            bill.aggregate(community, K::Attachments);
+        }
         C::ExpressionFetch(_) => {
             bill.add(me, K::Sync, 1);
             bill.aggregate(community, K::Sync);
@@ -185,14 +191,19 @@ pub fn charges(
             bill.aggregate(community, K::Interactions);
         }
         // Every online member is told (`member.updated`, live). Renaming someone else, or
-        // resetting their avatar, costs `moderation` instead (above).
-        C::MemberStatusSet(_) | C::MemberUpdate(_) | C::MemberAvatarSet(_) => {
+        // resetting their avatar, bio or banner, costs `moderation` instead (above).
+        C::MemberStatusSet(_)
+        | C::MemberUpdate(_)
+        | C::MemberAvatarSet(_)
+        | C::MemberProfileSet(_) => {
             bill.add(me, K::Profile, 1);
             bill.aggregate(community, K::Profile);
         }
         // An avatar's pieces cost only `commands`, as an expression's do; starting a new image
         // (offset 0) costs a `profile` token too, so a member cannot churn staged images.
-        C::MemberAvatarUpload(b) if b.0.offset == 0 => {
+        C::MemberAvatarUpload(AvatarUpload(b)) | C::MemberBannerUpload(BannerUpload(b))
+            if b.offset == 0 =>
+        {
             bill.add(me, K::Profile, 1);
             bill.aggregate(community, K::Profile);
         }

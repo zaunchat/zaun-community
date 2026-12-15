@@ -40,10 +40,13 @@ pub struct InteractionRow {
     pub modal: Option<String>,
     /// The ephemeral original response as a message object JSON.
     pub ephemeral_message: Option<String>,
+    /// A slash command's shareable options (a JSON array), for `interaction_metadata.options`
+    /// (§8.14); `None` for other types, none given, or over the cap.
+    pub options: Option<String>,
 }
 
 const COLUMNS: &str = "interaction_id, bot_id, invoker_id, channel_id, kind, name, message_id, \
-    state, answer_by, expires_at, original_id, ephemeral, followups, modal, ephemeral_message";
+    state, answer_by, expires_at, original_id, ephemeral, followups, modal, ephemeral_message, options";
 
 fn decode(row: &Row<'_>) -> rusqlite::Result<InteractionRow> {
     decode_at(row, 0)
@@ -67,6 +70,7 @@ fn decode_at(row: &Row<'_>, o: usize) -> rusqlite::Result<InteractionRow> {
         followups: row.get(o + 12)?,
         modal: row.get(o + 13)?,
         ephemeral_message: row.get(o + 14)?,
+        options: row.get(o + 15)?,
     })
 }
 
@@ -77,7 +81,7 @@ fn decode_at(row: &Row<'_>, o: usize) -> rusqlite::Result<InteractionRow> {
 pub fn save(conn: &Connection, c: CommunityId, r: &InteractionRow) -> rusqlite::Result<()> {
     conn.prepare_cached(&format!(
         "INSERT OR REPLACE INTO interactions (community_id, {COLUMNS}) VALUES \
-         (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"
+         (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)"
     ))?
     .execute(params![
         c.as_bytes(),
@@ -96,6 +100,7 @@ pub fn save(conn: &Connection, c: CommunityId, r: &InteractionRow) -> rusqlite::
         r.followups,
         r.modal,
         r.ephemeral_message,
+        r.options,
     ])?;
     Ok(())
 }

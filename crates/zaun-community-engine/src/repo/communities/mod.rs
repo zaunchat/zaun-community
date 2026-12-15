@@ -1,6 +1,7 @@
 //! The `communities` table: one row per hosted community.
 
 pub(crate) mod admin;
+pub mod pictures;
 mod table;
 
 pub use table::{

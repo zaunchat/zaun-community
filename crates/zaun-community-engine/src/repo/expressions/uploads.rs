@@ -1,4 +1,5 @@
-//! `expression_uploads` and `avatar_uploads`: the image a member is uploading, one per member
+//! `expression_uploads`, `avatar_uploads` and the picture uploads (banners, a community's icon
+//! and banner): the image a member is uploading, one per member
 //! and [`Staging`] (§8.16, §8.3). Eviction: a new image replaces the old one,
 //! `expression.create` (or `member.avatar.set`) takes it, and [`expire`] drops it an hour
 //! after its last piece.
@@ -16,6 +17,12 @@ pub enum Staging {
     Expression,
     /// `member.avatar.upload` (`avatar_uploads`).
     Avatar,
+    /// `member.banner.upload` (`banner_uploads`).
+    Banner,
+    /// `community.picture.upload` with slot `icon` (`community_icon_uploads`).
+    CommunityIcon,
+    /// `community.picture.upload` with slot `banner` (`community_banner_uploads`).
+    CommunityBanner,
 }
 
 impl Staging {
@@ -23,6 +30,9 @@ impl Staging {
         match self {
             Self::Expression => "expression_uploads",
             Self::Avatar => "avatar_uploads",
+            Self::Banner => "banner_uploads",
+            Self::CommunityIcon => "community_icon_uploads",
+            Self::CommunityBanner => "community_banner_uploads",
         }
     }
 }
@@ -111,13 +121,19 @@ pub fn delete(conn: &Connection, t: Staging, c: CommunityId, m: MemberId) -> rus
     Ok(())
 }
 
-/// Drops every staged image (of both tables) past its deadline; returns how many.
+/// Drops every staged image (of every table) past its deadline; returns how many.
 ///
 /// # Errors
 /// SQLite errors.
 pub fn expire(conn: &Connection, now: u64) -> rusqlite::Result<usize> {
     let mut n = 0;
-    for t in [Staging::Expression, Staging::Avatar] {
+    for t in [
+        Staging::Expression,
+        Staging::Avatar,
+        Staging::Banner,
+        Staging::CommunityIcon,
+        Staging::CommunityBanner,
+    ] {
         n += conn.execute(
             &format!("DELETE FROM {} WHERE deadline_at <= ?1", t.table()),
             [sql_int(now)?],

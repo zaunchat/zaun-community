@@ -25,7 +25,7 @@ pub fn get(ctx: &mut Ctx<'_>) -> Handled {
     let mut info = Info {
         descriptor,
         delegation,
-        profile: views::profile(&rec),
+        profile: views::profile_with_pictures(ctx.tx, c, &rec)?,
         owner_id,
         member_count: Some(member_count),
         community_id: None,

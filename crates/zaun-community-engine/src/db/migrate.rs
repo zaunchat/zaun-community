@@ -183,6 +183,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0033_ratelimit_audit",
         sql: include_str!("../../migrations/0033_ratelimit_audit.sql"),
     },
+    Migration {
+        version: 34,
+        name: "0034_profiles",
+        sql: include_str!("../../migrations/0034_profiles.sql"),
+    },
 ];
 
 /// The newest schema version this binary knows.

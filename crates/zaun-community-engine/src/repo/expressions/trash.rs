@@ -23,7 +23,8 @@ pub fn take(conn: &Connection, limit: usize) -> rusqlite::Result<Vec<(CommunityI
     .collect()
 }
 
-/// Whether some expression or member avatar of `c` uses the image.
+/// Whether some expression, member avatar or banner, or community picture of `c` uses the
+/// image.
 ///
 /// # Errors
 /// SQLite errors.

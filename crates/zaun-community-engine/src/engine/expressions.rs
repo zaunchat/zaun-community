@@ -71,6 +71,12 @@ impl Engine {
                 .collect();
             // Member avatars share the store (§8.3).
             named.extend(crate::repo::members::avatar::hashes(conn, c).map_err(|e| e.to_string())?);
+            // So do member banners and community pictures (§8.3 "Profiles", §8.1).
+            named
+                .extend(crate::repo::members::profile::hashes(conn, c).map_err(|e| e.to_string())?);
+            named.extend(
+                crate::repo::communities::pictures::hashes(conn, c).map_err(|e| e.to_string())?,
+            );
             let store = &self.host.expression_store.0;
             for hash in store.list(c).map_err(|e| e.to_string())? {
                 if !named.contains(hash.as_slice()) {
