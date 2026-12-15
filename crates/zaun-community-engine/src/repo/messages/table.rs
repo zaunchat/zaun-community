@@ -50,11 +50,14 @@ pub struct MessageRecord {
     pub kind: MessageKind,
     /// The message a system message is about.
     pub reference: Option<MessageId>,
+    /// Encrypted channels (ADR-0023): the MLS application message as sealed, and its epoch;
+    /// `content` is then `""`. `None` for an ordinary message and once deleted.
+    pub sealed: Option<(Vec<u8>, u64)>,
 }
 
 pub(crate) const COLUMNS: &str = "message_id, channel_id, created_seq, author_member_id, content, reply_to, \
     flags, policy_rev, created_at, edited_at, embeds, wire_flags, components, interaction_metadata, mentions, \
-    kind, reference";
+    kind, reference, sealed, epoch";
 
 /// The `embeds` column: a JSON array, NULL when there are none.
 pub(crate) fn embeds_column(embeds: &[Embed]) -> rusqlite::Result<Option<String>> {
@@ -82,7 +85,8 @@ pub(crate) fn embeds_of(row: &Row<'_>, idx: usize) -> rusqlite::Result<Vec<Embed
 pub fn insert(conn: &Connection, c: CommunityId, rec: &MessageRecord) -> rusqlite::Result<()> {
     conn.prepare_cached(&format!(
         "INSERT INTO messages (community_id, {COLUMNS}) VALUES \
-             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)"
+             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, \
+             ?19, ?20)"
     ))?
     .execute(params![
         c.as_bytes(),
@@ -103,6 +107,8 @@ pub fn insert(conn: &Connection, c: CommunityId, rec: &MessageRecord) -> rusqlit
         crate::repo::messages::mentions::mentions_column(&rec.mentions)?,
         rec.kind.as_stored(),
         rec.reference.as_ref().map(MessageId::as_bytes),
+        rec.sealed.as_ref().map(|(s, _)| s.as_slice()),
+        sql::opt_int(rec.sealed.as_ref().map(|(_, e)| *e))?,
     ])?;
     Ok(())
 }
@@ -121,6 +127,32 @@ pub fn get(
     ))?
     .query_row(params![c.as_bytes(), m.as_bytes()], decode)
     .optional()
+}
+
+/// Replaces a sealed message's sealed body (an edit in an encrypted channel, ADR-0023).
+///
+/// # Errors
+/// SQLite errors.
+pub fn edit_sealed(
+    conn: &Connection,
+    c: CommunityId,
+    m: MessageId,
+    sealed: &[u8],
+    epoch: u64,
+    now: u64,
+) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "UPDATE messages SET sealed = ?3, epoch = ?4, edited_at = ?5 \
+         WHERE community_id = ?1 AND message_id = ?2",
+    )?
+    .execute(params![
+        c.as_bytes(),
+        m.as_bytes(),
+        sealed,
+        sql::int(epoch)?,
+        sql::int(now)?
+    ])?;
+    Ok(())
 }
 
 /// Replaces the content of a live message, and its embeds when `embeds` is given.
@@ -165,7 +197,7 @@ pub fn tombstone(
 ) -> rusqlite::Result<()> {
     conn.prepare_cached(
         "UPDATE messages SET content = NULL, embeds = NULL, components = NULL, mentions = NULL, \
-         interaction_metadata = NULL, wire_flags = 0, deleted_at = ?3 \
+         interaction_metadata = NULL, wire_flags = 0, sealed = NULL, epoch = NULL, deleted_at = ?3 \
          WHERE community_id = ?1 AND message_id = ?2",
     )?
     .execute(params![c.as_bytes(), m.as_bytes(), sql::int(now)?])?;
@@ -193,5 +225,9 @@ pub(crate) fn decode(row: &Row<'_>) -> rusqlite::Result<MessageRecord> {
         mentions: crate::repo::messages::mentions::mentions_of(row, 14, flags)?,
         kind: MessageKind::from_stored(row.get::<_, Option<String>>(15)?.as_deref()),
         reference: sql::opt_id(row, 16)?,
+        sealed: match row.get::<_, Option<Vec<u8>>>(17)? {
+            Some(s) => Some((s, sql::opt_uint(row, 18)?.unwrap_or(0))),
+            None => None,
+        },
     })
 }

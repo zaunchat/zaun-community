@@ -85,10 +85,16 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
         typing: body.typing.unwrap_or_default(),
         retention_s: body.retention.and_then(|r| r.max_age_s),
         retention_count: body.retention.and_then(|r| r.max_count),
-        history: HistoryAccess::Full,
+        // An encrypted channel's members read from when they were added (ADR-0023).
+        history: if body.encrypted {
+            HistoryAccess::SinceJoined
+        } else {
+            HistoryAccess::Full
+        },
         history_rev: 1,
         created_at: ctx.now_ms,
         user_limit: body.user_limit,
+        encrypted: body.encrypted,
     };
     channels::insert(ctx.tx, c, &rec)?;
     counters::create_channel(ctx.tx, c, id)?;
@@ -104,8 +110,11 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
         reason: None,
     }));
     ctx.emit_member(&Audience::ChannelViewers(id), &event)?;
-    let changes =
+    let mut changes =
         json!({ "name": [null, rec.name], "kind": [null, channels::kind_text(rec.kind)] });
+    if rec.encrypted {
+        changes["encrypted"] = json!([null, true]);
+    }
     ctx.audit(
         "channel.create",
         ("channel", Some(id.as_bytes().to_vec())),

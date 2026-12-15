@@ -73,6 +73,9 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
     if !msg.kind.is_default() {
         return Err(ErrorBody::conflict(Reason::InvalidState).into());
     }
+    if let Some(sealed) = crate::service::e2ee::sealed::check(ctx, &view, body.sealed.as_ref())? {
+        return edit_sealed(ctx, &view, &msg, &actor, &chp, body, sealed);
+    }
     let c = ctx.community()?;
     let files = attachments::of_message(ctx.tx, c, msg.message_id)?;
     // Only new embeds are checked: stored ones passed when they were set.
@@ -157,6 +160,7 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
         flags: None,
         mentions,
         edited_at: ctx.now_ms,
+        sealed: None,
     });
     let sequence = ctx.emit_channel(view.id(), &event)?;
     if let Some(before) = msg.content {
@@ -165,6 +169,37 @@ pub fn edit(ctx: &mut Ctx<'_>, body: &Edit) -> Handled {
             .push((c, view.id(), sequence, before));
     }
     review_flags::file(ctx, &actor, msg.message_id)?;
+    ok(&Sequenced { sequence })
+}
+
+/// An edit in an encrypted channel (§8.18): the sealed body is replaced; there is no text
+/// for AutoMod or review bots, and no earlier text to keep for bots.
+fn edit_sealed(
+    ctx: &mut Ctx<'_>,
+    view: &ChannelView,
+    msg: &MessageRecord,
+    actor: &Actor,
+    chp: &zaun_community_protocol::permissions::Resolved,
+    body: &Edit,
+    (sealed, epoch): (zaun_community_protocol::command::object::Opaque, u64),
+) -> Handled {
+    if body.embeds.is_some() || body.components.is_some() {
+        return Err(ErrorBody::bad_request(Some("sealed")).into());
+    }
+    let c = ctx.community()?;
+    messages::edit_sealed(ctx.tx, c, msg.message_id, &sealed.0, epoch, ctx.now_ms)?;
+    let mentions = replace_on_edit(ctx, actor, chp, msg.message_id, body.mentions.as_ref())?;
+    let event = Event::MessageUpdated(MessageUpdated {
+        message_id: msg.message_id,
+        content: String::new(),
+        embeds: None,
+        components: None,
+        flags: None,
+        mentions,
+        edited_at: ctx.now_ms,
+        sealed: Some(sealed),
+    });
+    let sequence = ctx.emit_channel(view.id(), &event)?;
     ok(&Sequenced { sequence })
 }
 

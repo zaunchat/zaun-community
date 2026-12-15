@@ -148,7 +148,8 @@ fn repeated(
     let (Command::MessageSend(b), Some(a)) = (cmd, actor) else {
         return Ok(None);
     };
-    if standing.moderator || a.member.bot_id.is_some() {
+    // A sealed message (§8.18) has no text to compare.
+    if standing.moderator || a.member.bot_id.is_some() || b.sealed.is_some() {
         return Ok(None);
     }
     let Some(fp) = fingerprint(&b.content) else {

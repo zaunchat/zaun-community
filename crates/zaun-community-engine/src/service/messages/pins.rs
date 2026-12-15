@@ -92,6 +92,7 @@ pub(crate) fn pin(ctx: &mut Ctx<'_>, body: &Pin) -> Handled {
             stickers: Vec::new(),
             kind: MessageKind::Pin,
             reference: Some(msg.message_id),
+            sealed: None,
         },
     )?;
     audit(ctx, "message.pin", &view, msg.message_id)?;

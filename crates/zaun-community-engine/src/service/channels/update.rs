@@ -69,6 +69,11 @@ pub(crate) fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
     if let Patch::Set(h) = body.history
         && h != rec.history
     {
+        // An encrypted channel's history is fixed: a member added later cannot read
+        // earlier messages anyway (ADR-0023).
+        if rec.encrypted {
+            return Err(ErrorBody::bad_request(Some("history")).into());
+        }
         set_history(ctx, &mut rec, h)?;
     }
     channels::admin::update(ctx.tx, c, &rec)?;

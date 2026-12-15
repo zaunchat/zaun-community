@@ -67,6 +67,10 @@ pub fn body(event: &Event) -> serde_json::Result<Value> {
         E::AutomodRulesUpdated(b) => v(b),
         E::AutomodAlert(b) => v(b),
         E::SafetyAlert(b) => v(b),
+        E::E2eeCommitted(b) => v(b),
+        E::E2eeWelcome(b) => v(b),
+        E::E2eeKeyPackagesLow(b) => v(b),
+        E::E2eeRosterDue(b) => v(b),
     }
 }
 
@@ -80,6 +84,8 @@ pub fn related_channel(event: &Event) -> Option<ChannelId> {
         Event::VoiceJoined(b) => Some(b.channel_id),
         Event::VoiceLeft(b) => Some(b.channel_id),
         Event::VoiceUpdated(b) => Some(b.channel_id),
+        Event::E2eeWelcome(b) => Some(b.channel_id),
+        Event::E2eeRosterDue(b) => Some(b.channel_id),
         _ => None,
     }
 }

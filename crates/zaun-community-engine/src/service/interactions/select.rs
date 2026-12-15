@@ -108,6 +108,7 @@ fn ephemeral_message(
         mentions: m.mentions,
         kind: m.kind,
         reference: m.reference,
+        sealed: None,
     })
 }
 

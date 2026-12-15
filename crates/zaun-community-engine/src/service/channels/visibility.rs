@@ -132,6 +132,13 @@ pub(crate) fn settle(
         }
         out.insert(*ch, change);
     }
+    // Encrypted channels whose viewers changed: their groups must add or remove (§8.18).
+    let changed: Vec<ChannelId> = out
+        .iter()
+        .filter(|(_, d)| !d.gained.is_empty() || !d.lost.is_empty())
+        .map(|(ch, _)| *ch)
+        .collect();
+    crate::service::e2ee::announce_channels(ctx, c, changed)?;
     Ok(out)
 }
 

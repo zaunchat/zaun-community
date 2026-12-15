@@ -53,8 +53,11 @@ pub fn before(ctx: &Ctx<'_>, members: &[MemberId]) -> Result<Before, ServiceErro
 /// SQLite or serialisation errors.
 pub fn apply(ctx: &mut Ctx<'_>, before: Before) -> Result<(), ServiceError> {
     let (c, now) = (ctx.community()?, ctx.now_ms);
+    let mut changed = std::collections::BTreeSet::new();
     for (m, old) in before.0 {
         let new = visible(ctx.tx, c, m, now)?;
+        changed.extend(new.iter().filter(|ch| !old.contains(ch)).copied());
+        changed.extend(old.iter().filter(|ch| !new.contains(ch)).copied());
         let to = Audience::Members(vec![m]);
         for ch in new.iter().filter(|ch| !old.contains(ch)) {
             let Some(view) = ChannelView::load(ctx.tx, c, *ch)? else {
@@ -84,6 +87,8 @@ pub fn apply(ctx: &mut Ctx<'_>, before: Before) -> Result<(), ServiceError> {
             ctx.emit_member(&to, &event)?;
         }
     }
+    // Encrypted channels whose viewers changed: their groups must add or remove (§8.18).
+    crate::service::e2ee::announce_channels(ctx, c, changed)?;
     Ok(())
 }
 

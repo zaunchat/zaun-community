@@ -125,6 +125,7 @@ pub(crate) fn edit_channel(
         flags: (wire != msg.wire_flags).then_some(wire),
         mentions,
         edited_at: ctx.now_ms,
+        sealed: None,
     });
     let sequence = ctx.emit_channel(view.id(), &event)?;
     if let Some(before) = msg.content.clone() {

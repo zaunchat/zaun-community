@@ -2,7 +2,8 @@
 //! store and announce messages the same way (§8.5, §8.14).
 
 use zaun_community_protocol::command::object::{
-    Component, Embed, InteractionMetadata, Mentions, MessageKind, assign_ids, component_attachments,
+    Component, Embed, InteractionMetadata, Mentions, MessageKind, Opaque, assign_ids,
+    component_attachments,
 };
 use zaun_community_protocol::event::MessageCreated;
 use zaun_community_protocol::ids::MessageId;
@@ -34,6 +35,8 @@ pub(crate) struct Post {
     /// for what a member or bot writes.
     pub kind: MessageKind,
     pub reference: Option<MessageId>,
+    /// Encrypted channels (ADR-0023): the sealed body and its epoch, checked.
+    pub sealed: Option<(Opaque, u64)>,
 }
 
 /// Emits `message.created`, stores the message and attaches its files; returns its id and
@@ -47,6 +50,12 @@ pub(crate) fn post(
     view: &ChannelView,
     mut p: Post,
 ) -> Result<(MessageId, u64), ServiceError> {
+    // In an encrypted channel (§8.18) only members can write, sealed: an interaction reply
+    // or any other host-made text would be readable by the host. System messages ("pinned
+    // a message") carry no text.
+    if view.rec.encrypted && p.sealed.is_none() && p.kind.is_default() {
+        return Err(ErrorBody::bad_request(Some("sealed")).into());
+    }
     // Components without an `id` get one (§8.14).
     assign_ids(&mut p.components);
     let message_id = match p.id {
@@ -68,6 +77,7 @@ pub(crate) fn post(
         sticker_ids: p.stickers.clone(),
         kind: p.kind,
         reference: p.reference,
+        sealed: p.sealed.as_ref().map(|(s, _)| s.clone()),
     });
     let sequence = ctx.emit_channel(ch, &event)?;
     let rec = MessageRecord {
@@ -89,6 +99,7 @@ pub(crate) fn post(
         mentions: p.mentions,
         kind: p.kind,
         reference: p.reference,
+        sealed: p.sealed.map(|(s, e)| (s.0, e)),
     };
     messages::insert(ctx.tx, author.community, &rec)?;
     crate::repo::expressions::stickers::set(ctx.tx, author.community, message_id, &p.stickers)?;

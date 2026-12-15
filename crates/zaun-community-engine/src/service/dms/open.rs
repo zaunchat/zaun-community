@@ -133,6 +133,7 @@ fn create(ctx: &mut Ctx<'_>, c: CommunityId, p: &Pair) -> Result<ChannelId, Serv
         history_rev: 1,
         created_at: now,
         user_limit: None,
+        encrypted: false,
     };
     channels::insert(ctx.tx, c, &rec)?;
     counters::create_channel(ctx.tx, c, id)?;

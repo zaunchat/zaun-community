@@ -83,6 +83,15 @@ pub fn charges(
         return bill.0;
     }
     match cmd {
+        // Encrypted channels (§8.18): key packages, group fetches and commits take the
+        // message budget; a commit reaches every reader of the channel as a message does.
+        C::E2eeKeyPackagesPublish(_)
+        | C::E2eeGroupCreate(_)
+        | C::E2eeGroupGet(_)
+        | C::E2eeRosterGet(_)
+        | C::E2eeCommit(_) => {
+            bill.messages(me, community, channel, 1);
+        }
         // A message weighs more with many links (`weigh.rs`); its mentions cost by reach.
         C::MessageSend(b) => {
             let weight = weigh::message(Some(&b.content));

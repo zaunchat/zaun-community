@@ -25,6 +25,7 @@ pub mod connections;
 pub mod counters;
 pub mod delivery;
 pub mod dms;
+pub mod e2ee;
 pub mod events;
 pub mod expressions;
 pub mod floors;

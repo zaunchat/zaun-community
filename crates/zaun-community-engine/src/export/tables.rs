@@ -89,6 +89,12 @@ pub const TABLES: &[(&str, Kind)] = &[
     ("community_pictures", Kind::Expressions),
     // AutoMod rules (§8.17); their revision counter is host-local.
     ("automod_rules", Kind::Plain),
+    // Encrypted channels (§8.18): the groups' public state after their channels, members
+    // and key packages after their members. Nothing here is a secret.
+    ("e2ee_groups", Kind::Plain),
+    ("e2ee_group_members", Kind::Plain),
+    ("e2ee_trees", Kind::Plain),
+    ("e2ee_key_packages", Kind::Plain),
 ];
 
 /// Tables that never leave the host.

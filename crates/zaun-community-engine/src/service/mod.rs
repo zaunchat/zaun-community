@@ -14,6 +14,7 @@ pub(crate) mod channels;
 pub(crate) mod common;
 pub(crate) mod community;
 pub(crate) mod dms;
+pub(crate) mod e2ee;
 pub(crate) mod expressions;
 pub(crate) mod interactions;
 pub(crate) mod invites;
@@ -166,6 +167,11 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         C::VoiceSignal(b) => voice::signal::signal(ctx, b),
         C::VoiceKeys(b) => voice::keys::keys(ctx, b),
         C::VoiceKeysRequest(b) => voice::keys_request::request(ctx, b),
+        C::E2eeKeyPackagesPublish(b) => e2ee::publish::publish(ctx, b),
+        C::E2eeGroupCreate(b) => e2ee::group::create(ctx, b),
+        C::E2eeGroupGet(b) => e2ee::group::get(ctx, b),
+        C::E2eeRosterGet(b) => e2ee::roster::get(ctx, b),
+        C::E2eeCommit(b) => e2ee::commit::commit(ctx, b),
         C::VoiceModerate(b) => voice::moderate::moderate(ctx, b),
         // signals never get a response (§10.5); the pipeline drops them before dispatch.
         C::SignalTyping(_) | C::SignalPresence(_) => signals::route(ctx, command),

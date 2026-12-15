@@ -68,6 +68,7 @@ mod command_permissions_export;
 mod conn_table;
 mod delivery_caps;
 mod dms;
+mod e2ee;
 mod embeds;
 mod embeds_bots_only;
 mod expression_e2e;

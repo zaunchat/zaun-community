@@ -42,6 +42,8 @@ pub struct ChannelRecord {
     pub created_at: u64,
     /// Voice channels: the most participants (`config.user_limit`).
     pub user_limit: Option<u32>,
+    /// End-to-end encrypted (ADR-0023, `config.encrypted`); fixed at creation.
+    pub encrypted: bool,
 }
 
 const COLUMNS: &str = "channel_id, kind, name, topic, parent_id, position, sync_with_parent, \
@@ -50,15 +52,20 @@ const COLUMNS: &str = "channel_id, kind, name, topic, parent_id, position, sync_
 /// [`COLUMNS`] plus the kind-specific settings kept in `config`.
 const SELECT: &str = "channel_id, kind, name, topic, parent_id, position, sync_with_parent, \
     slowmode_s, locked, retention_s, history_access, history_last_n, history_policy_rev, \
-    created_at, json_extract(config, '$.user_limit'), typing, retention_count";
+    created_at, json_extract(config, '$.user_limit'), typing, retention_count, \
+    coalesce(json_extract(config, '$.encrypted'), 0)";
 
 /// The `config` JSON of `rec`: its kind-specific settings.
 #[must_use]
 pub fn config_json(rec: &ChannelRecord) -> String {
-    match rec.user_limit {
-        Some(n) => serde_json::json!({ "user_limit": n }).to_string(),
-        None => "{}".to_owned(),
+    let mut config = serde_json::Map::new();
+    if let Some(n) = rec.user_limit {
+        config.insert("user_limit".to_owned(), n.into());
     }
+    if rec.encrypted {
+        config.insert("encrypted".to_owned(), true.into());
+    }
+    serde_json::Value::Object(config).to_string()
 }
 
 /// Inserts `rec` and its history policy revision.
@@ -252,6 +259,7 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<ChannelRecord> {
         user_limit: row.get(14)?,
         typing: sql::text(row, 15, parse_typing)?,
         retention_count: sql::opt_uint(row, 16)?,
+        encrypted: row.get(17)?,
     })
 }
 

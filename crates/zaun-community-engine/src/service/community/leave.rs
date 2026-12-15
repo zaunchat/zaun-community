@@ -55,5 +55,8 @@ pub fn leave(ctx: &mut Ctx<'_>) -> Handled {
         Audience::Admitted { except: Some(m) },
         &Event::MemberLeft(MemberLeft { member_id: m }),
     )?;
+    // The groups of encrypted channels the member held keys for must remove it (§8.18).
+    let groups = crate::repo::e2ee::groups_of(ctx.tx, c, m)?;
+    crate::service::e2ee::announce_channels(ctx, c, groups)?;
     ok(&Empty {})
 }

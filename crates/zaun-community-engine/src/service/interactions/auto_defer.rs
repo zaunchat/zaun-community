@@ -101,5 +101,6 @@ fn loading(row: &InteractionRow, bot: MemberId, now: u64) -> Result<Message, Ser
         kind: MessageKind::Default,
         reference: None,
         pinned: false,
+        sealed: None,
     })
 }

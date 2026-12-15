@@ -99,6 +99,7 @@ pub(crate) fn send(
             kind: MessageKind::Default,
             reference: None,
             pinned: false,
+            sealed: None,
         };
         let id = message.message_id;
         let json = ephemeral(ctx, row, EphemeralOp::Created, Some(message))?;
@@ -129,6 +130,7 @@ pub(crate) fn send(
         stickers: Vec::new(),
         kind: MessageKind::Default,
         reference: None,
+        sealed: None,
     };
     let (id, _) = post(ctx, bot, &view, p)?;
     Ok(Replied {

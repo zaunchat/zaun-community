@@ -76,6 +76,7 @@ pub fn channel(view: &ChannelView, head: Option<u64>) -> Channel {
         user_limit: r.user_limit,
         voice_participants: None,
         participants: view.dm.map(Vec::from).unwrap_or_default(),
+        encrypted: r.encrypted,
     }
 }
 
@@ -262,5 +263,9 @@ pub fn message(
         kind: r.kind,
         reference: r.reference,
         pinned: crate::repo::pins::is_pinned(conn, c, r.message_id)?,
+        sealed: r
+            .sealed
+            .as_ref()
+            .map(|(s, _)| zaun_community_protocol::command::object::Opaque(s.clone())),
     })
 }

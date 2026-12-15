@@ -64,6 +64,9 @@ pub fn end(ctx: &mut Ctx<'_>, target: &Actor, banned: bool) -> Result<(), Servic
         until: None,
     });
     ctx.emit_member(&Audience::Members(mods), &event)?;
+    // The groups of encrypted channels the member held keys for must remove it (§8.18).
+    let groups = crate::repo::e2ee::groups_of(ctx.tx, c, m)?;
+    crate::service::e2ee::announce_channels(ctx, c, groups)?;
     visibility::channels_updated(ctx, &channels)
 }
 

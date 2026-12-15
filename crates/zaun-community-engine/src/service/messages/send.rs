@@ -68,6 +68,8 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
         cond |= Permissions::EMBED_LINKS;
     }
     let chp = ctx.require(Some(&view), false, cond)?;
+    // Encrypted channels (§8.18): a sealed body of the current epoch, from a group member.
+    let sealed = crate::service::e2ee::sealed::check(ctx, &view, body.sealed.as_ref())?;
     crate::service::dms::rules::before_send(ctx, &view)?;
     let actor = ctx.actor()?.clone();
     let wire_flags = body.flags.unwrap_or(0);
@@ -99,7 +101,8 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
         Some(pass) => pass.message_id,
         None => ctx.new_id(MessageId::random)?,
     };
-    // AutoMod before any review bot (§8.17): a block is answered now, its alerts kept.
+    // AutoMod before any review bot (§8.17): a block is answered now, its alerts kept. A
+    // sealed message has no text the host could check or show a reviewer (§8.18).
     let checked = automod::Message {
         source: AutomodSource::Message,
         content: &body.content,
@@ -107,7 +110,9 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
         mentions: body.mentions.as_ref(),
         message_id: id,
     };
-    if let Some(blocked) = automod::message(ctx, &actor, &view, checked)? {
+    if sealed.is_none()
+        && let Some(blocked) = automod::message(ctx, &actor, &view, checked)?
+    {
         return crate::service::automod::refuse(ctx, blocked);
     }
     let draft = || {
@@ -124,7 +129,9 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
         };
         Ok(item::build(&actor, &view, &chp, d))
     };
-    if let Some(hold) = hold::decide(ctx, &actor, &view, id, draft)? {
+    if sealed.is_none()
+        && let Some(hold) = hold::decide(ctx, &actor, &view, id, draft)?
+    {
         ctx.changes.hold = Some(hold);
         return ok(&Empty {});
     }
@@ -145,6 +152,7 @@ pub fn send(ctx: &mut Ctx<'_>, body: &Send) -> Handled {
             stickers: body.sticker_ids.clone(),
             kind: MessageKind::Default,
             reference: None,
+            sealed,
         },
     )?;
     delivery::slowmode_touch(ctx.tx, actor.community, ch, actor.id(), ctx.now_ms)?;
