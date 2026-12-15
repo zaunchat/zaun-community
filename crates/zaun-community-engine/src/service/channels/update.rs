@@ -15,10 +15,13 @@ use crate::service::channels::visibility::{Viewers, settle};
 /// `channel.update`: `VIEW_CHANNEL` + `MANAGE_CHANNELS` in the channel; a new parent must be
 /// a category where the actor has `MANAGE_CHANNELS`; `sync_with_parent: true` follows §2.4;
 /// slowmode is raised to an active lockdown's minimum; a history change adds a policy
-/// revision. Visibility changes, `channel.updated` and an audit entry follow.
+/// revision; `user_limit` and `bitrate` are for voice channels only. Visibility changes,
+/// `channel.updated` (which tells a voice channel's participants its new bitrate) and an
+/// audit entry follow.
 ///
 /// # Errors
-/// `NOT_FOUND`, `FORBIDDEN`, `BAD_REQUEST{parent_id|sync_with_parent}`, `INTERNAL`.
+/// `NOT_FOUND`, `FORBIDDEN`, `BAD_REQUEST{parent_id|sync_with_parent|user_limit|bitrate}`,
+/// `INTERNAL`.
 pub(crate) fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
     let view = target(ctx, body.channel_id)?;
     let chp = ctx.require(Some(&view), false, Permissions::empty())?;
@@ -53,6 +56,14 @@ pub(crate) fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
         Patch::Keep => {}
         Patch::Clear => rec.user_limit = None,
         Patch::Set(n) => rec.user_limit = Some(n),
+    }
+    if !body.bitrate.is_keep() && rec.kind != ChannelKind::Voice {
+        return Err(ErrorBody::bad_request(Some("bitrate")).into());
+    }
+    match body.bitrate {
+        Patch::Keep => {}
+        Patch::Clear => rec.bitrate = None,
+        Patch::Set(bps) => rec.bitrate = Some(bps),
     }
     if let Patch::Set(r) = body.retention {
         rec.retention_s = r.max_age_s;

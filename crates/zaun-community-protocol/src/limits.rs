@@ -283,6 +283,15 @@ pub const VOICE_WRAPPED_KEY_MAX: usize = 1_536;
 pub const VOICE_MESH_MAX: u32 = 10;
 /// `user_limit` of a voice channel.
 pub const VOICE_USER_LIMIT: (u32, u32) = (1, 99);
+/// `bitrate` of a voice channel, bits per second: the Opus bitrate every participant
+/// encodes its audio at. 8 000 still carries intelligible wideband speech on a poor link;
+/// above 128 000 Opus is transparent even for stereo music, and in a mesh every participant
+/// uploads one copy per other participant (nine at [`VOICE_MESH_MAX`], about 1.2 Mbit/s at
+/// the top), so more would cost uplink and gain nothing audible.
+pub const VOICE_BITRATE: (u32, u32) = (8_000, 128_000);
+/// The `bitrate` of a voice channel that never set one: fullband stereo speech and music at
+/// good quality, about 0.6 Mbit/s of uplink in a full mesh.
+pub const VOICE_BITRATE_DEFAULT: u32 = 64_000;
 /// Most ICE servers a host lists in `voice.join`.
 pub const ICE_SERVERS_MAX: usize = 8;
 /// Longest ICE server URL, username or credential, in bytes.
@@ -561,6 +570,7 @@ mod tests {
             ice_servers,
             ice_policy: IcePolicy::Relay,
             mesh_max: VOICE_MESH_MAX,
+            bitrate: VOICE_BITRATE.1,
         };
         let response = ResponseEnvelope::ok_json(RequestId::random().unwrap(), &joined).unwrap();
         let bytes = serde_json::to_vec(&response).unwrap().len();

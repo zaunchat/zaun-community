@@ -69,6 +69,7 @@ fn join(w: &Who, keys: StayKeys, there: &[&Who], wall: u64) -> (Stay, Vec<Act>) 
         ice_servers: Vec::new(),
         ice_policy: IcePolicy::Relay,
         mesh_max: 8,
+        bitrate: 64_000,
     };
     let mut stay = Stay::new(w.id, &joined, keys, false, false, false);
     let acts = stay.begin(&joined, wall);
@@ -521,6 +522,7 @@ fn a_deaf_stay_installs_no_keys_and_a_bots_never_listens() {
         ice_servers: Vec::new(),
         ice_policy: IcePolicy::Relay,
         mesh_max: 8,
+        bitrate: 64_000,
     };
     let mut sb = Stay::new(b.id, &joined, kb, false, false, true);
     sb.begin(&joined, 0);

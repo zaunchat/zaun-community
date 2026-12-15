@@ -2,6 +2,7 @@
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use zaun_community_protocol::ids::{ChannelId, CommunityId};
+use zaun_community_protocol::limits::VOICE_BITRATE_DEFAULT;
 use zaun_community_protocol::model::{ChannelKind, HistoryAccess, TypingMode};
 
 use crate::repo::channels::text::{history_text, kind_text, parse_history, parse_kind};
@@ -44,6 +45,17 @@ pub struct ChannelRecord {
     pub user_limit: Option<u32>,
     /// End-to-end encrypted (ADR-0023, `config.encrypted`); fixed at creation.
     pub encrypted: bool,
+    /// Voice channels: the Opus bitrate set for it (`config.bitrate`), bits per second;
+    /// `None` takes [`VOICE_BITRATE_DEFAULT`].
+    pub bitrate: Option<u32>,
+}
+
+impl ChannelRecord {
+    /// A voice channel's bitrate, the default when none was set; `None` for other kinds.
+    #[must_use]
+    pub fn voice_bitrate(&self) -> Option<u32> {
+        (self.kind == ChannelKind::Voice).then(|| self.bitrate.unwrap_or(VOICE_BITRATE_DEFAULT))
+    }
 }
 
 const COLUMNS: &str = "channel_id, kind, name, topic, parent_id, position, sync_with_parent, \
@@ -53,9 +65,9 @@ const COLUMNS: &str = "channel_id, kind, name, topic, parent_id, position, sync_
 const SELECT: &str = "channel_id, kind, name, topic, parent_id, position, sync_with_parent, \
     slowmode_s, locked, retention_s, history_access, history_last_n, history_policy_rev, \
     created_at, json_extract(config, '$.user_limit'), typing, retention_count, \
-    coalesce(json_extract(config, '$.encrypted'), 0)";
+    coalesce(json_extract(config, '$.encrypted'), 0), json_extract(config, '$.bitrate')";
 
-/// The `config` JSON of `rec`: its kind-specific settings.
+/// The `config` JSON of `rec`: its kind-specific settings, the unset ones absent.
 #[must_use]
 pub fn config_json(rec: &ChannelRecord) -> String {
     let mut config = serde_json::Map::new();
@@ -65,7 +77,17 @@ pub fn config_json(rec: &ChannelRecord) -> String {
     if rec.encrypted {
         config.insert("encrypted".to_owned(), true.into());
     }
+    if let Some(bps) = rec.bitrate {
+        config.insert("bitrate".to_owned(), bps.into());
+    }
     serde_json::Value::Object(config).to_string()
+}
+
+/// The `json_patch` that sets `rec`'s kind-specific settings in `config`: an unset one is
+/// `null`, which removes it. `encrypted` is fixed at creation and never patched.
+#[must_use]
+pub(crate) fn config_patch(rec: &ChannelRecord) -> String {
+    serde_json::json!({ "user_limit": rec.user_limit, "bitrate": rec.bitrate }).to_string()
 }
 
 /// Inserts `rec` and its history policy revision.
@@ -260,6 +282,7 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<ChannelRecord> {
         typing: sql::text(row, 15, parse_typing)?,
         retention_count: sql::opt_uint(row, 16)?,
         encrypted: row.get(17)?,
+        bitrate: row.get(18)?,
     })
 }
 

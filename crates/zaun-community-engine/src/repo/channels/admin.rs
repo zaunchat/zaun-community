@@ -45,7 +45,7 @@ pub(crate) fn update(
             access,
             last_n,
             int(rec.history_rev)?,
-            serde_json::json!({ "user_limit": rec.user_limit }).to_string(),
+            super::table::config_patch(rec),
             typing_text(rec.typing),
             rec.retention_count.map(int).transpose()?,
         ],

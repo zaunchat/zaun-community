@@ -7,6 +7,12 @@
 //! hybrid) wrappings, signed with this member's key; WebRTC's own DTLS-SRTP runs underneath.
 //! Media is relayed through the host's TURN server by default.
 //!
+//! A voice channel has an Opus bitrate (specification §8.12) that every participant encodes
+//! its audio at; [`VoiceSession::bitrate`] follows it. Nothing here encodes or transcodes:
+//! the session and the player send the Opus packets they are given, as they are (a hosted
+//! bot's are read from files or streams, and the host never starts an encoder for a bot), so
+//! whoever makes the packets picks their bitrate.
+//!
 //! This is zaun-client's voice core (str0m, sans-IO, on our own threads) with its transport
 //! made a trait, [`VoiceLink`], so the same code runs in a member's client over SimpleX and,
 //! for hosted bots (ADR-0020), inside `zaun-host` over the bot's in-process connection.

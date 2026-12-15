@@ -68,5 +68,6 @@ pub(crate) fn general_channel(id: ChannelId, now: u64) -> ChannelRecord {
         created_at: now,
         user_limit: None,
         encrypted: false,
+        bitrate: None,
     }
 }

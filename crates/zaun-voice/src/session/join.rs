@@ -143,6 +143,7 @@ impl VoiceSession {
             present,
             left: false,
             roster: Mutex::new(roster),
+            bitrate: joined.bitrate.into(),
         };
         let wait = media::ALLOCATE_WITHIN + Duration::from_secs(2);
         match started.recv_timeout(wait) {

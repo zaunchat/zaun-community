@@ -2,7 +2,7 @@
 
 use crate::command::object::Override;
 use crate::command::{BodyError, check};
-use crate::limits::{OVERRIDES_PER_CHANNEL, VOICE_USER_LIMIT};
+use crate::limits::{OVERRIDES_PER_CHANNEL, VOICE_BITRATE, VOICE_USER_LIMIT};
 use crate::model::{ChannelKind, HistoryAccess};
 
 pub(super) fn check_kind(kind: ChannelKind) -> Result<(), BodyError> {
@@ -20,6 +20,10 @@ pub(super) fn check_kind(kind: ChannelKind) -> Result<(), BodyError> {
 
 pub(super) fn check_user_limit(n: u32) -> Result<(), BodyError> {
     check::range("user_limit", n, VOICE_USER_LIMIT.0, VOICE_USER_LIMIT.1)
+}
+
+pub(super) fn check_bitrate(bps: u32) -> Result<(), BodyError> {
+    check::range("bitrate", bps, VOICE_BITRATE.0, VOICE_BITRATE.1)
 }
 
 pub(super) fn check_overrides(field: &str, overrides: &[Override]) -> Result<(), BodyError> {

@@ -65,6 +65,9 @@ pub struct Joined {
     pub ice_policy: IcePolicy,
     /// The host's participant cap for any voice channel.
     pub mesh_max: u32,
+    /// The channel's Opus bitrate in bits per second (its `bitrate`, §8.2): every
+    /// participant encodes its audio at it. A later change arrives in `channel.updated`.
+    pub bitrate: u32,
 }
 
 /// `voice.leave`: leave the voice channel the member is in.

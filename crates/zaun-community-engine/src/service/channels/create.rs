@@ -95,6 +95,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
         created_at: ctx.now_ms,
         user_limit: body.user_limit,
         encrypted: body.encrypted,
+        bitrate: body.bitrate,
     };
     channels::insert(ctx.tx, c, &rec)?;
     counters::create_channel(ctx.tx, c, id)?;

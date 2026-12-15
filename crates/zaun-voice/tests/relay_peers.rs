@@ -247,6 +247,7 @@ impl VoiceLink for Link {
             ice_servers: self.host.ice.clone(),
             ice_policy: IcePolicy::Relay,
             mesh_max: 8,
+            bitrate: 64_000,
         })
     }
 
@@ -451,4 +452,38 @@ fn a_stay_that_joins_browsers_already_there_reaches_them_and_those_after() {
         INJECTED.load(Ordering::Relaxed) > 0,
         "no browser SDP went out"
     );
+}
+
+/// A `channel.updated` of `channel` with `bitrate`.
+fn channel_updated(channel: ChannelId, bitrate: u32) -> Event {
+    let channel = serde_json::json!({
+        "channel_id": channel, "kind": {"t": "voice"}, "name": "Lounge", "topic": null,
+        "parent_id": null, "position": 0, "slowmode_s": 0, "locked": false,
+        "retention": {"max_age_s": null, "max_count": null}, "sync_with_parent": false,
+        "history": {"t": "full"}, "history_rev": 1, "distribution": {"t": "direct_simplex"},
+        "overrides": [], "bitrate": bitrate,
+    });
+    Event::ChannelUpdated(Box::new(serde_json::from_value(channel).unwrap()))
+}
+
+#[test]
+fn a_stay_follows_its_channels_bitrate_and_no_other() {
+    let relay = start_relay();
+    let host = Arc::new(Host {
+        ice: vec![IceServer {
+            urls: vec![format!("turn:{}", relay.addr)],
+            username: Some(USER.into()),
+            credential: Some(PASS.into()),
+        }],
+        ..Host::default()
+    });
+    let (stay, _events) = join(&host, 40, true);
+    assert_eq!(stay.bitrate(), 64_000, "what voice.join said");
+    assert!(
+        !stay.host_event(&channel_updated(CH, 96_000)),
+        "not the stay's alone"
+    );
+    assert_eq!(stay.bitrate(), 96_000);
+    stay.host_event(&channel_updated(ChannelId::from_bytes([9; 16]), 8_000));
+    assert_eq!(stay.bitrate(), 96_000, "another channel's bitrate");
 }

@@ -50,6 +50,10 @@ pub struct Channel {
     /// Voice channels: the most participants, when limited (§8.12).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_limit: Option<u32>,
+    /// Voice channels: the Opus bitrate every participant encodes its audio at, bits per
+    /// second (§8.12), the default when none was set; absent for other kinds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bitrate: Option<u32>,
     /// `sync.snapshot` of a voice channel: who is in it now, without key packages (§8.12).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_participants: Option<Vec<super::VoiceParticipant>>,

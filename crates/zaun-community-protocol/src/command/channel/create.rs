@@ -2,7 +2,7 @@
 
 use crate::prelude::*;
 
-use super::rules::{check_kind, check_overrides, check_user_limit};
+use super::rules::{check_bitrate, check_kind, check_overrides, check_user_limit};
 use crate::command::object::{Override, Retention};
 use crate::limits::{CHANNEL_NAME, CHANNEL_TOPIC_MAX, SLOWMODE_MAX_S};
 use crate::model::{ChannelKind, TypingMode};
@@ -46,6 +46,12 @@ pub struct Create {
     /// channel's life; its history access is `since_joined`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub encrypted: bool,
+    /// Voice channels only: the Opus bitrate every participant encodes its audio at, bits
+    /// per second, 8 000–128 000; absent = [`VOICE_BITRATE_DEFAULT`].
+    ///
+    /// [`VOICE_BITRATE_DEFAULT`]: crate::limits::VOICE_BITRATE_DEFAULT
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bitrate: Option<u32>,
 }
 
 impl Validate for Create {
@@ -70,6 +76,12 @@ impl Validate for Create {
                 "encrypted",
                 "text and announcement channels only",
             ));
+        }
+        if let Some(bps) = self.bitrate {
+            if self.kind != ChannelKind::Voice {
+                return Err(BodyError::bad("bitrate", "voice channels only"));
+            }
+            check_bitrate(bps)?;
         }
         check_overrides("overrides", self.overrides.as_deref().unwrap_or_default())?;
         self.retention.map_or(Ok(()), |r| r.check("retention"))

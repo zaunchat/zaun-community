@@ -74,6 +74,7 @@ pub fn channel(view: &ChannelView, head: Option<u64>) -> Channel {
         config: serde_json::Map::new(),
         head_seq: head,
         user_limit: r.user_limit,
+        bitrate: r.voice_bitrate(),
         voice_participants: None,
         participants: view.dm.map(Vec::from).unwrap_or_default(),
         encrypted: r.encrypted,

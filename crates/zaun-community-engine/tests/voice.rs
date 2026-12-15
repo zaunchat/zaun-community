@@ -17,7 +17,7 @@ use zaun_community_protocol::command::object::{IcePolicy, IceServer};
 use zaun_community_protocol::crypto::SecretKey;
 use zaun_community_protocol::crypto::voice::GroupKeys;
 use zaun_community_protocol::ids::{ChannelId, CommunityId, MemberId, RoleId};
-use zaun_community_protocol::limits::VOICE_SIGNAL_MAX;
+use zaun_community_protocol::limits::{VOICE_BITRATE_DEFAULT, VOICE_SIGNAL_MAX};
 
 fn turn() -> IceServer {
     IceServer {
@@ -614,6 +614,98 @@ fn user_limit_is_shown_and_only_for_voice_channels() {
         .owner
         .call(&mut net, "channel.update", Some(f.general), body);
     assert_eq!(code(&r), "BAD_REQUEST");
+}
+
+#[test]
+fn bitrate_has_a_default_and_only_managers_set_it_on_voice_channels() {
+    let mut net = net();
+    let mut f = community(&mut net, "Bitrate", 1);
+    // Absent on create: the default, shown on every voice channel object.
+    let ch = voice_channel(&mut net, &mut f.owner, None);
+    let body = json!({"channel_id": ch, "name": "Lounge 2"});
+    let up = ok(&f.owner.call(&mut net, "channel.update", Some(ch), body));
+    assert_eq!(up["bitrate"], VOICE_BITRATE_DEFAULT, "{up}");
+    // A text channel has none.
+    let general = ok(&f.owner.call(
+        &mut net,
+        "channel.update",
+        Some(f.general),
+        json!({"channel_id": f.general, "topic": "t"}),
+    ));
+    assert!(general.get("bitrate").is_none(), "{general}");
+
+    // Set on create.
+    let body = json!({"kind": {"t": "voice"}, "name": "Music", "bitrate": 128_000});
+    let music = ok(&f.owner.call(&mut net, "channel.create", None, body));
+    assert_eq!(music["bitrate"], 128_000);
+    let body = json!({"kind": {"t": "text"}, "name": "t", "bitrate": 64_000});
+    let r = f.owner.call(&mut net, "channel.create", None, body);
+    assert_eq!(code(&r), "BAD_REQUEST");
+
+    // Changed, out of bounds, and back to the default with `null`.
+    let body = json!({"channel_id": ch, "bitrate": 24_000});
+    let up = ok(&f.owner.call(&mut net, "channel.update", Some(ch), body));
+    assert_eq!(up["bitrate"], 24_000);
+    let body = json!({"channel_id": ch, "bitrate": 256_000});
+    let r = f.owner.call(&mut net, "channel.update", Some(ch), body);
+    assert_eq!(code(&r), "BAD_REQUEST");
+    let body = json!({"channel_id": ch, "bitrate": null});
+    let up = ok(&f.owner.call(&mut net, "channel.update", Some(ch), body));
+    assert_eq!(up["bitrate"], VOICE_BITRATE_DEFAULT);
+    let body = json!({"channel_id": f.general, "bitrate": 32_000});
+    let r = f
+        .owner
+        .call(&mut net, "channel.update", Some(f.general), body);
+    assert_eq!(code(&r), "BAD_REQUEST");
+
+    // Without MANAGE_CHANNELS it is refused, and nothing changes.
+    let body = json!({"channel_id": ch, "bitrate": 16_000});
+    let r = f.members[0].call(&mut net, "channel.update", Some(ch), body);
+    assert_eq!(code(&r), "FORBIDDEN");
+    let joined = ok(&join(&mut net, &mut f.members[0], ch));
+    assert_eq!(joined["bitrate"], VOICE_BITRATE_DEFAULT);
+
+    // Each change is audited like any other channel setting.
+    let body = json!({"limit": 10, "action": "channel.update"});
+    let page = ok(&f.owner.call(&mut net, "audit.list", None, body));
+    let changes: Vec<Value> = page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|e| e["changes"].as_array().unwrap().clone())
+        .filter(|c| c["field"] == "bitrate")
+        .collect();
+    assert_eq!(
+        changes,
+        [
+            json!({"field": "bitrate", "old": 24_000, "new": VOICE_BITRATE_DEFAULT}),
+            json!({"field": "bitrate", "old": VOICE_BITRATE_DEFAULT, "new": 24_000}),
+        ]
+    );
+}
+
+#[test]
+fn participants_learn_the_bitrate_at_join_and_when_it_changes() {
+    let mut net = net();
+    let mut f = community(&mut net, "Heard", 1);
+    let body = json!({"kind": {"t": "voice"}, "name": "Lounge", "bitrate": 48_000});
+    let ch = ok(&f.owner.call(&mut net, "channel.create", None, body));
+    let ch: ChannelId = serde_json::from_value(ch["channel_id"].clone()).unwrap();
+    let joined = ok(&join(&mut net, &mut f.members[0], ch));
+    assert_eq!(joined["bitrate"], 48_000);
+    drain(&mut net, &mut f.members[0]);
+
+    let body = json!({"channel_id": ch, "bitrate": 96_000});
+    ok(&f.owner.call(&mut net, "channel.update", Some(ch), body));
+    let updated: Vec<Value> = events(&mut net, &mut f.members[0], "channel.updated")
+        .into_iter()
+        .filter(|e| e["body"]["channel_id"] == json!(ch))
+        .collect();
+    assert_eq!(updated.len(), 1, "{updated:?}");
+    assert_eq!(updated[0]["body"]["bitrate"], 96_000);
+    // The next joiner gets the new one.
+    let joined = ok(&join(&mut net, &mut f.owner, ch));
+    assert_eq!(joined["bitrate"], 96_000);
 }
 
 #[test]

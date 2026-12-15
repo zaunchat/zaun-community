@@ -3,7 +3,7 @@
 use crate::prelude::*;
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -34,6 +34,8 @@ pub struct VoiceSession {
     pub(super) left: bool,
     /// The others in the channel, by stay, as the host last said.
     pub(super) roster: Mutex<BTreeMap<VoiceSessionId, MemberId>>,
+    /// The channel's Opus bitrate, bits per second, as the host last said.
+    pub(super) bitrate: AtomicU32,
 }
 
 impl std::fmt::Debug for VoiceSession {
@@ -72,10 +74,29 @@ impl VoiceSession {
         self.session
     }
 
+    /// The channel's Opus bitrate in bits per second (specification §8.12): what `voice.join`
+    /// said, then each `channel.updated` of this channel handed to
+    /// [`host_event`](Self::host_event). Every participant encodes its audio at it.
+    ///
+    /// This crate never encodes: [`send_audio`](Self::send_audio) and the [`AudioPlayer`]
+    /// send the Opus packets they are given as they are, and a host never starts an encoder
+    /// for a bot. Whoever makes the packets encodes them at this bitrate.
+    #[must_use]
+    pub fn bitrate(&self) -> u32 {
+        self.bitrate.load(Ordering::Relaxed)
+    }
+
     /// Hands the stay a host event. Returns whether it was the stay's alone (`voice.signal`,
-    /// `voice.keys`, `voice.keys.request`), so nothing else needs it. Another channel's `voice.joined`,
+    /// `voice.keys`, `voice.keys.request`), so nothing else needs it. This channel's
+    /// `channel.updated` sets [`bitrate`](Self::bitrate), and is not the stay's alone. Another channel's `voice.joined`,
     /// `voice.updated` and `voice.left` (its viewers hear them too) are not the stay's.
     pub fn host_event(&self, event: &Catalogue) -> bool {
+        if let Catalogue::ChannelUpdated(c) = event
+            && c.channel_id == self.channel
+            && let Some(bps) = c.bitrate
+        {
+            self.bitrate.store(bps, Ordering::Relaxed);
+        }
         let channel = match event {
             Catalogue::VoiceJoined(j) => Some(j.channel_id),
             Catalogue::VoiceUpdated(u) => Some(u.channel_id),

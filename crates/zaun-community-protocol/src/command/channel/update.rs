@@ -2,7 +2,7 @@
 
 use crate::prelude::*;
 
-use super::rules::{check_history, check_user_limit};
+use super::rules::{check_bitrate, check_history, check_user_limit};
 use crate::command::object::Retention;
 use crate::limits::{CHANNEL_NAME, CHANNEL_TOPIC_MAX, SLOWMODE_MAX_S};
 use crate::model::{HistoryAccess, TypingMode};
@@ -46,6 +46,12 @@ pub struct Update {
     /// Voice channels only: new `user_limit` (1–99); `null` removes it.
     #[serde(default, skip_serializing_if = "Patch::is_keep")]
     pub user_limit: Patch<u32>,
+    /// Voice channels only: new Opus bitrate, bits per second (8 000–128 000); `null`
+    /// restores the default ([`VOICE_BITRATE_DEFAULT`]).
+    ///
+    /// [`VOICE_BITRATE_DEFAULT`]: crate::limits::VOICE_BITRATE_DEFAULT
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub bitrate: Patch<u32>,
 }
 
 impl Validate for Update {
@@ -62,7 +68,8 @@ impl Validate for Update {
             && self.sync_with_parent.is_keep()
             && self.history.is_keep()
             && self.public_distribution.is_keep()
-            && self.user_limit.is_keep();
+            && self.user_limit.is_keep()
+            && self.bitrate.is_keep();
         if untouched {
             return Err(BodyError::bad("body", "no field to update"));
         }
@@ -91,6 +98,9 @@ impl Validate for Update {
         }
         if let Some(n) = check::set(&self.user_limit) {
             check_user_limit(*n)?;
+        }
+        if let Some(bps) = check::set(&self.bitrate) {
+            check_bitrate(*bps)?;
         }
         if check::set(&self.public_distribution) == Some(&true) {
             return Err(BodyError::unsupported("public_distribution"));

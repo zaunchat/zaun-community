@@ -90,6 +90,7 @@ fn channel(
         created_at: T0,
         user_limit: None,
         encrypted: false,
+        bitrate: None,
     };
     channels::insert(conn, c, &rec).unwrap();
     id

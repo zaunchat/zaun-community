@@ -270,3 +270,36 @@ fn voice_rules() {
     )
     .unwrap();
 }
+
+#[test]
+fn voice_bitrate_is_for_voice_channels_within_opus_voice_bounds() {
+    for bps in [8_000, 64_000, 128_000] {
+        parse(
+            "channel.create",
+            &json!({"kind": {"t": "voice"}, "name": "v", "bitrate": bps}),
+        )
+        .unwrap();
+        parse("channel.update", &json!({"channel_id": A, "bitrate": bps})).unwrap();
+    }
+    for bps in [0, 7_999, 128_001, 510_000] {
+        bad(
+            "channel.create",
+            json!({"kind": {"t": "voice"}, "name": "v", "bitrate": bps}),
+            "bitrate",
+        );
+        bad(
+            "channel.update",
+            json!({"channel_id": A, "bitrate": bps}),
+            "bitrate",
+        );
+    }
+    for kind in ["text", "announcement", "category"] {
+        bad(
+            "channel.create",
+            json!({"kind": {"t": kind}, "name": "t", "bitrate": 64_000}),
+            "bitrate",
+        );
+    }
+    // `null` restores the default, and is an update on its own.
+    parse("channel.update", &json!({"channel_id": A, "bitrate": null})).unwrap();
+}

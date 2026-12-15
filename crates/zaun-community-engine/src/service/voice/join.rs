@@ -4,6 +4,7 @@ use zaun_community_protocol::bits::Permissions as P;
 use zaun_community_protocol::command::voice::{Join, Joined};
 use zaun_community_protocol::event::{VoiceJoined, VoiceLeftReason};
 use zaun_community_protocol::ids::VoiceSessionId;
+use zaun_community_protocol::limits::VOICE_BITRATE_DEFAULT;
 
 use crate::prelude::*;
 use crate::repo::voice;
@@ -100,5 +101,7 @@ pub fn join(ctx: &mut Ctx<'_>, body: &Join) -> Handled {
         ice_servers: cfg.ice_servers_with(ctx.host.ice_credentials.current()),
         ice_policy: cfg.policy(),
         mesh_max: cfg.mesh_max,
+        // `voice_channel` checked the kind.
+        bitrate: view.rec.bitrate.unwrap_or(VOICE_BITRATE_DEFAULT),
     })
 }

@@ -399,6 +399,7 @@ fn largest_lists() -> Vec<(&'static str, Box<RawValue>)> {
         config,
         head_seq: Some(JSON_SAFE_MAX),
         user_limit: Some(u32::MAX),
+        bitrate: Some(u32::MAX),
         voice_participants: None,
         participants: Vec::new(),
         encrypted: false,
