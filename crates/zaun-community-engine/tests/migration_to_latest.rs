@@ -31,7 +31,7 @@ fn count(conn: &Connection, sql: &str) -> i64 {
 
 #[test]
 fn a_version_22_database_migrates_through_0023_0024_and_0025() {
-    assert_eq!(SCHEMA_VERSION, 33);
+    assert_eq!(SCHEMA_VERSION, 34);
     let (_dir, path) = common::temp_db();
     let c = common::community_id(1);
     let author = MemberId::random().unwrap();
@@ -92,7 +92,7 @@ fn a_version_22_database_migrates_through_0023_0024_and_0025() {
     }
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     let w = Writer::open(&path).unwrap();
-    assert_eq!(w.schema_version().unwrap(), 33);
+    assert_eq!(w.schema_version().unwrap(), 34);
     let conn = w.conn();
     // 0026: `expressions` no longer requires a sticker's tag, and keeps its index and trigger.
     let table: String = conn
@@ -187,4 +187,38 @@ fn a_version_22_database_migrates_through_0023_0024_and_0025() {
     assert_eq!(count(conn, trash), before, "the avatar still uses it");
     conn.execute("DELETE FROM member_avatars", []).unwrap();
     assert_eq!(count(conn, trash), before + 1);
+    // 0034: a banner and a community picture sharing an image trash it after both.
+    conn.execute("DELETE FROM expression_trash", []).unwrap();
+    conn.execute(
+        &format!(
+            "INSERT INTO member_banners (community_id, member_id, sha3_256, media_type, \
+             animated, size, width, height, focus, updated_at) \
+             VALUES (?1, ?2, {shared}, {img}, 0, 1, 900, 300, 40, 1)"
+        ),
+        params![c.as_bytes(), author.as_bytes()],
+    )
+    .unwrap();
+    conn.execute(
+        &format!(
+            "INSERT INTO community_pictures (community_id, slot, sha3_256, media_type, \
+             animated, size, width, height, updated_at) \
+             VALUES (?1, 'icon', {shared}, {img}, 0, 1, 64, 64, 1)"
+        ),
+        [c.as_bytes()],
+    )
+    .unwrap();
+    conn.execute("DELETE FROM member_banners", []).unwrap();
+    assert_eq!(count(conn, trash), 0, "the icon still uses it");
+    conn.execute("DELETE FROM community_pictures", []).unwrap();
+    assert_eq!(count(conn, trash), 1);
+    // A focus belongs to a banner only.
+    assert!(
+        conn.execute(
+            "INSERT INTO community_pictures (community_id, slot, sha3_256, media_type, \
+             animated, size, width, height, focus, updated_at) \
+             VALUES (?1, 'icon', zeroblob(32), 'image/png', 0, 1, 64, 64, 50, 1)",
+            [c.as_bytes()],
+        )
+        .is_err()
+    );
 }

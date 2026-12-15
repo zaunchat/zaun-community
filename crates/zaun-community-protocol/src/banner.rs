@@ -49,7 +49,7 @@ pub fn check_declared(d: Declared<'_>) -> Result<(), &'static str> {
     if !Format::from_mime(d.mime).is_some_and(|f| formats.contains(&f)) {
         return Err("mime");
     }
-    if !(min..=max).contains(&d.width) || d.width % ASPECT != 0 {
+    if !(min..=max).contains(&d.width) || !d.width.is_multiple_of(ASPECT) {
         return Err("width");
     }
     if d.height.checked_mul(ASPECT) != Some(d.width) {

@@ -81,12 +81,11 @@ pub(crate) fn set(ctx: &mut Ctx<'_>, body: &ProfileSet) -> Handled {
     match banner {
         None => {}
         Some(None) => changed |= profile::delete_banner(ctx.tx, c, m)?,
-        Some(Some(new)) => {
-            if profile::banner(ctx.tx, c, m)?.as_ref() != Some(&new) {
-                profile::set_banner(ctx.tx, c, m, &new, now)?;
-                changed = true;
-            }
+        Some(Some(new)) if profile::banner(ctx.tx, c, m)?.as_ref() != Some(&new) => {
+            profile::set_banner(ctx.tx, c, m, &new, now)?;
+            changed = true;
         }
+        Some(Some(_)) => {}
     }
     if let Some(focus) = focus {
         changed |= profile::set_banner_focus(ctx.tx, c, m, focus)?;
