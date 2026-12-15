@@ -95,6 +95,11 @@ fn rows() -> Vec<(&'static str, Scope, P, Option<P>)> {
     out.push(("member.avatar.upload", Co, P::CHANGE_NICKNAME, None));
     out.push(("member.avatar.set", Co, P::CHANGE_NICKNAME, None));
     out.push(("member.avatar.reset", Co, P::MANAGE_NICKNAMES, None));
+    // Bios and banners (§8.3 "Profiles") as avatars; community pictures as `community.update`.
+    out.push(("member.banner.upload", Co, P::CHANGE_NICKNAME, None));
+    out.push(("member.profile.set", Co, P::CHANGE_NICKNAME, None));
+    out.push(("member.profile.reset", Co, P::MANAGE_NICKNAMES, None));
+    out.push(("community.picture.upload", Co, P::MANAGE_COMMUNITY, None));
     // Bots (§8.13): MANAGE_BOTS, which only the owner grants; `bot.logs` stays the owner's.
     for verb in [
         "install",

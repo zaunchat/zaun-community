@@ -33,6 +33,8 @@ pub mod event;
 pub mod expression;
 // Member avatars (specification §8.3), on the expression image checks.
 pub mod avatar;
+// Member and community banners (specification §8.3, §8.1), on the avatars' checks.
+pub mod banner;
 pub mod framing;
 
 // Sans-IO protocol client: sessions, retries, acks, owner and member signing helpers.

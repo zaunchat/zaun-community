@@ -56,6 +56,7 @@ macros::commands! {
     "community.icon.get" => CommunityIconGet(community::IconGet) -> community::Icon;
     "community.rotations" => CommunityRotations(community::Rotations) -> community::RotationPage;
     "community.update" => CommunityUpdate(community::Update) -> community::ProfileResponse;
+    "community.picture.upload" => CommunityPictureUpload(community::PictureUpload) -> expression::Uploaded;
     "community.descriptor.publish" => CommunityDescriptorPublish(community::DescriptorPublish) -> community::Published;
     "community.leave" => CommunityLeave(community::Leave) -> Empty;
     "channel.create" => ChannelCreate(channel::Create) -> Channel;
@@ -78,6 +79,9 @@ macros::commands! {
     "member.avatar.upload" => MemberAvatarUpload(member::AvatarUpload) -> expression::Uploaded;
     "member.avatar.set" => MemberAvatarSet(member::AvatarSet) -> Member;
     "member.avatar.reset" => MemberAvatarReset(member::AvatarReset) -> Member;
+    "member.banner.upload" => MemberBannerUpload(member::BannerUpload) -> expression::Uploaded;
+    "member.profile.set" => MemberProfileSet(member::ProfileSet) -> Member;
+    "member.profile.reset" => MemberProfileReset(member::ProfileReset) -> Member;
     "role.create" => RoleCreate(role::Create) -> Role;
     "role.update" => RoleUpdate(role::Update) -> Role;
     "role.delete" => RoleDelete(role::Delete) -> Empty;

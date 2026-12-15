@@ -48,13 +48,22 @@ pub struct Member {
     /// fetched by `hash` with `expression.fetch`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<Avatar>,
+    /// The member's bio in this community (`member.profile.set`, §8.3 "Profiles"): 1–190
+    /// scalars of plain text, at most 8 line breaks. Capability `profiles.extended`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bio: Option<String>,
+    /// The member's banner in this community (`member.profile.set`), without its bytes:
+    /// fetched by `hash` with `expression.fetch` as the avatar is. Three times as wide as high.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner: Option<Avatar>,
     /// Only in what the host sends a bot: the voice channel the member is connected to, when
     /// the bot can see that channel (so `/play` can join the caller).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_channel_id: Option<ChannelId>,
 }
 
-/// A member's avatar (§8.3): which image, and what its header says.
+/// A member's avatar (§8.3): which image, and what its header says. Banners and community
+/// pictures (§8.3 "Profiles", §8.1) are described by the same object.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Avatar {
     /// The image's SHA3-256, base64url: what `expression.fetch` takes, and what a client
@@ -65,7 +74,7 @@ pub struct Avatar {
     pub mime: String,
     /// More than one frame.
     pub animated: bool,
-    /// Width, pixels (equal to `height`).
+    /// Width, pixels (an avatar's and an icon's equal `height`; a banner's is 3 × `height`).
     pub width: u32,
     /// Height, pixels.
     pub height: u32,

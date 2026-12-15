@@ -47,6 +47,39 @@ pub const REASON_MAX: usize = 512;
 pub const REPORT_NOTE_MAX: usize = 512;
 /// Presence `activity`, maximum scalars.
 pub const ACTIVITY_MAX: usize = 128;
+/// The most JSON bytes of `interaction_metadata.options` (§8.14): a command's options over it
+/// are left out of the metadata.
+pub const INTERACTION_OPTIONS_MAX: usize = 2_048;
+/// A member's bio (`member.profile.set`, §8.3 "Profiles"), maximum scalars.
+pub const BIO_MAX: usize = 190;
+/// Line breaks a bio may hold.
+pub const BIO_LINES_MAX: usize = 8;
+
+/// Why `bio` is not a bio (§8.3 "Profiles"): it must be 1–[`BIO_MAX`] scalars with nothing to
+/// trim at either end, at most [`BIO_LINES_MAX`] line breaks (`\n`), and no other control
+/// character (C0, DEL, C1) nor a bidirectional override or isolate.
+///
+/// # Errors
+/// What is wrong, in words.
+pub fn check_bio(bio: &str) -> Result<(), &'static str> {
+    if bio.is_empty() || bio.trim() != bio {
+        return Err("must be trimmed and not empty");
+    }
+    if !text_within(bio, (1, BIO_MAX)) {
+        return Err("too long");
+    }
+    if bio.chars().filter(|c| *c == '\n').count() > BIO_LINES_MAX {
+        return Err("too many lines");
+    }
+    let bad = |c: char| {
+        (c.is_control() && c != '\n')
+            || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+    };
+    if bio.chars().any(bad) {
+        return Err("control characters");
+    }
+    Ok(())
+}
 /// Largest role colour, `0xFFFFFF` (§8.4).
 pub const COLOR_MAX: u32 = 0x00FF_FFFF;
 /// Most message ids in one `messages.bulk_deleted` event (§9.2).
@@ -420,6 +453,15 @@ mod tests {
         assert!(text_within("ab", COMMUNITY_NAME));
         assert!(!text_within("a", COMMUNITY_NAME));
         assert!(text_within(&"é".repeat(32), DISPLAY_NAME));
+        assert!(check_bio("Hi!\nI make *maps*.").is_ok());
+        assert!(check_bio(&"é".repeat(BIO_MAX)).is_ok());
+        assert!(check_bio(&"é".repeat(BIO_MAX + 1)).is_err());
+        assert!(check_bio(" padded").is_err());
+        assert!(check_bio("").is_err());
+        assert!(check_bio("tab\there").is_err());
+        assert!(check_bio("bidi\u{202E}x").is_err());
+        assert!(check_bio(&format!("{}a", "a\n".repeat(BIO_LINES_MAX + 1))).is_err());
+        assert!(check_bio(&format!("{}a", "a\n".repeat(BIO_LINES_MAX))).is_ok());
         assert!(!text_within(&"é".repeat(33), DISPLAY_NAME));
         assert!(!text_within("", MESSAGE_CONTENT));
     }

@@ -4,6 +4,7 @@ use crate::prelude::*;
 
 use super::data::InteractionData;
 use super::kind::InteractionType;
+use super::option::OptionValue;
 use crate::command::object::{Member, Message};
 use crate::ids::InteractionId;
 
@@ -48,4 +49,12 @@ pub struct InteractionMetadata {
     pub name: Option<String>,
     /// The invoker.
     pub member_id: MemberId,
+    /// The options the invoker gave a slash command, subcommands nested as in `data.options`,
+    /// so a reader can run it again ([`OptionValue::shareable`]): without `focused`, without
+    /// attachment options (their ids name the invoker's uploads), and absent when there are
+    /// none or they would take more than
+    /// [`INTERACTION_OPTIONS_MAX`](crate::limits::INTERACTION_OPTIONS_MAX) bytes of JSON.
+    /// Capability `interaction.options`; older hosts never send it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<OptionValue>,
 }

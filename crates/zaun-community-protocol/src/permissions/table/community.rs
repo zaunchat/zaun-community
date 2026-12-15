@@ -19,6 +19,7 @@ pub(super) const ROWS: &[(&str, R)] = &[
     ("community.icon.get", BOUND),
     ("community.rotations", R::access(Access::Any)),
     ("community.update", co(P::MANAGE_COMMUNITY)),
+    ("community.picture.upload", co(P::MANAGE_COMMUNITY)),
     // The owner, or (recovery, §4.6) the member a rotated descriptor names as owner; the
     // handler decides which.
     ("community.descriptor.publish", MEMBER),
@@ -41,6 +42,10 @@ pub(super) const ROWS: &[(&str, R)] = &[
     ("member.avatar.upload", co(P::CHANGE_NICKNAME)),
     ("member.avatar.set", co(P::CHANGE_NICKNAME)),
     ("member.avatar.reset", co(P::MANAGE_NICKNAMES)),
+    // Bios and banners (§8.3 "Profiles") go as avatars do.
+    ("member.banner.upload", co(P::CHANGE_NICKNAME)),
+    ("member.profile.set", co(P::CHANGE_NICKNAME)),
+    ("member.profile.reset", co(P::MANAGE_NICKNAMES)),
     ("member.roles.update", co(P::MANAGE_ROLES)),
     ("member.kick", co(P::KICK_MEMBERS)),
     ("member.ban", co(P::BAN_MEMBERS)),

@@ -5,6 +5,7 @@ use crate::prelude::*;
 
 use std::fmt;
 
+use crate::command::object::Avatar;
 use crate::limits::DISPLAY_NAME;
 
 /// An empty body or response, `{}`. Unknown fields are ignored.
@@ -17,7 +18,7 @@ pub struct Empty {}
 /// SPEC: "profile" is never defined. §8.1 names only `system_channel_id` and
 /// `default_slowmode_s` as host-managed profile fields, so only these are modelled; other
 /// fields a host sends are ignored. Distinct from a member's `profile: {display_name}`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommunityProfile {
     /// Where the host posts system notices, if anywhere.
     pub system_channel_id: Option<ChannelId>,
@@ -28,6 +29,14 @@ pub struct CommunityProfile {
     /// "Review"). Only the owner changes it.
     #[serde(default)]
     pub review_failure: ReviewFailure,
+    /// The icon members see (`community.update`, §8.1 "Community pictures"), without its
+    /// bytes: fetched by `hash` with `expression.fetch`. Absent: the descriptor's icon, if any.
+    /// Capability `profiles.extended`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<Avatar>,
+    /// The community's banner (three times as wide as high), fetched as the icon is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner: Option<Avatar>,
 }
 
 /// A community's `review_failure` (§8.13 "Review"): what a post or edit becomes when a review

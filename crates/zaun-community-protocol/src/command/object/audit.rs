@@ -21,6 +21,7 @@ pub const AUDIT_ACTIONS: &[&str] = &[
     "member.roles_update",
     "member.update",
     "member.avatar.reset",
+    "member.profile.reset",
     "member.kick",
     "member.ban",
     "member.unban",

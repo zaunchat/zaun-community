@@ -16,6 +16,9 @@ pub enum OptionValueKind {
     String(String),
 }
 
+// Option values come from JSON, which has no NaN: equality is total.
+impl Eq for OptionValueKind {}
+
 /// One option of an invoked command.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OptionValue {
@@ -33,6 +36,27 @@ pub struct OptionValue {
     /// The option being typed (autocomplete only).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub focused: bool,
+}
+
+impl Eq for OptionValue {}
+
+impl OptionValue {
+    /// The options as `interaction_metadata.options` shows them to every reader: attachment
+    /// options left out (subcommands keep theirs), and `focused` cleared.
+    #[must_use]
+    pub fn shareable(options: &[Self]) -> Vec<Self> {
+        options
+            .iter()
+            .filter(|o| o.kind != OptionType::Attachment)
+            .map(|o| Self {
+                name: o.name.clone(),
+                kind: o.kind,
+                value: o.value.clone(),
+                options: Self::shareable(&o.options),
+                focused: false,
+            })
+            .collect()
+    }
 }
 
 /// One submitted modal input.

@@ -10,8 +10,16 @@ pub const DEFAULT_TEXT_BUDGET: usize = 13_124;
 pub const EVENTS_BATCH_TYPE: &str = "events";
 
 /// Capabilities this client offers in `session.hello` (§6.2): fragment reassembly, the
-/// prompt ack cadence, held pushes and counted digests.
-pub const CLIENT_CAPABILITIES: &[&str] = &["frag", ACK_PROMPT, PUSH_HOLD, ACTIVITY_COUNTS];
+/// prompt ack cadence, held pushes, counted digests, extended profiles and interaction
+/// options.
+pub const CLIENT_CAPABILITIES: &[&str] = &[
+    "frag",
+    ACK_PROMPT,
+    PUSH_HOLD,
+    ACTIVITY_COUNTS,
+    PROFILES_EXTENDED,
+    INTERACTION_OPTIONS,
+];
 
 /// The capability of the prompt ack cadence (§10.5): the client acks every 4 messages and
 /// 2 s after an event frame, so the host sends at most 8 messages past its last ack or command
@@ -31,3 +39,14 @@ pub const PUSH_HOLD: &str = "push.hold";
 /// was not sent since the previous digest, so a client shows unread posts and mentions
 /// without fetching the channel.
 pub const ACTIVITY_COUNTS: &str = "activity.counts";
+
+/// The capability of extended profiles (§8.3 "Profiles", §8.1 "Community pictures"): member
+/// bios and banners (`member.profile.set`, `member.banner.upload`, `member.profile.reset`) and
+/// the community's own icon and banner (`community.update`, `community.picture.upload`).
+/// Offering it changes nothing the host sends; its echo in the welcome says the host has them.
+pub const PROFILES_EXTENDED: &str = "profiles.extended";
+
+/// The capability of interaction options (§8.14): a message answering a slash command carries
+/// the options the invoker gave (`interaction_metadata.options`), so others can run it again.
+/// Offering it changes nothing the host sends; its echo in the welcome says the host sends them.
+pub const INTERACTION_OPTIONS: &str = "interaction.options";

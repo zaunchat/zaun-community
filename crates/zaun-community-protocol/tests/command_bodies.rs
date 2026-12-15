@@ -264,6 +264,24 @@ fn samples() -> Vec<(&'static str, Value)> {
         ),
         ("member.avatar.reset", json!({"member_id": A})),
         (
+            "member.banner.upload",
+            json!({"sha3_256": id32, "size": 3, "offset": 0, "data": "AQID"}),
+        ),
+        (
+            "member.profile.set",
+            json!({"bio": "Maps and *tea*.", "banner": {"mime": "image/webp", "sha3_256": id32, "width": 1500, "height": 500, "animated": false}}),
+        ),
+        ("member.profile.set", json!({"bio": null})),
+        ("member.profile.reset", json!({"member_id": A, "bio": true})),
+        (
+            "community.picture.upload",
+            json!({"slot": "banner", "sha3_256": id32, "size": 3, "offset": 0, "data": "AQID"}),
+        ),
+        (
+            "community.update",
+            json!({"icon": {"mime": "image/png", "sha3_256": id32, "width": 128, "height": 128, "animated": false}, "banner": null}),
+        ),
+        (
             "expression.upload",
             json!({"sha3_256": id32, "size": 3, "offset": 0, "data": "AQID"}),
         ),
@@ -426,6 +444,10 @@ fn reserialize(command: &Command) -> Value {
         MemberAvatarUpload,
         MemberAvatarSet,
         MemberAvatarReset,
+        MemberBannerUpload,
+        MemberProfileSet,
+        MemberProfileReset,
+        CommunityPictureUpload,
         PresenceList,
         ExpressionUpload,
         ExpressionCreate,
@@ -448,4 +470,70 @@ fn unknown_fields_are_ignored_everywhere() {
         body["sequence"] = json!(9);
         Command::parse(name, &body.to_string()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
     }
+}
+
+#[test]
+fn profiles_refuse_bad_bios_banners_and_empty_bodies() {
+    let field = |name: &str, body: Value| {
+        Command::parse(name, &body.to_string())
+            .unwrap_err()
+            .field()
+            .map(str::to_owned)
+    };
+    let id32 = b64::encode(&[7u8; 32]);
+    let banner = |w: u32, h: u32| {
+        json!({"mime": "image/png", "sha3_256": id32, "width": w, "height": h, "animated": false})
+    };
+    assert_eq!(field("member.profile.set", json!({})), Some("body".into()));
+    assert_eq!(
+        field("member.profile.set", json!({"bio": " padded "})),
+        Some("bio".into())
+    );
+    assert_eq!(
+        field("member.profile.set", json!({"bio": "x".repeat(191)})),
+        Some("bio".into())
+    );
+    assert_eq!(
+        field("member.profile.set", json!({"banner": banner(900, 900)})),
+        Some("height".into())
+    );
+    assert_eq!(
+        field("member.profile.set", json!({"banner": banner(1800, 600)})),
+        Some("width".into())
+    );
+    assert_eq!(
+        field("member.profile.reset", json!({"member_id": A})),
+        Some("body".into())
+    );
+    assert_eq!(
+        field("community.update", json!({"icon": banner(256, 128)})),
+        Some("height".into())
+    );
+    assert_eq!(
+        field(
+            "community.picture.upload",
+            json!({"slot": "icon", "sha3_256": id32, "size": 2_000_000, "offset": 0, "data": "AQID"})
+        ),
+        Some("size".into())
+    );
+}
+
+#[test]
+fn shareable_options_drop_attachments_and_focus() {
+    use zaun_community_protocol::command::object::OptionValue;
+    let given: Vec<OptionValue> = serde_json::from_value(json!([
+        {"name": "queue", "type": 1, "options": [
+            {"name": "song", "type": 3, "value": "lofi", "focused": true},
+            {"name": "file", "type": 11, "value": A}
+        ]},
+        {"name": "cover", "type": 11, "value": A}
+    ]))
+    .unwrap();
+    let shared = serde_json::to_value(OptionValue::shareable(&given)).unwrap();
+    assert_eq!(
+        shared,
+        json!([{"name": "queue", "type": 1, "options": [
+            {"name": "song", "type": 3, "value": "lofi"}
+        ]}])
+    );
 }
