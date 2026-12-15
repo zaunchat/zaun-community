@@ -14,6 +14,7 @@ mod composite;
 mod context;
 mod error;
 mod hash;
+#[cfg(feature = "mls")]
 pub mod mls;
 mod rng;
 mod secret;

@@ -23,17 +23,23 @@ sha3.workspace = true
 hpke.workspace = true
 aes-gcm.workspace = true
 hkdf.workspace = true
-hmac.workspace = true
-openmls.workspace = true
-openmls_traits.workspace = true
-openmls_memory_storage.workspace = true
-tls_codec.workspace = true
+hmac = { workspace = true, optional = true }
+openmls = { workspace = true, optional = true }
+openmls_traits = { workspace = true, optional = true }
+openmls_memory_storage = { workspace = true, optional = true }
+tls_codec = { workspace = true, optional = true }
 thiserror.workspace = true
 zeroize.workspace = true
 
 # OpenMLS reads randomness and the clock through JavaScript on wasm32 (the browser client).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-openmls = { workspace = true, features = ["js"] }
+openmls = { workspace = true, features = ["js"], optional = true }
+
+[features]
+# Encrypted channels (ADR-0023): `crypto::mls`, on OpenMLS with Zaun's suite. A dependent that
+# enables it also patches `openmls_traits` and `openmls_sqlite_storage` from this repository's
+# `vendor/` (see the workspace manifest); one that only reads the protocol's types needs neither.
+mls = ["dep:openmls", "dep:openmls_traits", "dep:openmls_memory_storage", "dep:tls_codec", "dep:hmac"]
 
 [[test]]
 name = "it"

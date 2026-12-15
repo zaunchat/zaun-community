@@ -11,7 +11,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-zaun-community-protocol.workspace = true
+zaun-community-protocol = { workspace = true, features = ["mls"] }
 # `functions`: the host key's secrets-at-rest key rides on the connection as two SQL
 # functions, so the repository's getters keep taking only a connection (db/secrets.rs).
 # `hooks`: the progress handler that bounds a search's time (db/budget.rs).
