@@ -21,6 +21,7 @@ pub const RESERVED_NAMESPACES: &[&str] = &[
     "verification.",
     "directory.",
     "migration.",
+    // Beyond the `e2ee.*` commands of ADR-0023.
     "e2ee.",
 ];
 
@@ -52,11 +53,14 @@ pub fn classify(type_: &str) -> TypeClass {
 }
 
 /// The largest command envelope for `type_` in bytes (§12): `max_frame` for
-/// `community.create` and `community.descriptor.publish`, else 65 536.
+/// `community.create`, `community.descriptor.publish` and `e2ee.commit` (a removal's update
+/// path, ADR-0023), else 65 536.
 #[must_use]
 pub fn max_envelope(type_: &str) -> usize {
     match type_ {
-        "community.create" | "community.descriptor.publish" => crate::limits::MAX_FRAME,
+        "community.create" | "community.descriptor.publish" | "e2ee.commit" => {
+            crate::limits::MAX_FRAME
+        }
         _ => crate::limits::MAX_COMMAND,
     }
 }

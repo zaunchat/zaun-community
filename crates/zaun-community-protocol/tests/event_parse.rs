@@ -134,6 +134,20 @@ fn samples() -> Vec<(&'static str, Value)> {
                 "wrapped": "AQID"}),
         ),
         ("voice.keys.request", json!({"from": A, "voice_session": A})),
+        (
+            "e2ee.committed",
+            json!({"epoch": 4, "committer": A, "commit": "AQID"}),
+        ),
+        (
+            "e2ee.welcome",
+            json!({"channel_id": A, "epoch": 4, "welcome": "AQID"}),
+        ),
+        ("e2ee.key_packages.low", json!({"held": 2})),
+        (
+            "e2ee.roster_due",
+            json!({"channel_id": A, "has_group": true, "epoch": 4, "members": [A],
+                "add": [{"member_id": A, "key_package": "AQID"}], "remove": []}),
+        ),
         ("signal.typing", json!({"channel_id": A, "member_ids": [A]})),
         (
             "signal.presence",

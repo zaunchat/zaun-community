@@ -95,6 +95,7 @@ fn a_message_without_embeds_keeps_its_old_shape() {
         reply_to: None,
         mentions: None,
         attachments: Vec::new(),
+        sealed: None,
     };
     assert_eq!(
         serde_json::to_value(&send).unwrap(),
@@ -134,6 +135,7 @@ fn an_edit_tells_unchanged_from_removed() {
         flags: None,
         mentions: None,
         edited_at: 9,
+        sealed: None,
     };
     let v = serde_json::to_value(&updated).unwrap();
     assert_eq!(v["embeds"], json!([]));

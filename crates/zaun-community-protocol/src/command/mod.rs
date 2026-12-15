@@ -26,6 +26,7 @@ pub mod bot;
 pub mod channel;
 pub mod community;
 pub mod dm;
+pub mod e2ee;
 pub mod expression;
 pub mod interaction;
 pub mod invite;
@@ -174,4 +175,9 @@ macros::commands! {
     "automod.rules.create" => AutomodRulesCreate(automod::Create) -> AutomodRule;
     "automod.rules.update" => AutomodRulesUpdate(automod::Update) -> AutomodRule;
     "automod.rules.delete" => AutomodRulesDelete(automod::Delete) -> Empty;
+    "e2ee.key_packages.publish" => E2eeKeyPackagesPublish(e2ee::KeyPackagesPublish) -> e2ee::KeyPackagesHeld;
+    "e2ee.group.create" => E2eeGroupCreate(e2ee::GroupCreate) -> e2ee::Group;
+    "e2ee.group.get" => E2eeGroupGet(e2ee::GroupGet) -> e2ee::Group;
+    "e2ee.roster.get" => E2eeRosterGet(e2ee::RosterGet) -> e2ee::Roster;
+    "e2ee.commit" => E2eeCommit(e2ee::Commit) -> e2ee::Committed;
 }

@@ -60,6 +60,10 @@ pub struct Message {
     /// The message is pinned in its channel (§8.5 `message.pin`); absent when not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
+    /// Encrypted channels (ADR-0023): the MLS application message the author sealed (the
+    /// latest edit's); then `content` is empty and there are no embeds or components.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<super::Opaque>,
 }
 
 /// `kind` of a message (§8.5): an ordinary message, or one the host posts on a member's

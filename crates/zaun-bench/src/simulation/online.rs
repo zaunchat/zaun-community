@@ -86,6 +86,7 @@ pub fn post_after(sim: &mut Sim, poster: usize, p: usize, gap_ms: u64) -> Result
         mentions: None,
         attachments: Vec::new(),
         embeds: Vec::new(),
+        sealed: None,
     };
     let (c, ch) = (sim.community, sim.general);
     send(sim, poster, |s, now| s.send(&body, c, ch, now))?;

@@ -58,6 +58,7 @@ pub fn channels(sim: &mut Sim, n: usize) -> Result<Vec<ChannelId>> {
             retention: None,
             typing: None,
             user_limit: None,
+            encrypted: false,
         };
         let rid = send(sim, 0, |s, now| s.send(&body, c, None, now))?;
         let mut done = None;

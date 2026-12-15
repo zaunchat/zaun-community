@@ -58,6 +58,7 @@ fn post(sim: &mut Sim, poster: usize, p: usize, gap_ms: u64) -> Result<MessageId
         mentions: None,
         attachments: Vec::new(),
         embeds: Vec::new(),
+        sealed: None,
     };
     let (c, ch) = (sim.community, sim.general);
     let rid = send(sim, poster, |s, now| s.send(&body, c, ch, now))?;
@@ -180,6 +181,7 @@ fn actions(
             embeds: None,
             components: None,
             mentions: None,
+            sealed: None,
         };
         let rid = send(sim, author, |s, now| s.send(&body, c, ch, now))?;
         sim.response(author, rid)?;

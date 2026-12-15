@@ -133,6 +133,7 @@ fn largest_message() -> Message {
         kind: MessageKind::Pin,
         reference: Some(id),
         pinned: true,
+        sealed: None,
     }
 }
 
@@ -242,6 +243,7 @@ fn largest_created() -> Box<RawValue> {
             .collect(),
         kind: MessageKind::Pin,
         reference: Some(id),
+        sealed: None,
     };
     envelope("message.created", Stream::Channel, true, &body)
 }
@@ -256,6 +258,7 @@ fn largest_updated() -> Box<RawValue> {
         flags: None,
         mentions: Some(largest_mentions()),
         edited_at: JSON_SAFE_MAX,
+        sealed: None,
     };
     envelope("message.updated", Stream::Channel, true, &body)
 }
@@ -398,6 +401,7 @@ fn largest_lists() -> Vec<(&'static str, Box<RawValue>)> {
         user_limit: Some(u32::MAX),
         voice_participants: None,
         participants: Vec::new(),
+        encrypted: false,
     };
     vec![
         (

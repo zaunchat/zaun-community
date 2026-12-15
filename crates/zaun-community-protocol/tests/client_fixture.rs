@@ -130,6 +130,7 @@ pub fn send_message(s: &mut Session, genesis_id: CommunityId, now: u64) -> Reque
         mentions: None,
         attachments: vec![],
         embeds: Vec::new(),
+        sealed: None,
     };
     let channel = ChannelId::from_bytes([3; 16]);
     s.send(&body, Some(genesis_id), Some(channel), now).unwrap()

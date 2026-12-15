@@ -119,6 +119,15 @@ fn rows() -> Vec<(&'static str, Scope, P, Option<P>)> {
         let name: &'static str = Box::leak(format!("automod.rules.{verb}").into_boxed_str());
         out.push((name, Co, P::MANAGE_COMMUNITY, None));
     }
+    // Encrypted channels (§8.18): VIEW_CHANNEL.
+    for name in [
+        "e2ee.group.create",
+        "e2ee.group.get",
+        "e2ee.roster.get",
+        "e2ee.commit",
+    ] {
+        out.push((name, Ch, P::VIEW_CHANNEL, None));
+    }
     out
 }
 

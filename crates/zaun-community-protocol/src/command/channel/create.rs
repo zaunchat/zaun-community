@@ -42,6 +42,10 @@ pub struct Create {
     /// `mesh_max`); absent = the host's cap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_limit: Option<u32>,
+    /// `text` and `announcement` only: end-to-end encrypted (ADR-0023). Fixed for the
+    /// channel's life; its history access is `since_joined`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub encrypted: bool,
 }
 
 impl Validate for Create {
@@ -60,6 +64,12 @@ impl Validate for Create {
                 return Err(BodyError::bad("user_limit", "voice channels only"));
             }
             check_user_limit(n)?;
+        }
+        if self.encrypted && !matches!(self.kind, ChannelKind::Text | ChannelKind::Announcement) {
+            return Err(BodyError::bad(
+                "encrypted",
+                "text and announcement channels only",
+            ));
         }
         check_overrides("overrides", self.overrides.as_deref().unwrap_or_default())?;
         self.retention.map_or(Ok(()), |r| r.check("retention"))

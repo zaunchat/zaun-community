@@ -14,13 +14,13 @@ use crate::ids::{RngError, fill_random};
 
 const PREDRAWN: usize = 64;
 
-pub(super) struct Predrawn {
+pub(crate) struct Predrawn {
     buf: Zeroizing<[u8; PREDRAWN]>,
     used: usize,
 }
 
 impl Predrawn {
-    pub(super) fn new() -> Result<Self, RngError> {
+    pub(crate) fn new() -> Result<Self, RngError> {
         let mut buf = Zeroizing::new([0u8; PREDRAWN]);
         fill_random(buf.as_mut())?;
         Ok(Self { buf, used: 0 })

@@ -1,0 +1,19 @@
+# An empty stand-in for openmls_sqlite_storage, an optional OpenMLS dependency Zaun never enables.
+# Cargo resolves optional dependencies too, and the real crate's rusqlite links a different
+# libsqlite3-sys than the engine's: only one crate may link `sqlite3`. Patched in through the
+# workspace's `[patch.crates-io]`; enabling the `sqlite-provider` feature of openmls fails to build.
+[package]
+name = "openmls_sqlite_storage"
+version = "0.4.0-rc.2"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Empty stand-in for openmls_sqlite_storage (never built)"
+
+[features]
+draft-ietf-mls-pq-ciphersuites = []
+extensions-draft = []
+virtual-clients-draft = []
+
+[lib]
+path = "src/lib.rs"

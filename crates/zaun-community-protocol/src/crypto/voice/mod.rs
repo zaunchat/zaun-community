@@ -20,7 +20,6 @@ mod error;
 mod group;
 mod identity;
 mod package;
-mod rng;
 mod sender;
 mod session;
 mod sframe;

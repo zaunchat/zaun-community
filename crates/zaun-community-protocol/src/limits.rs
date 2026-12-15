@@ -288,6 +288,47 @@ pub const ICE_SERVERS_MAX: usize = 8;
 /// Longest ICE server URL, username or credential, in bytes.
 pub const ICE_FIELD_MAX: usize = 256;
 
+// Encrypted channels (ADR-0023). MLS objects are opaque bytes here (`crypto::mls`); sizes are
+// decoded bytes, and base64 in JSON adds a third. Measured with the Zaun suite: a key package
+// is 11 213 B; a commit with an update path costs about 1.2 KB per member (one X-Wing
+// ciphertext each), a removal in a 64-member group about 80 KB.
+
+/// Most members of an encrypted channel's group: a removal's commit must fit in one frame.
+pub const E2EE_MEMBERS_MAX: usize = 64;
+/// Largest `sealed` of a message (an MLS application message): 4 000 scalars of content,
+/// embeds and file keys, plus the sender's 3 374-byte signature.
+pub const E2EE_SEALED_MAX: usize = 32_768;
+/// Largest key package (`e2ee.key_packages.publish`).
+pub const E2EE_KEY_PACKAGE_MAX: usize = 14_336;
+/// Most key packages in one `e2ee.key_packages.publish` (three fit in [`MAX_COMMAND`]).
+pub const E2EE_KEY_PACKAGES_PER_PUBLISH: usize = 3;
+/// Most unused key packages the host keeps for a member; older ones are dropped first.
+pub const E2EE_KEY_PACKAGES_HELD: usize = 12;
+/// Below this many unused key packages the host asks the member for more
+/// (`e2ee.key_packages.low`).
+pub const E2EE_KEY_PACKAGES_LOW: usize = 4;
+/// Most members one commit adds. An add-only commit carries no update path, so three key
+/// packages and a welcome stay well inside a frame.
+pub const E2EE_ADDS_PER_COMMIT: usize = 3;
+/// Largest `commit` of `e2ee.commit` and `e2ee.committed`.
+pub const E2EE_COMMIT_MAX: usize = 86_016;
+/// Largest signed `group_info` of `e2ee.commit` and `e2ee.group.create`.
+pub const E2EE_GROUP_INFO_MAX: usize = 6_144;
+/// Largest `welcome` of `e2ee.commit` (for at most [`E2EE_ADDS_PER_COMMIT`] joiners).
+pub const E2EE_WELCOME_MAX: usize = 16_384;
+/// Largest initial ratchet tree of `e2ee.group.create` (the creator alone).
+pub const E2EE_INITIAL_TREE_MAX: usize = 16_384;
+/// The ratchet tree is served in pages of this many bytes (`e2ee.group.get`).
+pub const E2EE_TREE_PAGE: usize = 65_536;
+const _: () = assert!(
+    (E2EE_COMMIT_MAX + E2EE_GROUP_INFO_MAX).div_ceil(3) * 4 + 1_024 <= MAX_FRAME,
+    "an e2ee.commit must fit in one frame"
+);
+const _: () = assert!(
+    E2EE_KEY_PACKAGES_PER_PUBLISH * E2EE_KEY_PACKAGE_MAX.div_ceil(3) * 4 + 1_024 <= MAX_COMMAND,
+    "an e2ee.key_packages.publish must fit in a command"
+);
+
 /// The largest `count` of an anonymous `signal.typing` (§10.5): 3 means "three or more", so
 /// a larger channel never learns exactly how many are typing.
 pub const TYPING_COUNT_CAP: u32 = 3;

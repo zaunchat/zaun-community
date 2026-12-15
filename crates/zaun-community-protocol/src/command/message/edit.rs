@@ -3,8 +3,9 @@
 use crate::prelude::*;
 
 use super::rules::content;
+use super::send::check_sealed;
 use crate::command::object::{
-    Component, Embed, Mentions, check_embeds, check_link_previews, check_message_components,
+    Component, Embed, Mentions, Opaque, check_embeds, check_link_previews, check_message_components,
 };
 
 /// `message.edit` (§8.5). Author only.
@@ -26,6 +27,10 @@ pub struct Edit {
     /// mentions unchanged, otherwise they replace them all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mentions: Option<Mentions>,
+    /// Encrypted channels only (ADR-0023): the edited message, sealed, as in
+    /// `message.send`. With it `content` is empty and `embeds` and `components` are absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<Opaque>,
 }
 
 /// `message.edit` and `message.delete` response: the event's `channel_seq`.
@@ -39,6 +44,12 @@ impl Validate for Edit {
     /// Whether an empty `content` leaves the message with an attachment or an embed depends
     /// on the stored message; the host checks that.
     fn validate(&self) -> Result<(), BodyError> {
+        if let Some(sealed) = &self.sealed {
+            check_sealed(sealed, &self.content, self.embeds.is_none())?;
+            if self.components.is_some() {
+                return Err(BodyError::bad("components", "not in a sealed message"));
+            }
+        }
         content(&self.content, true)?;
         if let Some(mentions) = &self.mentions {
             mentions.check()?;

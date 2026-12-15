@@ -45,8 +45,8 @@ use zeroize::Zeroizing;
 
 use super::identity::VoiceIdentity;
 use super::package::SignedKeyPackage;
-use super::rng::Predrawn;
 use super::{KEM_CIPHERTEXT_LEN, SUITE_V1, TAG_LEN, VoiceError};
+use crate::crypto::rng::Predrawn;
 use crate::crypto::{self, Context, SecretKey};
 use crate::keys::{PublicKey, SIGNATURE_LEN, Signature};
 use crate::signed::FORMAT_V1;

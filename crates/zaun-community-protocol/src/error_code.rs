@@ -32,6 +32,12 @@ pub enum ErrorCode {
     ResyncRequired,
     /// A review bot refused a member's post or edit (§8.13 "Review"); `reason` says why.
     Blocked,
+    /// Encrypted channels (ADR-0023): a commit or sealed message made in an epoch that is not
+    /// the group's current one. The client catches up on `e2ee.committed` and tries again.
+    EpochStale,
+    /// Encrypted channels (ADR-0023): a group member lost access and must be removed before
+    /// anything new is sealed. The client commits the removal (`e2ee.roster.get`) first.
+    CommitRequired,
     Internal,
 }
 
@@ -42,7 +48,12 @@ impl ErrorCode {
     pub const fn is_recorded(self) -> bool {
         !matches!(
             self,
-            Self::Busy | Self::RateLimited | Self::Internal | Self::SlowmodeActive
+            Self::Busy
+                | Self::RateLimited
+                | Self::Internal
+                | Self::SlowmodeActive
+                | Self::EpochStale
+                | Self::CommitRequired
         )
     }
 }

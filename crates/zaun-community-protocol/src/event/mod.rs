@@ -5,6 +5,7 @@
 //! Sequence, timestamp, actor and (for most events) `channel_id` are envelope fields (§7.4).
 
 mod body;
+mod e2ee;
 mod macros;
 mod parse;
 mod voice;
@@ -26,6 +27,7 @@ use crate::command::object::{
     LockdownView, Member, PolicyView, Report, Role, Stream,
 };
 pub use crate::limits::BULK_DELETE_MAX;
+pub use e2ee::{E2eeCommitted, E2eeKeyPackagesLow, E2eeWelcome};
 pub use parse::Parsed;
 pub use voice::{
     VoiceJoined, VoiceKeys, VoiceKeysRequest, VoiceLeft, VoiceLeftReason, VoiceSignal, VoiceUpdated,
@@ -110,4 +112,10 @@ macros::events! {
     // Rate limits (§12): a raid or a member cooling down, to the owner and MANAGE_SAFETY
     // holders.
     "safety.alert" => SafetyAlert(SafetyAlert) [Member];
+    // Encrypted channels (ADR-0023): commits in order on the channel stream; a welcome and a
+    // key-package top-up request to the member; changes due, live to the group's members.
+    "e2ee.committed" => E2eeCommitted(E2eeCommitted) [Channel];
+    "e2ee.welcome" => E2eeWelcome(E2eeWelcome) [Member];
+    "e2ee.key_packages.low" => E2eeKeyPackagesLow(E2eeKeyPackagesLow) [Live];
+    "e2ee.roster_due" => E2eeRosterDue(Box<crate::command::e2ee::Roster>) [Live];
 }

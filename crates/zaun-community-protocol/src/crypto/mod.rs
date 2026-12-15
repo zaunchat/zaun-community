@@ -14,6 +14,8 @@ mod composite;
 mod context;
 mod error;
 mod hash;
+pub mod mls;
+mod rng;
 mod secret;
 pub mod voice;
 

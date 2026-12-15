@@ -20,6 +20,7 @@ fn post(c: CommunityId) -> Prepared {
         attachments: vec![],
         embeds: Vec::new(),
         sticker_ids: Vec::new(),
+        sealed: None,
     };
     Prepared::new(&body, Some(c), Some(ChannelId::from_bytes([3; 16]))).unwrap()
 }

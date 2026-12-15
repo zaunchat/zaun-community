@@ -56,6 +56,10 @@ pub struct Channel {
     /// A `dm` channel's two members, sorted by id bytes (§8.15); absent otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub participants: Vec<MemberId>,
+    /// End-to-end encrypted (ADR-0023): messages are sealed to the members who may view the
+    /// channel, and the host stores ciphertext only. Fixed at creation; absent means `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub encrypted: bool,
 }
 
 /// Message retention of a channel (§8.2).

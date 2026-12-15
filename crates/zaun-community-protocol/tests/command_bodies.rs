@@ -307,6 +307,20 @@ fn samples() -> Vec<(&'static str, Value)> {
             json!({"rule_id": A, "enabled": false}),
         ),
         ("automod.rules.delete", json!({"rule_id": A})),
+        (
+            "e2ee.key_packages.publish",
+            json!({"key_packages": ["AQID", "BAUG"], "last_resort": "BwgJ"}),
+        ),
+        (
+            "e2ee.group.create",
+            json!({"group_info": "AQID", "tree": "BAUG"}),
+        ),
+        ("e2ee.group.get", json!({"tree_offset": 65536, "epoch": 3})),
+        ("e2ee.roster.get", json!({})),
+        (
+            "e2ee.commit",
+            json!({"epoch": 3, "commit": "AQID", "group_info": "BAUG", "welcome": "BwgJ"}),
+        ),
     ]
 }
 
@@ -459,7 +473,12 @@ fn reserialize(command: &Command) -> Value {
         AutomodRulesList,
         AutomodRulesCreate,
         AutomodRulesUpdate,
-        AutomodRulesDelete
+        AutomodRulesDelete,
+        E2eeKeyPackagesPublish,
+        E2eeGroupCreate,
+        E2eeGroupGet,
+        E2eeRosterGet,
+        E2eeCommit
     )
 }
 

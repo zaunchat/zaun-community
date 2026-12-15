@@ -45,11 +45,14 @@ pub enum Context {
     RegistryCatalog,
     /// `ExportApproval`, signed by the community's current root key (§4.10).
     ExportApproval,
+    /// An MLS signature (RFC 9420 `SignWithLabel`) of an encrypted channel's group, made with
+    /// the member key as the leaf signature key (ADR-0023). Experimental.
+    MlsLeaf,
 }
 
 impl Context {
     /// Every context this crate signs or verifies, not in the §3.5 table's order.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Descriptor,
         Self::Delegation,
         Self::RootRotation,
@@ -65,6 +68,7 @@ impl Context {
         Self::BotPackage,
         Self::RegistryCatalog,
         Self::ExportApproval,
+        Self::MlsLeaf,
     ];
 
     /// The ASCII `ctx` bytes.
@@ -86,6 +90,7 @@ impl Context {
             Self::BotPackage => b"zaun/v1/bot-package",
             Self::RegistryCatalog => b"zaun/v1/registry-catalog",
             Self::ExportApproval => b"zaun/v1/export-approval",
+            Self::MlsLeaf => b"zaun/v1/mls-leaf",
         }
     }
 
@@ -106,7 +111,8 @@ impl Context {
             | Self::VoiceKeyPackage
             | Self::VoiceSenderKeys
             | Self::VoiceSignal
-            | Self::RegistryCatalog => ContextStatus::Experimental,
+            | Self::RegistryCatalog
+            | Self::MlsLeaf => ContextStatus::Experimental,
             Self::Verification => ContextStatus::Reserved,
         }
     }

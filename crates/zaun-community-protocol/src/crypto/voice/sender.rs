@@ -38,13 +38,13 @@ use zeroize::Zeroizing;
 
 use super::identity::VoiceIdentity;
 use super::package::SignedKeyPackage;
-use super::rng::Predrawn;
 use super::session::VoiceSessionId;
 use super::sframe::kid_for;
 use super::{
     BASE_KEY_LEN, KEM_CIPHERTEXT_LEN, MAX_RECIPIENTS, SENDER_KEYS_BYTES_MAX, SENDER_KEYS_WIRE_MAX,
     SUITE_V1, VoiceError, WRAPPED_KEY_LEN,
 };
+use crate::crypto::rng::Predrawn;
 use crate::crypto::{Context, SecretKey, content_hash};
 use crate::encoding::{Decode, DecodeError, Encode, EncodeError, Reader, Writer};
 use crate::ids::{ChannelId, CommunityId, MemberId, fill_random};

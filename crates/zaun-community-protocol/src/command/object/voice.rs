@@ -13,7 +13,7 @@ use crate::ids::VoiceSessionId;
 use crate::keys::PublicKey;
 
 /// Opaque bytes, base64url on the wire (key packages, wrapped keys, signalling data).
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Opaque(#[serde(with = "crate::b64::bytes")] pub Vec<u8>);
 
 impl Opaque {

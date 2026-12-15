@@ -27,6 +27,10 @@ const CHANNEL_SCOPED: &[&str] = &[
     "attachment.download",
     "voice.join",
     "signal.typing",
+    "e2ee.group.create",
+    "e2ee.group.get",
+    "e2ee.roster.get",
+    "e2ee.commit",
 ];
 
 impl Command {
@@ -51,6 +55,10 @@ impl Command {
             Self::VoiceJoin(b) => b.channel_id,
             Self::InviteCreate(b) => b.channel_id,
             Self::SyncEvents(b) => b.channel_id,
+            Self::E2eeGroupCreate(b) => b.channel_id,
+            Self::E2eeGroupGet(b) => b.channel_id,
+            Self::E2eeRosterGet(b) => b.channel_id,
+            Self::E2eeCommit(b) => b.channel_id,
             _ => None,
         }
     }

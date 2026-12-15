@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/zaun-community-protocol", "crates/zaun-community-engine", "crates/zaun-host", "crates/zaun-bench", "crates/zaun-bot-runtime", "crates/zaun-voice"]
+# Vendored, patched third-party crates: built through `[patch.crates-io]`, never as members.
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.13.0"
@@ -32,6 +34,15 @@ hpke = { version = "=0.15.1", default-features = false, features = ["alloc", "ml
 x-wing = { version = "=0.1.1", features = ["zeroize"] }
 aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
 hkdf = "0.13"
+# Encrypted channels (ADR-0023): MLS (RFC 9420). `draft-ietf-mls-pq-ciphersuites` brings the
+# X-Wing KEM; the vendored openmls_traits (see `[patch.crates-io]`) adds Zaun's ciphersuite with
+# composite ML-DSA-65 + Ed25519 leaf signatures. Our own crypto provider (`crypto::mls`) does
+# every primitive, so no OpenMLS crypto backend is built.
+openmls = { version = "=0.10.0-rc.2", default-features = false, features = ["draft-ietf-mls-pq-ciphersuites"] }
+openmls_traits = { version = "=0.7.0-rc.2", features = ["draft-ietf-mls-pq-ciphersuites"] }
+openmls_memory_storage = { version = "=0.7.0-rc.2", features = ["draft-ietf-mls-pq-ciphersuites"] }
+# MLS wire encoding (TLS presentation language), the version OpenMLS builds.
+tls_codec = { version = "0.5", features = ["derive", "serde", "mls"] }
 # Ephemeral TURN credentials (`[voice] turn_secret_file`): the TURN REST API and coturn's
 # `use-auth-secret` define them with HMAC-SHA1; the versions str0m's STUN stack already builds.
 hmac = "0.13"
@@ -125,3 +136,13 @@ opt-level = 3
 [patch."https://github.com/zaunchat/zaun-community"]
 zaun-community-protocol = { path = "crates/zaun-community-protocol" }
 
+
+# openmls_traits 0.7.0-rc.2 plus one ciphersuite and one signature scheme from the private-use
+# ranges: X-Wing | AES-256-GCM | SHA-512 | composite ML-DSA-65 + Ed25519 (ADR-0023). Its enums
+# are closed, so the suite cannot be added from outside. Dependents (zaun-client) patch the
+# same crate from this repository.
+[patch.crates-io]
+openmls_traits = { path = "vendor/openmls_traits" }
+# An empty stand-in for an optional OpenMLS backend we never enable, whose rusqlite would link a
+# second sqlite3 (vendor/openmls_sqlite_storage/Cargo.toml).
+openmls_sqlite_storage = { path = "vendor/openmls_sqlite_storage" }

@@ -166,6 +166,14 @@ pub(super) const ROWS: &[(&str, R)] = &[
     ("voice.signal", MEMBER),
     ("voice.keys", MEMBER),
     ("voice.keys.request", MEMBER),
+    // Encrypted channels (specification §8.18). Group maintenance needs only VIEW_CHANNEL: a
+    // timed-out or newly admitted member still adds and removes key holders. The engine
+    // also requires the sender to be in the group for `e2ee.commit`.
+    ("e2ee.key_packages.publish", MEMBER),
+    ("e2ee.group.create", ch(VIEW)),
+    ("e2ee.group.get", ch(VIEW)),
+    ("e2ee.roster.get", ch(VIEW)),
+    ("e2ee.commit", ch(VIEW)),
     // Evaluated in the target's voice channel (and `move_to`); the engine passes the bits the
     // body needs: MUTE_MEMBERS, DEAFEN_MEMBERS, MOVE_MEMBERS (move and disconnect). H1, H2.
     (

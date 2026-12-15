@@ -3,7 +3,7 @@
 use crate::prelude::*;
 
 use crate::command::object::{
-    Attachment, Component, Embed, InteractionMetadata, Mentions, MessageKind,
+    Attachment, Component, Embed, InteractionMetadata, Mentions, MessageKind, Opaque,
 };
 
 /// `message.created` (§7.4, §9.2).
@@ -51,6 +51,10 @@ pub struct MessageCreated {
     /// The message a system message is about; absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<MessageId>,
+    /// Encrypted channels (ADR-0023): the MLS application message the author sealed; then
+    /// `content` is empty and there are no embeds or components.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<Opaque>,
 }
 
 /// `message.updated`: `{message_id, content, embeds?, components?, flags?, mentions?, edited_at}`.
@@ -76,6 +80,10 @@ pub struct MessageUpdated {
     pub mentions: Option<Mentions>,
     /// Edit time, ms.
     pub edited_at: u64,
+    /// Encrypted channels (ADR-0023): the edited message, sealed; then
+    /// `content` is empty and there are no embeds or components.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<Opaque>,
 }
 
 /// `message.deleted`: `{message_id}`.
