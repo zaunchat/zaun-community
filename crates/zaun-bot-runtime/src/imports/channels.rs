@@ -77,6 +77,36 @@ impl Host for State {
         Ok(channel(&answer))
     }
 
+    fn encrypted(&mut self, channel_id: String) -> Result<bool, HostError> {
+        let found = self
+            .snapshot("channels")?
+            .into_iter()
+            .find(|c| c.get("channel_id").and_then(Value::as_str) == Some(&channel_id))
+            .ok_or_else(|| host_error("NOT_FOUND", None))?;
+        Ok(found
+            .get("encrypted")
+            .and_then(Value::as_bool)
+            .unwrap_or(false))
+    }
+
+    fn create_encrypted(&mut self, c: NewChannel) -> Result<Channel, HostError> {
+        let body = Obj::new()
+            .set("kind", kind_out(&c.kind))
+            .set("name", c.name)
+            .set("encrypted", true)
+            .opt("topic", c.topic)
+            .opt("parent_id", c.parent_id)
+            .opt("position", c.position)
+            .opt("slowmode_s", c.slowmode_s)
+            .opt(
+                "overrides",
+                c.overrides
+                    .map(|list| Value::Array(list.into_iter().map(wire).collect())),
+            );
+        let answer = self.send("channel.create", None, &Value::from(body))?;
+        Ok(channel(&answer))
+    }
+
     fn delete(&mut self, channel_id: String) -> Result<(), HostError> {
         self.send("channel.delete", Some(&channel_id), &json!({}))
             .map(drop)

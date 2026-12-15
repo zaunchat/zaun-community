@@ -10,7 +10,12 @@ use crate::bindings::zaun::bot::types::Event;
 use crate::prelude::*;
 
 /// The export's instance name; wasmtime finds a bot's `@1.n` export under it by semver.
-const EXPORT: &str = "zaun:bot/event-members@1.2.0";
+/// The export's names, newest first: a bot built against a later 1.x exports the same
+/// interface under its own version.
+const EXPORTS: [&str; 2] = [
+    "zaun:bot/event-members@1.3.0",
+    "zaun:bot/event-members@1.2.0",
+];
 
 /// `event-members.member-summary`.
 #[derive(ComponentType, Lower, Clone, Debug, PartialEq, Eq)]
@@ -31,7 +36,9 @@ pub(crate) type OnEvent = TypedFunc<(Event, Vec<MemberSummary>), ()>;
 
 /// The bot's `event-members.on-event`, when it exports one.
 pub(crate) fn lookup(store: &mut Store<State>, instance: &Instance) -> Option<OnEvent> {
-    let iface = instance.get_export_index(&mut *store, None, EXPORT)?;
+    let iface = EXPORTS
+        .iter()
+        .find_map(|name| instance.get_export_index(&mut *store, None, name))?;
     let func = instance.get_export_index(&mut *store, Some(&iface), "on-event")?;
     instance.get_typed_func(&mut *store, func).ok()
 }

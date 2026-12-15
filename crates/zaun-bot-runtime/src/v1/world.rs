@@ -8,7 +8,7 @@ pub const SUPPORTED_WORLDS: [&str; 7] = [
     "zaun:bot/bot@0.4.0",
     "zaun:bot/bot@0.5.0",
     "zaun:bot/bot@0.6.0",
-    "zaun:bot/bot@1.1.0",
+    "zaun:bot/bot@1.3.0",
 ];
 
 /// Which contract a component was built against.
