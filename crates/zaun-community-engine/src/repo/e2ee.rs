@@ -134,7 +134,10 @@ pub fn tree(
     conn.prepare_cached(
         "SELECT tree FROM e2ee_trees WHERE community_id = ?1 AND channel_id = ?2 AND epoch = ?3",
     )?
-    .query_row(params![c.as_bytes(), ch.as_bytes(), sql::int(epoch)?], |row| row.get(0))
+    .query_row(
+        params![c.as_bytes(), ch.as_bytes(), sql::int(epoch)?],
+        |row| row.get(0),
+    )
     .optional()
 }
 

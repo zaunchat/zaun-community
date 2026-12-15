@@ -110,7 +110,9 @@ pub fn commit(ctx: &mut Ctx<'_>, body: &Commit) -> Handled {
     e2ee::put_group(ctx.tx, c, ch, &next, &members, ctx.now_ms)?;
     if !added.is_empty() {
         // The joiners' tree, kept for them to fetch even after the group moves on.
-        let tree = host.tree().map_err(|e| ServiceError::Internal(e.to_string()))?;
+        let tree = host
+            .tree()
+            .map_err(|e| ServiceError::Internal(e.to_string()))?;
         e2ee::put_tree(ctx.tx, c, ch, epoch, &tree, 16)?;
     }
     let sequence = ctx.emit_channel(

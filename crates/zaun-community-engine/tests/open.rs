@@ -83,7 +83,12 @@ fn migrations_apply_on_a_fresh_database() {
     );
     assert_eq!(
         &tables[tables.len() - 4..],
-        ["e2ee_groups", "e2ee_group_members", "e2ee_trees", "e2ee_key_packages"]
+        [
+            "e2ee_groups",
+            "e2ee_group_members",
+            "e2ee_trees",
+            "e2ee_key_packages"
+        ]
     );
 }
 
