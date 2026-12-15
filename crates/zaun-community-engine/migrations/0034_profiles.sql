@@ -23,6 +23,7 @@ CREATE TABLE member_banners (
     size         INTEGER NOT NULL CHECK (size BETWEEN 1 AND 1048576),
     width        INTEGER NOT NULL CHECK (width BETWEEN 1 AND 1500),
     height       INTEGER NOT NULL CHECK (height BETWEEN 1 AND 500),
+    focus        INTEGER CHECK (focus IS NULL OR focus BETWEEN 0 AND 100),
     updated_at   INTEGER NOT NULL,
     PRIMARY KEY (community_id, member_id),
     FOREIGN KEY (community_id, member_id) REFERENCES members (community_id, member_id)
@@ -31,6 +32,7 @@ CREATE TABLE member_banners (
 CREATE INDEX member_banners_by_hash ON member_banners (community_id, sha3_256);
 
 -- `slot`: 'icon' (square, an avatar's limits) or 'banner' (3:1, a member banner's).
+-- `focus` (banners): the crop's vertical position, percent; NULL is the middle.
 CREATE TABLE community_pictures (
     community_id BLOB NOT NULL REFERENCES communities (community_id) ON DELETE CASCADE,
     slot         TEXT NOT NULL CHECK (slot IN ('icon', 'banner')),
@@ -41,6 +43,7 @@ CREATE TABLE community_pictures (
     size         INTEGER NOT NULL CHECK (size BETWEEN 1 AND 1048576),
     width        INTEGER NOT NULL CHECK (width BETWEEN 1 AND 1500),
     height       INTEGER NOT NULL CHECK (height BETWEEN 1 AND 512),
+    focus        INTEGER CHECK (focus IS NULL OR (slot = 'banner' AND focus BETWEEN 0 AND 100)),
     updated_at   INTEGER NOT NULL,
     PRIMARY KEY (community_id, slot)
 ) STRICT;

@@ -5,7 +5,7 @@
 //! store by hash, beside avatars; `expression.fetch` serves them.
 
 use serde_json::json;
-use zaun_community_protocol::banner::check;
+use zaun_community_protocol::banner::{check, clamp_focus};
 use zaun_community_protocol::command::expression::Uploaded;
 use zaun_community_protocol::command::member::{BannerUpload, ProfileReset, ProfileSet};
 use zaun_community_protocol::json::Patch;
@@ -33,7 +33,8 @@ pub(crate) fn upload(ctx: &mut Ctx<'_>, body: &BannerUpload) -> Handled {
 
 /// `member.profile.set`: `CHANGE_NICKNAME`, one's own bio and banner only. The banner must be
 /// the actor's whole staged banner upload (or an image the community already keeps) and pass
-/// the banner's checks; `null` removes a field, an absent one stays. Others get
+/// the banner's checks; `null` removes a field, an absent one stays. `banner_focus` (clamped
+/// to 0–100) needs a banner, else `CONFLICT{invalid_state}`; a new banner starts unfocused. Others get
 /// `member.updated` (live) when something changed. An old banner image goes once nothing uses
 /// it.
 ///
@@ -45,6 +46,20 @@ pub(crate) fn set(ctx: &mut Ctx<'_>, body: &ProfileSet) -> Handled {
     ctx.require(None, false, Permissions::empty())?;
     let actor = ctx.actor()?.clone();
     let (c, m, now) = (actor.community, actor.id(), ctx.now_ms);
+    // A focus needs a banner to focus: the one set now, or the one there is.
+    let focus = match body.banner_focus {
+        Patch::Keep => None,
+        Patch::Clear => Some(None),
+        Patch::Set(v) => Some(Some(clamp_focus(v))),
+    };
+    let has_banner = match &body.banner {
+        Patch::Keep => profile::banner(ctx.tx, c, m)?.is_some(),
+        Patch::Clear => false,
+        Patch::Set(_) => true,
+    };
+    if focus.is_some() && !has_banner {
+        return Err(ErrorBody::conflict(Reason::InvalidState).into());
+    }
     // The banner first: a refused image changes nothing.
     let banner = match &body.banner {
         Patch::Keep => None,
@@ -72,6 +87,9 @@ pub(crate) fn set(ctx: &mut Ctx<'_>, body: &ProfileSet) -> Handled {
                 changed = true;
             }
         }
+    }
+    if let Some(focus) = focus {
+        changed |= profile::set_banner_focus(ctx.tx, c, m, focus)?;
     }
     if !changed {
         let viewer = Viewer::of(ctx)?;

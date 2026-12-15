@@ -88,6 +88,7 @@ pub fn object(
         avatar: crate::repo::members::avatar::get(conn, c, r.member_id)?,
         bio: crate::repo::members::profile::bio(conn, c, r.member_id)?,
         banner: crate::repo::members::profile::banner(conn, c, r.member_id)?,
+        banner_focus: crate::repo::members::profile::banner_focus(conn, c, r.member_id)?,
         voice_channel_id: None,
     })
 }

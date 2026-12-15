@@ -45,11 +45,16 @@ pub struct ProfileSet {
     /// image the community already keeps), and what its header must say.
     #[serde(default, skip_serializing_if = "Patch::is_keep")]
     pub banner: Patch<AvatarImage>,
+    /// The banner's focus point, percent from the top (0–100; the host clamps others); `null`
+    /// returns it to the middle. With a new `banner`, or alone for the banner there is (none:
+    /// `CONFLICT{invalid_state}`). A new banner without it starts in the middle.
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub banner_focus: Patch<i64>,
 }
 
 impl Validate for ProfileSet {
     fn validate(&self) -> Result<(), BodyError> {
-        if self.bio.is_keep() && self.banner.is_keep() {
+        if self.bio.is_keep() && self.banner.is_keep() && self.banner_focus.is_keep() {
             return Err(BodyError::bad("body", "no field to update"));
         }
         if let Patch::Set(bio) = &self.bio {

@@ -62,6 +62,36 @@ pub fn set(
     Ok(())
 }
 
+/// The focus of the banner of `c` (`None`: the middle, or no banner).
+///
+/// # Errors
+/// SQLite errors.
+pub fn banner_focus(conn: &Connection, c: CommunityId) -> rusqlite::Result<Option<u8>> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT focus FROM community_pictures WHERE community_id = ?1 AND slot = 'banner'",
+        )?
+        .query_row(params![c.as_bytes()], |r| r.get::<_, Option<u8>>(0))
+        .optional()?
+        .flatten())
+}
+
+/// Sets the focus of the banner of `c`, if it has one.
+///
+/// # Errors
+/// SQLite errors.
+pub fn set_banner_focus(
+    conn: &Connection,
+    c: CommunityId,
+    focus: Option<u8>,
+) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "UPDATE community_pictures SET focus = ?2 WHERE community_id = ?1 AND slot = 'banner'",
+    )?
+    .execute(params![c.as_bytes(), focus])?;
+    Ok(())
+}
+
 /// The size and media type of image `sha3` when a picture of `c` uses it.
 ///
 /// # Errors

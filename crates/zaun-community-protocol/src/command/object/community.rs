@@ -37,6 +37,9 @@ pub struct CommunityProfile {
     /// The community's banner (three times as wide as high), fetched as the icon is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub banner: Option<Avatar>,
+    /// The banner's focus point, as a member's `banner_focus`: 0–100, absent 50.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner_focus: Option<u8>,
 }
 
 /// A community's `review_failure` (§8.13 "Review"): what a post or edit becomes when a review

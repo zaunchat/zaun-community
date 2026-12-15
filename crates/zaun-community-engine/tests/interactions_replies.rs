@@ -364,3 +364,54 @@ fn components_get_ids_and_submissions_follow_the_modal() {
     assert_eq!(list[1]["type"], 23);
     assert_eq!(list[1]["id"], 4);
 }
+
+#[test]
+fn answers_carry_the_options_the_invoker_gave_for_everyone() {
+    let mut w = World::new();
+    let cmd = w.set_commands(
+        json!([{"name": "music", "description": "Music", "options": [
+            {"name": "play", "description": "Play", "type": 1, "options": [
+                {"name": "song", "description": "Song", "type": 3, "required": true},
+                {"name": "times", "description": "Times", "type": 4}
+            ]}
+        ]}]),
+    )[0]["command_id"]
+        .clone();
+    let given = json!([{"name": "play", "type": 1, "options": [
+        {"name": "song", "type": 3, "value": "lofi beats"},
+        {"name": "times", "type": 4, "value": 2}
+    ]}]);
+    let id = w.invoke(1, &cmd, given.clone());
+    // Numbers are JSON numbers as the bot gets them (an integer may read `2.0`).
+    let mut given = given;
+    given[0]["options"][1]["value"] = json!(2.0);
+    ok(&w.respond(&id, 4, json!({"content": "Playing"})));
+    w.pull();
+    w.call(2, "sync.ack", json!({}));
+    let seen = |w: &World, who: usize| w.last(who, "message.created").unwrap()["body"].clone();
+    for who in [1, 2] {
+        let m = seen(&w, who);
+        assert_eq!(m["interaction_metadata"]["name"], "music");
+        assert_eq!(m["interaction_metadata"]["options"], given, "{m}");
+    }
+    // Follow-ups carry them too.
+    ok(&w.call(
+        0,
+        "interaction.followup",
+        json!({"interaction_id": id, "content": "next"}),
+    ));
+    w.pull();
+    assert_eq!(seen(&w, 1)["interaction_metadata"]["options"], given);
+    // A command without options, or with options over 2 KiB of JSON, has none.
+    let long = "x".repeat(2_100);
+    let id = w.invoke(
+        1,
+        &cmd,
+        json!([{"name": "play", "type": 1, "options": [{"name": "song", "type": 3, "value": long}]}]),
+    );
+    ok(&w.respond(&id, 4, json!({"content": "Long"})));
+    w.pull();
+    let m = seen(&w, 1);
+    assert_eq!(m["content"], "Long");
+    assert!(m["interaction_metadata"].get("options").is_none(), "{m}");
+}

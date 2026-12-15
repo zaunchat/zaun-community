@@ -27,6 +27,9 @@ pub struct Update {
     /// limits; staged with slot `banner`. `null` removes it.
     #[serde(default, skip_serializing_if = "Patch::is_keep")]
     pub banner: Patch<AvatarImage>,
+    /// The banner's focus point, as `member.profile.set`'s `banner_focus`.
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub banner_focus: Patch<i64>,
 }
 
 /// `community.update` response.
@@ -44,6 +47,7 @@ impl Validate for Update {
             && self.review_failure.is_keep()
             && self.icon.is_keep()
             && self.banner.is_keep()
+            && self.banner_focus.is_keep()
         {
             return Err(BodyError::bad("body", "no field to update"));
         }

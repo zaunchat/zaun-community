@@ -122,6 +122,7 @@ pub fn member(
         avatar: crate::repo::members::avatar::get(conn, c, r.member_id)?,
         bio: crate::repo::members::profile::bio(conn, c, r.member_id)?,
         banner: crate::repo::members::profile::banner(conn, c, r.member_id)?,
+        banner_focus: crate::repo::members::profile::banner_focus(conn, c, r.member_id)?,
         voice_channel_id: None,
     })
 }
@@ -160,10 +161,12 @@ pub fn profile(rec: &CommunityRecord) -> CommunityProfile {
         review_failure: ReviewFailure::Open,
         icon: None,
         banner: None,
+        banner_focus: None,
     });
     // The pictures live in `community_pictures`, never in the settings.
     p.icon = None;
     p.banner = None;
+    p.banner_focus = None;
     p
 }
 
@@ -181,6 +184,7 @@ pub fn profile_with_pictures(
     Ok(CommunityProfile {
         icon: crate::repo::communities::pictures::get(conn, c, PictureSlot::Icon)?,
         banner: crate::repo::communities::pictures::get(conn, c, PictureSlot::Banner)?,
+        banner_focus: crate::repo::communities::pictures::banner_focus(conn, c)?,
         ..profile(rec)
     })
 }

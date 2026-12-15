@@ -132,6 +132,7 @@ mod pq_hold;
 mod presence_bots;
 mod presence_status;
 mod presence_window;
+mod profiles;
 mod purge;
 mod push_blocks;
 mod push_hold;

@@ -77,6 +77,7 @@ pub fn create(ctx: &mut Ctx<'_>, body: &Create) -> Handled {
         review_failure: ReviewFailure::Open,
         icon: None,
         banner: None,
+        banner_focus: None,
     };
     let rec = CommunityRecord {
         descriptor: pair.descriptor().bytes().to_vec(),

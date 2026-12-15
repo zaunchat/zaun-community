@@ -56,6 +56,10 @@ pub struct Member {
     /// fetched by `hash` with `expression.fetch` as the avatar is. Three times as wide as high.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub banner: Option<Avatar>,
+    /// Which part of the banner shows when it is cropped to a wider strip: the vertical
+    /// position of the crop, 0 (top) to 100 (bottom), percent. Absent: 50. Only with `banner`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner_focus: Option<u8>,
     /// Only in what the host sends a bot: the voice channel the member is connected to, when
     /// the bot can see that channel (so `/play` can join the caller).
     #[serde(default, skip_serializing_if = "Option::is_none")]

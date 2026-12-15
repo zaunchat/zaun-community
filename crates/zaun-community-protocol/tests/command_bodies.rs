@@ -269,9 +269,11 @@ fn samples() -> Vec<(&'static str, Value)> {
         ),
         (
             "member.profile.set",
-            json!({"bio": "Maps and *tea*.", "banner": {"mime": "image/webp", "sha3_256": id32, "width": 1500, "height": 500, "animated": false}}),
+            json!({"bio": "Maps and *tea*.", "banner": {"mime": "image/webp", "sha3_256": id32, "width": 1500, "height": 500, "animated": false}, "banner_focus": 30}),
         ),
         ("member.profile.set", json!({"bio": null})),
+        ("member.profile.set", json!({"banner_focus": 140})),
+        ("community.update", json!({"banner_focus": null})),
         ("member.profile.reset", json!({"member_id": A, "bio": true})),
         (
             "community.picture.upload",

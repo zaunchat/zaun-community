@@ -108,6 +108,46 @@ pub fn set_banner(
     Ok(())
 }
 
+/// The banner focus of `(c, m)` (`None`: the middle, or no banner).
+///
+/// # Errors
+/// SQLite errors.
+pub fn banner_focus(
+    conn: &Connection,
+    c: CommunityId,
+    m: MemberId,
+) -> rusqlite::Result<Option<u8>> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT focus FROM member_banners WHERE community_id = ?1 AND member_id = ?2",
+        )?
+        .query_row(params![c.as_bytes(), m.as_bytes()], |r| {
+            r.get::<_, Option<u8>>(0)
+        })
+        .optional()?
+        .flatten())
+}
+
+/// Sets the focus of the banner of `(c, m)`; `true` when it changed (`false` too when there
+/// is no banner).
+///
+/// # Errors
+/// SQLite errors.
+pub fn set_banner_focus(
+    conn: &Connection,
+    c: CommunityId,
+    m: MemberId,
+    focus: Option<u8>,
+) -> rusqlite::Result<bool> {
+    let n = conn
+        .prepare_cached(
+            "UPDATE member_banners SET focus = ?3 WHERE community_id = ?1 AND member_id = ?2 \
+             AND focus IS NOT ?3",
+        )?
+        .execute(params![c.as_bytes(), m.as_bytes(), focus])?;
+    Ok(n > 0)
+}
+
 /// Removes the banner of `(c, m)`; `true` when it had one.
 ///
 /// # Errors

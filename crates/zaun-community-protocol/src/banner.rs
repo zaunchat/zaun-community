@@ -19,6 +19,15 @@ pub const STILL_WIDTH: (u32, u32) = (300, 1500);
 pub const ANIMATED_WIDTH: (u32, u32) = (300, 960);
 /// Width : height.
 pub const ASPECT: u32 = 3;
+/// The focus point a banner without `banner_focus` has: its middle.
+pub const FOCUS_DEFAULT: u8 = 50;
+
+/// A requested focus point (`banner_focus`, the vertical position of the part shown when a
+/// banner is cropped to a wider strip, in percent from the top) clamped to 0–100.
+#[must_use]
+pub fn clamp_focus(requested: i64) -> u8 {
+    u8::try_from(requested.clamp(0, 100)).unwrap_or(FOCUS_DEFAULT)
+}
 
 /// The byte cap, width range and formats of a still (`false`) or animated banner.
 #[must_use]

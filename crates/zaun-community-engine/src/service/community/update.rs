@@ -78,6 +78,19 @@ pub(crate) fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
     ctx.require(None, false, Permissions::empty())?;
     let old = views::profile_with_pictures(ctx.tx, c, &rec)?;
     let mut new = old.clone();
+    let focus = match body.banner_focus {
+        Patch::Keep => None,
+        Patch::Clear => Some(None),
+        Patch::Set(v) => Some(Some(zaun_community_protocol::banner::clamp_focus(v))),
+    };
+    let has_banner = match &body.banner {
+        Patch::Keep => old.banner.is_some(),
+        Patch::Clear => false,
+        Patch::Set(_) => true,
+    };
+    if focus.is_some() && !has_banner {
+        return Err(ErrorBody::conflict(Reason::InvalidState).into());
+    }
     match &body.system_channel_id {
         Patch::Keep => {}
         Patch::Clear => new.system_channel_id = None,
@@ -109,14 +122,27 @@ pub(crate) fn update(ctx: &mut Ctx<'_>, body: &Update) -> Handled {
             Patch::Clear => None,
             Patch::Set(image) => Some(picture(ctx, slot, image)?),
         };
-        let (was, now) = match slot {
-            PictureSlot::Icon => (&old.icon, &mut new.icon),
-            PictureSlot::Banner => (&old.banner, &mut new.banner),
+        let was = match slot {
+            PictureSlot::Icon => &old.icon,
+            PictureSlot::Banner => &old.banner,
         };
         if *was != value {
             pictures::set(ctx.tx, c, slot, value.as_ref(), ctx.now_ms)?;
         }
-        *now = value;
+        match slot {
+            PictureSlot::Icon => new.icon = value,
+            PictureSlot::Banner => {
+                if new.banner != value {
+                    // A new banner starts in the middle.
+                    new.banner_focus = None;
+                }
+                new.banner = value;
+            }
+        }
+    }
+    if let Some(focus) = focus {
+        pictures::set_banner_focus(ctx.tx, c, focus)?;
+        new.banner_focus = focus;
     }
     save(ctx, c, &rec.settings, old, new.clone())?;
     ok(&ProfileResponse { profile: new })
@@ -156,7 +182,7 @@ fn save(
     let mut map: Map<String, Value> = serde_json::from_str(settings).unwrap_or_default();
     let (old_json, new_json) = (audited(&old)?, audited(&new)?);
     let mut changes = Map::new();
-    for key in ["icon", "banner"] {
+    for key in ["icon", "banner", "banner_focus"] {
         if old_json.get(key) != new_json.get(key) {
             changes.insert(key.into(), json!([old_json.get(key), new_json.get(key)]));
         }
@@ -164,6 +190,7 @@ fn save(
     let stored = CommunityProfile {
         icon: None,
         banner: None,
+        banner_focus: None,
         ..new.clone()
     };
     if let Value::Object(fields) = serde_json::to_value(&stored)? {
