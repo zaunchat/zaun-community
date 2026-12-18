@@ -5,6 +5,7 @@
 //! Sequence, timestamp, actor and (for most events) `channel_id` are envelope fields (§7.4).
 
 mod body;
+mod dm_request;
 mod e2ee;
 mod macros;
 mod parse;
@@ -27,6 +28,7 @@ use crate::command::object::{
     LockdownView, Member, PolicyView, Report, Role, Stream,
 };
 pub use crate::limits::BULK_DELETE_MAX;
+pub use dm_request::{DmRequestAccepted, DmRequestClosed, DmRequestEnd};
 pub use e2ee::{E2eeCommitted, E2eeKeyPackagesLow, E2eeWelcome};
 pub use parse::Parsed;
 pub use voice::{
@@ -96,6 +98,11 @@ macros::events! {
     // Direct messages (§8.15).
     "dm.created" => DmCreated(Box<Channel>) [Member];
     "dm.closed" => DmClosed(DmClosed) [Member];
+    // Direct-message requests between members (§8.15.1): to the requester's and the
+    // recipient's own streams.
+    "dm.request.created" => DmRequestCreated(Box<crate::command::dm_request::DmRequest>) [Member];
+    "dm.request.accepted" => DmRequestAccepted(Box<DmRequestAccepted>) [Member];
+    "dm.request.closed" => DmRequestClosed(DmRequestClosed) [Member];
     // Flow control (§10.5): the host left out pushes (a stall, or a member gone inactive);
     // the client catches up with `sync.resume`.
     "sync.resume_hint" => SyncResumeHint(Empty) [Live];

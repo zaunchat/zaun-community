@@ -12,6 +12,7 @@
 
 mod composite;
 mod context;
+pub mod dm_link;
 mod error;
 mod hash;
 #[cfg(feature = "mls")]

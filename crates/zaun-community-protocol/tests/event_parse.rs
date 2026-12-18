@@ -197,6 +197,18 @@ fn samples() -> Vec<(&'static str, Value)> {
             dm
         }),
         ("dm.closed", json!({"channel_id": A})),
+        (
+            "dm.request.created",
+            json!({"request_id": A, "from": A, "to": A, "note": "hi", "kem_pk": "AQI", "sig": "AwQ", "from_key": "AQI", "created_at": 1, "expires_at": 2}),
+        ),
+        (
+            "dm.request.accepted",
+            json!({"request_id": A, "from": A, "to": A, "sealed_link": "AQI", "to_key": "AwQ"}),
+        ),
+        (
+            "dm.request.closed",
+            json!({"request_id": A, "reason": "expired"}),
+        ),
         ("sync.resume_hint", json!({})),
         (
             "channel.activity",

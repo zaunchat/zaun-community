@@ -41,8 +41,8 @@ pub use config::{ExpectedHost, SessionConfig};
 pub use cursors::{Cursor, CursorTable, Viewing};
 pub use decode::decode_response;
 pub use defaults::{
-    ACK_PROMPT, ACTIVITY_COUNTS, CLIENT_CAPABILITIES, DEFAULT_TEXT_BUDGET, EVENTS_BATCH_TYPE,
-    PUSH_HOLD,
+    ACK_PROMPT, ACTIVITY_COUNTS, CLIENT_CAPABILITIES, DEFAULT_TEXT_BUDGET, DMS_MEMBERS,
+    EVENTS_BATCH_TYPE, PUSH_HOLD,
 };
 pub use error::{BuildError, ClientError, WelcomeError};
 pub use event::{ClientEvent, Gap, ProtocolError, ReceivedEvent, Response};

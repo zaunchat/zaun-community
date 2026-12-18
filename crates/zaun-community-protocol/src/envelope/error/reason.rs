@@ -36,7 +36,8 @@ pub enum Reason {
     /// `CONFLICT`: the bot's `app_id` is installed already (§8.13).
     AlreadyInstalled,
     /// `FORBIDDEN`: the member does not take direct messages from bots, or closed this one
-    /// (§8.15).
+    /// (§8.15); or does not take direct-message requests from the actor (§8.15.1: requests
+    /// off, or the actor blocked, which reads the same).
     DmsClosed,
     /// `FORBIDDEN`: the host keeps no files (`[attachments] keep = false`), so no upload or
     /// attachment can be kept, whatever the member's permissions (§8.5).
@@ -174,7 +175,8 @@ pub enum RateCategory {
     CommunityCreate,
     /// `reports`.
     Reports,
-    /// `dms`: opening direct messages, and a bot writing into one nobody answered (§8.15).
+    /// `dms`: opening direct messages, a bot writing into one nobody answered (§8.15), and
+    /// direct-message requests (§8.15.1).
     Dms,
     /// `interactions`: `interaction.create` (§8.14, §12).
     Interactions,

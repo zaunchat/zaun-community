@@ -35,12 +35,26 @@ pub struct Channels {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct SettingsGet {}
 
+/// Who may send this member direct-message requests in the community (ADR-0025).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DmRequestsFrom {
+    /// Any member who is not blocked (the default).
+    #[default]
+    Everyone,
+    /// No one.
+    Nobody,
+}
+
 /// `member.settings.update`: absent fields stay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct SettingsUpdate {
     /// Whether bots may open DMs with this member.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dms_from_bots: Option<bool>,
+    /// Who may send this member direct-message requests (capability `dms.members`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dm_requests: Option<DmRequestsFrom>,
 }
 
 /// The member's settings (`member.settings.get` / `.update` response).
@@ -48,6 +62,9 @@ pub struct SettingsUpdate {
 pub struct Settings {
     /// Whether bots may open DMs with this member (default true).
     pub dms_from_bots: bool,
+    /// Who may send this member direct-message requests (default everyone).
+    #[serde(default)]
+    pub dm_requests: DmRequestsFrom,
 }
 
 macro_rules! no_checks {

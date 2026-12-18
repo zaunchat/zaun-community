@@ -234,4 +234,13 @@ pub(super) const ROWS: &[(&str, R)] = &[
     ("dm.list", MEMBER),
     ("member.settings.get", MEMBER),
     ("member.settings.update", MEMBER),
+    // Direct-message requests between members (§8.15.1): the engine checks the pair, the
+    // recipient's setting and blocks, and the limits.
+    ("dm.request.send", MEMBER),
+    ("dm.request.accept", MEMBER),
+    ("dm.request.decline", MEMBER),
+    ("dm.request.cancel", MEMBER),
+    ("dm.request.list", MEMBER),
+    ("dm.block.list", MEMBER),
+    ("dm.block.remove", MEMBER),
 ];

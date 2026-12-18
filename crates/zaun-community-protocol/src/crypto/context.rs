@@ -48,11 +48,17 @@ pub enum Context {
     /// An MLS signature (RFC 9420 `SignWithLabel`) of an encrypted channel's group, made with
     /// the member key as the leaf signature key (ADR-0023). Experimental.
     MlsLeaf,
+    /// A member's direct-message request (`dm.request.send`), signed by the requester's member
+    /// key (ADR-0025). Experimental.
+    DmRequest,
+    /// The sealed link answering a direct-message request (`dm.request.accept`), signed by the
+    /// recipient's member key (ADR-0025). Experimental.
+    DmLink,
 }
 
 impl Context {
     /// Every context this crate signs or verifies, not in the §3.5 table's order.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 18] = [
         Self::Descriptor,
         Self::Delegation,
         Self::RootRotation,
@@ -69,6 +75,8 @@ impl Context {
         Self::RegistryCatalog,
         Self::ExportApproval,
         Self::MlsLeaf,
+        Self::DmRequest,
+        Self::DmLink,
     ];
 
     /// The ASCII `ctx` bytes.
@@ -91,6 +99,8 @@ impl Context {
             Self::RegistryCatalog => b"zaun/v1/registry-catalog",
             Self::ExportApproval => b"zaun/v1/export-approval",
             Self::MlsLeaf => b"zaun/v1/mls-leaf",
+            Self::DmRequest => b"zaun/v1/dm-request",
+            Self::DmLink => b"zaun/v1/dm-link",
         }
     }
 
@@ -112,7 +122,9 @@ impl Context {
             | Self::VoiceSenderKeys
             | Self::VoiceSignal
             | Self::RegistryCatalog
-            | Self::MlsLeaf => ContextStatus::Experimental,
+            | Self::MlsLeaf
+            | Self::DmRequest
+            | Self::DmLink => ContextStatus::Experimental,
             Self::Verification => ContextStatus::Reserved,
         }
     }

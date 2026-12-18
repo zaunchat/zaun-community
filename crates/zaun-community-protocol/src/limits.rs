@@ -449,6 +449,16 @@ pub const CHECKBOX_OPTIONS: (usize, usize) = (1, 10);
 pub const DM_OPENS_PER_MINUTE: usize = 10;
 /// Messages a bot may write into a DM per hour while the member has never written in it.
 pub const DM_UNANSWERED_PER_HOUR: usize = 5;
+/// Direct-message requests one member may send per hour in a community (§8.15.1).
+pub const DM_REQUESTS_PER_HOUR: usize = 10;
+/// Pending requests one member may have sent at once in a community (§8.15.1).
+pub const DM_REQUESTS_PENDING_MAX: usize = 20;
+/// How long an unanswered request lives, ms: 14 days (§8.15.1).
+pub const DM_REQUEST_TTL_MS: u64 = 14 * 24 * 60 * 60 * 1000;
+/// After a declined request, how long until the same member may ask again, ms: 7 days.
+pub const DM_REQUEST_DECLINED_WAIT_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+/// Members one member may block from sending requests in a community (§8.15.1).
+pub const DM_BLOCKS_MAX: usize = 1_000;
 
 /// AutoMod rules per community (§8.17).
 pub const AUTOMOD_RULES_MAX: usize = 10;

@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 use zaun_community_protocol::b64;
 use zaun_community_protocol::command::Command;
-use zaun_community_protocol::keys::PUBLIC_KEY_LEN;
+use zaun_community_protocol::crypto::dm_link::{DM_KEM_PUBLIC_LEN, DM_SEALED_OVERHEAD};
+use zaun_community_protocol::keys::{PUBLIC_KEY_LEN, SIGNATURE_LEN};
 
 const A: &str = "Kc9vQ1uN2mR8sT0pW4yZ6A";
 
@@ -15,6 +16,10 @@ fn key() -> String {
     let mut bytes = vec![0u8; PUBLIC_KEY_LEN];
     bytes[0] = 1;
     b64::encode(&bytes)
+}
+
+fn bytes(n: usize) -> String {
+    b64::encode(&vec![7u8; n])
 }
 
 /// One minimal valid body per command.
@@ -245,6 +250,22 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("member.settings.get", json!({})),
         ("member.settings.update", json!({"dms_from_bots": false})),
         (
+            "dm.request.send",
+            json!({"member_id": A, "note": "Hi from the meetup", "kem_pk": bytes(DM_KEM_PUBLIC_LEN), "sig": bytes(SIGNATURE_LEN)}),
+        ),
+        (
+            "dm.request.accept",
+            json!({"request_id": A, "sealed_link": bytes(DM_SEALED_OVERHEAD + 40)}),
+        ),
+        (
+            "dm.request.decline",
+            json!({"request_id": A, "block": true}),
+        ),
+        ("dm.request.cancel", json!({"request_id": A})),
+        ("dm.request.list", json!({})),
+        ("dm.block.list", json!({})),
+        ("dm.block.remove", json!({"member_id": A})),
+        (
             "member.status.set",
             json!({"text": "Away for lunch", "emoji": "🍔", "expires_at": 1_000}),
         ),
@@ -456,6 +477,13 @@ fn reserialize(command: &Command) -> Value {
         DmList,
         MemberSettingsGet,
         MemberSettingsUpdate,
+        DmRequestSend,
+        DmRequestAccept,
+        DmRequestDecline,
+        DmRequestCancel,
+        DmRequestList,
+        DmBlockList,
+        DmBlockRemove,
         MemberStatusSet,
         MemberAvatarUpload,
         MemberAvatarSet,
@@ -555,4 +583,24 @@ fn shareable_options_drop_attachments_and_focus() {
             {"name": "song", "type": 3, "value": "lofi"}
         ]}])
     );
+}
+
+#[test]
+fn dm_requests_refuse_bad_keys_notes_and_links() {
+    let send = |kem: usize, sig: usize, note: &str| {
+        let body = json!({"member_id": A, "note": note, "kem_pk": bytes(kem), "sig": bytes(sig)});
+        Command::parse("dm.request.send", &body.to_string())
+    };
+    assert!(send(DM_KEM_PUBLIC_LEN, SIGNATURE_LEN, "hi").is_ok());
+    assert!(send(DM_KEM_PUBLIC_LEN - 1, SIGNATURE_LEN, "hi").is_err());
+    assert!(send(DM_KEM_PUBLIC_LEN, SIGNATURE_LEN + 1, "hi").is_err());
+    assert!(send(DM_KEM_PUBLIC_LEN, SIGNATURE_LEN, "").is_err());
+    assert!(send(DM_KEM_PUBLIC_LEN, SIGNATURE_LEN, &"a".repeat(191)).is_err());
+    let accept = |n: usize| {
+        let body = json!({"request_id": A, "sealed_link": bytes(n)});
+        Command::parse("dm.request.accept", &body.to_string())
+    };
+    assert!(accept(DM_SEALED_OVERHEAD).is_err());
+    assert!(accept(DM_SEALED_OVERHEAD + 1).is_ok());
+    assert!(accept(DM_SEALED_OVERHEAD + 4_097).is_err());
 }

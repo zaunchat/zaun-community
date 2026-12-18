@@ -19,6 +19,7 @@ pub const CLIENT_CAPABILITIES: &[&str] = &[
     ACTIVITY_COUNTS,
     PROFILES_EXTENDED,
     INTERACTION_OPTIONS,
+    DMS_MEMBERS,
 ];
 
 /// The capability of the prompt ack cadence (§10.5): the client acks every 4 messages and
@@ -50,3 +51,8 @@ pub const PROFILES_EXTENDED: &str = "profiles.extended";
 /// the options the invoker gave (`interaction_metadata.options`), so others can run it again.
 /// Offering it changes nothing the host sends; its echo in the welcome says the host sends them.
 pub const INTERACTION_OPTIONS: &str = "interaction.options";
+
+/// The capability of direct-message requests between members (§8.15.1, ADR-0025):
+/// `dm.request.*`, `dm.block.*` and `member.settings` `dm_requests`. Offering it changes nothing
+/// the host sends; its echo in the welcome says the host takes requests.
+pub const DMS_MEMBERS: &str = "dms.members";
