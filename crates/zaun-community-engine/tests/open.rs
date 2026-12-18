@@ -29,7 +29,7 @@ fn migrations_apply_on_a_fresh_database() {
     // bios, banners, community pictures and their uploads; 0035 the encrypted channels'
     // tables and two message columns; 0036 the direct-message requests and block lists.
     assert_eq!(
-        &tables[tables.len() - 42..tables.len() - 25],
+        &tables[tables.len() - 44..tables.len() - 27],
         [
             "attachment_trash",
             "attachment_sends",
@@ -51,7 +51,7 @@ fn migrations_apply_on_a_fresh_database() {
         ]
     );
     assert_eq!(
-        &tables[tables.len() - 25..tables.len() - 10],
+        &tables[tables.len() - 27..tables.len() - 12],
         [
             "message_search",
             "message_fts",
@@ -71,7 +71,7 @@ fn migrations_apply_on_a_fresh_database() {
         ]
     );
     assert_eq!(
-        &tables[tables.len() - 10..tables.len() - 4],
+        &tables[tables.len() - 12..tables.len() - 6],
         [
             "member_bios",
             "member_banners",
@@ -82,7 +82,7 @@ fn migrations_apply_on_a_fresh_database() {
         ]
     );
     assert_eq!(
-        &tables[tables.len() - 4..],
+        &tables[tables.len() - 6..tables.len() - 2],
         [
             "e2ee_groups",
             "e2ee_group_members",
@@ -90,6 +90,7 @@ fn migrations_apply_on_a_fresh_database() {
             "e2ee_key_packages"
         ]
     );
+    assert_eq!(&tables[tables.len() - 2..], ["dm_requests", "dm_blocks"]);
 }
 
 #[test]
