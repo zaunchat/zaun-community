@@ -24,6 +24,7 @@ pub mod communities;
 pub mod connections;
 pub mod counters;
 pub mod delivery;
+pub mod dm_requests;
 pub mod dms;
 pub mod e2ee;
 pub mod events;

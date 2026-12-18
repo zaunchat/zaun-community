@@ -75,6 +75,9 @@ pub const TABLES: &[(&str, Kind)] = &[
     // Direct messages (§8.15): after their channels and members.
     ("dm_channels", Kind::Plain),
     ("member_settings", Kind::Plain),
+    // Direct-message requests between members (§8.15.1) and their block lists.
+    ("dm_requests", Kind::Plain),
+    ("dm_blocks", Kind::Plain),
     // Custom status text (§8.3) goes with its member; live presence is never stored.
     ("member_status", Kind::Plain),
     // Custom emoji and stickers (§8.16), with their images; the stickers messages show.

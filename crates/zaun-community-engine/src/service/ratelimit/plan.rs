@@ -216,6 +216,12 @@ pub fn charges(
             bill.add(me, K::Profile, 1);
             bill.aggregate(community, K::Profile);
         }
+        // A request a member is asked to answer (§8.15.1); bots' DM opens are counted by
+        // `dm.open` itself.
+        C::DmRequestSend(_) => {
+            bill.add(me, K::Dms, 1);
+            bill.aggregate(community, K::Dms);
+        }
         // The welcome carries a signed proof (§6.2); unbound hellos also share a host budget.
         C::SessionHello(_) => {
             bill.add(me, K::Hello, 1);

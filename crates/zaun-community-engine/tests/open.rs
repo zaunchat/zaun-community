@@ -11,9 +11,9 @@ use zaun_community_engine::repo::communities;
 fn migrations_apply_on_a_fresh_database() {
     let (_dir, w) = common::writer();
     assert_eq!(w.schema_version().unwrap(), i64::from(SCHEMA_VERSION));
-    assert_eq!(SCHEMA_VERSION, 35);
+    assert_eq!(SCHEMA_VERSION, 36);
     let tables = common::tables(&w);
-    assert_eq!(tables.len(), 75, "{tables:?}");
+    assert_eq!(tables.len(), 77, "{tables:?}");
     assert_eq!(tables.first().map(String::as_str), Some("host_meta"));
     // 0002 recreates `attachments` and adds its trash and download slots; 0003 adds the voice
     // participants and moderation tables, 0004 the delegation history; 0005 adds a column;
@@ -27,7 +27,7 @@ fn migrations_apply_on_a_fresh_database() {
     // data only; 0030 adds the AutoMod tables and rebuilds `audit_log` once more; 0031 adds
     // the command permissions and 0032 the bot logs; 0033 rebuilds `audit_log`; 0034 adds
     // bios, banners, community pictures and their uploads; 0035 the encrypted channels'
-    // tables and two message columns.
+    // tables and two message columns; 0036 the direct-message requests and block lists.
     assert_eq!(
         &tables[tables.len() - 42..tables.len() - 25],
         [

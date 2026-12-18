@@ -22,6 +22,7 @@ pub fn end(ctx: &mut Ctx<'_>, target: &Actor, banned: bool) -> Result<(), Servic
     let (c, m, now) = (target.community, target.id(), ctx.now_ms);
     let was_bound = target.state() != S::Left;
     let channels = members::admin::remove(ctx.tx, c, m, banned, now)?;
+    crate::service::dm_requests::member_gone(ctx.tx, c, m, now)?;
     connections::end_member(ctx.tx, c, m, now.saturating_add(END_GRACE_MS))?;
     if was_bound {
         let reason = if banned {

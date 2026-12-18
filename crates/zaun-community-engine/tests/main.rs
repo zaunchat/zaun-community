@@ -67,6 +67,7 @@ mod command_permissions;
 mod command_permissions_export;
 mod conn_table;
 mod delivery_caps;
+mod dm_requests;
 mod dms;
 mod e2ee;
 mod embeds;

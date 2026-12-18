@@ -42,7 +42,8 @@ pub const GENERAL: &str = "general";
 /// "Holding pushes"). `activity.counts` (after zaun-host 0.11.0): `channel.activity` entries
 /// carry the posts and mentions not sent (§10.5 "Tiered push"). `profiles.extended` and
 /// `interaction.options` (zaun-host 0.13.0): bios, banners and community pictures, and the
-/// options of a command in its answers' metadata.
+/// options of a command in its answers' metadata. `dms.members` (zaun-host 0.15.0):
+/// direct-message requests between members (§8.15.1).
 pub const CAPABILITIES: &[&str] = &[
     "frag",
     "kind.announcement",
@@ -53,6 +54,7 @@ pub const CAPABILITIES: &[&str] = &[
     ACTIVITY_COUNTS,
     PROFILES_EXTENDED,
     INTERACTION_OPTIONS,
+    DMS_MEMBERS,
 ];
 
 /// The prompt ack cadence's capability (§10.5).
@@ -70,6 +72,9 @@ pub const PROFILES_EXTENDED: &str = "profiles.extended";
 
 /// Interaction options' capability (zaun-host 0.13.0): `interaction_metadata.options` (§8.14).
 pub const INTERACTION_OPTIONS: &str = "interaction.options";
+
+/// Direct-message requests' capability (zaun-host 0.15.0, §8.15.1, ADR-0025).
+pub const DMS_MEMBERS: &str = "dms.members";
 
 /// The admission policy of a new community: the governance.md preset named by the owner's
 /// descriptor `admission_summary.level`, with approval also required when its mode is

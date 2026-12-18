@@ -111,6 +111,9 @@ pub const DEFAULTS: &[(&str, K, u32, u64)] = &[
     ("community", K::Interactions, 1_200, MINUTE),
     ("member", K::Profile, 5, MINUTE),
     ("community", K::Profile, 300, MINUTE),
+    // Direct-message requests between members (§8.15.1): ten an hour per member.
+    ("member", K::Dms, 10, HOUR),
+    ("community", K::Dms, 600, HOUR),
     // F6: a moderator's own budget, with no community aggregate a raid could drain; the
     // host bound is charged to holders of a moderation bit only.
     ("member", K::Moderation, 60, MINUTE),

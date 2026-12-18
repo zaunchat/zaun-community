@@ -38,6 +38,13 @@ impl Engine {
             if let Err(e) = self.db.transaction(|tx| quota::prune(tx, now)) {
                 self.note(format!("rate counters: {e}"));
             }
+            // Direct-message requests expire after 14 days (§8.15.1).
+            if let Err(e) = self
+                .db
+                .transaction(|tx| crate::service::dm_requests::sweep(tx, now))
+            {
+                self.note(format!("dm requests: {e:?}"));
+            }
             // Bot log entries keep 24 hours (§8.13 `bot.logs`).
             if let Err(e) = self.db.transaction(|tx| bot_logs::sweep(tx, now)) {
                 self.note(format!("bot logs: {e}"));

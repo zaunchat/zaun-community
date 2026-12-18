@@ -29,6 +29,7 @@ pub fn leave(ctx: &mut Ctx<'_>) -> Handled {
     let (c, m) = (actor.community, actor.id());
     let pending = actor.state() == MembershipState::Pending;
     member_state::leave(ctx.tx, c, m, ctx.now_ms)?;
+    crate::service::dm_requests::member_gone(ctx.tx, c, m, ctx.now_ms)?;
     connections::end_member(ctx.tx, c, m, ctx.now_ms.saturating_add(END_GRACE_MS))?;
     ctx.changes.end_binding = true;
     if pending {

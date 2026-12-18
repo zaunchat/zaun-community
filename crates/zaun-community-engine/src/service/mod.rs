@@ -13,6 +13,7 @@ pub(crate) mod bots;
 pub(crate) mod channels;
 pub(crate) mod common;
 pub(crate) mod community;
+pub(crate) mod dm_requests;
 pub(crate) mod dms;
 pub(crate) mod e2ee;
 pub(crate) mod expressions;
@@ -208,6 +209,14 @@ pub fn dispatch(command: &Command, ctx: &mut Ctx<'_>) -> Handled {
         | C::DmList(_)
         | C::MemberSettingsGet(_)
         | C::MemberSettingsUpdate(_) => dms::route(ctx, command),
+        // direct-message requests between members (§8.15.1)
+        C::DmRequestSend(_)
+        | C::DmRequestAccept(_)
+        | C::DmRequestDecline(_)
+        | C::DmRequestCancel(_)
+        | C::DmRequestList(_)
+        | C::DmBlockList(_)
+        | C::DmBlockRemove(_) => dm_requests::route(ctx, command),
         // custom emoji and stickers (§8.16)
         C::ExpressionUpload(_)
         | C::ExpressionCreate(_)
