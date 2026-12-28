@@ -30,9 +30,9 @@ path = "tests/main.rs"
 tempfile.workspace = true
 # tests/semver_link.rs builds components from WIT (already in the graph through wasmtime's
 # bindgen macro; same versions).
-wasm-encoder = { version = "0.263", default-features = false, features = ["std", "component-model"] }
-wit-component = { version = "0.263", default-features = false }
-wit-parser = { version = "0.263", default-features = false, features = ["std"] }
+wasm-encoder = { version = "0.264", default-features = false, features = ["std", "component-model"] }
+wit-component = { version = "0.264", default-features = false }
+wit-parser = { version = "0.264", default-features = false, features = ["std"] }
 zaun-community-protocol.workspace = true
 
 [lints]
